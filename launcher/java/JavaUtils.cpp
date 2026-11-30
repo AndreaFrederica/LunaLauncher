@@ -35,6 +35,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 
@@ -156,9 +157,23 @@ JavaInstallPtr JavaUtils::GetDefaultJava()
 
 QStringList addJavasFromEnv(QList<QString> javas)
 {
-    auto env = QProcessEnvironment::systemEnvironment().value(QStringLiteral("%1_JAVA_PATHS").arg(BuildConfig.LAUNCHER_ENVNAME));
+    const auto environment = QProcessEnvironment::systemEnvironment();
+    auto env = environment.value(QStringLiteral("%1_JAVA_PATHS").arg(BuildConfig.LAUNCHER_ENVNAME));
 #if defined(Q_OS_WIN32)
     QList<QString> javaPaths = env.replace("\\", "/").split(QLatin1String(";"));
+
+    static const QRegularExpression javaHomeName(QStringLiteral("^JAVA_HOME(?:_[0-9]+)?$"), QRegularExpression::CaseInsensitiveOption);
+    for (const auto& name : environment.keys()) {
+        if (!javaHomeName.match(name).hasMatch())
+            continue;
+
+        const auto javaHome = QDir::fromNativeSeparators(environment.value(name).trimmed());
+        if (javaHome.isEmpty())
+            continue;
+
+        const auto javaw = FS::PathCombine(javaHome, "bin", JavaUtils::javaExecutable);
+        javaPaths.append(QFileInfo(javaw).isFile() ? javaw : FS::PathCombine(javaHome, "bin", "java.exe"));
+    }
 
     auto envPath = qEnvironmentVariable("PATH");
     QList<QString> javaPathsfromPath = envPath.replace("\\", "/").split(QLatin1String(";"));

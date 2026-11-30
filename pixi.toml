@@ -24,6 +24,7 @@ pnpm = ">=10.0.0,<11"
 
 [target.win-64.dependencies]
 powershell = ">=7.5.4,<8"
+7zip = "26.06.*"
 
 [target.linux-64.dependencies]
 c-compiler = ">=1.11.0,<2"
@@ -100,6 +101,13 @@ depends-on = [
   { task = "install-webui", args = ["{{ profile }}"] },
 ]
 cmd = "python scripts/pixi_sfx.py {{ profile }}"
+env = { LUNA_NEO_UI = "enabled" }
+
+[target.win-64.tasks.package-sfx-webui-compact]
+description = "Build the Windows Web UI Setup with solid 7z, full CJK fonts and Qt FFmpeg"
+args = [{ arg = "profile", default = "release", choices = ["release"] }]
+depends-on = ["installer-shell-build"]
+cmd = "python scripts/pixi_sfx_compact.py {{ profile }}"
 env = { LUNA_NEO_UI = "enabled" }
 
 [tasks.deploy]

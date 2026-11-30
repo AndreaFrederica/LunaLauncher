@@ -50,6 +50,23 @@ fn existing_config(target: &Path) -> Result<InstallConfig> {
     Ok(saved)
 }
 
+fn repair_data_root(target: &Path, saved: &InstallConfig) -> Option<PathBuf> {
+    let user_data = target.join("UserData");
+    std::env::var_os("LUNALAUNCHER_DATA_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| saved.data_dir.clone())
+        .or_else(|| {
+            saved.portable_mode.then(|| {
+                if user_data.is_dir() { user_data } else { target.to_path_buf() }
+            })
+        })
+        .or_else(|| {
+            directories::BaseDirs::new().map(|dirs| dirs.data_dir().join("LunaLauncher"))
+        })
+        .filter(|path| path.is_absolute() && path.is_dir())
+}
+
 fn protected(name: &str) -> bool {
     let normalized = name.replace('\\', "/");
     let first = normalized
@@ -295,13 +312,27 @@ fn find_adjacent_setup(target: &Path, recorded: Option<&Path>) -> Option<Payload
     (matches.next().is_none() && matched.verify_hash().is_ok()).then_some(matched)
 }
 
+#[derive(Clone, Copy)]
+pub enum LocalUpdate {
+    UpgradeTo(LauncherVersion),
+    Repair(LauncherVersion),
+}
+
+impl LocalUpdate {
+    fn version(self) -> LauncherVersion {
+        match self {
+            Self::UpgradeTo(version) | Self::Repair(version) => version,
+        }
+    }
+}
+
 pub fn apply(
     source: &PayloadSource,
     directory: &Path,
     data_root: Option<&Path>,
     restart: Option<EntryPoint>,
     launch: bool,
-    upgrade_to: Option<LauncherVersion>,
+    local_update: Option<LocalUpdate>,
 ) -> Result<()> {
     apply_with_progress(
         source,
@@ -309,7 +340,7 @@ pub fn apply(
         data_root,
         restart,
         launch,
-        upgrade_to,
+        local_update,
         &mut |_, _| {},
     )
 }
@@ -320,7 +351,7 @@ pub fn apply_with_progress(
     data_root: Option<&Path>,
     restart: Option<EntryPoint>,
     launch: bool,
-    upgrade_to: Option<LauncherVersion>,
+    local_update: Option<LocalUpdate>,
     progress: &mut dyn FnMut(f32, &str),
 ) -> Result<()> {
     use std::io::Write;
@@ -365,7 +396,9 @@ pub fn apply_with_progress(
     let entry = restart.unwrap_or(saved.entry_point);
     let entries = archive::list(source)?;
     let expected_version = package_version(source)?;
-    if upgrade_to.is_some() && upgrade_to != expected_version {
+    if let Some(confirmed) = local_update
+        && Some(confirmed.version()) != expected_version
+    {
         bail!("the update package changed after confirmation");
     }
     if !entries.iter().any(|name| name == "lunalauncher.exe") {
@@ -398,10 +431,16 @@ pub fn apply_with_progress(
         .open(&lock_path)
         .context("an update is already active; inspect .luna-update.lock before retrying")?;
     let result = (|| {
-        if let Some(expected) = upgrade_to {
+        if let Some(confirmed) = local_update {
             let installed = probe_launcher(&target.join("lunalauncher.exe"))?;
-            if installed >= expected {
-                bail!("installed version {installed} is already at least {expected}");
+            match confirmed {
+                LocalUpdate::UpgradeTo(expected) if installed >= expected => {
+                    bail!("installed version {installed} is already at least {expected}");
+                }
+                LocalUpdate::Repair(expected) if installed != expected => {
+                    bail!("installed version changed to {installed}; repair was confirmed for {expected}");
+                }
+                _ => {}
             }
         }
         let old_entries = saved.installed_entries.clone();
@@ -483,7 +522,12 @@ pub fn apply_with_progress(
                 );
             }
         }
-        if let Some(data) = data_root {
+        let manual_data = if data_root.is_none() && matches!(local_update, Some(LocalUpdate::Repair(_))) {
+            repair_data_root(&target, &saved)
+        } else {
+            None
+        };
+        if let Some(data) = data_root.or(manual_data.as_deref()) {
             let _ = fs::remove_file(data.join(".prism_launcher_update.fail"));
             let _ = fs::write(
                 data.join(".lunalauncher_update.success"),

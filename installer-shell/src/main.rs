@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use luna_installer_shell::{archive, config, platform, sfx::PayloadSource};
 use luna_installer_shell::version::LauncherVersion;
+use luna_installer_shell::update::LocalUpdate;
 
 mod app;
 mod ui;
@@ -19,7 +20,7 @@ use app::{LauncherSetup, install, uninstall};
     about = "LunaLauncher installer and SFX shell"
 )]
 struct Args {
-    /// Use an external ZIP instead of the ZIP appended to this executable.
+    /// Use an external ZIP or 7z archive in place of the embedded payload.
     #[arg(long)]
     payload: Option<PathBuf>,
     /// Extract the payload into this directory and exit.
@@ -40,6 +41,9 @@ struct Args {
     /// Require the locally confirmed version to still be newer at install time.
     #[arg(long, requires = "update", hide = true)]
     upgrade_to: Option<String>,
+    /// Repair an installation that still matches the specified package version.
+    #[arg(long, requires = "update", conflicts_with = "upgrade_to")]
+    repair_version: Option<String>,
     /// Existing launcher data directory (for update logs and restart).
     #[arg(long, requires = "update")]
     data_root: Option<PathBuf>,
@@ -68,18 +72,25 @@ fn main() -> Result<()> {
     if args.update {
         let result = (|| {
             let source = payload_source(args.payload)?;
-            let upgrade_to = args.upgrade_to.as_deref().map(|text| {
-                LauncherVersion::parse(text).context("invalid confirmed upgrade version")
-            }).transpose()?;
+            let parse_version = |text| {
+                LauncherVersion::parse(text).context("invalid confirmed package version")
+            };
+            let local_update = if let Some(text) = args.upgrade_to.as_deref() {
+                Some(LocalUpdate::UpgradeTo(parse_version(text)?))
+            } else if let Some(text) = args.repair_version.as_deref() {
+                Some(LocalUpdate::Repair(parse_version(text)?))
+            } else {
+                None
+            };
             let entry = args.restart_entry.as_deref().map(|value| if value == "neo" {
                 config::EntryPoint::Neo
             } else { config::EntryPoint::Classic });
             if !args.update_headless {
-                return ui::run_update(source, args.install_dir.clone().unwrap(), args.data_root.clone(), entry, !args.no_launch, upgrade_to);
+                return ui::run_update(source, args.install_dir.clone().unwrap(), args.data_root.clone(), entry, !args.no_launch, local_update);
             }
             luna_installer_shell::update::apply(
                 &source, args.install_dir.as_deref().unwrap(), args.data_root.as_deref(),
-                entry, !args.no_launch, upgrade_to,
+                entry, !args.no_launch, local_update,
             )
         })();
         if let Err(error) = &result {

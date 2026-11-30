@@ -7,7 +7,7 @@ use luna_installer_shell::sfx::append_payload;
 #[derive(Debug, Parser)]
 #[command(
     name = "assemble-sfx",
-    about = "Append a ZIP payload to the installer shell"
+    about = "Append a ZIP or 7z payload to the installer shell"
 )]
 struct Args {
     #[arg(long)]

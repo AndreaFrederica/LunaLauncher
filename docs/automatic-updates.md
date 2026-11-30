@@ -24,6 +24,8 @@ Windows、Linux AppImage 与 Linux 便携目录包使用各自的更新协议 1�
 
 本地 `scripts/pixi_sfx.py` 与 GitHub Windows 打包任务都调用 `scripts/windows_update_manifest.py`，从实际发货的 `lunalauncher.exe --version` 读取版本，并计算最终 Setup EXE 的 SHA-256。清单必须与对应 EXE 一同上传 Release。
 
+`pixi run package-sfx-webui-compact release` 生成 Windows x64 精简 Setup，产物和更新清单位于 `release-assets/compact/`。包内使用固实 7z，包含思源黑体 SC、遍黑体 P1/P2 和 Qt FFmpeg。首次构建会下载并校验字体，随后可复用 `.cache/compact-windows/fonts/` 中的缓存。Setup 支持 ZIP 和 7z 载荷。
+
 CI 将 `v11.0.2`、`v11.0.2-20261118`、`v11.0.2-20261118r1` 归为正式版本，其他后缀默认预发布；手动发布仍遵守用户选择。日期后的 `rN` 会传入 `LUNA_RELEASE_REVISION`，确保同日修订实际进入二进制版本。
 
 旧 Release 没有协议 1 清单时不提供自动安装，需手动安装一次新版以进入新更新链路。同日二次发版应提升 `release_revision`，避免二进制版本相同而无法识别为更新。

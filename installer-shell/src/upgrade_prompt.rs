@@ -10,7 +10,8 @@ use luna_installer_shell::{
     i18n::Language,
     platform,
     sfx::PayloadSource,
-    version::{LauncherVersion, package_version, probe_launcher},
+    update::LocalUpdate,
+    version::{package_version, probe_launcher},
 };
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 
@@ -98,18 +99,18 @@ pub(crate) fn offer(
         }
     };
 
-    if installed >= available {
-        if installed_shell {
-            return Ok(false);
-        }
+    if installed_shell && installed >= available {
+        return Ok(false);
+    }
+    if installed > available {
         let description = if chinese {
             format!(
-                "当前版本 {installed}，安装包版本 {available}。\n{}\n\n此安装无需更新。",
+                "当前版本 {installed} 高于安装包版本 {available}。\n{}",
                 target.display()
             )
         } else {
             format!(
-                "Installed version {installed}. Package version {available}.\n{}\n\nThis installation is up to date.",
+                "Installed version {installed} is newer than package version {available}.\n{}",
                 target.display()
             )
         };
@@ -117,7 +118,18 @@ pub(crate) fn offer(
         return Ok(true);
     }
 
-    let description = if chinese {
+    let repair = installed == available;
+    let description = if repair && chinese {
+        format!(
+            "修复安装 LunaLauncher {available}？\n{}\n\n请先退出该启动器及其游戏。修复会重新安装程序文件，保留实例和设置。",
+            target.display()
+        )
+    } else if repair {
+        format!(
+            "Repair LunaLauncher {available}?\n{}\n\nClose this launcher and its games first. Repair reinstalls program files and keeps your instances and settings.",
+            target.display()
+        )
+    } else if chinese {
         format!(
             "将 LunaLauncher 从 {installed} 更新到 {available}？\n{}\n\n请先退出该启动器及其游戏。实例和设置会保留。",
             target.display()
@@ -135,7 +147,12 @@ pub(crate) fn offer(
         == MessageDialogResult::Yes
     {
         let target = target.canonicalize()?;
-        let result = start_update(source, &target, available, launch);
+        let action = if repair {
+            LocalUpdate::Repair(available)
+        } else {
+            LocalUpdate::UpgradeTo(available)
+        };
+        let result = start_update(source, &target, action, launch);
         if let Err(error) = &result {
             platform::show_update_error(&format!("{error:#}"));
         }
@@ -147,7 +164,7 @@ pub(crate) fn offer(
 fn start_update(
     source: &PayloadSource,
     target: &Path,
-    available: LauncherVersion,
+    action: LocalUpdate,
     launch: bool,
 ) -> Result<()> {
     let executable = std::env::current_exe()?.canonicalize()?;
@@ -159,7 +176,7 @@ fn start_update(
             None,
             None,
             launch,
-            Some(available),
+            Some(action),
         );
     }
 
@@ -171,13 +188,17 @@ fn start_update(
     let worker = work.path().join("luna-installer-shell.exe");
     fs::copy(&executable, &worker)?;
     let mut command = Command::new(worker);
+    let (flag, version) = match action {
+        LocalUpdate::UpgradeTo(version) => ("--upgrade-to", version),
+        LocalUpdate::Repair(version) => ("--repair-version", version),
+    };
     command
         .current_dir(work.path())
         .arg("--update")
         .arg("--install-dir")
         .arg(target)
-        .arg("--upgrade-to")
-        .arg(available.to_string());
+        .arg(flag)
+        .arg(version.to_string());
     if !launch {
         command.arg("--no-launch");
     }

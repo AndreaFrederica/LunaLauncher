@@ -7,25 +7,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::sfx::PayloadSource;
+use crate::{archive, sfx::PayloadSource};
 use anyhow::{Context, Result, bail};
 
 pub const PACKAGE_ENTRY: &str = ".luna-package-version";
 
 /// Read the small version entry without unpacking or running the payload.
-/// The update transaction verifies the full SFX hash before extraction.
+/// The entry is stored separately from the solid installation files.
 pub fn package_version(source: &PayloadSource) -> Result<Option<LauncherVersion>> {
-    let mut archive = zip::ZipArchive::new(source.open_reader()?)?;
-    let mut entry = match archive.by_name(PACKAGE_ENTRY) {
-        Ok(entry) => entry,
-        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
-        Err(error) => return Err(error.into()),
+    let Some(bytes) = archive::read_optional_entry(source, PACKAGE_ENTRY, 128)? else {
+        return Ok(None);
     };
-    if entry.is_dir() || entry.size() > 128 {
-        bail!("invalid launcher package version entry");
-    }
-    let mut text = String::new();
-    entry.read_to_string(&mut text)?;
+    let text = std::str::from_utf8(&bytes)?;
     LauncherVersion::parse(text.trim())
         .map(Some)
         .context("invalid launcher package version")

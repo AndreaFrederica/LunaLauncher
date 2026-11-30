@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use eframe::egui;
 use raw_window_handle::HasWindowHandle;
 use rfd::FileDialog;
@@ -14,12 +14,12 @@ use crate::{default_install_dir, vanilla_install_directory};
 use luna_installer_shell::{archive, config, i18n, platform, sfx::PayloadSource};
 
 pub(crate) fn run_installer(source: PayloadSource) -> Result<()> {
-    let installer_font = archive::read_entry(&source, "resource/fonts/SarasaUiSC-Regular.ttf").ok();
+    let fonts = load_shell_fonts(&source)?;
     eframe::run_native(
         "LunaLauncher Installer",
         shell_native_options(),
         Box::new(move |cc| {
-            install_shell_font(&cc.egui_ctx, installer_font);
+            install_shell_fonts(&cc.egui_ctx, fonts);
             Ok(Box::new(InstallerApp::new(source, &cc.egui_ctx)))
         }),
     )
@@ -28,12 +28,12 @@ pub(crate) fn run_installer(source: PayloadSource) -> Result<()> {
 
 pub(crate) fn run_update(
     source: PayloadSource, target: PathBuf, data: Option<PathBuf>, entry: Option<config::EntryPoint>,
-    launch: bool, upgrade_to: Option<luna_installer_shell::version::LauncherVersion>,
+    launch: bool, local_update: Option<luna_installer_shell::update::LocalUpdate>,
 ) -> Result<()> {
-    let font = archive::read_entry(&source, "resource/fonts/SarasaUiSC-Regular.ttf").ok();
+    let fonts = load_shell_fonts(&source)?;
     let (sender, receiver) = mpsc::channel();
     let worker = std::thread::spawn(move || {
-        let result = luna_installer_shell::update::apply_with_progress(&source, &target, data.as_deref(), entry, launch, upgrade_to,
+        let result = luna_installer_shell::update::apply_with_progress(&source, &target, data.as_deref(), entry, launch, local_update,
             &mut |fraction, text| { let _ = sender.send((fraction, text.to_owned())); });
         let _ = sender.send((1.0, if result.is_ok() { "更新完成" } else { "更新失败，请查看详细原因" }.into()));
         result
@@ -65,7 +65,7 @@ pub(crate) fn run_update(
     }
     let outcome = Arc::new(std::sync::Mutex::new(None)); let outcome_ui = outcome.clone();
     eframe::run_native("LunaLauncher Update", shell_native_options(), Box::new(move |cc| {
-        install_shell_font(&cc.egui_ctx, font);
+        install_shell_fonts(&cc.egui_ctx, fonts);
         Ok(Box::new(UpdateWindow { receiver, worker: Some(worker), fraction: 0.0, text: "准备更新…".into(), result: outcome_ui }))
     })).map_err(|error| anyhow::anyhow!("update progress window: {error}"))?;
     outcome.lock().unwrap().take().unwrap_or_else(|| Err("update did not finish".into())).map_err(anyhow::Error::msg)
@@ -94,13 +94,13 @@ pub(crate) fn run_launch_chooser(
     monitor: Option<platform::LaunchMonitor>,
     source: PayloadSource,
 ) -> Result<()> {
-    let installer_font = archive::read_entry(&source, "resource/fonts/SarasaUiSC-Regular.ttf").ok();
+    let fonts = load_shell_fonts(&source)?;
     let language = i18n::Language::detect();
     eframe::run_native(
         "LunaLauncher",
         launch_chooser_native_options(),
         Box::new(move |cc| {
-            install_shell_font(&cc.egui_ctx, installer_font);
+            install_shell_fonts(&cc.egui_ctx, fonts);
             Ok(Box::new(LaunchChooserApp::new(
                 install_dir,
                 monitor,
@@ -130,18 +130,34 @@ fn launch_chooser_native_options() -> eframe::NativeOptions {
     }
 }
 
-fn install_shell_font(context: &egui::Context, font: Option<Vec<u8>>) {
-    let Some(font) = font else {
+fn load_shell_fonts(source: &PayloadSource) -> Result<Vec<(&'static str, Vec<u8>)>> {
+    const MAX_FONT_SIZE: u64 = 32 * 1024 * 1024;
+    let read = |name| archive::read_optional_entry(source, name, MAX_FONT_SIZE);
+    let primary = "resource/fonts/SourceHanSansSC-Regular.otf";
+    if let Some(font) = read(primary)? {
+        let mut fonts = vec![(primary, font)];
+        for name in ["resource/fonts/PlangothicP1-Regular.ttf", "resource/fonts/PlangothicP2-Regular.ttf"] {
+            fonts.push((name, read(name)?.with_context(|| format!("missing font {name}"))?));
+        }
+        return Ok(fonts);
+    }
+    let legacy = "resource/fonts/SarasaUiSC-Regular.ttf";
+    Ok(read(legacy)?.into_iter().map(|font| (legacy, font)).collect())
+}
+
+fn install_shell_fonts(context: &egui::Context, fonts: Vec<(&str, Vec<u8>)>) {
+    if fonts.is_empty() {
         return;
-    };
+    }
     let mut definitions = egui::FontDefinitions::default();
-    let name = "LunaLauncherSarasa".to_owned();
-    definitions
-        .font_data
-        .insert(name.clone(), Arc::new(egui::FontData::from_owned(font)));
+    let mut names = Vec::with_capacity(fonts.len());
+    for (name, bytes) in fonts {
+        definitions.font_data.insert(name.to_owned(), Arc::new(egui::FontData::from_owned(bytes)));
+        names.push(name.to_owned());
+    }
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        if let Some(fonts) = definitions.families.get_mut(&family) {
-            fonts.insert(0, name.clone());
+        if let Some(existing) = definitions.families.get_mut(&family) {
+            existing.splice(..0, names.iter().cloned());
         }
     }
     context.set_fonts(definitions);
@@ -764,9 +780,9 @@ impl InstallerApp {
         #[cfg(windows)]
         if self.entries.iter().any(|entry| entry == luna_installer_shell::version::PACKAGE_ENTRY) {
             let label = if self.language == i18n::Language::SimplifiedChinese {
-                "选择现有安装进行更新…"
+                "选择现有安装进行更新或修复…"
             } else {
-                "Choose an existing installation to update…"
+                "Choose an existing installation to update or repair…"
             };
             if ui.button(label).clicked() && let Some(path) = pick_folder(&self.destination, label) {
                 let result = (|| -> Result<()> {

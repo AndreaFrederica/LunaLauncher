@@ -123,9 +123,17 @@ def main() -> None:
             numbered = package("local-upgrade", version)
             update(numbered, False, "--upgrade-to", version)
             assert digest(target / "lunalauncher.exe") == old_digest
+            (target / "luna-neo-ui.exe").unlink()
+            run([str(numbered), "--update", "--update-headless", "--install-dir", str(target),
+                 "--no-launch", "--repair-version", version])
+            assert digest(target / "luna-neo-ui.exe") == digest(payload / "luna-neo-ui.exe")
+            assert world.read_text() == "keep my world"
+            assert not (data / ".prism_launcher_update.fail").exists()
             shutil.copy2(args.older_launcher, target / "lunalauncher.exe")
             older_digest = digest(target / "lunalauncher.exe")
             assert older_digest != old_digest
+            update(numbered, False, "--repair-version", version)
+            assert digest(target / "lunalauncher.exe") == older_digest
             wrong_version = re.sub(r"^\d+", "99", version)
             mismatched = package("wrong-version", wrong_version)
             update(mismatched, False, "--upgrade-to", wrong_version)
@@ -138,7 +146,7 @@ def main() -> None:
             assert digest(unrelated) == unrelated_digest
             assert world.read_text() == "keep my world"
             old_record = (target / ".luna-install.json").read_bytes()
-            print("PASS: local version comparison, equal version rejected, mismatched payload rolled back, real older launcher upgraded")
+            print("PASS: same-version upgrade rejected, repair restores missing files and clears failure, version mismatch rejected, older launcher upgraded")
 
         damaged = root / "damaged.exe"
         shutil.copy2(setup, damaged)

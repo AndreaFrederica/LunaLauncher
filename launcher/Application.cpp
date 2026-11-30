@@ -510,16 +510,36 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             QDir fontDir(path);
             if (fontDir.exists()) {
                 qInfo() << "Loading fonts from" << path;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                const QStringList cjkFiles{ "SourceHanSansSC-Regular.otf", "PlangothicP1-Regular.ttf", "PlangothicP2-Regular.ttf" };
+                QStringList cjkFamilies(cjkFiles.size());
+#endif
                 QDirIterator it(path, QStringList() << "*.ttf" << "*.otf", QDir::Files);
                 while (it.hasNext()) {
                     QString fontPath = it.next();
                     int fontId = QFontDatabase::addApplicationFont(fontPath);
                     if (fontId != -1) {
                         qDebug() << "Loaded font:" << fontPath;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                        const auto index = cjkFiles.indexOf(it.fileName());
+                        if (index >= 0) cjkFamilies[index] = QFontDatabase::applicationFontFamilies(fontId).value(0);
+#endif
                     } else {
                         qWarning() << "Failed to load font:" << fontPath;
                     }
                 }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                cjkFamilies.removeAll(QString());
+                if (!cjkFamilies.isEmpty()) {
+                    for (const auto script : { QChar::Script_Han, QChar::Script_Hiragana, QChar::Script_Katakana,
+                                               QChar::Script_Hangul, QChar::Script_Bopomofo }) {
+                        auto families = QFontDatabase::applicationFallbackFontFamilies(script);
+                        families.append(cjkFamilies);
+                        families.removeDuplicates();
+                        QFontDatabase::setApplicationFallbackFontFamilies(script, families);
+                    }
+                }
+#endif
                 break;
             }
         }

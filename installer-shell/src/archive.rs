@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use sevenz_rust2::{ArchiveEntry, ArchiveReader, Password};
 use zip::write::{SimpleFileOptions, ZipWriter};
 use zip::{CompressionMethod, ZipArchive};
 
@@ -11,6 +12,10 @@ use crate::sfx::PayloadSource;
 
 pub fn list(source: &PayloadSource) -> Result<Vec<String>> {
     source.verify_hash()?;
+    if is_seven_zip(source)? {
+        let archive = open_seven_zip(source)?;
+        return seven_zip_names(&archive);
+    }
     let mut archive =
         ZipArchive::new(source.open_reader()?).context("payload is not a readable ZIP archive")?;
     let mut names = Vec::with_capacity(archive.len());
@@ -32,21 +37,159 @@ pub fn list(source: &PayloadSource) -> Result<Vec<String>> {
 /// The installer uses this for resources that belong to the shell itself, such
 /// as the bundled Chinese font. Keeping the resource in the normal payload
 /// keeps the shell executable small while still making the SFX self-contained.
-pub fn read_entry(source: &PayloadSource, name: &str) -> Result<Vec<u8>> {
+pub fn read_optional_entry(source: &PayloadSource, name: &str, max_size: u64) -> Result<Option<Vec<u8>>> {
     source.verify_hash()?;
+    if is_seven_zip(source)? {
+        let mut archive = open_seven_zip(source)?;
+        seven_zip_names(&archive)?;
+        let Some(file) = archive.archive().files.iter().find(|file| file.name().replace('\\', "/") == name) else {
+            return Ok(None);
+        };
+        if file.is_directory() || file.size() > max_size {
+            bail!("invalid payload entry: {name}");
+        }
+        let archive_name = file.name().to_owned();
+        return Ok(Some(archive.read_file(&archive_name)?));
+    }
     let mut archive =
         ZipArchive::new(source.open_reader()?).context("payload is not a readable ZIP archive")?;
-    let mut entry = archive
-        .by_name(name)
-        .with_context(|| format!("payload entry is missing: {name}"))?;
+    let mut entry = match archive.by_name(name) {
+        Ok(entry) => entry,
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
     validate_utf8_name(entry.name_raw())?;
     let relative = validate_entry_name(entry.name())?;
-    if relative != Path::new(name) || entry.is_dir() {
-        bail!("payload entry is not the requested file: {name}");
+    if relative != Path::new(name) || entry.is_dir() || entry.size() > max_size {
+        bail!("invalid payload entry: {name}");
     }
     let mut contents = Vec::with_capacity(entry.size() as usize);
     std::io::copy(&mut entry, &mut contents)?;
-    Ok(contents)
+    Ok(Some(contents))
+}
+
+fn is_seven_zip(source: &PayloadSource) -> Result<bool> {
+    let mut signature = [0; 6];
+    match source.open_reader()?.read_exact(&mut signature) {
+        Ok(()) => Ok(signature == *b"7z\xBC\xAF\x27\x1C"),
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+// 7z offsets are relative to the payload, even when it follows an EXE header.
+struct SevenZipReader {
+    file: File,
+    offset: u64,
+    length: u64,
+    position: u64,
+}
+
+impl Read for SevenZipReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let available = (self.length - self.position).min(buffer.len() as u64) as usize;
+        let count = self.file.read(&mut buffer[..available])?;
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for SevenZipReader {
+    fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+        let position = match from {
+            SeekFrom::Start(position) => Some(position),
+            SeekFrom::End(delta) => self.length.checked_add_signed(delta),
+            SeekFrom::Current(delta) => self.position.checked_add_signed(delta),
+        }
+        .filter(|position| *position <= self.length)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek outside SFX payload"))?;
+        self.file.seek(SeekFrom::Start(self.offset + position))?;
+        self.position = position;
+        Ok(position)
+    }
+}
+
+fn open_seven_zip(source: &PayloadSource) -> Result<ArchiveReader<SevenZipReader>> {
+    let (offset, length) = source.payload_range()?;
+    let mut file = File::open(&source.path)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let reader = SevenZipReader { file, offset, length, position: 0 };
+    let mut archive = ArchiveReader::new(reader, Password::empty())
+        .context("payload is not a readable 7z archive")?;
+    archive.set_thread_count(2);
+    Ok(archive)
+}
+
+fn validate_seven_zip_entry(entry: &ArchiveEntry) -> Result<PathBuf> {
+    // Windows reparse points and Unix symlinks are never installation entries.
+    let attributes = entry.windows_attributes();
+    if entry.is_anti_item() || attributes & 0x400 != 0 || (attributes >> 16) & 0o170000 == 0o120000 {
+        bail!("unsupported payload entry: {}", entry.name());
+    }
+    let path = validate_entry_name(entry.name())?;
+    for component in path.components() {
+        let name = component.as_os_str().to_string_lossy();
+        let device = name.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+        if name.ends_with(['.', ' ']) || name.contains([':', '<', '>', '"', '|', '?', '*'])
+            || name.chars().any(char::is_control)
+            || matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || device.strip_prefix("COM").or_else(|| device.strip_prefix("LPT"))
+                .is_some_and(|suffix| matches!(suffix, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+        {
+            bail!("unsafe Windows payload path: {}", entry.name());
+        }
+    }
+    Ok(path)
+}
+
+fn seven_zip_names(archive: &ArchiveReader<SevenZipReader>) -> Result<Vec<String>> {
+    let files = &archive.archive().files;
+    let mut seen = HashSet::with_capacity(files.len());
+    let mut names = Vec::with_capacity(files.len());
+    for entry in files {
+        let relative = validate_seven_zip_entry(entry)?;
+        if !seen.insert(relative.to_string_lossy().to_lowercase()) {
+            bail!("payload contains duplicate entry: {}", entry.name());
+        }
+        names.push(entry.name().replace('\\', "/"));
+    }
+    Ok(names)
+}
+
+fn extract_seven_zip(
+    source: &PayloadSource,
+    destination: &Path,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<usize> {
+    let mut archive = open_seven_zip(source)?;
+    let total = seven_zip_names(&archive)?.len();
+    let mut completed = 0;
+    let mut extracted = 0;
+    archive.for_each_entries(|entry, reader| {
+        let output = destination.join(validate_seven_zip_entry(entry).map_err(io::Error::other)?);
+        if let Some(parent) = output.parent() {
+            ensure_safe_parent(destination, parent).map_err(io::Error::other)?;
+            fs::create_dir_all(parent)?;
+        }
+        if fs::symlink_metadata(&output).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+            return Err(io::Error::other(format!("refusing to overwrite symbolic link: {}", output.display())).into());
+        }
+        if entry.is_directory() {
+            fs::create_dir_all(output)?;
+        } else {
+            let mut file = File::create(output)?;
+            let bytes = io::copy(reader, &mut file)?;
+            if bytes != entry.size() {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "truncated 7z entry").into());
+            }
+            file.flush()?;
+            extracted += 1;
+        }
+        completed += 1;
+        progress(completed, total);
+        Ok(true)
+    })?;
+    Ok(extracted)
 }
 
 pub fn extract(source: &PayloadSource, destination: &Path) -> Result<usize> {
@@ -67,6 +210,9 @@ pub fn extract_with_progress(
     source.verify_hash()?;
     fs::create_dir_all(destination)
         .with_context(|| format!("create extraction directory: {}", destination.display()))?;
+    if is_seven_zip(source)? {
+        return extract_seven_zip(source, destination, progress);
+    }
     let mut archive =
         ZipArchive::new(source.open_reader()?).context("payload is not a readable ZIP archive")?;
     let total_entries = archive.len();
@@ -406,7 +552,7 @@ mod tests {
             "内容"
         );
         assert_eq!(
-            read_entry(&payload, "资源/启动器.txt").unwrap(),
+            read_optional_entry(&payload, "资源/启动器.txt", 128).unwrap().unwrap(),
             "内容".as_bytes()
         );
     }

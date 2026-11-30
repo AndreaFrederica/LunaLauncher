@@ -166,10 +166,22 @@ class ExternalInstanceStoreSmoke(unittest.TestCase):
         location = s.ok("startup.data-location")
         self.assertFalse(location["portable"])
         self.assertTrue(location["portablePath"].endswith("/UserData") or location["portablePath"].endswith("\\UserData"))
-        portable = next(store for store in location["instanceStores"] if store["id"] == "portable-userdata")
-        self.assertFalse(portable["enabled"])
+        self.assertFalse(any(store["origin"] == "portable-derived" for store in location["instanceStores"]))
+        compatible_store = next(store for store in location["instanceStores"] if store["id"] == "hmcl-pcl")
+        self.assertEqual(compatible_store["instances"][0]["dialect"], "pcl")
+
+        icons = Path(location["current"]) / "icons"
+        icons.mkdir(exist_ok=True)
+        fixture = icons / "copy-data-fixture.txt"
+        fixture.write_text("data location copy fixture", encoding="utf-8")
+        copied_file = Path(location["portablePath"]) / "icons" / fixture.name
         switched = s.ok("startup.set-data-location", portable=True)
         self.assertTrue(switched["restartRequired"])
+        self.assertFalse(switched["copied"])
+        self.assertFalse(copied_file.exists())
+        copy_switch = s.ok("startup.set-data-location", portable=True, copyData=True)
+        self.assertTrue(copy_switch["copied"])
+        self.assertEqual(fixture.read_bytes(), copied_file.read_bytes())
         switched_back = s.ok("startup.set-data-location", portable=False)
         self.assertTrue(switched_back["restartRequired"])
 

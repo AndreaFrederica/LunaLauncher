@@ -99,7 +99,7 @@ async function apply() {
   error.value = '';
   notice.value = '';
   try {
-    const result = unwrapStatus(await execute('startup.set-data-location', { portable: mode.value === 'portable' }));
+    const result = unwrapStatus(await execute('startup.set-data-location', { portable: mode.value === 'portable', copyData: true }));
     status.value = result || status.value;
     notice.value = t('pcl.dataLocation.applied');
   } catch (exception) {

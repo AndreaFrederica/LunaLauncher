@@ -43,7 +43,7 @@
               </div>
             </PclCard>
 
-            <PclDataLocationSettings v-if="!isInstance" />
+            <PclDataLocationSettings v-if="!isInstance && section === 'misc'" />
           </div>
 </template>
 

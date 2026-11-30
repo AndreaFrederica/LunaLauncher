@@ -9,8 +9,8 @@
       <PclButton type="button" class="instance-store-workspace__button" :disabled="busy" @click="loadAll">刷新</PclButton>
     </header>
 
-    <p v-if="error" class="instance-store-workspace__message is-error">{{ error }}</p>
-    <p v-if="notice" class="instance-store-workspace__message is-success">{{ notice }}</p>
+    <p v-if="error" class="instance-store-workspace__message is-error" role="alert">{{ error }}</p>
+    <p v-if="notice" class="instance-store-workspace__message is-success" role="status">{{ notice }}</p>
 
     <div class="instance-store-workspace__grid">
       <article class="instance-store-card instance-store-card--wide">
@@ -24,7 +24,7 @@
             <div class="instance-store-row__flags">
               <PclCheckbox :model-value="store.enabled" label="启用" :disabled="busy" @update:model-value="setStoreEnabled(store, $event)" />
               <PclCheckbox :model-value="store.writable" label="可写" :disabled="busy" @update:model-value="updateStore(store, { writable: $event })" />
-              <PclRadio v-if="store.format === 'prism'" name="default-instance-store" :model-value="store.defaultForNewInstances ? store.id : ''" :value="store.id" label="新实例默认" :disabled="busy" @update:model-value="updateStore(store, { defaultForNewInstances: true })" />
+              <PclRadio v-if="store.format === 'prism'" name="default-instance-store" :model-value="store.defaultForNewInstances ? store.id : ''" :value="store.id" label="新实例默认" :disabled="busy || !store.enabled || !store.writable" @update:model-value="updateStore(store, { defaultForNewInstances: true })" />
               <button type="button" class="instance-store-workspace__link" :disabled="busy" @click="openStore(store)">打开目录</button>
               <button v-if="store.origin !== 'portable-derived'" type="button" class="instance-store-workspace__link" :disabled="busy" @click="removeStore(store)">移除</button>
             </div>
@@ -33,25 +33,29 @@
         </div>
         <form class="instance-store-form" @submit.prevent="addStore">
           <PclInput v-model="newStore.name" placeholder="显示名称" aria-label="Store 名称" />
-          <PclInput v-model="newStore.path" placeholder="目录路径" aria-label="Store 路径" />
+          <div class="instance-store-form__path">
+            <PclInput v-model="newStore.path" placeholder="目录路径" aria-label="Store 路径" />
+            <PclButton :disabled="busy" @click="chooseStorePath">浏览</PclButton>
+          </div>
           <PclSelect v-model="newStore.format" aria-label="Store 格式" :options="[{ value: 'prism', label: 'Prism / MMC' }, { value: 'vanilla-compatible', label: 'PCL / HMCL / Mojang' }]" />
-          <PclButton type="submit" class="instance-store-workspace__button" :disabled="busy || !newStore.path">添加目录</PclButton>
+          <PclButton type="submit" class="instance-store-workspace__button" :disabled="busy || !newStore.path.trim()">添加目录</PclButton>
         </form>
       </article>
 
       <article class="instance-store-card">
-        <div class="instance-store-card__title"><strong>便携模式</strong><small>{{ location ? (location.portable ? '当前启用' : '当前关闭') : '正在读取' }}</small></div>
-        <div class="instance-store-location"><span>当前数据目录</span><code>{{ location?.current || '正在读取…' }}</code></div>
-        <div class="instance-store-location"><span>便携目录</span><code>{{ location?.portablePath || '正在读取…' }}</code></div>
+        <div class="instance-store-card__title"><strong>便携模式</strong><small>{{ location ? (location.portable ? '当前启用' : '当前关闭') : (busy ? '正在读取' : '状态不可用') }}</small></div>
+        <div class="instance-store-location"><span>当前数据目录</span><code>{{ location?.current || '—' }}</code></div>
+        <div class="instance-store-location"><span>便携目录</span><code>{{ location?.portablePath || '—' }}</code></div>
+        <div class="instance-store-location"><span>用户数据目录</span><code>{{ location?.systemPath || '—' }}</code></div>
         <div class="instance-store-actions">
-          <PclButton type="button" class="instance-store-workspace__button" :disabled="busy || location?.portable" @click="setPortable(true)">启用便携模式</PclButton>
-          <PclButton type="button" class="instance-store-workspace__button is-muted" :disabled="busy || !location?.portable" @click="setPortable(false)">使用用户目录</PclButton>
+          <PclButton type="button" class="instance-store-workspace__button" :disabled="busy || !location || location.portable || pendingLocation !== null" @click="switchLocation = true">启用便携模式</PclButton>
+          <PclButton type="button" class="instance-store-workspace__button is-muted" :disabled="busy || !location || !location.portable || pendingLocation !== null" @click="switchLocation = false">使用用户目录</PclButton>
         </div>
-        <small class="instance-store-workspace__hint">切换只改变启动器数据配置；实例目录不会被强制迁移。</small>
+        <small v-if="pendingLocation !== null" class="instance-store-workspace__hint" role="status">重启启动器后将使用 {{ pendingLocation }}</small>
       </article>
 
       <article class="instance-store-card instance-store-card--wide">
-        <div class="instance-store-card__title"><strong>兼容目录与转换</strong><button type="button" class="instance-store-workspace__link" :disabled="busy" @click="loadVanilla">扫描</button></div>
+        <div class="instance-store-card__title"><strong>兼容目录与转换</strong><button type="button" class="instance-store-workspace__link" :disabled="busy" @click="loadAll">扫描</button></div>
         <div class="instance-store-list">
           <div v-for="item in vanillaInstances" :key="item.id" class="instance-store-row">
             <div class="instance-store-row__main"><strong>{{ item.name }}</strong><small>{{ item.dialect.toUpperCase() }} · {{ item.isolated ? '版本隔离' : '共享 .minecraft' }} · {{ item.root }}</small></div>
@@ -106,20 +110,40 @@
         <pre v-if="syncPlan" class="instance-store-workspace__output">{{ JSON.stringify(syncPlan, null, 2) }}</pre>
       </article>
     </div>
+    <q-dialog :model-value="switchLocation !== null" @update:model-value="value => !value && (switchLocation = null)">
+      <q-card class="instance-store-card instance-store-location-dialog">
+        <strong>切换启动器数据目录</strong>
+        <p>目标目录</p>
+        <code>{{ switchLocation ? location?.portablePath : location?.systemPath }}</code>
+        <p>重启启动器后生效。复制数据会保留源目录。</p>
+        <q-card-actions align="right">
+          <PclButton @click="switchLocation = null">取消</PclButton>
+          <PclButton @click="setPortable(false)">仅切换</PclButton>
+          <PclButton variant="highlight" @click="setPortable(true)">复制数据后切换</PclButton>
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import PclButton from '../themes/pcl/components/PclButton.vue';
 import PclCheckbox from '../themes/pcl/components/PclCheckbox.vue';
 import PclInput from '../themes/pcl/components/PclInput.vue';
 import PclRadio from '../themes/pcl/components/PclRadio.vue';
 import PclSelect from '../themes/pcl/components/PclSelect.vue';
+import { pickPclDirectory } from '../themes/pcl/composables/usePclFileDialog';
 
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
-const props = withDefaults(defineProps<{ execute: Execute; variant?: string }>(), { variant: 'default' });
-const stores = ref<any[]>([]), vanillaInstances = ref<any[]>([]), location = ref<any>(null), syncPlan = ref<any>(null);
+type DataLocation = { current: string; portable: boolean; portablePath: string; systemPath: string; instanceStores: any[] };
+const props = withDefaults(defineProps<{ execute: Execute; variant?: string; active?: boolean }>(), { variant: 'default', active: true });
+const location = ref<DataLocation | null>(null);
+const stores = computed(() => location.value?.instanceStores ?? []);
+const vanillaInstances = computed(() => stores.value.flatMap(store => store.instances ?? []));
+const switchLocation = ref<boolean | null>(null);
+const pendingLocation = ref<string | null>(null);
+const syncPlan = ref<any>(null);
 const busy = ref(false), error = ref(''), notice = ref('');
 const newStore = reactive({ name: '', path: '', format: 'prism' });
 const conversion = reactive({ source: '', target: '', versionId: '', dialect: 'pcl', name: '', group: '' });
@@ -129,60 +153,174 @@ const loader = reactive({ target: '', versionId: '', loaderId: 'net.fabricmc.fab
 const sync = reactive({ id: '', clientRoot: '', serverRoot: '', profileJson: '{\n  "id": "server-pack",\n  "name": "Server pack",\n  "client": { "instanceId": "client" },\n  "server": { "instanceId": "server" },\n  "mods": { "common": [], "clientOnly": [], "serverOnly": [] },\n  "configs": { "common": [], "clientOnly": [], "serverOnly": [] },\n  "sync": { "mode": "bidirectional", "conflictPolicy": "ask", "baseHashes": {}, "baseContents": {} }\n}' });
 const prismStores = computed(() => stores.value.filter(store => store.format === 'prism' && store.enabled && store.writable));
 
-function clearMessage() { error.value = ''; notice.value = ''; }
-async function run(operation: string, parameters: Record<string, unknown> = {}) {
-  clearMessage();
-  try { return await props.execute(operation, parameters); }
-  catch (exception) { error.value = exception instanceof Error ? exception.message : String(exception); throw exception; }
+async function perform(action: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = '';
+  notice.value = '';
+  try {
+    await action();
+  } catch (exception) {
+    error.value = exception instanceof SyntaxError ? `同步配置 JSON 无效：${exception.message}`
+      : exception instanceof Error ? exception.message : String(exception);
+  } finally {
+    busy.value = false;
+  }
 }
-function unwrap(value: any): any {
-  if (value?.ok === true && value.data && typeof value.data === 'object') return value.data;
-  if (value?.status && typeof value.status === 'object') return value.status;
-  return value;
+
+async function loadLocation() {
+  // The location snapshot already includes registered stores and their scan results.
+  location.value = await props.execute('startup.data-location');
 }
-async function loadStores() { const data = unwrap(await run('instance-store.list')); stores.value = data?.stores || []; }
-async function loadLocation() { location.value = unwrap(await run('startup.data-location')); }
-async function loadVanilla() { const data = unwrap(await run('vanilla-instance.list')); vanillaInstances.value = data?.instances || []; }
-async function loadAll() { busy.value = true; try { await Promise.all([loadStores(), loadLocation(), loadVanilla()]); notice.value = '实例目录状态已刷新。'; } finally { busy.value = false; } }
-async function addStore() { busy.value = true; try { await waitForTask('instance-store.add', { ...newStore, enabled: true, writable: true }); Object.assign(newStore, { name: '', path: '' }); await loadStores(); notice.value = '实例目录已添加。'; } finally { busy.value = false; } }
-async function updateStore(store: any, changes: Record<string, unknown>) { busy.value = true; try { await waitForTask('instance-store.update', { id: store.id, path: store.path, format: store.format, name: store.name, ...changes }); await loadStores(); } finally { busy.value = false; } }
-async function setStoreEnabled(store: any, enabled: boolean) { await updateStore(store, { enabled, ...(store.origin === 'portable-derived' ? { autoEnableWhenPortable: enabled } : {}) }); }
-async function openStore(store: any) { try { await run('desktop.open-path', { path: store.path }); notice.value = `已打开「${store.name || store.id}」。`; } catch { /* run() exposes the backend error in the workspace message. */ } }
-async function removeStore(store: any) { if (!window.confirm(`从注册表移除「${store.name || store.id}」？目录文件不会被删除。`)) return; busy.value = true; try { await waitForTask('instance-store.remove', { id: store.id }); await loadStores(); notice.value = '实例目录已从注册表移除。'; } finally { busy.value = false; } }
-async function setPortable(portable: boolean) { busy.value = true; try { await waitForTask('startup.set-data-location', { portable }); await loadLocation(); notice.value = '模式切换将在重启启动器后生效。'; } finally { busy.value = false; } }
-async function waitForTask(operation: string, parameters: Record<string, unknown>) {
-  let task = await run('neo.task.start', { operation, priority: 'normal', parameters });
+
+function loadAll() {
+  return perform(async () => { await loadLocation(); notice.value = '实例目录状态已刷新。'; });
+}
+
+async function chooseStorePath() {
+  const path = await pickPclDirectory({ title: '选择实例目录' });
+  if (path) newStore.path = path;
+}
+
+function addStore() {
+  const path = newStore.path.trim();
+  if (!path) return;
+  return perform(async () => {
+    await waitForTask('instance-store.add', { ...newStore, name: newStore.name.trim(), path, enabled: true, writable: true });
+    Object.assign(newStore, { name: '', path: '' });
+    await loadLocation();
+    notice.value = '实例目录已添加。';
+  });
+}
+
+function updateStore(store: any, changes: Record<string, unknown>) {
+  const { id, path, format, name, enabled, writable, defaultForNewInstances } = store;
+  return perform(async () => {
+    await waitForTask('instance-store.update', { id, path, format, name, enabled, writable, defaultForNewInstances, ...changes });
+    await loadLocation();
+  });
+}
+
+function setStoreEnabled(store: any, enabled: boolean) {
+  return updateStore(store, { enabled, ...(store.origin === 'portable-derived' ? { autoEnableWhenPortable: enabled } : {}) });
+}
+
+function openStore(store: any) {
+  return perform(async () => {
+    await props.execute('desktop.open-path', { path: store.path });
+    notice.value = `已打开「${store.name || store.id}」。`;
+  });
+}
+
+function removeStore(store: any) {
+  if (!window.confirm(`从注册表移除「${store.name || store.id}」？目录文件不会被删除。`)) return;
+  return perform(async () => {
+    await waitForTask('instance-store.remove', { id: store.id });
+    await loadLocation();
+    notice.value = '实例目录已从注册表移除。';
+  });
+}
+
+function setPortable(copyData: boolean) {
+  const portable = switchLocation.value;
+  const status = location.value;
+  if (portable === null || !status) return;
+  switchLocation.value = null;
+  return perform(async () => {
+    await waitForTask('startup.set-data-location', { portable, copyData }, copyData);
+    pendingLocation.value = portable ? status.portablePath : status.systemPath;
+    notice.value = '已保存数据目录选择，请重启启动器。';
+  });
+}
+
+async function waitForTask(operation: string, parameters: Record<string, unknown>, showProgress = false) {
+  let task = await props.execute('neo.task.start', { operation, priority: 'normal', parameters });
   if (!task?.taskId) throw new Error('异步任务未能启动。');
   // The shell task center listens for this event and opens immediately. The
   // local polling keeps the conversion button's result and error state in sync
   // even when a theme has no always-visible task panel.
-  window.dispatchEvent(new CustomEvent('luna-neo-task-started', { detail: task }));
+  if (showProgress && !task.finished) {
+    window.dispatchEvent(new CustomEvent('luna-neo-task-started', { detail: task }));
+  }
   while (task && !task.finished) {
     await new Promise(resolve => setTimeout(resolve, 350));
-    task = await run('neo.task.status', { taskId: task.taskId });
+    task = await props.execute('neo.task.status', { taskId: task.taskId });
   }
   if (!task || task.state !== 'succeeded') throw new Error(task?.error || '操作失败。');
   return task;
 }
-async function importVanilla(item: any) {
+function importVanilla(item: any) {
   if (!importOptions.targetStoreId) return;
-  busy.value = true;
-  try {
-    await waitForTask('instance.convert.import', { source: item.root, targetStoreId: importOptions.targetStoreId, name: importOptions.name.trim() || item.name, group: importOptions.group.trim(), copyGameContent: true });
-    await loadStores();
-    await loadVanilla();
+  return perform(async () => {
+    await waitForTask('instance.convert.import', { source: item.root, targetStoreId: importOptions.targetStoreId, name: importOptions.name.trim() || item.name, group: importOptions.group.trim(), copyGameContent: true }, true);
+    await loadLocation();
     notice.value = '兼容实例已导入 Prism Store。';
     importOptions.targetStoreId = '';
-  } finally { busy.value = false; }
+  });
 }
-async function exportPrism() { busy.value = true; try { await waitForTask('instance.convert.export', { ...conversion, copyGameContent: true }); await loadVanilla(); notice.value = 'Prism 实例已导出到兼容目录。'; } finally { busy.value = false; } }
-async function transferInstance() { busy.value = true; try { await waitForTask('instance.store-transfer', { ...transfer }); await loadStores(); notice.value = '实例迁移完成。'; } finally { busy.value = false; } }
-async function installLoader() { busy.value = true; try { await waitForTask('vanilla.loader.install', { ...loader }); await loadVanilla(); notice.value = 'Loader profile 已写入兼容目录。'; } finally { busy.value = false; } }
-function profile() { const parsed = JSON.parse(sync.profileJson); if (sync.id.trim()) parsed.id = sync.id.trim(); return parsed; }
-async function saveSync() { busy.value = true; try { const value = profile(); await waitForTask('sync.profile.save', { profile: value }); sync.id = value.id || sync.id; notice.value = '同步配置已保存。'; } catch (exception) { if (exception instanceof SyntaxError) error.value = `同步配置 JSON 无效：${exception.message}`; } finally { busy.value = false; } }
-async function planSync() { busy.value = true; try { syncPlan.value = await run('sync.profile.plan', { id: sync.id || undefined, profile: profile(), clientRoot: sync.clientRoot, serverRoot: sync.serverRoot }); notice.value = '同步预览已生成。'; } catch (exception) { if (exception instanceof SyntaxError) error.value = `同步配置 JSON 无效：${exception.message}`; } finally { busy.value = false; } }
-async function applySync() { busy.value = true; try { await waitForTask('sync.profile.apply', { id: sync.id || undefined, profile: profile(), clientRoot: sync.clientRoot, serverRoot: sync.serverRoot }); notice.value = '同步已应用。'; } finally { busy.value = false; } }
-onMounted(() => { void loadAll().catch(() => {}); });
+
+function exportPrism() {
+  return perform(async () => {
+    await waitForTask('instance.convert.export', { ...conversion, copyGameContent: true }, true);
+    await loadLocation();
+    notice.value = 'Prism 实例已导出到兼容目录。';
+  });
+}
+
+function transferInstance() {
+  return perform(async () => {
+    await waitForTask('instance.store-transfer', { ...transfer }, true);
+    await loadLocation();
+    notice.value = '实例迁移完成。';
+  });
+}
+
+function installLoader() {
+  return perform(async () => {
+    await waitForTask('vanilla.loader.install', { ...loader }, true);
+    await loadLocation();
+    notice.value = 'Loader profile 已写入兼容目录。';
+  });
+}
+
+function profile() {
+  const parsed = JSON.parse(sync.profileJson);
+  if (sync.id.trim()) parsed.id = sync.id.trim();
+  return parsed;
+}
+
+function saveSync() {
+  return perform(async () => {
+    const value = profile();
+    await waitForTask('sync.profile.save', { profile: value });
+    sync.id = value.id || sync.id;
+    notice.value = '同步配置已保存。';
+  });
+}
+
+function planSync() {
+  return perform(async () => {
+    syncPlan.value = null;
+    syncPlan.value = await props.execute('sync.profile.plan', {
+      id: sync.id || undefined, profile: profile(), clientRoot: sync.clientRoot, serverRoot: sync.serverRoot,
+    });
+    notice.value = '同步预览已生成。';
+  });
+}
+
+function applySync() {
+  return perform(async () => {
+    await waitForTask('sync.profile.apply', {
+      id: sync.id || undefined, profile: profile(), clientRoot: sync.clientRoot, serverRoot: sync.serverRoot,
+    }, true);
+    syncPlan.value = null;
+    notice.value = '同步已应用。';
+  });
+}
+watch(sync, () => { syncPlan.value = null; });
+watch(() => props.active, active => { if (active) void perform(loadLocation); });
+onMounted(() => { if (props.active) void perform(loadLocation); });
+defineExpose({ refresh: loadAll });
 </script>
 
 <style scoped>
@@ -260,6 +398,9 @@ onMounted(() => { void loadAll().catch(() => {}); });
 .instance-store-workspace :deep(.pcl-select__control:hover),.instance-store-workspace :deep(.pcl-select__control.open){border-color:var(--instance-store-accent);background:var(--instance-store-row-bg)}
 .instance-store-row__flags :deep(.pcl-check),.instance-store-row__flags :deep(.pcl-radio){display:inline-flex;align-items:center;gap:5px;color:var(--instance-store-muted);font-size:12px;white-space:nowrap}
 .instance-store-form{display:grid;grid-template-columns:1fr 1.6fr 1fr auto;align-items:end;gap:8px;margin-top:12px}
+.instance-store-form__path { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.instance-store-location-dialog { width: 520px; max-width: 92vw; }
+.instance-store-location-dialog code { overflow-wrap: anywhere; }
 .instance-store-form--stack{grid-template-columns:repeat(2,minmax(0,1fr))}
 .instance-store-form--stack button{grid-column:1/-1;justify-self:start}
 .instance-store-location{display:grid;gap:4px;margin:10px 0;color:var(--instance-store-muted);font-size:12px}

@@ -20,7 +20,7 @@
           </div>
 
           <div v-show="section === 'instance-stores'" class="pcl-settings-section">
-            <InstanceStoreWorkspace :execute="execute" variant="pcl" />
+            <InstanceStoreWorkspace ref="instanceStoreWorkspace" :active="section === 'instance-stores'" :execute="execute" variant="pcl" />
           </div>
 
           <PclLaunchSettings v-show="section === 'launch'" :active="section === 'launch'" :t="t" :window-mode="windowMode" :window-options="windowOptions" :drafts="drafts" :val="val" :bool="bool" :num="num" :set-window-mode="setWindowMode" :save="save" />
@@ -134,6 +134,7 @@ const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
 
 const section = ref('launch');
+const instanceStoreWorkspace = ref<InstanceType<typeof InstanceStoreWorkspace> | null>(null);
 const error = ref(''), notice = ref('');
 const drafts = reactive<Record<string, any>>({});
 const languages = ref<any[]>([]), languageId = ref(''), useSystemLocale = ref(false), languagesLoading = ref(false);
@@ -528,7 +529,11 @@ function onMemoryMode(value: string | number | boolean) {
   }
 }
 function refreshSection(id: string) {
-  if (id === 'language') void loadLanguages(true);
+  if (id === 'instance-stores') {
+    if (section.value === id) void instanceStoreWorkspace.value?.refresh();
+    else section.value = id;
+  }
+  else if (id === 'language') void loadLanguages(true);
   else if (id === 'update') void loadUpdate();
   else if (id === 'misc' && !isInstance.value) void loadProxy();
   else if (id === 'cache' && !isInstance.value) void loadCache(true);

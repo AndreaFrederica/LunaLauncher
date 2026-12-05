@@ -207,6 +207,21 @@ void ResourceInstallTask::resolveNextDependency()
                     fail(tr("A required dependency has no downloadable file: %1").arg(addonId.toString()));
                     return;
                 }
+
+                // A dependency can already be installed in the target instance.
+                // Match provider, project, and version so an older installed
+                // dependency is still upgraded when the selected version differs.
+                const auto provider = m_provider == "curseforge" ? ModPlatform::ResourceProvider::FLAME : ModPlatform::ResourceProvider::MODRINTH;
+                for (auto* resource : m_model->allResources()) {
+                    const auto metadata = resource->metadata();
+                    const bool alreadyInstalled = metadata && metadata->provider == provider &&
+                        metadata->project_id.toString() == addonId.toString() &&
+                        metadata->file_id.toString() == version.fileId.toString();
+                    if (alreadyInstalled) {
+                        resolveNextDependency();
+                        return;
+                    }
+                }
                 auto pack = makePack(addonId, addonId.toString());
                 m_install.append({ pack, version });
                 for (const auto& child : version.dependencies) {

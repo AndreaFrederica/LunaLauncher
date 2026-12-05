@@ -1201,7 +1201,10 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         const auto parameters = record.parameters;
         const auto instance = findInstance(parameters.value("instance").toString());
         if (!instance) { finish(id, false, "Minecraft instance not found."); return; }
-        if (instance->isRunning()) { finish(id, false, "Resources cannot be installed while the instance is running."); return; }
+        const auto kind = parameters.value("kind").toString();
+        const bool runningResourceWarning = instance->isRunning() && (kind == "resourcepacks" || kind == "texturepacks" || kind == "shaderpacks");
+        if (instance->isRunning() && !runningResourceWarning) { finish(id, false, "Resources cannot be installed while the instance is running."); return; }
+        if (runningResourceWarning) m_records[id].status = "Warning: reload the resource pack or shader list after installation.";
         const auto model = findResourceModel(instance, parameters.value("kind").toString(), parameters.value("world").toString());
         if (!model) { finish(id, false, "Unknown or unavailable resource kind."); return; }
         ApiSupport::ensureResourceModelReady(model);

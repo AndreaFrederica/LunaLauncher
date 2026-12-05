@@ -342,15 +342,26 @@ void FlamePackExportTask::getProjectsInfo()
 
 void FlamePackExportTask::buildZip()
 {
+    QStringList unresolved;
+    for (const auto& entry : files) {
+        const auto relative = m_gameRoot.relativeFilePath(entry.absoluteFilePath());
+        if (!(relative.startsWith("mods/") || relative.startsWith("coremods/") || relative.startsWith("nilmods/"))) continue;
+        auto suffix = entry.suffix();
+        if (suffix == "disabled") suffix = QFileInfo(entry.completeBaseName()).suffix();
+        if (!QStringList{ "jar", "zip", "litemod", "nilmod" }.contains(suffix.toLower())) continue;
+        if (!resolvedFiles.contains(entry.absoluteFilePath())) unresolved.append(relative);
+    }
+    if (m_options.modMode == "auto" && !unresolved.isEmpty())
+        qWarning() << "CurseForge did not match these files. They will be bundled in overrides/:" << unresolved;
     if (m_options.modMode == "links") {
         QStringList unbound;
-        for (const auto& file : files) {
-            const auto relative = m_gameRoot.relativeFilePath(file.absoluteFilePath());
+        for (const auto& entry : files) {
+            const auto relative = m_gameRoot.relativeFilePath(entry.absoluteFilePath());
             if (!(relative.startsWith("mods/") || relative.startsWith("coremods/") || relative.startsWith("nilmods/"))) continue;
-            auto suffix = file.suffix();
-            if (suffix == "disabled") suffix = QFileInfo(file.completeBaseName()).suffix();
+            auto suffix = entry.suffix();
+            if (suffix == "disabled") suffix = QFileInfo(entry.completeBaseName()).suffix();
             if (!QStringList{ "jar", "zip", "litemod", "nilmod" }.contains(suffix.toLower())) continue;
-            const auto match = resolvedFiles.constFind(file.absoluteFilePath());
+            const auto match = resolvedFiles.constFind(entry.absoluteFilePath());
             if (match == resolvedFiles.cend() || match->addonId <= 0 || match->version <= 0 ||
                 (!match->enabled && !m_options.optionalFiles)) unbound.append(relative);
         }
@@ -461,15 +472,15 @@ QByteArray FlamePackExportTask::generateIndex()
 
     obj["minecraft"] = version;
 
-    QJsonArray files;
+    QJsonArray manifestFiles;
     for (auto mod : resolvedFiles) {
         QJsonObject file;
         file["projectID"] = mod.addonId;
         file["fileID"] = mod.version;
         file["required"] = mod.enabled || !m_options.optionalFiles;
-        files << file;
+        manifestFiles << file;
     }
-    obj["files"] = files;
+    obj["files"] = manifestFiles;
 
     return QJsonDocument(obj).toJson(QJsonDocument::Compact);
 }

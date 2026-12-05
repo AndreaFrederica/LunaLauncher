@@ -483,7 +483,9 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     if (!selected) return OperationService::failure("The selected version was not found or does not match the filters.", 2);
     const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
     if (!instance) return OperationService::failure("Instance ID not found.", 2);
-    if (instance->isRunning()) return OperationService::failure("Stop the instance before installing resources.", 2);
+    const bool runningResourceWarning = instance->isRunning() && (kind == "resourcepacks" || kind == "texturepacks" || kind == "shaderpacks");
+    if (instance->isRunning() && !runningResourceWarning)
+        return OperationService::failure("Stop the instance before installing resources.", 2);
     const auto model = resourceModel(instance, kind, p.value("world").toString());
     if (!model) return OperationService::failure("This resource kind cannot be installed into this instance. Use instance.import for modpacks.", 2);
     const auto name = selected->fileName;
@@ -500,6 +502,8 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     result.insert("instance", instance->id());
     result.insert("path", model->dir().absoluteFilePath(name));
     result.insert("dependenciesInstalled", false);
+    if (runningResourceWarning)
+        result.insert("warning", "The instance is running. Reload the resource pack or shader list after installation.");
     return OperationService::success(result);
 }
 

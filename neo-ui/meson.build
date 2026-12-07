@@ -38,6 +38,7 @@ neo_ui_sources = files(
   'src/composables/useNeoDialogs.ts',
   'src/composables/useLauncherUpdates.ts',
   'src/common/continueConfirmation.ts',
+  'src/common/minecraft-motd.ts',
   'src/common/runtime/runtime-debug.ts',
   'src/common/runtime/lifecycle-debug.ts',
   'src/common/runtime/theme-runtime.ts',

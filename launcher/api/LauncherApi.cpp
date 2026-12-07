@@ -267,6 +267,8 @@ LauncherApi::~LauncherApi() = default;
 
 QJsonObject LauncherApi::execute(const QString& operation, const QJsonObject& parameters, UserInteraction& interaction)
 {
+    if (const auto background = prepareBackgroundOperation(operation, parameters))
+        return background();
     ScopedUserInteraction interactionScope(interaction, [this] { return isCancellationRequested(); });
     if (!m_executeDepth) m_cancelRequested = false;
     QScopedValueRollback<int> depth(m_executeDepth, m_executeDepth + 1);
@@ -305,8 +307,31 @@ void LauncherApi::registerOperation(ApiOperation operation, Handler handler)
     // unspecified; moving operation first could otherwise clear operation.name
     // before QHash copied it, leaving every registration under an empty key.
     const auto key = operation.name;
-    RegisteredOperation registered{ std::move(operation), std::move(handler) };
+    RegisteredOperation registered{ std::move(operation), std::move(handler), {} };
     m_operations.insert(key, std::move(registered));
+}
+
+void LauncherApi::registerBackgroundOperation(ApiOperation operation, BackgroundHandler handler)
+{
+    if (operation.name.isEmpty() || !handler)
+        return;
+    const auto key = operation.name;
+    m_operations.insert(key, RegisteredOperation{ std::move(operation), {}, std::move(handler) });
+}
+
+std::function<QJsonObject()> LauncherApi::prepareBackgroundOperation(const QString& operation, const QJsonObject& parameters) const
+{
+    const auto it = m_operations.constFind(operation);
+    if (it == m_operations.constEnd() || !it->backgroundHandler)
+        return {};
+    const auto validation = validateInput(parameters, it->metadata.inputSchema);
+    return [operation, parameters, validation, handler = it->backgroundHandler] {
+        auto result = validation.isEmpty() ? handler(parameters) : OperationService::failure(validation, 2);
+        if (!result.contains("apiVersion"))
+            result.insert("apiVersion", 1);
+        result.insert("operation", operation);
+        return result;
+    };
 }
 
 void LauncherApi::trackTask(Task* task)

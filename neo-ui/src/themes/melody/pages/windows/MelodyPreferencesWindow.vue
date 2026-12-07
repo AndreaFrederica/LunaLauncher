@@ -82,6 +82,7 @@ const directoryInput = ref<HTMLInputElement>();
 const { t } = useI18n();
 const shellOptions = computed(() => [
   { value: 'pcl', label: 'PCL Style（Luna Neo）' },
+  { value: 'hmcl3', label: 'HMCL 3 风格' },
   { value: 'neo', label: t('appearance.native') },
   { value: 'endfield', label: '终末地' },
   { value: 'melody', label: '忘却的旋律' },

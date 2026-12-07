@@ -82,7 +82,7 @@ import { provide } from 'vue';
 import { PclToolsContextKey } from './PclToolsContext';
 
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
-const props = defineProps<{ busy: boolean; execute: Execute; selected?: any; instances: any[]; active?: boolean }>();
+const props = defineProps<{ busy: boolean; execute: Execute; selected?: any; instances: any[]; active?: boolean; initialSection?: string }>();
 const pageActive = computed(() => props.active !== false);
 useRuntimeLifecycle('theme:pcl.tools-page', pageActive);
 const emit = defineEmits<{ refresh: []; 'open-instance': [instance: any] }>();
@@ -104,7 +104,8 @@ const itemGroups = [
   ] },
 ];
 const items = itemGroups.flatMap(group => group.items);
-const section = ref('multiplayer'), tasks = ref<any[]>([]), downloads = ref<any[]>([]), loading = ref(false);
+const section = ref(props.initialSection || 'multiplayer'), tasks = ref<any[]>([]), downloads = ref<any[]>([]), loading = ref(false);
+watch(() => props.initialSection, (value) => { if (value) section.value = value; });
 const apiInfo = ref<any>(null), servers = ref<any[]>([]), serverAddress = ref(''), serverStatus = ref<any>(null);
 const skinUrl = ref(''), skinPreview = ref(''), testServer = ref(''), achievementTitle = ref(''), achievementLine = ref('');
 const avatarSize = ref(128), skinVariant = ref('classic'), testUrl = ref(''), urlResult = ref(''), urlTesting = ref(false);

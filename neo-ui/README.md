@@ -11,7 +11,14 @@ third-party license exceptions.
 pixi run install-webui  # Configure, build, install and deploy everything
 pixi run run-webui      # Run the installed application
 pixi run webui-assets   # Export frontend only to neo-ui/dist/spa
+pnpm dev:launcher       # Live HMR debugging inside the real Tauri launcher
 ```
+
+For live frontend HMR debugging, install the launcher backend with
+`pixi run --locked install-webui release`. Run `pnpm dev:launcher` inside
+`neo-ui/` or use `start-dev-launcher.cmd` on Windows. The script builds the
+Tauri development host with Pixi and starts or reuses Quasar on
+`http://localhost:9000`.
 
 The default complete installation is `install-webui-release`; optional `debug`
 selects `install-webui-debug`. Set `LUNA_BUILD_DIR` / `LUNA_INSTALL_DIR` to reuse

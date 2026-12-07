@@ -217,7 +217,7 @@ const loginTask = ref<any>(null);
 let disposed = false;
 const preferences = neoUiPreferences;
 const body = ref<{ $el: HTMLElement } | null>(null);
-const isPcl = computed(() => preferences.shell === 'pcl');
+const isPcl = computed(() => preferences.shell === 'pcl' || preferences.shell === 'hmcl3');
 const controls = computed(() => isPcl.value
   ? { button: PclButton, input: PclInput, select: PclSelect, checkbox: PclCheckbox, hint: PclHint }
   : { button: QBtn, input: QInput, select: QSelect, checkbox: QToggle, hint: QBanner });

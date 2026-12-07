@@ -16,13 +16,13 @@
 
         <PclAppearanceCard7 />
 
-        <PclAppearanceCard8 />
+        <PclAppearanceCard8 v-if="preferences.shell !== 'hmcl3'" />
 
         <PclAppearanceCard9 />
 
         <PclAppearanceCard10 />
 
-        <PclAppearanceCard11 />
+        <PclAppearanceCard11 v-if="preferences.shell === 'pcl'" />
   </div>
 </template>
 
@@ -116,7 +116,8 @@ const homeOrderItems = computed(() => {
     { key: 'servers', label: t('pcl.auto2.kb2cfd67505') },
   ];
   const valid = new Set(items.map(item => item.key));
-  const ordered = preferences.pclHomeCardOrder.filter(key => valid.has(key));
+  const activeOrder = preferences.shell === 'hmcl3' ? preferences.hmcl3HomeCardOrder : preferences.pclHomeCardOrder;
+  const ordered = activeOrder.filter(key => valid.has(key));
   for (const item of items) if (!ordered.includes(item.key)) ordered.push(item.key);
   return ordered.map(key => items.find(item => item.key === key)!).filter(Boolean);
 });
@@ -125,7 +126,8 @@ function moveHomeOrder(index: number, delta: number) {
   const target = index + delta;
   if (target < 0 || target >= keys.length) return;
   [keys[index], keys[target]] = [keys[target], keys[index]];
-  preferences.pclHomeCardOrder = keys;
+  if (preferences.shell === 'hmcl3') preferences.hmcl3HomeCardOrder = keys;
+  else preferences.pclHomeCardOrder = keys;
   persistNeoUiPreferences();
 }
 function selectPclPreset(value: string) {
@@ -148,6 +150,7 @@ function removeHomeCard(id: string) {
 function clearBackground() {
   preferences.pclBackgroundImage = '';
   preferences.pclBackgroundImageName = '';
+  preferences.pclBackgroundImageFile = '';
   persistNeoUiPreferences();
 }
 const pclStylePresetOptions = [
@@ -170,6 +173,7 @@ const classicIconOptions = [
   { label: '160 px', value: 160 },
 ];
 const shellOptions = [
+  { label: 'HMCL 3 风格', value: 'hmcl3' },
   { label: '终末地', value: 'endfield' },
   { label: '忘却的旋律', value: 'melody' },
   { label: t('pcl.auto2.k67cf30199a'), value: 'pcl' },
@@ -304,8 +308,10 @@ function reset() {
     pclAccentColor: '#d65c9a',
     pclBackgroundImage: '',
     pclBackgroundImageName: '',
+    pclBackgroundImageFile: '',
     pclBackgroundOpacity: 0.45,
     pclBackgroundMusicName: '',
+    pclBackgroundMusicFile: '',
     pclBackgroundMusicVolume: 0.35,
     pclBackgroundMusicEnabled: false,
     pclHomeCards: [{ id: 'welcome', title: t('pcl.auto2.ka5d9fdec5a'), content: t('pcl.auto2.k5d577eb245') }],

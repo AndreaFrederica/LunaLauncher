@@ -1,6 +1,8 @@
 import { reactive } from 'vue';
+import { isTauri } from '@tauri-apps/api/core';
 import { i18n } from '../../../i18n';
 import { neoUiPreferences, persistNeoUiPreferences } from '../../../neo-ui-preferences';
+import { appearanceMediaUrl, migrateAppearanceMedia } from '../../../appearance-media';
 
 const databaseName = 'luna-pcl-media';
 const storeName = 'audio';
@@ -89,25 +91,54 @@ function ensureAudio(): HTMLAudioElement {
 
 async function loadCurrent(): Promise<void> {
   const element = ensureAudio();
-  if (!neoUiPreferences.pclBackgroundMusicName) {
-    pclMusic.loaded = false;
-    pclMusic.name = '';
-    element.removeAttribute('src');
-    return;
-  }
-  const blob = await readTrack();
-  if (!blob) {
-    pclMusic.loaded = false;
-    pclMusic.name = '';
-    return;
-  }
+  let source = appearanceMediaUrl('music', neoUiPreferences.pclBackgroundMusicFile);
+  const legacyName = neoUiPreferences.pclBackgroundMusicName;
   if (objectUrl) URL.revokeObjectURL(objectUrl);
-  objectUrl = URL.createObjectURL(blob);
-  element.src = objectUrl;
+  objectUrl = '';
+  if (!source && legacyName) {
+    const blob = await readTrack();
+    if (blob) {
+      if (isTauri()) {
+        try {
+          const file = await migrateAppearanceMedia('music', legacyName, blob);
+          if (neoUiPreferences.pclBackgroundMusicName !== legacyName || neoUiPreferences.pclBackgroundMusicFile) return;
+          neoUiPreferences.pclBackgroundMusicFile = file;
+          neoUiPreferences.pclBackgroundMusicName = '';
+          persistNeoUiPreferences();
+          source = appearanceMediaUrl('music', file);
+        } catch (error) {
+          console.error('Unable to migrate Neo UI background music', error);
+        }
+      }
+      if (!source) {
+        objectUrl = URL.createObjectURL(blob);
+        source = objectUrl;
+      }
+    }
+  }
+  if (!source) {
+    pclMusic.loaded = false;
+    pclMusic.name = '';
+    element.pause();
+    element.removeAttribute('src');
+    element.load();
+    return;
+  }
+  element.src = source;
   pclMusic.loaded = true;
-  pclMusic.name = neoUiPreferences.pclBackgroundMusicName || 'background-music';
+  pclMusic.name = neoUiPreferences.pclBackgroundMusicFile || neoUiPreferences.pclBackgroundMusicName;
   pclMusic.volume = neoUiPreferences.pclBackgroundMusicVolume;
   element.volume = pclMusic.volume;
+}
+
+export async function selectPclMusic(name: string) {
+  neoUiPreferences.pclBackgroundMusicFile = name;
+  neoUiPreferences.pclBackgroundMusicName = '';
+  neoUiPreferences.pclBackgroundMusicEnabled = Boolean(name);
+  persistNeoUiPreferences();
+  await loadCurrent();
+  pclMusic.error = '';
+  if (name) await ensureAudio().play().catch(() => { /* The user can press play again. */ });
 }
 
 export async function initPclMusic(): Promise<void> {
@@ -177,11 +208,12 @@ export async function removePclMusic(): Promise<void> {
     ensureAudio().removeAttribute('src');
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = '';
-    await deleteTrack();
+    if (!isTauri() || neoUiPreferences.pclBackgroundMusicName) await deleteTrack();
     pclMusic.loaded = false;
     pclMusic.playing = false;
     pclMusic.name = '';
     neoUiPreferences.pclBackgroundMusicName = '';
+    neoUiPreferences.pclBackgroundMusicFile = '';
     neoUiPreferences.pclBackgroundMusicEnabled = false;
     persistNeoUiPreferences();
   } catch (exception) {

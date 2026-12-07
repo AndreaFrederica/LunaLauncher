@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QFutureWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -11,9 +12,8 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QUuid>
-#include <QThreadPool>
-#include <QRunnable>
 #include <QSet>
+#include <QtConcurrentRun>
 
 #include <functional>
 #include <memory>
@@ -134,6 +134,7 @@ bool allowsNotification(const QString& method)
 
 McpServer::McpServer(QObject* parent) : QObject(parent), m_service()
 {
+    m_backgroundPool.setMaxThreadCount(4);
     connect(&AsyncTaskRuntime::instance(), &AsyncTaskRuntime::taskChanged, this, [this](const QJsonObject& snapshot) {
         if (m_disconnected) return;
         writeMessage({ { "jsonrpc", "2.0" }, { "method", "launcher/event" },
@@ -229,6 +230,7 @@ void McpServer::readMessage()
 void McpServer::disconnectInput()
 {
     m_disconnected = true;
+    m_backgroundPool.clear();
     if (m_notifier)
         m_notifier->deleteLater();
     m_cancelled = true;
@@ -368,6 +370,16 @@ void McpServer::handleMessage(const QJsonObject& request)
 void McpServer::executeOperation(const QJsonValue& id, const QString& operation, const QJsonObject& arguments,
                                  const QJsonObject& metadata, bool native)
 {
+    if (auto work = m_service.prepareBackgroundOperation(operation, arguments)) {
+        auto watcher = new QFutureWatcher<QJsonObject>(this);
+        connect(watcher, &QFutureWatcher<QJsonObject>::finished, this, [this, watcher, id, native] {
+            if (!m_disconnected)
+                writeOperationResult(id, watcher->result(), native);
+            watcher->deleteLater();
+        });
+        watcher->setFuture(QtConcurrent::run(&m_backgroundPool, std::move(work)));
+        return;
+    }
     if (isControlOperation(operation)) {
         runWrite(id, operation, arguments, metadata, native, true);
         return;
@@ -447,13 +459,7 @@ void McpServer::runWrite(const QJsonValue& id, const QString& operation, const Q
         m_activeService = nullptr;
         m_activeRequestId = QJsonValue();
     }
-    if (native) {
-        writeResult(id, result);
-    } else {
-        const auto text = QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
-        writeResult(id, QJsonObject{ { "content", QJsonArray{ QJsonObject{ { "type", "text" }, { "text", text } } } },
-                                     { "structuredContent", result }, { "isError", !result.value("ok").toBool() } });
-    }
+    writeOperationResult(id, result, native);
     if (m_disconnected && ownsRequest)
         QCoreApplication::quit();
     if (!control) {
@@ -536,6 +542,17 @@ void McpServer::writeMessage(const QJsonObject& message)
 void McpServer::writeResult(const QJsonValue& id, const QJsonValue& result)
 {
     writeMessage(QJsonObject{ { "jsonrpc", "2.0" }, { "id", id }, { "result", result } });
+}
+
+void McpServer::writeOperationResult(const QJsonValue& id, const QJsonObject& result, bool native)
+{
+    if (native) {
+        writeResult(id, result);
+        return;
+    }
+    const auto text = QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
+    writeResult(id, QJsonObject{ { "content", QJsonArray{ QJsonObject{ { "type", "text" }, { "text", text } } } },
+                                 { "structuredContent", result }, { "isError", !result.value("ok").toBool() } });
 }
 
 void McpServer::writeError(const QJsonValue& id, int code, const QString& message)

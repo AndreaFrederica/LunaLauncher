@@ -1,4 +1,15 @@
 export default {
+  appearanceMedia: {
+    gallery: '背景图库',
+    emptyGallery: '导入图片后会显示在这里。',
+    importImage: '导入图片',
+    importMusic: '导入音乐',
+    clearBackground: '关闭背景',
+    clearMusic: '取消选曲',
+    removeItem: '删除 {name}',
+    imageLimit: 'PNG / JPEG / WebP / GIF / BMP / AVIF，单张最大 64 MiB',
+    musicLimit: 'MP3 / OGG / WAV / FLAC 等，单首最大 256 MiB',
+  },
   componentsPanel: {
     "kicker": "版本与组件",
     "title": "实例组件",

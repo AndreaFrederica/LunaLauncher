@@ -363,6 +363,7 @@ const activeInfo = computed(() => categories.value.find(category => category.id 
 const shellOptions = [
   { id: 'luna-neo', label: 'Luna Neo（默认）', shell: 'pcl', preset: 'luna-neo', preview: 'luna-neo', description: 'PCL Style 的 Luna Neo 预设，默认界面' },
   { id: 'pcl', label: 'PCL Style', shell: 'pcl', preset: 'pcl', preview: 'pcl', description: 'PCL 经典蓝白配色与启动页' },
+  { id: 'hmcl3', label: 'HMCL 3 风格', shell: 'hmcl3', preset: '', preview: 'pcl', description: 'Material 顶栏、左侧导航与右下角启动按钮，完整复用全部功能' },
   { id: 'endfield', label: '终末地', shell: 'endfield', preset: '', preview: 'endfield', description: '纸面、墨线与信号黄的工业界面' },
   { id: 'melody', label: '忘却的旋律', shell: 'melody', preset: '', preview: 'melody', description: '独立窗口与深色旋律界面' },
   { id: 'demo', label: 'Demo（已弃用）', shell: 'neo', preset: '', preview: 'demo', description: 'XMCL 移植界面' },

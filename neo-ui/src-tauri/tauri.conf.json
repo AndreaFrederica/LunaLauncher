@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "identifier": "org.lunalauncher.neo-ui",
   "build": {
+    "devUrl": "http://localhost:9000",
     "frontendDist": "../dist/spa"
   },
   "app": {
@@ -21,9 +22,17 @@
     ],
     "security": {
       "csp": null,
+      "assetProtocol": { "enable": true, "scope": [] },
       "capabilities": [
         {
           "identifier": "main-events",
+          "local": true,
+          "remote": {
+            "urls": [
+              "http://localhost:*",
+              "http://127.0.0.1:*"
+            ]
+          },
           "windows": [
             "main",
             "webui-manager",

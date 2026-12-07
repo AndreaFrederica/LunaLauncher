@@ -1,6 +1,6 @@
 <template>
 <PclCard :title="t('pcl.auto2.k3cb108966b')">
-      <div class="pcl-form-row">
+      <div v-if="preferences.shell !== 'hmcl3'" class="pcl-form-row">
         <span class="pcl-form-row__label">{{ t('pcl.auto2.k801c1d7a50') }}</span>
         <div class="pcl-form-row__control">
           <PclSelect :model-value="preferences.pclStylePreset" :options="pclStylePresetOptions" @update:model-value="selectPclPreset" />
@@ -12,8 +12,23 @@
         <div class="pcl-form-row__control">
           <PclSelect v-model="preferences.shell" :options="shellOptions" />
         </div>
-        <span class="pcl-form-row__hint">{{ t('pcl.auto2.ka4da30d951') }}</span>
+        <span class="pcl-form-row__hint">{{ preferences.shell === 'hmcl3' ? '切换 HMCL 3 / PCL / 终末地 / 忘却的旋律 / 原生界面' : t('pcl.auto2.ka4da30d951') }}</span>
       </div>
+      <div v-if="preferences.shell === 'hmcl3'" class="pcl-form-row">
+        <span class="pcl-form-row__label">主页快捷卡片</span>
+        <div class="pcl-form-row__control">
+          <PclCheckbox v-model="preferences.hmcl3HomeCardsVisible" label="在 HMCL 3 主页显示实例与日志概览卡片" />
+        </div>
+        <span class="pcl-form-row__hint">关闭后保持 HMCL 3 经典的纯净壁纸主页</span>
+      </div>
+      <div v-if="preferences.shell === 'hmcl3'" class="pcl-form-row">
+        <span class="pcl-form-row__label">侧边栏服务器列表</span>
+        <div class="pcl-form-row__control">
+          <PclCheckbox v-model="preferences.hmcl3SidebarServers" label="在 HMCL 3 左侧栏底部显示当前实例服务器" />
+        </div>
+        <span class="pcl-form-row__hint">实时探测延迟、在线人数与彩色 MOTD，点击即可直连</span>
+      </div>
+      <template v-if="preferences.shell !== 'hmcl3'">
       <div class="pcl-form-row">
         <span class="pcl-form-row__label">{{ t('pcl.auto2.kbd6b0b793d') }}</span>
         <div class="pcl-form-row__control">
@@ -51,6 +66,7 @@
           <span class="pcl-form-row__hint">{{ t('pcl.auto2.k82607c19ac') }}</span>
         </div>
       </template>
+      </template>
       <div class="pcl-form-row">
         <span class="pcl-form-row__label">{{ t('pcl.appearance.pageNavWidth') }}</span>
         <div class="pcl-form-row__control">
@@ -72,7 +88,7 @@
         </div>
         <span class="pcl-form-row__hint">{{ t('pcl.auto2.k868adb3546') }}</span>
       </div>
-      <div class="pcl-form-row">
+      <div v-if="preferences.shell !== 'hmcl3'" class="pcl-form-row">
         <span class="pcl-form-row__label">{{ t('pcl.auto2.k812c67106b') }}</span>
         <div class="pcl-form-row__control">
           <PclSelect v-model="preferences.background" :options="backgroundOptions" />
@@ -101,7 +117,7 @@
         <span class="pcl-form-row__hint">{{ t('pcl.auto2.k9bef92f3a5') }}</span>
       </div>
 
-      <div class="pcl-appearance-preview" :class="{ light: preferences.theme === 'light', 'is-vertical': preferences.pclVerticalNavigation, 'is-icon-only': !preferences.pclMainNavigationText }">
+      <div v-if="preferences.shell !== 'hmcl3'" class="pcl-appearance-preview" :class="{ light: preferences.theme === 'light', 'is-vertical': preferences.pclVerticalNavigation, 'is-icon-only': !preferences.pclMainNavigationText }">
         <div class="pcl-appearance-preview__bar">
           <div class="pcl-appearance-preview__brand">
             <img v-if="preferences.pclTitleIcon" class="pcl-appearance-preview__logo" :src="lunaLogo" alt="Luna Launcher" />

@@ -201,6 +201,12 @@ description = "Run Quasar browser preview (no native launcher bridge)"
 depends-on = ["webui-deps"]
 cmd = "pnpm --dir neo-ui dev"
 
+[tasks.webui-dev-host]
+description = "Build the Tauri development host for the Quasar HMR server"
+depends-on = ["webui-deps"]
+cwd = "neo-ui"
+cmd = "pnpm build:bridge && cargo build --locked --manifest-path src-tauri/Cargo.toml --target-dir src-tauri/target --bin luna-neo-ui"
+
 [tasks.webui-check]
 description = "Type-check the Vue frontend"
 depends-on = ["webui-deps"]

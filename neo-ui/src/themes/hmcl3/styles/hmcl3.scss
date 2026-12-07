@@ -1,0 +1,1735 @@
+// SPDX-License-Identifier: MPL-2.0
+/*
+ * HMCL 3 inspired Material desktop skin for LunaLauncher NeoUI.
+ *
+ * Clean-room implementation under MPL-2.0. Reuses NeoUI's PCL feature host
+ * (`data-neo-shell="pcl"`) while overriding the visual tokens and chrome under
+ * `data-neo-skin="hmcl3"`. Contains zero code or assets copied from HMCL.
+ */
+
+:root[data-neo-shell="pcl"][data-neo-skin="hmcl3"] {
+  --hmcl-accent: #5c6bc0;
+  --hmcl-accent-dark: #45529b;
+  --hmcl-accent-light: #8894d4;
+  --hmcl-on-accent: #ffffff;
+
+  /* Dark surface palette (Material Desktop Dark) */
+  --hmcl-canvas: #1c1e22;
+  --hmcl-sidebar: #23262b;
+  --hmcl-surface: #2a2d34;
+  --hmcl-surface-raised: #32363f;
+  --hmcl-surface-hover: rgba(255, 255, 255, 0.06);
+  --hmcl-surface-active: color-mix(in srgb, var(--hmcl-accent) 22%, transparent);
+  --hmcl-border: rgba(255, 255, 255, 0.09);
+  --hmcl-divider: rgba(255, 255, 255, 0.08);
+  --hmcl-text: #eceff4;
+  --hmcl-text-secondary: #a7b0bd;
+  --hmcl-text-muted: #7f8896;
+  --hmcl-elevation-1: 0 1px 3px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --hmcl-elevation-2: 0 4px 12px rgba(0, 0, 0, 0.36), 0 2px 4px rgba(0, 0, 0, 0.24);
+  --hmcl-elevation-3: 0 10px 26px rgba(0, 0, 0, 0.46), 0 4px 10px rgba(0, 0, 0, 0.28);
+
+  /* Remap PCL tokens to Material surfaces so all reused PCL pages match HMCL 3 */
+  --pcl-c1: var(--hmcl-text);
+  --pcl-c2: var(--hmcl-accent-light);
+  --pcl-c3: var(--hmcl-accent);
+  --pcl-c4: var(--hmcl-accent-light);
+  --pcl-c5: color-mix(in srgb, var(--hmcl-accent) 34%, #1c1e22);
+  --pcl-c6: color-mix(in srgb, var(--hmcl-accent) 18%, var(--hmcl-surface));
+  --pcl-c7: var(--hmcl-surface-raised);
+  --pcl-c8: var(--hmcl-sidebar);
+  --pcl-bg: var(--hmcl-canvas);
+  --pcl-page-bg: var(--hmcl-canvas);
+  --pcl-nav-bg: var(--hmcl-sidebar);
+  --pcl-card: var(--hmcl-surface);
+  --pcl-card-border: var(--hmcl-border);
+  --pcl-menu-bg: var(--hmcl-surface-raised);
+  --pcl-text: var(--hmcl-text);
+  --pcl-muted: var(--hmcl-text-secondary);
+  --pcl-border: var(--hmcl-border);
+  --pcl-hover: var(--hmcl-surface-hover);
+  --pcl-selected: var(--hmcl-surface-active);
+  --pcl-radius: 6px;
+  --pcl-shadow: var(--hmcl-elevation-1);
+  --pcl-shadow-hover: var(--hmcl-elevation-2);
+  --q-primary: var(--hmcl-accent);
+}
+
+:root[data-neo-shell="pcl"][data-neo-skin="hmcl3"][data-neo-theme="light"] {
+  --hmcl-canvas: #f2f4f7;
+  --hmcl-sidebar: #fafafa;
+  --hmcl-surface: #ffffff;
+  --hmcl-surface-raised: #ffffff;
+  --hmcl-surface-hover: rgba(0, 0, 0, 0.045);
+  --hmcl-surface-active: color-mix(in srgb, var(--hmcl-accent) 13%, transparent);
+  --hmcl-border: rgba(0, 0, 0, 0.09);
+  --hmcl-divider: rgba(0, 0, 0, 0.08);
+  --hmcl-text: #20232a;
+  --hmcl-text-secondary: #5a6270;
+  --hmcl-text-muted: #7c8594;
+  --hmcl-elevation-1: 0 1px 3px rgba(15, 23, 42, 0.10), 0 1px 2px rgba(15, 23, 42, 0.06);
+  --hmcl-elevation-2: 0 4px 12px rgba(15, 23, 42, 0.14), 0 2px 4px rgba(15, 23, 42, 0.08);
+  --hmcl-elevation-3: 0 10px 28px rgba(15, 23, 42, 0.18), 0 4px 10px rgba(15, 23, 42, 0.10);
+
+  --pcl-c1: var(--hmcl-text);
+  --pcl-c2: var(--hmcl-accent-dark);
+  --pcl-c3: var(--hmcl-accent);
+  --pcl-c4: var(--hmcl-accent-light);
+  --pcl-c5: color-mix(in srgb, var(--hmcl-accent) 32%, #ffffff);
+  --pcl-c6: color-mix(in srgb, var(--hmcl-accent) 12%, #ffffff);
+  --pcl-c7: #eef1f6;
+  --pcl-c8: #f6f7fa;
+  --pcl-white: #ffffff;
+  --pcl-bg: var(--hmcl-canvas);
+  --pcl-page-bg: var(--hmcl-canvas);
+  --pcl-nav-bg: var(--hmcl-sidebar);
+  --pcl-card: var(--hmcl-surface);
+  --pcl-card-border: var(--hmcl-border);
+  --pcl-menu-bg: #ffffff;
+  --pcl-text: var(--hmcl-text);
+  --pcl-muted: var(--hmcl-text-secondary);
+  --pcl-border: var(--hmcl-border);
+  --pcl-hover: var(--hmcl-surface-hover);
+  --pcl-selected: var(--hmcl-surface-active);
+  --pcl-shadow: var(--hmcl-elevation-1);
+  --pcl-shadow-hover: var(--hmcl-elevation-2);
+}
+
+/* ---------- Frame & main viewport ---------- */
+
+:root[data-neo-shell="pcl"][data-neo-skin="hmcl3"] {
+  .xmcl-app {
+    background: var(--hmcl-canvas) !important;
+    color: var(--hmcl-text);
+  }
+
+  /* Global HMCL 3 wallpaper layer across Home AND all subpages */
+  .xmcl-main {
+    position: fixed !important;
+    top: 40px !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background-color: var(--hmcl-canvas);
+    background-image:
+      linear-gradient(rgba(16, 19, 26, 0.34), rgba(16, 19, 26, 0.34)),
+      url('../assets/default-wallpaper.jpg');
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+
+  &[data-neo-theme="light"] .xmcl-main {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06)),
+      url('../assets/default-wallpaper.jpg');
+  }
+
+  &[data-pcl-background="on"] .xmcl-main {
+    background-image:
+      linear-gradient(
+        color-mix(in srgb, var(--hmcl-canvas) calc(var(--pcl-bg-overlay, 0.45) * 100%), transparent),
+        color-mix(in srgb, var(--hmcl-canvas) calc(var(--pcl-bg-overlay, 0.45) * 100%), transparent)
+      ),
+      var(--pcl-bg-image);
+  }
+
+  .xmcl-content,
+  .neo-page {
+    max-width: none !important;
+    width: 100%;
+    height: 100%;
+    padding: 0 !important;
+  }
+
+  .pcl-route-shell {
+    height: 100%;
+    min-height: 100%;
+  }
+
+  /* HMCL 3 signature split-pane Material Design 3 page transition:
+     left navigation glides in from -30px, right content glides in from +30px,
+     both using Material 3 Emphasized Decelerate cubic-bezier(0.05, 0.7, 0.1, 1). */
+  .pcl-route-shell.pcl-route-slide-forward,
+  .pcl-route-shell.pcl-route-slide-backward {
+    animation: hmcl3-page-fade 220ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
+  .pcl-route-shell.pcl-route-slide-forward .hmcl3-drawer,
+  .pcl-route-shell.pcl-route-slide-backward .hmcl3-drawer,
+  .pcl-route-shell.pcl-route-slide-forward .pcl-page-nav,
+  .pcl-route-shell.pcl-route-slide-backward .pcl-page-nav,
+  .pcl-route-shell.pcl-route-slide-forward .pcl-instance-select__folders,
+  .pcl-route-shell.pcl-route-slide-backward .pcl-instance-select__folders {
+    animation: hmcl3-pane-left-in 260ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+  }
+
+  .pcl-route-shell.pcl-route-slide-forward .hmcl3-stage,
+  .pcl-route-shell.pcl-route-slide-backward .hmcl3-stage,
+  .pcl-route-shell.pcl-route-slide-forward .pcl-page-main,
+  .pcl-route-shell.pcl-route-slide-backward .pcl-page-main,
+  .pcl-route-shell.pcl-route-slide-forward .pcl-instance-select__main,
+  .pcl-route-shell.pcl-route-slide-backward .pcl-instance-select__main {
+    animation: hmcl3-pane-right-in 260ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+  }
+}
+
+@keyframes hmcl3-page-fade {
+  from {
+    opacity: 0.01;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hmcl3-pane-left-in {
+  from {
+    opacity: 0;
+    transform: translateX(-30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes hmcl3-pane-right-in {
+  from {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* ---------- HMCL 3 Material Top App Bar ---------- */
+
+.hmcl3-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 8px;
+  background: var(--hmcl-accent);
+  color: var(--hmcl-on-accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+  user-select: none;
+  transition: background-color 180ms ease;
+}
+
+.hmcl3-topbar__nav-btn,
+.hmcl3-topbar__action,
+.hmcl3-topbar__win {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--hmcl-on-accent);
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 120ms ease;
+  -webkit-app-region: no-drag;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  &:active:not(:disabled) {
+    background: rgba(255, 255, 255, 0.24);
+    transform: scale(0.95);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .material-icons {
+    font-size: 19px;
+  }
+}
+
+.hmcl3-topbar__win {
+  border-radius: 4px;
+  width: 36px;
+  height: 32px;
+
+  &.is-close:hover {
+    background: #d32f2f;
+    color: #ffffff;
+  }
+}
+
+.hmcl3-topbar__drag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px;
+  -webkit-app-region: drag;
+}
+
+.hmcl3-topbar__logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.hmcl3-topbar__title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hmcl3-topbar__subtitle {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.82;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  white-space: nowrap;
+}
+
+.hmcl3-topbar__spacer {
+  flex: 1 1 auto;
+  height: 100%;
+  -webkit-app-region: drag;
+}
+
+.hmcl3-topbar__badge-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffeb3b;
+  box-shadow: 0 0 0 2px var(--hmcl-accent);
+}
+
+.hmcl3-topbar__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  font-size: 12px;
+  opacity: 0.88;
+  white-space: nowrap;
+}
+
+.hmcl3-topbar__status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff8a80;
+
+  &.connected {
+    background: #69f0ae;
+  }
+}
+
+.hmcl3-topbar__divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* ---------- HMCL 3 Home Two-Pane Shell ---------- */
+
+.hmcl3-home {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--pcl-page-nav-width, 220px) minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.hmcl3-drawer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: color-mix(in srgb, var(--hmcl-sidebar) 62%, transparent);
+  backdrop-filter: blur(10px);
+  border-right: 1px solid var(--hmcl-border);
+  box-shadow: 1px 0 6px rgba(0, 0, 0, 0.08);
+  z-index: 4;
+}
+
+:root[data-neo-theme="light"] .hmcl3-drawer {
+  background: color-mix(in srgb, #ffffff 66%, transparent);
+}
+
+.hmcl3-drawer__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+.hmcl3-drawer__section {
+  margin: 10px 14px 4px;
+  padding: 0 0 5px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--hmcl-text-secondary);
+  border-bottom: 1px solid var(--hmcl-divider);
+}
+
+.hmcl3-drawer__section--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hmcl3-drawer__mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--hmcl-text-muted);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--hmcl-surface-hover);
+    color: var(--hmcl-accent);
+  }
+}
+
+.hmcl3-drawer__empty {
+  padding: 6px 14px;
+  font-size: 12px;
+  color: var(--hmcl-text-muted);
+}
+
+.hmcl3-drawer__servers {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 6px 10px;
+}
+
+.hmcl3-drawer__server {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--hmcl-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+
+  &:hover {
+    background: var(--hmcl-surface-hover);
+  }
+}
+
+.hmcl3-drawer__server-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  small {
+    font-size: 11px;
+    color: var(--hmcl-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Shared live Minecraft server MOTD & ping badges across all themes */
+.mc-server-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+
+  &.is-sm {
+    width: 22px;
+    height: 22px;
+    margin-top: 1px;
+  }
+}
+
+.mc-server-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+
+  strong {
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.mc-server-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mc-server-players,
+.mc-server-players-sub {
+  font-size: 11px;
+  color: var(--pcl-muted, var(--hmcl-text-secondary));
+  white-space: nowrap;
+}
+
+.mc-ping {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+
+  &.is-good {
+    color: #22c55e;
+    background: rgba(34, 197, 94, 0.14);
+  }
+
+  &.is-fair {
+    color: #eab308;
+    background: rgba(234, 179, 8, 0.14);
+  }
+
+  &.is-poor {
+    color: #f97316;
+    background: rgba(249, 115, 22, 0.14);
+  }
+
+  &.is-offline {
+    color: #ef4444;
+    background: rgba(239, 68, 68, 0.14);
+  }
+
+  &.is-pinging {
+    color: var(--pcl-muted, #94a3b8);
+    background: rgba(148, 163, 184, 0.14);
+  }
+}
+
+.mc-motd {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  word-break: break-word;
+
+  &.is-compact {
+    font-size: 11px;
+    -webkit-line-clamp: 2;
+  }
+}
+
+.hmcl3-drawer__divider {
+  height: 1px;
+  margin: 6px 12px;
+  background: var(--hmcl-divider);
+}
+
+.hmcl3-drawer__entity {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 12px);
+  margin: 2px 6px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hmcl-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+
+  &:hover {
+    background: var(--hmcl-surface-hover);
+  }
+}
+
+.hmcl3-drawer__avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--hmcl-accent) 14%, var(--hmcl-surface));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.hmcl3-drawer__avatar--instance {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+
+  img {
+    object-fit: contain;
+  }
+}
+
+.hmcl3-drawer__entity-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  strong {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--hmcl-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  small {
+    font-size: 11.5px;
+    color: var(--hmcl-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.hmcl3-drawer__entity-more {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--hmcl-text-muted);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--hmcl-surface-hover);
+    color: var(--hmcl-text);
+  }
+}
+
+.hmcl3-drawer__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% - 12px);
+  margin: 2px 6px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hmcl-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+
+  &:hover {
+    background: var(--hmcl-surface-hover);
+  }
+
+  &.active {
+    background: var(--hmcl-surface-active);
+    color: var(--hmcl-accent);
+    font-weight: 600;
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 7px;
+      bottom: 7px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--hmcl-accent);
+    }
+  }
+}
+
+.hmcl3-drawer__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--hmcl-border);
+}
+
+.hmcl3-drawer__footer-btn {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  border: 1px solid var(--hmcl-border);
+  border-radius: 6px;
+  background: var(--hmcl-surface);
+  color: var(--hmcl-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+
+  &:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--hmcl-accent) 55%, var(--hmcl-border));
+    color: var(--hmcl-accent);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+/* ---------- HMCL 3 Right Canvas & Bottom-Right Split Launch Button ---------- */
+
+.hmcl3-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.hmcl3-stage__cards-host {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+
+  .pcl-launch,
+  .pcl-launch-stage {
+    background: transparent !important;
+    background-image: none !important;
+    height: 100%;
+  }
+
+  .pcl-launch-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    height: 100% !important;
+    padding: 0 !important;
+  }
+
+  .pcl-launch-left,
+  .pcl-classic-nav,
+  .pcl-classic-sidebar,
+  .pcl-extra-rail {
+    display: none !important;
+  }
+
+  .pcl-launch-right {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    padding: 18px 22px 96px !important;
+  }
+
+  .pcl-card {
+    background: color-mix(in srgb, var(--hmcl-sidebar) 68%, transparent) !important;
+    backdrop-filter: blur(14px);
+    border-color: color-mix(in srgb, var(--hmcl-border) 120%, transparent);
+  }
+}
+
+:root[data-neo-theme="light"] .hmcl3-stage__cards-host .pcl-card {
+  background: color-mix(in srgb, #ffffff 74%, transparent) !important;
+}
+
+.hmcl3-stage__bg {
+  position: absolute;
+  inset: 0;
+  background-image: var(--pcl-bg-image, none);
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+  z-index: 0;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--hmcl-canvas);
+    opacity: var(--pcl-bg-overlay, 0.55);
+  }
+
+  &.is-builtin::after {
+    background: #12151d;
+    opacity: 0.36;
+  }
+}
+
+:root[data-neo-theme="light"] .hmcl3-stage__bg.is-builtin::after {
+  background: #ffffff;
+  opacity: 0.08;
+}
+
+.hmcl3-stage__content {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 100px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hmcl3-stage__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hmcl3-stage__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--hmcl-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hmcl-surface) 88%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--hmcl-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease;
+
+  &:hover {
+    border-color: var(--hmcl-accent);
+    color: var(--hmcl-accent);
+  }
+}
+
+.hmcl3-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+  max-width: 960px;
+}
+
+.hmcl3-home-card {
+  padding: 16px 18px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--hmcl-surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--hmcl-border);
+  box-shadow: var(--hmcl-elevation-1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hmcl3-home-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+
+  strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--hmcl-text);
+  }
+}
+
+.hmcl3-home-card__body {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--hmcl-text-secondary);
+  margin: 0;
+}
+
+.hmcl3-quick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hmcl3-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hmcl-text);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease;
+
+  &:hover {
+    background: var(--hmcl-surface-hover);
+  }
+
+  &.active {
+    background: var(--hmcl-surface-active);
+    border-color: color-mix(in srgb, var(--hmcl-accent) 40%, transparent);
+  }
+
+  img {
+    width: 26px;
+    height: 26px;
+    border-radius: 4px;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  div {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  span {
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  small {
+    font-size: 11px;
+    color: var(--hmcl-text-secondary);
+  }
+}
+
+.hmcl3-log-preview {
+  max-height: 148px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.24);
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--hmcl-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+:root[data-neo-theme="light"] .hmcl3-log-preview {
+  background: #f3f5f8;
+  color: #363d4a;
+}
+
+/* Signature bottom-right split Launch Button */
+.hmcl3-launch-dock {
+  position: absolute;
+  right: 22px;
+  bottom: 20px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.hmcl3-launch-split {
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 210px;
+  max-width: 290px;
+  height: 54px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--hmcl-surface);
+  border: 0;
+  box-shadow: var(--hmcl-elevation-3);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+
+  &:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.hmcl3-launch-split__main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 18px;
+  border: 0;
+  background: var(--hmcl-accent);
+  color: var(--hmcl-on-accent);
+  cursor: pointer;
+  overflow: hidden;
+  transition: background-color 140ms ease;
+
+  &:hover:not(:disabled) {
+    background: var(--hmcl-accent-dark);
+  }
+
+  &:disabled {
+    opacity: 0.72;
+    cursor: not-allowed;
+  }
+
+  strong {
+    position: relative;
+    z-index: 1;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.25;
+  }
+
+  small {
+    position: relative;
+    z-index: 1;
+    max-width: 210px;
+    font-size: 11.5px;
+    opacity: 0.9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.hmcl3-launch-split__progress {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(255, 255, 255, 0.22);
+  transition: width 180ms ease;
+}
+
+.hmcl3-launch-split__menu {
+  width: 40px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.22);
+  background: var(--hmcl-accent);
+  color: var(--hmcl-on-accent);
+  cursor: pointer;
+  transition: background-color 140ms ease;
+
+  &:hover {
+    background: var(--hmcl-accent-dark);
+  }
+}
+
+/* Floating quick-switch popup above Launch Button or beside Drawer */
+.hmcl3-popup {
+  position: absolute;
+  z-index: 25;
+  min-width: 240px;
+  max-width: 320px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--hmcl-surface-raised);
+  border: 1px solid var(--hmcl-border);
+  box-shadow: var(--hmcl-elevation-3);
+
+  &.is-launch {
+    right: 0;
+    bottom: 64px;
+  }
+
+  &.is-account {
+    left: calc(var(--pcl-page-nav-width, 220px) + 6px);
+    top: 8px;
+  }
+
+  &.is-instance {
+    left: calc(var(--pcl-page-nav-width, 220px) + 6px);
+    top: 82px;
+  }
+}
+
+.hmcl3-popup__foot {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--hmcl-divider);
+}
+
+.hmcl3-popup__head {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--hmcl-text-muted);
+  border-bottom: 1px solid var(--hmcl-divider);
+  margin-bottom: 4px;
+}
+
+.hmcl3-popup__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+
+/* ---------- Restyle ALL reused PCL panels & controls to authentic HMCL 3 Material (JFoenix) ---------- */
+
+:root[data-neo-shell="pcl"][data-neo-skin="hmcl3"] {
+  --hmcl-input-line: rgba(255, 255, 255, 0.28);
+  --hmcl-chip-bg: rgba(255, 255, 255, 0.08);
+  --hmcl-card-header-bg: transparent;
+}
+
+:root[data-neo-shell="pcl"][data-neo-skin="hmcl3"][data-neo-theme="light"] {
+  --hmcl-input-line: rgba(0, 0, 0, 0.26);
+  --hmcl-chip-bg: rgba(0, 0, 0, 0.06);
+  --hmcl-card-header-bg: transparent;
+}
+
+:root[data-neo-shell="pcl"][data-neo-skin="hmcl3"] {
+  /* 1. Subpage 2-pane layout (transparent over global HMCL 3 wallpaper) */
+  .pcl-page {
+    background: transparent !important;
+    background-image: none !important;
+  }
+
+  .pcl-page-main {
+    background: transparent !important;
+  }
+
+  .pcl-page-view {
+    padding: 16px 22px 28px;
+    max-width: 1120px;
+  }
+
+  /* 2. HMCL 3 Frosted Left Navigation Drawer (uniform width across ALL pages) */
+  .pcl-page-nav,
+  .pcl-instance-nav,
+  .pcl-tools-nav {
+    flex: 0 0 var(--pcl-page-nav-width, 220px) !important;
+    width: var(--pcl-page-nav-width, 220px) !important;
+    min-width: var(--pcl-page-nav-width, 220px) !important;
+    background: color-mix(in srgb, var(--hmcl-sidebar) 62%, transparent);
+    backdrop-filter: blur(10px);
+    border-right: 1px solid var(--hmcl-border);
+    box-shadow: none;
+    padding: 8px 0 20px;
+  }
+
+  &[data-neo-theme="light"] .pcl-page-nav,
+  &[data-neo-theme="light"] .pcl-instance-select__folders {
+    background: color-mix(in srgb, #ffffff 66%, transparent);
+  }
+
+  .pcl-page-nav__group,
+  .pcl-instance-nav__label,
+  .pcl-tools-group {
+    margin: 10px 14px 4px;
+    padding: 0 0 5px;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--hmcl-text-secondary);
+    border-bottom: 1px solid var(--hmcl-divider);
+    opacity: 1;
+  }
+
+  .pcl-page-nav__item {
+    position: relative;
+    height: 40px;
+    width: 100%;
+    margin: 0;
+    padding: 0 14px 0 18px;
+    border-radius: 0;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--hmcl-text);
+    animation: none;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  .pcl-page-nav__item::before {
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    height: auto;
+    border-radius: 0 2px 2px 0;
+    background: var(--hmcl-accent);
+    opacity: 0;
+    transform: scaleY(0.5);
+    transition: opacity 140ms ease, transform 140ms ease;
+  }
+
+  .pcl-page-nav__item:hover {
+    background: var(--hmcl-surface-hover);
+    color: var(--hmcl-text);
+  }
+
+  .pcl-page-nav__item.active {
+    background: color-mix(in srgb, var(--hmcl-accent) 16%, transparent);
+    color: var(--hmcl-accent);
+    font-weight: 600;
+  }
+
+  .pcl-page-nav__item.active::before {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+
+  /* 3. HMCL 3 ComponentList Cards (frosted translucent Material glass over wallpaper) */
+  .pcl-card {
+    margin: 0 0 14px;
+    background: color-mix(in srgb, var(--hmcl-surface) 78%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--hmcl-border);
+    border-radius: 4px;
+    box-shadow: var(--hmcl-elevation-2);
+    transition: box-shadow 150ms ease;
+  }
+
+  &[data-neo-theme="light"] .pcl-card {
+    background: color-mix(in srgb, #ffffff 82%, transparent);
+  }
+
+  .pcl-card:hover {
+    border-color: var(--hmcl-border);
+    box-shadow: var(--hmcl-elevation-2);
+  }
+
+  .pcl-card__title {
+    height: auto;
+    min-height: 44px;
+    padding: 12px 18px;
+    align-items: center;
+    background: var(--hmcl-card-header-bg);
+    border-bottom: 1px solid var(--hmcl-divider);
+    color: var(--hmcl-accent);
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+
+  .pcl-card__title-text {
+    color: var(--hmcl-accent);
+  }
+
+  .pcl-card__body {
+    padding: 8px 18px 14px;
+  }
+
+  .pcl-card--untitled .pcl-card__body {
+    padding: 14px 18px;
+  }
+
+  /* 4. HMCL 3 ComponentList Setting Rows (left title+description, right control, 1px hairline divider) */
+  .pcl-form-row {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(220px, 340px);
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 20px;
+    row-gap: 2px;
+    min-height: 44px;
+    padding: 10px 0;
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--hmcl-divider);
+  }
+
+  .pcl-form-row:last-child {
+    border-bottom: 0;
+  }
+
+  .pcl-form-row > label,
+  .pcl-form-row__label {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--hmcl-text);
+  }
+
+  .pcl-form-row__hint {
+    grid-column: 1;
+    grid-row: 2;
+    white-space: normal;
+    line-height: 1.45;
+    font-size: 12px;
+    color: var(--hmcl-text-secondary);
+    opacity: 0.9;
+  }
+
+  .pcl-form-row__control {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-content: flex-end;
+    max-width: none;
+    width: 100%;
+  }
+
+  .pcl-form-row__control.pcl-check-row,
+  .pcl-form-row__control--column {
+    justify-content: flex-end;
+  }
+
+  .pcl-form-row:has(.pcl-slider) .pcl-form-row__control {
+    max-width: none;
+  }
+
+  @media (max-width: 760px) {
+    .pcl-form-row {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto auto auto;
+      row-gap: 6px;
+    }
+
+    .pcl-form-row__control {
+      grid-column: 1;
+      grid-row: 2;
+      justify-content: flex-start;
+    }
+
+    .pcl-form-row__hint {
+      grid-column: 1;
+      grid-row: 3;
+    }
+  }
+
+  /* 5. JFoenix Material Buttons */
+  .pcl-btn,
+  .pcl-button {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    box-shadow: none;
+    transition: background-color 140ms ease, box-shadow 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  .pcl-btn--sm {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .pcl-btn--normal {
+    background: transparent;
+    border: 1px solid var(--hmcl-border);
+    color: var(--hmcl-text);
+  }
+
+  .pcl-btn--normal:hover:not(:disabled) {
+    background: var(--hmcl-surface-hover);
+    border-color: var(--hmcl-accent);
+    color: var(--hmcl-accent);
+  }
+
+  .pcl-btn--ghost {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--hmcl-accent);
+  }
+
+  .pcl-btn--ghost:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--hmcl-accent) 12%, transparent);
+    border-color: transparent;
+    color: var(--hmcl-accent);
+  }
+
+  .pcl-btn--highlight,
+  .pcl-btn--accent,
+  .pcl-button.highlight,
+  .pcl-button--highlight {
+    background: var(--hmcl-accent);
+    border: 1px solid var(--hmcl-accent);
+    color: var(--hmcl-on-accent);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22);
+  }
+
+  .pcl-btn--highlight:hover:not(:disabled),
+  .pcl-btn--accent:hover:not(:disabled),
+  .pcl-button.highlight:hover:not(:disabled),
+  .pcl-button--highlight:hover:not(:disabled) {
+    background: var(--hmcl-accent-dark);
+    border-color: var(--hmcl-accent-dark);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.28);
+  }
+
+  .pcl-btn--red {
+    background: #d32f2f;
+    border: 1px solid #d32f2f;
+    color: #ffffff;
+    box-shadow: 0 2px 4px rgba(211, 47, 47, 0.28);
+  }
+
+  .pcl-btn--red:hover:not(:disabled) {
+    background: #b71c1c;
+    border-color: #b71c1c;
+  }
+
+  .pcl-icon-btn {
+    border-radius: 50%;
+    border: 0;
+    background: transparent;
+    color: var(--hmcl-text-secondary);
+  }
+
+  .pcl-icon-btn:hover:not(:disabled) {
+    background: var(--hmcl-surface-hover);
+    color: var(--hmcl-accent);
+  }
+
+  /* 6. JFoenix Material Underline TextField & ComboBox */
+  .pcl-input,
+  textarea.pcl-input {
+    border: 0;
+    border-bottom: 1.5px solid var(--hmcl-input-line);
+    border-radius: 2px 2px 0 0;
+    background: transparent;
+    color: var(--hmcl-text);
+    padding: 6px 4px;
+    box-shadow: none;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .pcl-input:hover:not(:disabled) {
+    border-bottom-color: var(--hmcl-text-secondary);
+    background: var(--hmcl-surface-hover);
+  }
+
+  .pcl-input:focus {
+    border-bottom: 2px solid var(--hmcl-accent);
+    background: color-mix(in srgb, var(--hmcl-accent) 6%, transparent);
+    box-shadow: none;
+    outline: none;
+  }
+
+  .pcl-select__control {
+    border: 0;
+    border-bottom: 1.5px solid var(--hmcl-input-line);
+    border-radius: 2px 2px 0 0;
+    background: transparent;
+    color: var(--hmcl-text);
+    padding: 0 8px 0 4px;
+    box-shadow: none;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .pcl-select__control:hover:not(:disabled) {
+    border-bottom-color: var(--hmcl-text-secondary);
+    background: var(--hmcl-surface-hover);
+  }
+
+  .pcl-select__control:focus,
+  .pcl-select__control.open {
+    border-bottom: 2px solid var(--hmcl-accent);
+    box-shadow: none;
+  }
+
+  .pcl-select__menu {
+    background: var(--hmcl-surface-raised);
+    border: 1px solid var(--hmcl-border);
+    border-radius: 4px;
+    box-shadow: var(--hmcl-elevation-2);
+    padding: 4px 0;
+  }
+
+  .pcl-select__option {
+    border-radius: 0;
+    padding: 8px 14px;
+    color: var(--hmcl-text);
+  }
+
+  .pcl-select__option:hover:not(.disabled) {
+    background: var(--hmcl-surface-hover);
+  }
+
+  .pcl-select__option.active {
+    background: var(--hmcl-surface-active);
+    color: var(--hmcl-accent);
+    font-weight: 600;
+  }
+
+  /* 7. JFoenix Material Checkbox, Radio & Slider */
+  .pcl-check__box {
+    width: 18px;
+    height: 18px;
+    border-radius: 2px;
+    border: 2px solid var(--hmcl-text-secondary);
+    background: transparent;
+  }
+
+  .pcl-check input:checked + .pcl-check__box {
+    border-color: var(--hmcl-accent);
+    background: var(--hmcl-accent);
+  }
+
+  .pcl-check input:checked + .pcl-check__box::after {
+    border-color: var(--hmcl-on-accent);
+    border-width: 0 2px 2px 0;
+    left: 4.5px;
+    top: 1px;
+  }
+
+  .pcl-radio__box {
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--hmcl-text-secondary);
+    background: transparent;
+  }
+
+  .pcl-radio input:checked + .pcl-radio__box {
+    border-color: var(--hmcl-accent);
+  }
+
+  .pcl-slider input[type="range"] {
+    accent-color: var(--hmcl-accent);
+  }
+
+  /* 8. Material Search Box & Hints */
+  .pcl-search-box {
+    background: var(--hmcl-surface);
+    border: 1px solid var(--hmcl-border);
+    border-radius: 4px;
+    box-shadow: var(--hmcl-elevation-1);
+  }
+
+  .pcl-search-box:focus-within {
+    border-color: var(--hmcl-accent);
+    box-shadow: 0 0 0 1px var(--hmcl-accent);
+  }
+
+  .pcl-search-box__input {
+    background: transparent;
+    border: 0;
+    color: var(--hmcl-text);
+  }
+
+  .pcl-hint {
+    border: 0;
+    border-left: 3px solid var(--hmcl-accent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--hmcl-accent) 10%, var(--hmcl-surface));
+    color: var(--hmcl-text);
+    box-shadow: none;
+  }
+
+  .pcl-hint--red {
+    border-left-color: #d32f2f;
+    background: color-mix(in srgb, #d32f2f 12%, var(--hmcl-surface));
+  }
+
+  .pcl-hint--yellow {
+    border-left-color: #ed6c02;
+    background: color-mix(in srgb, #ed6c02 12%, var(--hmcl-surface));
+  }
+
+  /* 9. HMCL 3 TwoLineListItem & Tags (Downloads / Mods / Versions / Accounts) */
+  .pcl-list-item {
+    border-radius: 4px;
+    border: 1px solid var(--hmcl-border);
+    background: var(--hmcl-surface);
+    padding: 9px 12px;
+    box-shadow: none;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+
+  .pcl-list-item::before {
+    display: none;
+  }
+
+  .pcl-list-item:hover {
+    background: var(--hmcl-surface-hover);
+    border-color: color-mix(in srgb, var(--hmcl-accent) 35%, var(--hmcl-border));
+  }
+
+  .pcl-list-item.selected {
+    background: var(--hmcl-surface-active);
+    border-color: var(--hmcl-accent);
+    box-shadow: inset 3px 0 0 var(--hmcl-accent);
+  }
+
+  .pcl-tag {
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--hmcl-accent) 16%, transparent);
+    color: var(--hmcl-accent);
+    border: 0;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 7px;
+  }
+
+  /* 10. Instance select (full HMCL 3 GameListPage — frosted sidebar over global wallpaper) */
+  .pcl-instance-select {
+    height: 100%;
+    padding: 0;
+    gap: 0;
+    background: transparent;
+  }
+
+  .pcl-instance-select__head {
+    display: none;
+  }
+
+  .pcl-instance-select__body {
+    height: 100%;
+    gap: 0;
+    grid-template-columns: var(--pcl-page-nav-width, 220px) minmax(0, 1fr) !important;
+  }
+
+  .pcl-instance-select__folders {
+    width: var(--pcl-page-nav-width, 220px) !important;
+    min-width: var(--pcl-page-nav-width, 220px) !important;
+    border-radius: 0;
+    border: 0;
+    border-right: 1px solid var(--hmcl-border);
+    background: color-mix(in srgb, var(--hmcl-sidebar) 62%, transparent);
+    backdrop-filter: blur(10px);
+    padding: 12px 8px;
+    box-shadow: none;
+  }
+
+  .pcl-instance-select__main {
+    padding: 16px 22px 26px;
+  }
+
+  .pcl-dialog,
+  .pcl-task-center,
+  .pcl-toast {
+    background: var(--hmcl-surface-raised);
+    border: 1px solid var(--hmcl-border);
+    border-radius: 6px;
+    box-shadow: var(--hmcl-elevation-3);
+  }
+}
+
+.hmcl3-preset-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.hmcl3-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hmcl-border, var(--pcl-border));
+  background: var(--hmcl-surface, var(--pcl-card));
+  color: var(--hmcl-text, var(--pcl-text));
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+
+  &:hover {
+    border-color: var(--hmcl-accent, var(--pcl-c3));
+  }
+
+  &.active {
+    border-color: var(--hmcl-accent, var(--pcl-c3));
+    background: var(--hmcl-surface-active, var(--pcl-selected));
+    font-weight: 600;
+  }
+}
+
+.hmcl3-preset-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16);
+}
+
+@media (max-width: 720px) {
+  .hmcl3-home {
+    grid-template-columns: 184px minmax(0, 1fr);
+  }
+
+  .hmcl3-popup.is-account {
+    left: 190px;
+  }
+}

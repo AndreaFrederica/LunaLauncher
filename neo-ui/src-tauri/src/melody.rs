@@ -121,15 +121,31 @@ pub fn get_neo_ui_preferences(app: tauri::AppHandle) -> Result<Option<serde_json
 }
 
 #[tauri::command]
-pub fn set_neo_ui_preferences(app: tauri::AppHandle, preferences: serde_json::Value) -> Result<(), String> {
-    if !preferences.is_object() { return Err("Neo UI 设置必须是对象".into()); }
+pub fn set_neo_ui_preferences(
+    app: tauri::AppHandle,
+    webview: tauri::WebviewWindow,
+    preferences: serde_json::Map<String, serde_json::Value>,
+    write_id: Option<u32>,
+) -> Result<(), String> {
+    static WRITE_LOCK: Mutex<()> = Mutex::new(());
+    let _guard = WRITE_LOCK.lock().map_err(|e| e.to_string())?;
+    let mut stored = match get_neo_ui_preferences(app.clone())? {
+        Some(serde_json::Value::Object(stored)) => stored,
+        _ => serde_json::Map::new(),
+    };
+    stored.extend(preferences.clone());
     let path = neo_preferences_path(&app)?;
     let parent = path.parent().ok_or("Neo UI 设置路径无效")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    serde_json::to_writer(&mut file, &preferences).map_err(|e| e.to_string())?;
+    serde_json::to_writer(&mut file, &stored).map_err(|e| e.to_string())?;
     file.flush().map_err(|e| e.to_string())?;
     file.persist(path).map_err(|e| e.to_string())?;
+    app.emit("neo-ui-preferences-changed", serde_json::json!({
+        "source": webview.label(),
+        "writeId": write_id,
+        "preferences": preferences,
+    })).map_err(|e| e.to_string())?;
     Ok(())
 }
 

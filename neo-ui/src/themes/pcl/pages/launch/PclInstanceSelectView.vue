@@ -54,7 +54,7 @@
             </template>
 
             <div class="pcl-instance-card__items">
-              <div v-for="item in group.items" :key="item.id" class="pcl-instance-row-wrap">
+              <div v-for="item in group.items" :key="item.id" class="pcl-instance-row-wrap" @contextmenu.prevent="openContext(item, $event)">
                 <PclListItem
                   :title="item.name"
                   :info="instanceInfo(item)"
@@ -66,7 +66,7 @@
                   </template>
                   <template #actions>
                     <PclIcon v-if="item.running" name="play" :size="14" class="pcl-instance-running" />
-                    <PclIconButton icon="settings" :label="t('pcl.instanceSelect.actions')" :size="26" @click.stop="openContext(item)" />
+                    <PclIconButton icon="settings" :label="t('pcl.instanceSelect.actions')" :size="26" @click.stop="openContext(item, $event)" />
                   </template>
                 </PclListItem>
               </div>
@@ -83,19 +83,18 @@
       </main>
     </div>
 
-    <q-menu v-model="contextOpen" class="pcl-context-menu">
-      <q-list dense style="min-width: 190px">
-        <q-item-label header>{{ contextItem?.name || t('pcl.instanceSelect.actions') }}</q-item-label>
-        <q-item clickable v-close-popup @click="emit('action', contextItem, 'rename')"><q-item-section avatar><PclIcon name="pencil" :size="16" /></q-item-section><q-item-section>{{ t('instance.rename') }}</q-item-section></q-item>
-        <q-item clickable v-close-popup @click="emit('action', contextItem, 'group')"><q-item-section avatar><PclIcon name="folder-open" :size="16" /></q-item-section><q-item-section>{{ t('app.moveGroup') }}</q-item-section></q-item>
-        <q-item clickable v-close-popup @click="emit('action', contextItem, 'copy')"><q-item-section avatar><PclIcon name="copy" :size="16" /></q-item-section><q-item-section>{{ t('xmcl.instance.copy') }}</q-item-section></q-item>
-        <q-item v-if="contextItem?.format === 'vanilla-compatible' || contextItem?.vanillaCompatible === true" clickable v-close-popup @click="emit('action', contextItem, 'convert')"><q-item-section avatar><PclIcon name="copy" :size="16" /></q-item-section><q-item-section>{{ t('pcl.conversion.action') }}</q-item-section></q-item>
-        <q-item clickable v-close-popup @click="emit('action', contextItem, 'verify')"><q-item-section avatar><PclIcon name="shield-check" :size="16" /></q-item-section><q-item-section>{{ t('instance.verify') }}</q-item-section></q-item>
-        <q-item clickable v-close-popup @click="emit('action', contextItem, 'stop')"><q-item-section avatar><PclIcon name="power" :size="16" /></q-item-section><q-item-section>{{ t('xmcl.instance.stop') }}</q-item-section></q-item>
-        <q-separator />
-        <q-item clickable v-close-popup @click="emit('action', contextItem, 'delete')"><q-item-section avatar><PclIcon name="trash-2" :size="16" class="pcl-instance-danger" /></q-item-section><q-item-section class="pcl-instance-danger">{{ t('instance.delete') }}</q-item-section></q-item>
-      </q-list>
-    </q-menu>
+    <div v-if="contextOpen" class="pcl-select-menu-backdrop" @click="closeContext" @contextmenu.prevent="closeContext" />
+    <div v-if="contextOpen && contextItem" class="pcl-select-menu" :style="{ left: `${contextPos.x}px`, top: `${contextPos.y}px` }" role="menu" @click.stop>
+      <div class="pcl-select-menu__head">{{ contextItem.name || t('pcl.instanceSelect.actions') }}</div>
+      <button type="button" @click="runContextAction('rename')"><PclIcon name="pencil" :size="15" /><span>{{ t('instance.rename') }}</span></button>
+      <button type="button" @click="runContextAction('group')"><PclIcon name="folder-open" :size="15" /><span>{{ t('app.moveGroup') }}</span></button>
+      <button type="button" @click="runContextAction('copy')"><PclIcon name="copy" :size="15" /><span>{{ t('xmcl.instance.copy') }}</span></button>
+      <button v-if="contextItem?.format === 'vanilla-compatible' || contextItem?.vanillaCompatible === true" type="button" @click="runContextAction('convert')"><PclIcon name="copy" :size="15" /><span>{{ t('pcl.conversion.action') }}</span></button>
+      <button type="button" @click="runContextAction('verify')"><PclIcon name="shield-check" :size="15" /><span>{{ t('instance.verify') }}</span></button>
+      <button type="button" @click="runContextAction('stop')"><PclIcon name="power" :size="15" /><span>{{ t('xmcl.instance.stop') }}</span></button>
+      <div class="pcl-select-menu__sep" />
+      <button type="button" class="danger" @click="runContextAction('delete')"><PclIcon name="trash-2" :size="15" /><span>{{ t('instance.delete') }}</span></button>
+    </div>
   </section>
 </template>
 
@@ -131,7 +130,27 @@ function setGroup(id: string, open: boolean) {
 }
 function folderCount(folder: string) { return props.instances.filter(item => String(item.group || '') === folder).length; }
 function createFolder() { const name = window.prompt(t('pcl.instanceSelect.newFolderPrompt')); if (name?.trim()) activeFolder.value = name.trim(); }
-function openContext(item: any) { contextItem.value = item; contextOpen.value = true; }
+const contextPos = ref({ x: 0, y: 0 });
+function openContext(item: any, event?: MouseEvent) {
+  contextItem.value = item;
+  const menuWidth = 210;
+  const menuHeight = 290;
+  const rawX = event ? event.clientX : Math.round(window.innerWidth / 2);
+  const rawY = event ? event.clientY : Math.round(window.innerHeight / 2);
+  contextPos.value = {
+    x: Math.max(8, Math.min(rawX, window.innerWidth - menuWidth - 8)),
+    y: Math.max(48, Math.min(rawY, window.innerHeight - menuHeight - 8)),
+  };
+  contextOpen.value = true;
+}
+function closeContext() {
+  contextOpen.value = false;
+}
+function runContextAction(action: string) {
+  const item = contextItem.value;
+  contextOpen.value = false;
+  if (item) emit('action', item, action);
+}
 function instanceInfo(item: any) {
   const version = item.runtime?.minecraftVersion || item.runtime?.minecraft || item.minecraftVersion || 'Minecraft';
   const loader = item.loaderType && item.loaderType !== 'vanilla'
@@ -353,6 +372,67 @@ function instanceInfo(item: any) {
 
 .pcl-instance-danger {
   color: #ff6b6b !important;
+}
+
+.pcl-select-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+
+.pcl-select-menu {
+  position: fixed;
+  z-index: 95;
+  min-width: 204px;
+  padding: 6px;
+  border-radius: 6px;
+  background: var(--pcl-menu-bg, #282828);
+  border: 1px solid var(--pcl-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pcl-select-menu__head {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pcl-muted);
+  border-bottom: 1px solid var(--pcl-border);
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pcl-select-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--pcl-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pcl-select-menu button:hover {
+  background: var(--pcl-hover);
+}
+
+.pcl-select-menu button.danger {
+  color: var(--pcl-danger, #ff6b6b);
+}
+
+.pcl-select-menu__sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--pcl-border);
 }
 
 .pcl-context-menu :deep(.q-item) {

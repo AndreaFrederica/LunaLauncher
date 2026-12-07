@@ -99,8 +99,23 @@
             <div v-else-if="serversError" class="pcl-home-server-error">{{ serversError }}</div>
             <div v-else-if="servers.length" class="pcl-home-server-list">
               <button v-for="server in servers" :key="server.ip" type="button" class="pcl-home-server" @click="connectServer(server)">
-                <PclIcon name="server" :size="17" />
-                <span class="pcl-home-server__copy"><strong>{{ server.name || server.ip }}</strong><small>{{ server.ip }}</small></span>
+                <img v-if="server.icon" :src="server.icon" class="mc-server-icon" alt="" />
+                <PclIcon v-else name="server" :size="18" />
+                <span class="pcl-home-server__copy">
+                  <span class="mc-server-head">
+                    <strong>{{ server.name || server.ip }}</strong>
+                    <span class="mc-server-meta">
+                      <span v-if="server.playersOnline !== null" class="mc-server-players">{{ server.playersOnline }}/{{ server.playersMax ?? '?' }}</span>
+                      <span v-if="server.status === 'pinging'" class="mc-ping is-pinging">…</span>
+                      <span v-else-if="server.status === 'online' && server.latencyMs !== null" class="mc-ping" :class="`is-${pingLatencyClass(server.latencyMs)}`">{{ server.latencyMs }}ms</span>
+                      <span v-else-if="server.status === 'offline'" class="mc-ping is-offline">离线</span>
+                    </span>
+                  </span>
+                  <span v-if="server.motdSegments?.length" class="mc-motd">
+                    <span v-for="(seg, idx) in server.motdSegments" :key="idx" :style="motdSegmentStyle(seg)">{{ seg.text }}</span>
+                  </span>
+                  <small v-else>{{ server.ip }}</small>
+                </span>
                 <PclIcon name="play" :size="14" class="pcl-home-server__play" />
               </button>
             </div>
@@ -125,6 +140,7 @@ import PclIconButton from '../../components/PclIconButton.vue';
 import PclInput from '../../components/PclInput.vue';
 import PclListItem from '../../components/PclListItem.vue';
 import PclLoading from '../../components/PclLoading.vue';
+import { motdSegmentStyle, pingLatencyClass } from '../../../../common/minecraft-motd';
 const context = inject(PclLaunchContextKey);
 if (!context) throw new Error('PclLaunchContext is missing');
 const { props, emit, selected, busy, notice, error, instances, icons, selectionOpen, accountMenu, accounts, accountId, launchState, activeAccount, launchDialogOpen, hasAccount, loginMethodLabel, launchButtonLabel, launchButtonDisabled, progressPercent, progressLabel, launchTitle, launchStage, launchLoginMethod, launchSpeed, launchDetails, launchChildren, launchError, launchHint, homeCards, preferences, homeInstanceUsesBelow, homeInstanceStyle, homeInstanceGridStyle, homeInstanceMaxHeight, orderedInstances, homeInstanceGroups, isHomeInstanceGroupCollapsed, toggleHomeInstanceGroup, draggingInstance, dragOverId, contextMenu, servers, serversLoading, serversError, instanceClickTimer, logElement, logLines, hintVisible, hintDialog, hintCode, accountKey, accountTypeLabel, chooseAccount, openAccountPage, selectInstance, onLaunch, confirmHint, formatRate, instanceSubtitle, homeCardOrder, startDrag, endDrag, moveInstanceToGroup, dropOnGroup, dropOnInstance, openContextMenu, closeContextMenu, contextActions, runContextMenu, loadServers, clickInstance, setInstanceLayout, quickLaunch, connectServer, scrollToLog, refreshHome, copyLog, loadHintVisibility, nextTick, showPclToast, pclMusic, togglePclMusic, t, consoleMonitorId, consoleMonitorOptions } = context;

@@ -118,6 +118,7 @@ import { pclMusic, togglePclMusic } from '../../composables/usePclMusic';
 import { showPclToast } from '../../composables/usePclToast';
 import PclAccountAvatar from '../../components/PclAccountAvatar.vue';
 import { PclLaunchContextKey } from './PclLaunchContext';
+import { applyPingResult, mapRawServer, type LiveServerEntry } from '../../../../common/minecraft-motd';
 const { t } = useI18n();
 
 type LaunchState = 'loading' | 'disabled' | 'download' | 'launch' | 'launching' | 'launched' | 'failed' | 'cancelled';
@@ -165,7 +166,8 @@ function instanceSubtitle(instance: any) {
   return version ? `${version} · ${loader}` : loader;
 }
 function homeCardOrder(key: string) {
-  const index = (preferences.pclHomeCardOrder || []).indexOf(key);
+  const order = preferences.shell === 'hmcl3' ? preferences.hmcl3HomeCardOrder : preferences.pclHomeCardOrder;
+  const index = (order || []).indexOf(key);
   return index < 0 ? 1000 : index;
 }
 
@@ -286,22 +288,49 @@ function runContextMenu(action: string) {
   else if (action === 'folder') emit('open-instance-folder', item);
   else emit('instance-action', item, action);
 }
-const servers = ref<any[]>([]), serversLoading = ref(false), serversError = ref<any>('');
+const servers = ref<LiveServerEntry[]>([]), serversLoading = ref(false), serversError = ref<any>('');
+let serverLoadToken = 0;
+async function pingServerList(list: LiveServerEntry[], token: number) {
+  if (!props.execute || !list.length) return;
+  const concurrency = 4;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < list.length && token === serverLoadToken) {
+      const entry = list[cursor++];
+      if (!entry?.ip) continue;
+      try {
+        const ping = await props.execute!('server.ping', { address: entry.ip });
+        if (token !== serverLoadToken) return;
+        applyPingResult(entry, ping);
+      } catch (exception) {
+        if (token !== serverLoadToken) return;
+        entry.status = 'offline';
+        entry.latencyMs = null;
+        entry.error = exception instanceof Error ? exception.message : String(exception);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, () => worker()));
+}
 async function loadServers() {
+  const token = ++serverLoadToken;
   servers.value = [];
   serversError.value = '';
   if (!props.execute || !selected.value?.id) return;
   serversLoading.value = true;
   try {
     const result = await props.execute('instance.servers.read', { instance: selected.value.id });
-    servers.value = Array.isArray(result?.servers) ? result.servers.map((server: any) => ({
-      name: String(server.name || server.ip || ''),
-      ip: String(server.ip || ''),
-    })).filter((server: any) => server.ip) : [];
+    if (token !== serverLoadToken) return;
+    const mapped: LiveServerEntry[] = Array.isArray(result?.servers)
+      ? result.servers.map(mapRawServer).filter((server: LiveServerEntry) => server.ip)
+      : [];
+    servers.value = mapped;
+    void pingServerList(servers.value, token);
   } catch (exception) {
+    if (token !== serverLoadToken) return;
     serversError.value = exception instanceof Error ? exception.message : String(exception);
   } finally {
-    serversLoading.value = false;
+    if (token === serverLoadToken) serversLoading.value = false;
   }
 }
 watch(() => selected.value?.id, () => { void loadServers(); }, { immediate: true });

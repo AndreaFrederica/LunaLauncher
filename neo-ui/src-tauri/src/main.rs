@@ -12,6 +12,7 @@ use std::{
 };
 use tauri::{Emitter, Manager, State};
 mod startup;
+mod appearance_media;
 mod webui;
 mod melody;
 mod window_geometry;
@@ -422,6 +423,11 @@ fn main() {
             melody::set_melody_settings,
             melody::get_neo_ui_preferences,
             melody::set_neo_ui_preferences,
+            appearance_media::appearance_media_root,
+            appearance_media::list_appearance_media,
+            appearance_media::import_appearance_media,
+            appearance_media::migrate_appearance_media,
+            appearance_media::remove_appearance_media,
             webui::webui_list,
             webui::webui_settings_get,
             webui::webui_settings_update,

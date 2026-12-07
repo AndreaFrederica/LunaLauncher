@@ -146,6 +146,17 @@ export function createLunaClient(options: ClientOptions): LunaClient {
     }
 
     const key = cacheKey(operation, parameters);
+    if (operation === 'server.ping') {
+      const pending = inflight.get(key);
+      if (pending) return pending as Promise<ApiResult<T>>;
+      const startedAt = now();
+      const promise = request<ApiResult<T>>('launcher/execute', { operation, parameters }).finally(() => {
+        inflight.delete(key);
+        record(operation, startedAt);
+      });
+      inflight.set(key, promise);
+      return promise;
+    }
     const ttl = READ_ONLY_TTL[operation] || 0;
     const cached = cache.get(key);
     if (ttl > 0 && cached && cached.expires > Date.now()) {

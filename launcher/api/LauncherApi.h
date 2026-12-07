@@ -30,6 +30,7 @@ class LauncherApiStreams;
 class LauncherApi final : public QObject {
    public:
     using Handler = std::function<QJsonObject(const QJsonObject&, UserInteraction&)>;
+    using BackgroundHandler = std::function<QJsonObject(const QJsonObject&)>;
 
     explicit LauncherApi(QObject* parent = nullptr);
     ~LauncherApi() override;
@@ -37,6 +38,9 @@ class LauncherApi final : public QObject {
     QJsonObject execute(const QString& operation, const QJsonObject& parameters, UserInteraction& interaction);
     QJsonArray describe() const;
     void registerOperation(ApiOperation operation, Handler handler);
+    // Background handlers must not access the launcher models or request user interaction.
+    void registerBackgroundOperation(ApiOperation operation, BackgroundHandler handler);
+    std::function<QJsonObject()> prepareBackgroundOperation(const QString& operation, const QJsonObject& parameters) const;
     /** Track a domain task so CLI/MCP cancellation reaches non-legacy adapters. */
     void trackTask(Task* task);
     void clearTrackedTask(Task* task);
@@ -53,6 +57,7 @@ class LauncherApi final : public QObject {
     struct RegisteredOperation {
         ApiOperation metadata;
         Handler handler;
+        BackgroundHandler backgroundHandler;
     };
 
     struct TrackedTask {

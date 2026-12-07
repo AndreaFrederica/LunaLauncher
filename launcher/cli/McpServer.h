@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QByteArray>
 #include <QQueue>
+#include <QThreadPool>
 
 class QEventLoop;
 
@@ -28,6 +29,7 @@ class McpServer final : public QObject {
     void handleMessage(const QJsonObject& request);
     void writeMessage(const QJsonObject& message);
     void writeResult(const QJsonValue& id, const QJsonValue& result);
+    void writeOperationResult(const QJsonValue& id, const QJsonObject& result, bool native);
     void writeError(const QJsonValue& id, int code, const QString& message);
     QJsonArray tools() const;
     void executeOperation(const QJsonValue& id, const QString& operation, const QJsonObject& arguments,
@@ -68,4 +70,5 @@ class McpServer final : public QObject {
     QJsonValue m_interactionAnswer;
     int m_choiceCount = -1;
     QJsonArray m_choiceOptions;
+    QThreadPool m_backgroundPool;
 };

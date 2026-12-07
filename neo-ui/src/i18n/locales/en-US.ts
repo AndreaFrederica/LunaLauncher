@@ -1,4 +1,15 @@
 export default {
+  appearanceMedia: {
+    gallery: 'Background gallery',
+    emptyGallery: 'Import an image to add it to the gallery.',
+    importImage: 'Import image',
+    importMusic: 'Import music',
+    clearBackground: 'Turn off background',
+    clearMusic: 'Clear music selection',
+    removeItem: 'Delete {name}',
+    imageLimit: 'PNG / JPEG / WebP / GIF / BMP / AVIF, up to 64 MiB per file',
+    musicLimit: 'MP3 / OGG / WAV / FLAC and more, up to 256 MiB per file',
+  },
   componentsPanel: {
     "kicker": "VERSION & COMPONENTS",
     "title": "Instance components",

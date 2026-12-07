@@ -65,8 +65,21 @@
       <div class="pcl-classic-nav__server-title">{{ t('pcl.sidebar.currentServers') }}</div>
       <div v-if="serversLoading" class="pcl-classic-nav__empty">{{ t('tasks.loading') }}</div>
       <button v-for="server in servers" :key="server.ip" type="button" class="pcl-classic-nav__server" @click="emit('connect', server.ip)">
-        <PclIcon name="server" :size="14" />
-        <span><strong>{{ server.name || server.ip }}</strong><small>{{ server.ip }}</small></span>
+        <img v-if="server.icon" :src="server.icon" class="mc-server-icon is-sm" alt="" />
+        <PclIcon v-else name="server" :size="14" />
+        <span class="pcl-classic-nav__server-copy">
+          <span class="mc-server-head">
+            <strong>{{ server.name || server.ip }}</strong>
+            <span v-if="server.status === 'online' && server.latencyMs !== null" class="mc-ping" :class="`is-${pingLatencyClass(server.latencyMs)}`">{{ server.latencyMs }}ms</span>
+            <span v-else-if="server.status === 'offline'" class="mc-ping is-offline">离线</span>
+            <span v-else-if="server.status === 'pinging'" class="mc-ping is-pinging">…</span>
+          </span>
+          <span v-if="server.motdSegments?.length" class="mc-motd is-compact">
+            <span v-for="(seg, idx) in server.motdSegments" :key="idx" :style="motdSegmentStyle(seg)">{{ seg.text }}</span>
+          </span>
+          <small v-else>{{ server.ip }}</small>
+          <small v-if="server.playersOnline !== null" class="mc-server-players-sub">在线 {{ server.playersOnline }}/{{ server.playersMax ?? '?' }}</small>
+        </span>
       </button>
       <div v-if="!serversLoading && !servers.length" class="pcl-classic-nav__empty">{{ t('pcl.sidebar.noServers') }}</div>
     </div>
@@ -78,6 +91,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclIcon from './PclIcon.vue';
 import PclAccountAvatar from './PclAccountAvatar.vue';
+import { motdSegmentStyle, pingLatencyClass } from '../../../common/minecraft-motd';
 
 const props = defineProps<{
   instance?: any;

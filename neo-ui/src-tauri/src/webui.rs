@@ -393,13 +393,52 @@ pub fn webui_settings_update(
     Ok(settings)
 }
 
-pub fn app_url(path: &str) -> tauri::Url {
+fn parse_dev_server_url(raw: &str) -> Option<tauri::Url> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut url = tauri::Url::parse(trimmed).ok()?;
+    if url.scheme() != "http" {
+        return None;
+    }
+    match url.host_str() {
+        Some("localhost") | Some("127.0.0.1") | Some("[::1]") => {}
+        _ => return None,
+    }
+    if !url.path().ends_with('/') {
+        let path = format!("{}/", url.path());
+        url.set_path(&path);
+    }
+    Some(url)
+}
+
+pub fn dev_server_url() -> Option<tauri::Url> {
+    std::env::var("LUNA_NEO_DEV_URL")
+        .ok()
+        .as_deref()
+        .and_then(parse_dev_server_url)
+}
+
+fn resolve_app_url(path: &str, dev_base: Option<&tauri::Url>) -> tauri::Url {
+    if let Some(base) = dev_base {
+        let dev_path = if let Some(rest) = path.strip_prefix("index.html") {
+            rest.trim_start_matches('/')
+        } else {
+            path.trim_start_matches('/')
+        };
+        return base.join(dev_path).unwrap_or_else(|_| base.clone());
+    }
     let base = if cfg!(any(windows, target_os = "android")) {
         "http://tauri.localhost/"
     } else {
         "tauri://localhost/"
     };
     tauri::Url::parse(base).unwrap().join(path).unwrap()
+}
+
+pub fn app_url(path: &str) -> tauri::Url {
+    resolve_app_url(path, dev_server_url().as_ref())
 }
 
 #[tauri::command]
@@ -516,16 +555,20 @@ pub async fn webui_initialize(app: tauri::AppHandle) -> Result<(), String> {
         s.settings = saved.settings;
         s.selected = saved.selected;
         s.roots = roots_for(&s.base_roots, &s.settings);
-        let selected = std::env::var("LUNA_WEB_UI")
-            .ok()
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| {
-                if s.settings.remember_last_ui {
-                    s.selected.clone()
-                } else {
-                    s.settings.startup_ui.clone()
-                }
-            });
+        let selected = if dev_server_url().is_some() {
+            "builtin".into()
+        } else {
+            std::env::var("LUNA_WEB_UI")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| {
+                    if s.settings.remember_last_ui {
+                        s.selected.clone()
+                    } else {
+                        s.settings.startup_ui.clone()
+                    }
+                })
+        };
         if scan(&s.roots)
             .iter()
             .any(|e| e.id == selected && e.error.is_none())
@@ -616,6 +659,9 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         let _ = crate::window_geometry::restore_main(&window);
         #[cfg(not(target_os = "macos"))]
         window.hide_menu()?;
+        if std::env::var("LUNA_NEO_DEVTOOLS").ok().as_deref() == Some("1") {
+            window.open_devtools();
+        }
     }
     app.on_menu_event(|app, event| {
         if event.id().as_ref() == "webui-manager" {
@@ -753,5 +799,21 @@ mod tests {
         ] {
             assert!(safe_asset(&root, path).is_err(), "{path}");
         }
+    }
+    #[test]
+    fn dev_server_url_only_accepts_loopback_http() {
+        let dev = parse_dev_server_url("http://localhost:9000").unwrap();
+        assert_eq!(
+            resolve_app_url("index.html", Some(&dev)).as_str(),
+            "http://localhost:9000/"
+        );
+        assert_eq!(
+            resolve_app_url("index.html?instanceEditor=abc", Some(&dev)).as_str(),
+            "http://localhost:9000/?instanceEditor=abc"
+        );
+        assert!(parse_dev_server_url("http://127.0.0.1:9000/").is_some());
+        assert!(parse_dev_server_url("https://localhost:9000").is_none());
+        assert!(parse_dev_server_url("http://example.com:9000").is_none());
+        assert!(parse_dev_server_url("").is_none());
     }
 }

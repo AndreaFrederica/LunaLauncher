@@ -269,8 +269,7 @@ async function leaveTheme(shell: NeoShell = 'pcl') {
   if (shell === 'melody') return;
   if (native) {
     try {
-      const preferences = { ...neoUiPreferences, shell };
-      await invoke('set_neo_ui_preferences', { preferences });
+      await invoke('set_neo_ui_preferences', { preferences: { shell } });
       await invoke('exit_melody_theme');
     } catch (error) { await message(String(error)); }
     return;

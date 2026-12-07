@@ -11,7 +11,7 @@ import { LaunchFailureQueue, type LaunchCompletion } from '../common/launch-diag
 import CrashDiagnosticDialog from './CrashDiagnosticDialog.vue';
 const queue = ref<LaunchCompletion[]>([]);
 const failures = new LaunchFailureQueue();
-const pcl = computed(() => neoUiPreferences.shell === 'pcl' || neoUiPreferences.shell === 'melody');
+const pcl = computed(() => neoUiPreferences.shell === 'pcl' || neoUiPreferences.shell === 'hmcl3' || neoUiPreferences.shell === 'melody');
 let stopped = false, subscription = '', subscribing = false;
 let unlisten: (() => void) | undefined;
 let unlistenExit: (() => void) | undefined;

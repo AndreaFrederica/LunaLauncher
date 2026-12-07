@@ -14,6 +14,7 @@
     "build": "quasar build && pnpm build:bridge",
     "build:bridge": "node scripts/build-bridge.mjs",
     "dev": "quasar dev",
+    "dev:launcher": "node scripts/dev-launcher.mjs",
     "typecheck": "quasar prepare && vue-tsc --noEmit",
     "typecheck:strict": "python scripts/vue_typecheck_warnings.py --project tsconfig.strict.json",
     "typecheck:strict:fail": "pnpm typecheck:strict",

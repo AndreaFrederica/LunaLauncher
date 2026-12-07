@@ -9,11 +9,11 @@
       </div>
       <div class="pcl-check-grid">
         <PclCheckbox v-model="preferences.pclTitleIcon" :label="t('pcl.appearance.titleIcon')" />
-        <PclCheckbox v-model="preferences.pclTitleLogo" :label="t('pcl.appearance.titleText')" />
-        <PclCheckbox v-model="preferences.pclTitleBadge" :label="t('pcl.appearance.titleBadge')" />
+        <PclCheckbox v-if="preferences.shell !== 'hmcl3'" v-model="preferences.pclTitleLogo" :label="t('pcl.appearance.titleText')" />
+        <PclCheckbox v-if="preferences.shell !== 'hmcl3'" v-model="preferences.pclTitleBadge" :label="t('pcl.appearance.titleBadge')" />
         <PclCheckbox v-model="preferences.pclTitleVersion" :label="t('appearance.titleVersion')" />
         <PclCheckbox v-model="preferences.pclShowLunaBadge" :label="t('pcl.appearance.showLunaBadge')" />
-        <PclCheckbox v-model="preferences.pclLaunchAnimation" :label="t('pcl.auto2.k8eb55365e3')" />
+        <PclCheckbox v-if="preferences.shell !== 'hmcl3'" v-model="preferences.pclLaunchAnimation" :label="t('pcl.auto2.k8eb55365e3')" />
         <PclCheckbox v-model="preferences.pclClearLaunchLogOnStart" :label="t('pcl.auto2.ke51a90b26f')" />
         <PclCheckbox v-model="preferences.pclLaunchLogAutoScroll" :label="t('pcl.auto2.k731cff1a1b')" />
         <PclCheckbox v-model="preferences.pclEditCurrentInWindow" :label="t('pcl.auto2.k61a28ec924')" />

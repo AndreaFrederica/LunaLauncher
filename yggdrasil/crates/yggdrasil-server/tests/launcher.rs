@@ -112,7 +112,7 @@ async fn official_snapshot_becomes_local_session_with_original_uuid_and_signed_t
         .join(
             JoinRequest {
                 access_token: token.into(),
-                selected_profile: id.clone().into(),
+                selected_profile: id.clone(),
                 server_id: "local-game".into(),
             },
             "127.0.0.1".into(),

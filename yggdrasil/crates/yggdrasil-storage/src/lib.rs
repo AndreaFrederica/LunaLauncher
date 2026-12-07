@@ -84,6 +84,7 @@ impl SqlRepository {
         db.execute(backend.build(&stmt))
             .await
             .map_err(|_| Error::Internal)?;
+        // MySQL implements a no-op conflict action by assigning the key to itself.
         aggregate::Entity::insert(aggregate::ActiveModel {
             id: Set(1),
             revision: Set(0),
@@ -91,7 +92,7 @@ impl SqlRepository {
         })
         .on_conflict(
             sea_orm::sea_query::OnConflict::column(aggregate::Column::Id)
-                .do_nothing()
+                .do_nothing_on([aggregate::Column::Id])
                 .to_owned(),
         )
         .do_nothing()
@@ -101,7 +102,7 @@ impl SqlRepository {
         migration::Entity::insert(migration::ActiveModel { version: Set(1) })
             .on_conflict(
                 sea_orm::sea_query::OnConflict::column(migration::Column::Version)
-                    .do_nothing()
+                    .do_nothing_on([migration::Column::Version])
                     .to_owned(),
             )
             .do_nothing()

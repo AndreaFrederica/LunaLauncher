@@ -1530,4 +1530,9 @@ async fn external_database_migration_and_compare_exchange() {
     let (version, s) = repo.load().await.unwrap();
     assert!(repo.compare_exchange(version, &s).await.unwrap());
     assert!(!repo.compare_exchange(version, &s).await.unwrap());
+    drop(repo);
+    let reopened = yggdrasil_storage::SqlRepository::connect(&url)
+        .await
+        .unwrap();
+    assert_eq!(reopened.load().await.unwrap().0, version + 1);
 }

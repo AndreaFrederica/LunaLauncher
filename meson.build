@@ -20,6 +20,10 @@ is_macos = host_system == 'darwin'
 
 if is_macos
   add_languages('objcpp', required: true)
+  if host_machine.cpu_family() == 'aarch64'
+    # Qt 6.10.1 uses __yield() without including its ACLE declaration.
+    add_project_arguments('-include', 'arm_acle.h', language: ['cpp', 'objcpp'])
+  endif
 endif
 
 if not is_windows and not is_linux and not is_macos

@@ -9,6 +9,20 @@ export default configure(() => ({
     extendViteConf(viteConf) {
       viteConf.build ??= {};
       viteConf.build.chunkSizeWarningLimit = 2000;
+      if (process.send) {
+        viteConf.plugins ??= [];
+        viteConf.plugins.push({
+          name: 'luna-dev-launcher-port',
+          configureServer({ httpServer }) {
+            httpServer?.once('listening', () => {
+              const address = httpServer.address();
+              if (address && typeof address !== 'string' && process.connected) {
+                process.send?.({ port: address.port });
+              }
+            });
+          },
+        });
+      }
     },
   },
   devServer: { open: false, port: 9000 },

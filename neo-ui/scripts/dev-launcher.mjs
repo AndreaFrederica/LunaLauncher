@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
-import { spawn, spawnSync } from 'node:child_process';
+import { fork, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import http from 'node:http';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const neoUiDir = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(neoUiDir, '..');
-const devUrl = process.env.LUNA_NEO_DEV_URL || 'http://localhost:9000';
+const require = createRequire(import.meta.url);
 
 function prepareLauncherExe() {
   const override = process.env.LUNA_NEO_UI_EXE;
@@ -45,45 +46,56 @@ function findLauncherCli(exeDir) {
   return candidates.find((candidate) => existsSync(candidate)) || null;
 }
 
-function probeUrl(url) {
-  return new Promise((resolve) => {
-    const req = http.get(url, (res) => {
-      res.resume();
-      resolve(res.statusCode !== undefined && res.statusCode < 500);
-    });
-    req.on('error', () => resolve(false));
-    req.setTimeout(1000, () => {
-      req.destroy();
-      resolve(false);
-    });
-  });
-}
-
-async function waitForDevServer(url, timeoutMs = 45000) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (await probeUrl(url)) return true;
-    await new Promise((r) => setTimeout(r, 400));
+async function isNeoDevServer(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1000), redirect: 'error' });
+    if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) {
+      await response.body?.cancel();
+      return false;
+    }
+    const html = await response.text();
+    return html.includes('<title>Luna Neo UI</title>') && html.includes('/@vite/client');
+  } catch {
+    return false;
   }
-  return false;
 }
 
 async function main() {
+  const devUrl = new URL(process.env.LUNA_NEO_DEV_URL || 'http://localhost:9000');
+  if (devUrl.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(devUrl.hostname)) {
+    throw new Error('LUNA_NEO_DEV_URL must be an HTTP URL on localhost, 127.0.0.1, or [::1].');
+  }
   const exe = prepareLauncherExe();
 
   let devServer = null;
-  if (!(await probeUrl(devUrl))) {
+  let app = null;
+  process.once('exit', () => {
+    app?.kill();
+    devServer?.kill();
+  });
+  process.once('SIGINT', () => process.exit(130));
+  process.once('SIGTERM', () => process.exit(143));
+
+  if (!(await isNeoDevServer(devUrl))) {
     console.log(`[dev:launcher] Starting Quasar dev server at ${devUrl}...`);
-    devServer = spawn(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['dev'], {
+    devServer = fork(require.resolve('@quasar/app-vite/bin/quasar'), [
+      'dev', '--hostname', devUrl.hostname.replace(/^\[|\]$/g, ''), '--port', devUrl.port || '80',
+    ], {
       cwd: neoUiDir,
-      stdio: 'inherit',
-      shell: process.platform === 'win32',
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     });
-    const ready = await waitForDevServer(devUrl);
-    if (!ready) {
-      console.error(`[dev:launcher] Timed out waiting for ${devUrl}`);
-      devServer.kill();
-      process.exit(1);
+    const deadline = new AbortController();
+    const timeout = setTimeout(() => deadline.abort(new Error(`Timed out waiting for Quasar at ${devUrl}`)), 45000);
+    const onExit = (code, signal) => deadline.abort(new Error(`Quasar exited before listening (${code ?? signal})`));
+    devServer.once('exit', onExit);
+    try {
+      const [{ port }] = await once(devServer, 'message', { signal: deadline.signal });
+      devUrl.port = String(port);
+    } catch (err) {
+      throw deadline.signal.reason ?? err;
+    } finally {
+      clearTimeout(timeout);
+      devServer.off('exit', onExit);
     }
   } else {
     console.log(`[dev:launcher] Reusing running dev server at ${devUrl}`);
@@ -96,21 +108,19 @@ async function main() {
   } else {
     console.warn('[dev:launcher] Warning: lunalauncher-cli not found; set LUNA_LAUNCHER_CLI if backend connection fails.');
   }
-  const app = spawn(exe, process.argv.slice(2), {
+  app = spawn(exe, process.argv.slice(2), {
     cwd: cli ? path.dirname(cli) : path.dirname(exe),
     stdio: 'inherit',
     env: {
       ...process.env,
       ...(cli ? { LUNA_LAUNCHER_CLI: cli } : {}),
-      LUNA_NEO_DEV_URL: devUrl,
+      LUNA_NEO_DEV_URL: devUrl.href,
       LUNA_NEO_DEVTOOLS: process.env.LUNA_NEO_DEVTOOLS ?? '1',
     },
   });
 
-  app.on('exit', (code) => {
-    if (devServer) devServer.kill();
-    process.exit(code ?? 0);
-  });
+  const [code] = await once(app, 'exit');
+  process.exit(code ?? 0);
 }
 
 main().catch((err) => {

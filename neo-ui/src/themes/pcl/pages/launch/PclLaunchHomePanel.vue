@@ -21,8 +21,8 @@
                 </select>
               </label>
               <DiagnosticExportButton v-if="props.execute" :instance="consoleMonitorId || selected?.id || ''" :console="logLines.join('\n')" :execute="props.execute" pcl />
-              <PclIconButton v-if="props.execute" icon="folder-open" :label="t('interactionSettings.openLogFolder')" :size="24" @click="openLogFolder" />
               <PclCheckbox v-model="preferences.pclLaunchLogAutoScroll" :label="t('launch.autoScroll')" />
+              <PclIconButton v-if="props.execute" icon="folder-open" :label="t('interactionSettings.openLogFolder')" :size="24" @click="openLogFolder" />
               <PclIconButton icon="copy" :label="t('common.copyLog')" :size="24" :disabled="!logLines.length" @click="copyLog" />
               <PclIconButton icon="trash-2" :label="t('common.clearLog')" :size="24" :disabled="!logLines.length" @click="emit('clear-log')" />
               <PclIconButton icon="refresh-cw" :label="t('common.refresh')" :size="24" :disabled="busy" @click="emit('refresh')" />

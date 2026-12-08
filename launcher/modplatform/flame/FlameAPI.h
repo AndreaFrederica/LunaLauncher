@@ -53,6 +53,8 @@ class FlameAPI : public ResourceAPI {
                 return 6552;
             case ModPlatform::ResourceType::Modpack:
                 return 4471;
+            case ModPlatform::ResourceType::World:
+                return 17;
             case ModPlatform::ResourceType::DataPack:
                 return 6945;
         }

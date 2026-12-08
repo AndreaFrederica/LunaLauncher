@@ -228,7 +228,7 @@ QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonOb
     if (!search && !identifier(id)) return OperationService::failure("Invalid pack ID.", 2);
     if (installing && (version.isEmpty() || version.contains('/') || version.contains('\\') || version.contains("..")))
         return OperationService::failure("A valid versionId is required.", 2);
-    if (source == "modrinth" || source == "curseforge" || source.startsWith("js:")) {
+    if (source == "modrinth" || source == "curseforge" || source == "lunapost" || source.startsWith("js:")) {
         if (p.value("offline").toBool()) return OperationService::failure("This provider does not expose a cached offline catalog.", 2);
         QJsonObject request{ { "provider", source }, { "kind", "modpacks" } };
         for (const auto key : { "offset", "sort", "openSource", "minecraftVersion", "loaders", "includeChangelog" })
@@ -252,7 +252,10 @@ QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonOb
                     if (!resolveHeadlessBlockedMods(blocked, entry.value("hashType").toString(), error)) return OperationService::failure(error);
                     download = QUrl::fromLocalFile(blocked.first().localPath).toString();
                 }
-                return install(api, new InstanceImportTask(QUrl(download), nullptr, { { "pack_id", id }, { "pack_version_id", version } }),
+                QMap<QString, QString> packIdentity;
+                if (source != "lunapost")
+                    packIdentity = { { "pack_id", id }, { "pack_version_id", version } };
+                return install(api, new InstanceImportTask(QUrl(download), nullptr, std::move(packIdentity)),
                                p, project.value("name").toString(id), ui, QUrl(project.value("iconUrl").toString()));
             }
         }
@@ -397,7 +400,7 @@ void registerLauncherApiPackOperations(LauncherApi& api)
             return OperationService::success(QJsonArray::fromStringList(manager.getCurrentPackCodes().values()));
         });
     for (const QString action : { "search", "project", "versions", "install" }) {
-        QJsonObject properties{ { "provider", string("atlauncher, ftb, technic, legacy-ftb, modrinth, curseforge, or js:<id>.") },
+        QJsonObject properties{ { "provider", string("atlauncher, ftb, technic, legacy-ftb, modrinth, curseforge, lunapost, or js:<id>.") },
             { "projectId", string("Pack ID returned by search.") }, { "query", string("Search term.") }, { "versionId", string("Selected pack version.") },
             { "offline", boolean() }, { "privateCode", string("Optional legacy FTB private pack code.") } };
         properties.insert("offset", QJsonObject{ { "type", "integer" }, { "minimum", 0 }, { "maximum", 100000 } });

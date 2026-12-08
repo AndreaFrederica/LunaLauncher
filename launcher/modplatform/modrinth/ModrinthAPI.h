@@ -10,10 +10,13 @@
 #include "modplatform/modrinth/ModrinthPackIndex.h"
 
 #include <QDebug>
+#include <QUrl>
 #include <utility>
 
 class ModrinthAPI : public ResourceAPI {
    public:
+    explicit ModrinthAPI(bool lunaPost = false) : m_lunaPost(lunaPost) {}
+
     std::pair<Task::Ptr, QByteArray*> currentVersion(const QString& hash, const QString& hash_format) const;
 
     std::pair<Task::Ptr, QByteArray*> currentVersions(const QStringList& hashes, QString hash_format) const;
@@ -178,17 +181,17 @@ class ModrinthAPI : public ResourceAPI {
         }
         get_arguments.append(QString("facets=%1").arg(createFacets(args)));
 
-        return ModApiMirror::modrinthBaseUrl() + "/search?" + get_arguments.join('&');
+        return baseUrl() + "/search?" + get_arguments.join('&');
     };
 
     auto getInfoURL(const QString& id) const -> std::optional<QString> override
     {
-        return ModApiMirror::modrinthBaseUrl() + "/project/" + id;
+        return baseUrl() + "/project/" + id;
     };
 
     auto getMultipleModInfoURL(const QStringList& ids) const -> QString
     {
-        return ModApiMirror::modrinthBaseUrl() + QString("/projects?ids=[\"%1\"]").arg(ids.join("\",\""));
+        return baseUrl() + QString("/projects?ids=[\"%1\"]").arg(ids.join("\",\""));
     };
 
     auto getVersionsURL(const VersionSearchArgs& args) const -> std::optional<QString> override
@@ -203,7 +206,7 @@ class ModrinthAPI : public ResourceAPI {
         get_arguments.append(QString("include_changelog=%1").arg("true"));
 
         return QString("%1/project/%2/version%3%4")
-            .arg(ModApiMirror::modrinthBaseUrl(), args.pack->addonId.toString(), get_arguments.isEmpty() ? "" : "?", get_arguments.join('&'));
+            .arg(baseUrl(), args.pack->addonId.toString(), get_arguments.isEmpty() ? "" : "?", get_arguments.join('&'));
     };
 
     QString getGameVersionsArray(const std::list<Version>& mcVersions) const
@@ -226,9 +229,9 @@ class ModrinthAPI : public ResourceAPI {
     std::optional<QString> getDependencyURL(const DependencySearchArgs& args) const override
     {
         return args.dependency.version.length() != 0
-                   ? QString("%1/version/%2").arg(ModApiMirror::modrinthBaseUrl(), args.dependency.version)
+                   ? QString("%1/version/%2").arg(baseUrl(), args.dependency.version)
                    : QString(R"(%1/project/%2/version?game_versions=["%3"]%4&include_changelog=%5)")
-                         .arg(ModApiMirror::modrinthBaseUrl())
+                         .arg(baseUrl())
                          .arg(args.dependency.addonId.toString())
                          .arg(mapMCVersionToModrinth(args.mcVersion))
                          .arg(args.loader ? QString(R"(&loaders=["%1"])").arg(getModLoaderStrings(args.loader).join("\",\"")) : QString())
@@ -236,10 +239,27 @@ class ModrinthAPI : public ResourceAPI {
     };
 
     QJsonArray documentToArray(QJsonDocument& obj) const override { return obj.object().value("hits").toArray(); }
-    void loadIndexedPack(ModPlatform::IndexedPack& m, QJsonObject& obj) const override { Modrinth::loadIndexedPack(m, obj); }
+    void loadIndexedPack(ModPlatform::IndexedPack& pack, QJsonObject& obj) const override
+    {
+        Modrinth::loadIndexedPack(pack, obj);
+        if (!m_lunaPost)
+            return;
+        pack.provider = ModPlatform::ResourceProvider::LUNAPOST;
+        pack.websiteUrl = ModPlatform::getMetaURL(pack.provider, pack.slug.isEmpty() ? pack.addonId : QVariant(pack.slug));
+        if (!pack.logoUrl.isEmpty())
+            pack.logoUrl = QUrl(ModPlatform::LunaPostOrigin).resolved(QUrl(pack.logoUrl)).toString();
+    }
     ModPlatform::IndexedVersion loadIndexedPackVersion(QJsonObject& obj, ModPlatform::ResourceType /*unused*/) const override
     {
         return Modrinth::loadIndexedPackVersion(obj);
     };
     void loadExtraPackInfo(ModPlatform::IndexedPack& m, QJsonObject& obj) const override { Modrinth::loadExtraPackData(m, obj); }
+
+   private:
+    QString baseUrl() const
+    {
+        return m_lunaPost ? QString(ModPlatform::LunaPostOrigin) + "/v2" : ModApiMirror::modrinthBaseUrl();
+    }
+
+    bool m_lunaPost;
 };

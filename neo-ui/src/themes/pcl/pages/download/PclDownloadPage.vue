@@ -10,7 +10,7 @@
 
                     <PclDownloadImportSection v-show="section === 'import'" />
 
-                    <PclDownloadWorldsSection v-show="section === 'worlds'" />
+                    <PclDownloadWorldsSection v-if="section === 'worlds'" />
 
                     <PclDownloadResourceSection v-show="isResource" />
 
@@ -46,6 +46,7 @@ import PclDownloadWorldsSection from './PclDownloadWorldsSection.vue';
 import PclDownloadResourceSection from './PclDownloadResourceSection.vue';
 import PclDownloadModpacksSection from './PclDownloadModpacksSection.vue';
 import PclDownloadFavoritesSection from './PclDownloadFavoritesSection.vue';
+import type { LauncherInstance } from '../../../../client/types';
 import type { PclNavGroup } from '../../types';
 import { hiddenPclFeatures, isPclFeatureHidden } from '../../composables/usePclFeatures';
 import { neoUiPreferences } from '../../../../neo-ui-preferences';
@@ -65,7 +66,13 @@ useRuntimeLifecycle('theme:pcl.download-page', pageActive);
 
 const section = ref(props.initialSection || 'install');
 const preferences = neoUiPreferences;
-const downloadTargetInstanceId = computed(() => String(props.selected?.id || props.instances?.[0]?.id || ''));
+const downloadTargets = computed(() => ((props.instances ?? []) as LauncherInstance[]).filter(instance => instance.type !== 'Server'));
+const targetOverride = ref<string | null>(null);
+const downloadTarget = computed(() => downloadTargets.value.find(instance => instance.id === (targetOverride.value ?? props.selected?.id)));
+const downloadTargetInstanceId = computed({
+  get: () => downloadTarget.value?.id ?? '',
+  set: (id: string) => { targetOverride.value = id; },
+});
 const refreshKey = ref(0);
 const preset = ref<{
   label: string;
@@ -84,6 +91,7 @@ const componentItems: ComponentItem[] = [
   { id: 'forge', label: 'Forge', icon: 'anvil', uid: 'net.minecraftforge', alias: 'forge' },
   { id: 'neoforge', label: 'NeoForge', icon: 'cat', uid: 'net.neoforged', alias: 'neoforge' },
   { id: 'cleanroom', label: 'Cleanroom', icon: 'flask-conical', uid: 'com.cleanroommc.cleanroom', alias: 'cleanroom' },
+  { id: 'outlands', label: 'Outlands', icon: 'flask-conical', uid: 'top.outlands.outlands', alias: 'outlands' },
   { id: 'fabric', label: 'Fabric', icon: 'scroll', uid: 'net.fabricmc.fabric-loader', alias: 'fabric' },
   { id: 'quilt', label: 'Quilt', icon: 'layers', uid: 'org.quiltmc.quilt-loader', alias: 'quilt' },
   { id: 'liteloader', label: 'LiteLoader', icon: 'egg', uid: 'com.mumfrey.liteloader', alias: 'liteloader' },
@@ -91,7 +99,6 @@ const componentItems: ComponentItem[] = [
   { id: 'labymod-production', label: t('pcl.auto2.k00de822a92'), icon: 'sparkles', alias: 'labymod-production', special: 'labymod-production' },
   { id: 'labymod-snapshot', label: t('pcl.auto2.k46e7c2f01d'), icon: 'sparkles', alias: 'labymod-snapshot', special: 'labymod-snapshot' },
 ];
-  { id: 'outlands', label: 'Outlands', icon: 'flask-conical', uid: 'top.outlands.outlands', alias: 'outlands' },
 
 const navGroups: PclNavGroup[] = [
   { items: [
@@ -125,34 +132,17 @@ const visibleNavGroups = computed<PclNavGroup[]>(() => navGroups
 const componentItem = computed(() => componentItems.find(item => item.id === section.value));
 const componentVersions = ref<any[]>([]);
 const componentMinecraft = ref('');
-const downloadMinecraft = ref('');
-const downloadLoader = ref('');
+const downloadMinecraft = computed(() => downloadTarget.value?.runtime?.minecraftVersion || downloadTarget.value?.minecraftVersion || '');
+const downloadLoader = computed(() => {
+  const loader = downloadTarget.value?.loaderType || '';
+  if (loader === 'cleanroom' || loader === 'outlands') return 'forge';
+  return ['forge', 'neoforge', 'fabric', 'quilt', 'liteloader'].includes(loader) ? loader : '';
+});
 
-async function loadSelectedContext() {
+function loadSelectedContext() {
   if (props.active === false) return;
-  const target = props.selected || props.instances?.find(instance => String(instance?.id) === downloadTargetInstanceId.value) || props.instances?.[0];
-  downloadMinecraft.value = String(target?.runtime?.minecraftVersion || target?.minecraftVersion || '');
-  downloadLoader.value = '';
-  if (!target?.id) return;
-  try {
-    const result = await props.execute('instance.components.list', { instance: target.id });
-    for (const component of result?.components || []) {
-      const id = String(component.id || '').toLowerCase();
-      if (id === 'net.minecraft' && component.version) downloadMinecraft.value = String(component.version);
-      if (id.includes('neoforge')) downloadLoader.value = 'neoforge';
-      else if (id.includes('minecraftforge') && !downloadLoader.value) downloadLoader.value = 'forge';
-      else if (id.includes('fabric-loader') && !downloadLoader.value) downloadLoader.value = 'fabric';
-      else if (id.includes('quilt-loader') && !downloadLoader.value) downloadLoader.value = 'quilt';
-    }
-  } catch { /* Keep the runtime fallback. */ }
-  // The download page is a view of the globally selected instance. When the
-  // selection changes, reset the default filter to that instance's version;
-  // manual edits made afterward remain local to this page.
   componentMinecraft.value = downloadMinecraft.value;
-  if (componentItems.some(item => item.id === section.value) && downloadMinecraft.value) {
-    componentMinecraft.value = downloadMinecraft.value;
-    void loadComponentVersions();
-  }
+  if (componentItems.some(item => item.id === section.value)) void loadComponentVersions();
 }
 const componentLoading = ref(false), componentError = ref('');
 
@@ -345,7 +335,7 @@ useThemeResource('pcl', () => {
     unlistenDragDrop = undefined;
   };
 });
-watch(downloadTargetInstanceId, () => { if (props.active !== false) void loadSelectedContext(); }, { immediate: true });
+watch(downloadMinecraft, () => { if (props.active !== false) void loadSelectedContext(); }, { immediate: true });
 watch(() => props.initialComponentUid, uid => {
   section.value = uid ? sectionForComponentUid(uid) : props.initialSection || 'install';
 }, { immediate: true });
@@ -373,7 +363,7 @@ readFavorites();
 // passing props.active directly freezes the initial page state (usually
 // false on the instances page), so the install child never loads metadata
 // after navigating to the download page.
-provide(PclDownloadContextKey, { t, props, emit, busy: toRef(props, 'busy'), execute: props.execute, instances: props.instances, selected: props.selected, section, preferences, downloadTargetInstanceId, refreshKey, preset, initialMinecraftVersion, componentItem, componentVersions, componentMinecraft, componentLoading, componentError, loadComponentVersions, useComponentVersion, isResource, resourceKind, resourceProvider, resourceTag, favorites, importPath, importName, importError, importing, importDragOver, onImportDrop, chooseImportFile, importInstance, openFavorite, onInstalled, onModpackInstalled, active: pageActive, downloadMinecraft, downloadLoader, resourceKinds });
+provide(PclDownloadContextKey, { t, props, emit, busy: toRef(props, 'busy'), execute: props.execute, instances: props.instances, selected: props.selected, section, preferences, downloadTargetInstanceId, refreshKey, preset, initialMinecraftVersion, componentItem, componentVersions, componentMinecraft, componentLoading, componentError, loadComponentVersions, useComponentVersion, isResource, resourceKind, resourceProvider, resourceTag, favorites, importPath, importName, importError, importing, importDragOver, onImportDrop, chooseImportFile, importInstance, openFavorite, onInstalled, onModpackInstalled, active: pageActive, downloadTargets, downloadMinecraft, downloadLoader, resourceKinds });
 </script>
 
 <style>

@@ -305,7 +305,7 @@ const taskPromptOpen = ref(false);
 const readOnlyOperations=new Set([
  'launcher.cache.status','launcher.cache.entries','yggdrasil.cache.status','yggdrasil.cache.entries',
  'task.status','task.list','task.cancel','neo.task.status','neo.task.list','neo.task.cancel','api.describe','scheduler.status','aria2.downloads','aria2.cancel','aria2.clear-finished','instance.open-folder','instance.folder-path',
-  'settings.list','resource.icon','resource.mirrors','resource.library-patches','runtime.info','runtime.memory','runtime.memory.subscribe','event.unsubscribe','instance.icon-library','account.preset.list','authentication.helper.status',
+  'settings.list','resource.icon','resource.providers','resource.search','resource.search.v2','resource.project','resource.versions','resource.mirrors','resource.library-patches','runtime.info','runtime.memory','runtime.memory.subscribe','event.unsubscribe','instance.icon-library','account.preset.list','authentication.helper.status',
    'language.list','launcher.update.status','component.catalog','component.versions','special.loader.versions',
    'startup.data-location','instance-store.list','vanilla-instance.list','desktop.open-path','sync.profile.plan',
    'instance.servers.read','server.ping'

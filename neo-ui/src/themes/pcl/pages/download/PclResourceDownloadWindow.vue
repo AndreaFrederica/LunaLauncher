@@ -135,7 +135,7 @@ import { PclResourceDownloadContextKey } from './PclResourceDownloadContext';
 import PclInput from '../../components/PclInput.vue';
 import PclSelect from '../../components/PclSelect.vue';
 import PclWindowTitleBar from '../../components/PclWindowTitleBar.vue';
-import { neoUiPreferences } from '../../../../neo-ui-preferences';
+import { applyNeoUiPreferences, neoUiPreferences } from '../../../../neo-ui-preferences';
 import { notifyResourceChanged } from '../../../../common/runtime/resource-events';
 import { launcher } from '../../../../boot/launcher-api';
 import { waitForTask } from '../../composables/useTaskEvents';
@@ -225,6 +225,7 @@ async function changeProvider() {
 
 function providerLabel(id: string) {
   if (id === 'modrinth') return 'Modrinth';
+  if (id === 'lunapost') return 'LunaPost';
   if (id === 'curseforge') return 'CurseForge';
   if (id === 'hangar') return 'Hangar';
   if (id.startsWith('js:')) return `JS · ${id.slice(3)}`;
@@ -235,6 +236,7 @@ function providerUrl(project: any) {
   const source = String(project?.provider || provider.value);
   const id = String(project?.projectId || project?.slug || '').trim();
   if (!id) return '';
+  if (source === 'lunapost') return 'https://lunapost.sirrus.cc/projects/' + encodeURIComponent(project?.slug || id);
   if (source === 'modrinth') return `https://modrinth.com/mod/${project?.slug || id}`;
   if (source === 'curseforge') return `https://www.curseforge.com/projects/${id}`;
   return '';
@@ -262,6 +264,7 @@ function platformLinks(project: any) {
   const source = String(project?.provider || provider.value);
   add(providerLabel(source), project?.providerUrl || providerUrl(project));
   const providerLinks = project?.providerLinks || {};
+  add('LunaPost', typeof providerLinks.lunapost === 'string' ? providerLinks.lunapost : providerLinks.lunapost?.url);
   add('Modrinth', typeof providerLinks.modrinth === 'string' ? providerLinks.modrinth : providerLinks.modrinth?.url);
   add('CurseForge', typeof providerLinks.curseforge === 'string' ? providerLinks.curseforge : providerLinks.curseforge?.url);
   add('Modrinth', project?.mcmod?.modrinthId && `https://modrinth.com/mod/${project.mcmod.modrinthId}`);
@@ -282,9 +285,9 @@ function providerLoaderFilters(source = provider.value) {
   // Cleanroom is a Forge 1.12 fork. Modrinth and CurseForge expose Forge
   // filters only, while the UI should continue showing the real Cleanroom
   // instance label to the user.
-  if ((source === 'modrinth' || source === 'curseforge') && loaders.includes('cleanroom')) {
+  if ((source === 'modrinth' || source === 'curseforge') && loaders.some(loader => loader === 'cleanroom' || loader === 'outlands')) {
     if (!loaders.includes('forge')) loaders.push('forge');
-    return loaders.filter(loader => loader !== 'cleanroom');
+    return loaders.filter(loader => loader !== 'cleanroom' && loader !== 'outlands');
   }
   return loaders;
 }
@@ -343,6 +346,7 @@ async function loadInstanceConstraints() {
       'net.minecraftforge': 'forge',
       'net.neoforged': 'neoforge',
       'com.cleanroommc.cleanroom': 'cleanroom',
+      'top.outlands.outlands': 'outlands',
       'com.mumfrey.liteloader': 'liteloader',
     };
     const loaders = new Set<string>();
@@ -660,8 +664,8 @@ async function closeWindow() {
 }
 
 onMounted(async () => {
+  applyNeoUiPreferences();
   document.documentElement.dataset.neoShell = 'pcl';
-  document.documentElement.dataset.neoTheme = 'dark';
   await Promise.all([loadProviders(), loadInstanceConstraints()]);
   if (neoUiPreferences.pclAutoRefreshOnPageOpen) void search();
 });

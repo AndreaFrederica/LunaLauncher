@@ -52,14 +52,15 @@
         </div>
         <div class="pcl-project-field">
           <label>{{ t('pcl.auto2.k989d1affa0') }}</label>
-          <PclSelect v-model="version" :options="versionOptions" :placeholder="t('pcl.auto2.kf7dc468fc8')" />
+          <PclSelect v-model="version" :options="versionOptions" :placeholder="t('pcl.auto2.kf7dc468fc8')" :disabled="detailLoading || !versions.length" />
+          <small v-if="!detailLoading && !versions.length">{{ t('pcl.auto2.k30a123c455') }}</small>
         </div>
-        <PclCheckbox v-if="!packs" v-model="optional" :label="t('pcl.auto2.k4fdbdee574')" class="pcl-optional" />
+        <PclCheckbox v-if="!packs && props.kind !== 'worlds' && providerMetaFor(project.provider)?.dependencyResolution" v-model="optional" :label="t('pcl.auto2.k4fdbdee574')" class="pcl-optional" />
         <div class="pcl-project-actions">
           <PclButton
             variant="highlight"
             icon="download"
-            :disabled="busy || installing || !version || (packs && !instanceName.trim())"
+            :disabled="busy || installing || !version || (packs && !instanceName.trim()) || (!packs && !props.instance)"
             @click="install"
           >
             {{ installing ? t('pcl.auto2.ke0ce99ef5b') : packs ? t('pcl.auto2.ke6cc1d4499') : t('pcl.auto2.kffa40ad820') }}
@@ -72,7 +73,7 @@
 import { inject } from 'vue'; import { PclCatalogContextKey } from './PclCatalogContext';
 import PclButton from '../../components/PclButton.vue'; import PclCheckbox from '../../components/PclCheckbox.vue'; import PclIcon from '../../components/PclIcon.vue'; import PclIconButton from '../../components/PclIconButton.vue'; import PclInput from '../../components/PclInput.vue'; import PclSelect from '../../components/PclSelect.vue'; import PclCatalogResultList from './PclCatalogResultList.vue';
 const context = inject(PclCatalogContextKey); if (!context) throw new Error('PclCatalogContext is missing');
-const { t, props, emit, busy, searching, detailLoading, installing, packs, provider, query, privateCode, results, project, versions, version, error, gameVersion, loader, sort, optional, instanceName, offset, searched, projectTab, favorite, providerLabel, providerOptions, sortOptions, loaderOptions, versionOptions, renderedBody, resetFilters, changeProvider, search, select, install, toggleFavorite, versionLabel, catalogRoot, scrollCatalogToTop } = context;
+const { t, props, emit, busy, searching, detailLoading, installing, packs, provider, query, privateCode, results, project, versions, version, error, gameVersion, loader, sort, optional, instanceName, offset, searched, projectTab, favorite, providerLabel, providerOptions, providerMetaFor, sortOptions, loaderOptions, versionOptions, renderedBody, resetFilters, changeProvider, search, select, install, toggleFavorite, versionLabel, catalogRoot, scrollCatalogToTop } = context;
 function providerUrl(item: any) {
   if (item?.providerUrl) return String(item.providerUrl);
   const source = String(item?.provider || provider.value || '');

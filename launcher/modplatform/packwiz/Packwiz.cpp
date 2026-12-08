@@ -182,6 +182,7 @@ void V1::updateModIndex(const QDir& index_dir, Mod& mod)
                 { "project-id", mod.project_id.toInt() },
             };
             break;
+        case (ModPlatform::ResourceProvider::LUNAPOST):
         case (ModPlatform::ResourceProvider::MODRINTH):
             if (mod.mod_id().toString().isEmpty() || mod.version().toString().isEmpty()) {
                 qCritical() << QString("Did not write file %1 because missing information!").arg(normalized_fname);
@@ -355,6 +356,10 @@ auto V1::getIndexForMod(const QDir& index_dir, QString slug) -> Mod
             mod.provider = Provider::FLAME;
             mod.file_id = intEntry(*mod_provider_table, "file-id");
             mod.project_id = intEntry(*mod_provider_table, "project-id");
+        } else if ((mod_provider_table = update_table[ModPlatform::ProviderCapabilities::name(Provider::LUNAPOST)].as_table())) {
+            mod.provider = Provider::LUNAPOST;
+            mod.mod_id() = stringEntry(*mod_provider_table, "mod-id");
+            mod.version() = stringEntry(*mod_provider_table, "version");
         } else if ((mod_provider_table = update_table[ModPlatform::ProviderCapabilities::name(Provider::MODRINTH)].as_table())) {
             mod.provider = Provider::MODRINTH;
             mod.mod_id() = stringEntry(*mod_provider_table, "mod-id");

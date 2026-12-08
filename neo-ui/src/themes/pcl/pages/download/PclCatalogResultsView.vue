@@ -26,7 +26,7 @@
       </div>
       <div v-if="selectedProjectsList.length" class="pcl-catalog-batch-bar">
         <span>{{ t('resource.selected', { count: selectedProjectsList.length }) }}</span>
-        <PclButton size="sm" variant="highlight" icon="download" :disabled="busy || selectedProjectsList.some((entry:any) => entry.loadingVersions || !entry.versionId)" @click="prepareBatchDownload">
+        <PclButton size="sm" variant="highlight" icon="download" :disabled="busy || !props.instance || selectedProjectsList.some((entry:any) => entry.loadingVersions || !entry.versionId)" @click="prepareBatchDownload">
           {{ t('pcl.resourceDownload.checkDownload') }}
         </PclButton>
         <PclButton size="sm" variant="ghost" @click="clearSelectedProjects">{{ t('resource.clearSelection') }}</PclButton>
@@ -46,7 +46,7 @@
           </q-card-section>
           <q-card-actions align="right">
             <PclButton variant="ghost" @click="batchConfirmOpen = false">{{ t('common.cancel') }}</PclButton>
-            <PclButton variant="highlight" icon="download" :disabled="!selectedProjectsList.some((entry:any) => entry.checked && entry.versionId)" @click="installSelected">{{ t('pcl.resourceDownload.start') }}</PclButton>
+            <PclButton variant="highlight" icon="download" :disabled="!props.instance || !selectedProjectsList.some((entry:any) => entry.checked && entry.versionId)" @click="installSelected">{{ t('pcl.resourceDownload.start') }}</PclButton>
           </q-card-actions>
         </q-card>
       </q-dialog>

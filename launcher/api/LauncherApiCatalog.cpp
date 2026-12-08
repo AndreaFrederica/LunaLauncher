@@ -47,6 +47,9 @@
 #include "modplatform/jsapi/JSAPIManager.h"
 #include "minecraft/VersionFile.h"
 #include "mcmod/McModIndex.h"
+#include "net/ApiDownload.h"
+#include "net/NetJob.h"
+#include "Json.h"
 
 namespace {
 using namespace ApiSupport;
@@ -54,9 +57,34 @@ using Pack = ModPlatform::IndexedPack;
 using PackVersion = ModPlatform::IndexedVersion;
 using Kind = ModPlatform::ResourceType;
 
+class LunaPostAPI final : public ModrinthAPI {
+   public:
+    LunaPostAPI() : ModrinthAPI(true) {}
+
+    std::optional<QString> getSearchURL(const SearchArgs& args) const override
+    {
+        QString type;
+        switch (args.type) {
+            case Kind::Mod: type = "mod"; break;
+            case Kind::ResourcePack: type = "resourcepack"; break;
+            case Kind::ShaderPack: type = "shader"; break;
+            case Kind::Modpack: type = "modpack"; break;
+            default: return std::nullopt;
+        }
+        // LunaPost accepts a top-level project_type parameter on its v2 endpoint.
+        auto url = QString("%1/v2/search?project_type=%2&limit=25&offset=%3").arg(ModPlatform::LunaPostOrigin, type).arg(args.offset);
+        if (args.search.has_value())
+            url += "&query=" + args.search.value();
+        return url;
+    }
+
+    QList<SortingMethod> getSortingMethods() const override { return {}; }
+};
+
 std::shared_ptr<ResourceAPI> provider(const QString& name)
 {
     if (name == "modrinth") return std::make_shared<ModrinthAPI>();
+    if (name == "lunapost") return std::make_shared<LunaPostAPI>();
     if (name == "curseforge") return std::make_shared<FlameAPI>();
     if (name == "hangar") return std::make_shared<HangarAPI>();
     if (name.startsWith("js:")) {
@@ -68,7 +96,8 @@ std::shared_ptr<ResourceAPI> provider(const QString& name)
 }
 
 const QMap<QString, Kind> kinds{ { "mods", Kind::Mod }, { "plugins", Kind::Plugin }, { "resourcepacks", Kind::ResourcePack },
-                               { "shaderpacks", Kind::ShaderPack }, { "datapacks", Kind::DataPack }, { "modpacks", Kind::Modpack } };
+                               { "shaderpacks", Kind::ShaderPack }, { "datapacks", Kind::DataPack }, { "modpacks", Kind::Modpack },
+                               { "worlds", Kind::World } };
 QStringList supportedKinds(const QString& name)
 {
     if (name.startsWith("js:")) {
@@ -80,7 +109,8 @@ QStringList supportedKinds(const QString& name)
         return result;
     }
     if (name == "hangar") return { "plugins" };
-    if (name == "curseforge") return { "mods", "resourcepacks", "shaderpacks", "datapacks", "modpacks" };
+    if (name == "lunapost") return { "mods", "resourcepacks", "shaderpacks", "modpacks" };
+    if (name == "curseforge") return { "mods", "resourcepacks", "shaderpacks", "datapacks", "modpacks", "worlds" };
     return { "mods", "resourcepacks", "shaderpacks", "datapacks", "modpacks" };
 }
 
@@ -94,10 +124,11 @@ QJsonObject packJson(const Pack& pack, bool includeMcMod = false, const QString&
              { "authors", authors }, { "side", ModPlatform::SideUtils::toString(pack.side) },
              { "body", pack.extraData.body }, { "sourceUrl", pack.extraData.sourceUrl },
              { "issuesUrl", pack.extraData.issuesUrl }, { "wikiUrl", pack.extraData.wikiUrl }, { "discordUrl", pack.extraData.discordUrl } };
-    if (pack.provider == ModPlatform::ResourceProvider::MODRINTH || pack.provider == ModPlatform::ResourceProvider::FLAME ||
+    if (pack.provider == ModPlatform::ResourceProvider::LUNAPOST || pack.provider == ModPlatform::ResourceProvider::MODRINTH || pack.provider == ModPlatform::ResourceProvider::FLAME ||
         pack.provider == ModPlatform::ResourceProvider::HANGAR)
         result.insert("providerUrl", ModPlatform::getMetaURL(pack.provider, pack.addonId));
-    const auto providerName = pack.provider == ModPlatform::ResourceProvider::MODRINTH ? QStringLiteral("modrinth")
+    const auto providerName = pack.provider == ModPlatform::ResourceProvider::LUNAPOST ? QStringLiteral("lunapost")
+                            : pack.provider == ModPlatform::ResourceProvider::MODRINTH ? QStringLiteral("modrinth")
                             : pack.provider == ModPlatform::ResourceProvider::FLAME ? QStringLiteral("curseforge")
                                                                                     : pack.provider == ModPlatform::ResourceProvider::HANGAR ? QStringLiteral("hangar") : QString{};
     if (!providerName.isEmpty()) {
@@ -111,7 +142,7 @@ QJsonObject packJson(const Pack& pack, bool includeMcMod = false, const QString&
     }
     if (!source.isEmpty()) result.insert("provider", source);
 
-    if (includeMcMod) {
+    if (includeMcMod && pack.provider != ModPlatform::ResourceProvider::LUNAPOST) {
         auto match = McMod::Index::instance().findByProviderId(providerName, pack.addonId.toString());
         if (!match && providerName == QStringLiteral("curseforge"))
             match = McMod::Index::instance().findByProviderId(providerName, pack.slug);
@@ -156,7 +187,7 @@ QJsonObject versionJson(const PackVersion& version)
              { "changelog", version.changelog }, { "dependencies", dependencies } };
 }
 
-bool downloadResource(LauncherApi& api, const Pack::Ptr& pack, PackVersion version, ResourceFolderModel* model, UserInteraction& ui, QString& error)
+bool downloadResource(LauncherApi& api, const Pack::Ptr& pack, PackVersion version, ResourceFolderModel* model, UserInteraction& ui, QString& error, bool indexed = true)
 {
     if (version.downloadUrl.isEmpty()) {
         if (pack->provider != ModPlatform::ResourceProvider::FLAME) { error = "Provider did not supply a downloadable file."; return false; }
@@ -165,7 +196,7 @@ bool downloadResource(LauncherApi& api, const Pack::Ptr& pack, PackVersion versi
         if (!resolveHeadlessBlockedMods(blocked, version.hash_type, error)) return false;
         version.downloadUrl = QUrl::fromLocalFile(blocked.first().localPath).toString();
     }
-    return wait(api, makeShared<ResourceDownloadTask>(pack, version, model), ui, error);
+    return wait(api, makeShared<ResourceDownloadTask>(pack, version, model, indexed), ui, error);
 }
 
 template <typename T>
@@ -186,6 +217,60 @@ struct Reply {
         return delivered && error.isEmpty();
     }
 };
+
+bool searchProjects(LauncherApi& api, ResourceAPI& service, ResourceAPI::SearchArgs args, UserInteraction& interaction,
+                    Reply<QList<Pack::Ptr>>& reply)
+{
+    if (!dynamic_cast<LunaPostAPI*>(&service) || (!args.versions && !args.loaders)) {
+        const auto task = service.searchProjects(std::move(args), reply.callbacks());
+        return reply.finish(api, task, interaction);
+    }
+
+    const auto matchingOffset = args.offset;
+    const auto loaders = args.loaders ? ModrinthAPI::getModLoaderStrings(*args.loaders) : QStringList{};
+    int matched = 0;
+    constexpr int pageSize = 25;
+    for (args.offset = 0; !api.isCancellationRequested(); args.offset += pageSize) {
+        auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(service.getSearchURL(args).value()));
+        auto job = makeShared<NetJob>(QObject::tr("Search LunaPost"), APPLICATION->network());
+        job->setAskRetry(false);
+        job->addNetAction(action);
+        if (!wait(api, job, interaction, reply.error))
+            return false;
+
+        const auto hits = QJsonDocument::fromJson(*response).object().value("hits");
+        if (!hits.isArray()) {
+            reply.error = QObject::tr("LunaPost returned an invalid search response.");
+            return false;
+        }
+        for (const auto& hit : hits.toArray()) {
+            auto project = hit.toObject();
+            const auto versions = project.value("game_versions").toArray();
+            if (args.versions && std::none_of(args.versions->begin(), args.versions->end(), [&](const auto& version) {
+                    return versions.contains(version.toString());
+                })) continue;
+            const auto projectLoaders = project.value("loaders").toArray();
+            if (!loaders.isEmpty() && std::none_of(loaders.begin(), loaders.end(), [&](const auto& loader) {
+                    return projectLoaders.contains(loader);
+                })) continue;
+            if (matched++ < matchingOffset)
+                continue;
+            auto pack = std::make_shared<Pack>();
+            try {
+                service.loadIndexedPack(*pack, project);
+                reply.data.append(pack);
+            } catch (const JSONValidationError&) {
+                continue;
+            }
+            if (reply.data.size() == pageSize)
+                return true;
+        }
+        if (hits.toArray().size() < pageSize)
+            return true;
+    }
+    reply.error = QObject::tr("The task was cancelled.");
+    return false;
+}
 
 struct Filters {
     std::optional<std::list<::Version>> versions;
@@ -353,7 +438,8 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
         ResourceAPI::SearchArgs args;
         args.type = Kind::Mod;
         args.offset = offset;
-        if (!translatedQuery.isEmpty()) args.search = QString::fromLatin1(QUrl::toPercentEncoding(translatedQuery));
+        const auto query = source == "lunapost" ? originalQuery : translatedQuery;
+        if (!query.isEmpty()) args.search = QString::fromLatin1(QUrl::toPercentEncoding(query));
         args.versions = filters.versions;
         args.loaders = filters.loaders;
         args.pluginLoaders = filters.plugins;
@@ -364,8 +450,7 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
                 if (method.name == sort) { args.sorting = method; break; }
         }
         Reply<QList<Pack::Ptr>> reply;
-        const auto task = service->searchProjects(std::move(args), reply.callbacks());
-        if (!reply.finish(api, task, interaction)) {
+        if (!searchProjects(api, *service, std::move(args), interaction, reply)) {
             if (!reply.error.isEmpty()) errors.append(source + QStringLiteral(": ") + reply.error);
             continue;
         }
@@ -400,6 +485,7 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     if (!supportedKinds(source).contains(kind)) return OperationService::failure("This provider does not support the requested kind.", 2);
     Filters filters;
     if (!filters.parse(p)) return OperationService::failure("Invalid Minecraft version or loader filter.", 2);
+    if (kind == "worlds") filters.loaders.reset();
 
     if (operation == "resource.search") {
         ResourceAPI::SearchArgs args;
@@ -423,8 +509,7 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
             if (!args.sorting) return OperationService::failure("Unknown sorting method. See resource.providers.", 2);
         }
         Reply<QList<Pack::Ptr>> reply;
-        const auto task = service->searchProjects(std::move(args), reply.callbacks());
-        if (!reply.finish(api, task, interaction)) return OperationService::failure(reply.error);
+        if (!searchProjects(api, *service, std::move(args), interaction, reply)) return OperationService::failure(reply.error);
         QJsonArray projects;
         for (const auto& pack : reply.data) projects.append(packJson(*pack, kind == "mods", source));
         return OperationService::success(QJsonObject{ { "provider", source }, { "projects", projects },
@@ -436,7 +521,8 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     if (!projectIdValid(projectId, source)) return OperationService::failure("Invalid projectId.", 2);
     auto pack = std::make_shared<Pack>();
     pack->addonId = source == "curseforge" ? QVariant(projectId.toLongLong()) : QVariant(projectId);
-    pack->provider = source == "modrinth" ? ModPlatform::ResourceProvider::MODRINTH :
+    pack->provider = source == "lunapost" ? ModPlatform::ResourceProvider::LUNAPOST :
+                     source == "modrinth" ? ModPlatform::ResourceProvider::MODRINTH :
                      source == "curseforge" ? ModPlatform::ResourceProvider::FLAME : ModPlatform::ResourceProvider::HANGAR;
     if (operation == "resource.project" || operation == "resource.install-version") {
         Reply<Pack::Ptr> reply;
@@ -446,6 +532,7 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
         if (operation == "resource.project") return OperationService::success(packJson(*pack, kind == "mods", source));
     }
     if (operation == "resource.resolve-dependency") {
+        if (source == "lunapost") return OperationService::failure("LunaPost dependency resolution is unavailable.", 2);
         if (source == "hangar") return OperationService::failure("Hangar does not support dependency resolution.", 2);
         if (!filters.versions) return OperationService::failure("minecraftVersion is required for dependency resolution.", 2);
         ResourceAPI::DependencySearchArgs args;
@@ -462,9 +549,13 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     ResourceAPI::VersionSearchArgs args;
     args.pack = pack;
     args.resourceType = kinds.value(kind);
-    args.mcVersions = filters.versions;
-    args.loaders = filters.loaders;
-    args.pluginLoaders = filters.plugins;
+    // LunaPost can omit compatible versions when v2 query filters are sent.
+    // Apply the filters to the returned version data below.
+    if (source != "lunapost") {
+        args.mcVersions = filters.versions;
+        args.loaders = filters.loaders;
+        args.pluginLoaders = filters.plugins;
+    }
     args.includeChangelog = p.value("includeChangelog").toBool();
     args.includeRestricted = true;
     Reply<QList<PackVersion>> reply;
@@ -486,12 +577,30 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     const bool runningResourceWarning = instance->isRunning() && (kind == "resourcepacks" || kind == "texturepacks" || kind == "shaderpacks");
     if (instance->isRunning() && !runningResourceWarning)
         return OperationService::failure("Stop the instance before installing resources.", 2);
-    const auto model = resourceModel(instance, kind, p.value("world").toString());
-    if (!model) return OperationService::failure("This resource kind cannot be installed into this instance. Use instance.import for modpacks.", 2);
     const auto name = selected->fileName;
     if (!safeFilename(name)) return OperationService::failure("Provider returned an unsafe filename.", 2);
     const QUrl url(selected->downloadUrl);
     if (!selected->downloadUrl.isEmpty() && (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http"))) return OperationService::failure("Invalid download URL.", 2);
+    if (kind == "worlds") {
+        if (!dynamic_cast<MinecraftInstance*>(instance))
+            return OperationService::failure("Select a Minecraft client instance for the world.", 2);
+        if (!name.endsWith(".zip", Qt::CaseInsensitive))
+            return OperationService::failure("World downloads must be ZIP archives.", 2);
+        QTemporaryDir staging;
+        if (!staging.isValid())
+            return OperationService::failure("Could not create a world download directory.");
+        ResourceFolderModel staged(QDir(staging.path()), instance, true, true);
+        QString error;
+        if (!downloadResource(api, pack, *selected, &staged, interaction, error, false))
+            return OperationService::failure(error);
+        if (api.isCancellationRequested())
+            return OperationService::failure("The task was cancelled.");
+        return api.execute("instance.world.import", { { "instance", instance->id() },
+                                                       { "source", staged.dir().absoluteFilePath(name) },
+                                                       { "replace", p.value("replace").toBool() } }, interaction);
+    }
+    const auto model = resourceModel(instance, kind, p.value("world").toString());
+    if (!model) return OperationService::failure("This resource kind cannot be installed into this instance. Use instance.import for modpacks.", 2);
     if (QFileInfo::exists(model->dir().absoluteFilePath(name)) && !p.value("replace").toBool())
         return OperationService::failure("File already exists; set replace=true to replace it.", 2);
     QString error;
@@ -598,7 +707,8 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
         const auto skip = [&](const QString& reason) { skipped.append(QJsonObject{ { "index", entry.fileName() }, { "reason", reason } }); };
         const auto meta = Metadata::get(model->indexDir(), entry.fileName());
         if (!meta.isValid() || !safeFilename(meta.filename) || !safeFilename(meta.slug) || entry.isSymLink()) { skip("invalid-metadata"); continue; }
-        const auto source = meta.provider == ModPlatform::ResourceProvider::MODRINTH ? QString("modrinth") :
+        const auto source = meta.provider == ModPlatform::ResourceProvider::LUNAPOST ? QString("lunapost") :
+                            meta.provider == ModPlatform::ResourceProvider::MODRINTH ? QString("modrinth") :
                             meta.provider == ModPlatform::ResourceProvider::FLAME ? QString("curseforge") : QString();
         if (source.isEmpty() || !supportedKinds(source).contains(kind)) { skip("unsupported-provider-or-kind"); continue; }
         if (!projectIdValid(meta.project_id.toString(), source)) { skip("invalid-project-id"); continue; }
@@ -628,9 +738,11 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
         ResourceAPI::VersionSearchArgs args;
         args.pack = item.pack;
         args.resourceType = kinds.value(kind);
-        args.mcVersions = filters.versions;
-        args.loaders = filters.loaders;
-        args.pluginLoaders = filters.plugins;
+        if (source != "lunapost") {
+            args.mcVersions = filters.versions;
+            args.loaders = filters.loaders;
+            args.pluginLoaders = filters.plugins;
+        }
         args.includeRestricted = true;
         Reply<QList<PackVersion>> reply;
         interaction.status(QString("Checking resource updates: %1").arg(meta.name));
@@ -892,14 +1004,14 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
     api.registerOperation({ "resource.providers", "List remote resource providers, resource kinds and sorting methods.", schema({}), "catalog" },
         [](const QJsonObject&, UserInteraction&) {
             QJsonArray result;
-            QStringList names{ "modrinth", "curseforge", "hangar" };
+            QStringList names{ "modrinth", "curseforge", "hangar", "lunapost" };
             for (const auto& js : JSAPIManager::instance().getOrderedAPIs()) names.append("js:" + js->getMetadata().id);
             for (const auto& name : names) {
                 const auto service = provider(name);
                 QJsonArray sorts;
                 for (const auto& sort : service->getSortingMethods()) sorts.append(QJsonObject{ { "id", sort.name }, { "name", sort.readable_name } });
                 QJsonObject entry{ { "id", name }, { "kinds", QJsonArray::fromStringList(supportedKinds(name)) }, { "sorts", sorts },
-                    { "dependencyResolution", name != "hangar" }, { "minecraftSearchFilter", name != "hangar" } };
+                    { "dependencyResolution", name != "hangar" && name != "lunapost" }, { "minecraftSearchFilter", name != "hangar" } };
                 if (name.startsWith("js:")) {
                     const auto js = JSAPIManager::instance().getAPIById(name.mid(3));
                     if (js) {
@@ -1021,6 +1133,8 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
     api.registerOperation({ "resource.install-with-dependencies", "Install a selected resource and recursively install required dependencies through the same provider APIs.",
         schema(recursiveProject, { "provider", "kind", "projectId", "versionId", "instance" }), "catalog", true },
         [&api](const QJsonObject& root, UserInteraction& interaction) {
+            if (root.value("provider").toString() == "lunapost")
+                return OperationService::failure("LunaPost dependency resolution is unavailable.", 2);
             const int maxDepth = qBound(0, root.value("maxDepth").toInt(8), 32);
             const int maxItems = qBound(1, root.value("maxItems").toInt(64), 256);
             const bool includeOptional = root.value("includeOptional").toBool(false);

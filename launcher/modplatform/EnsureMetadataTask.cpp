@@ -120,6 +120,7 @@ void EnsureMetadataTask::executeTask()
         case (ModPlatform::ResourceProvider::FLAME):
             version_task = flameVersionsTask();
             break;
+        case (ModPlatform::ResourceProvider::LUNAPOST):
         case (ModPlatform::ResourceProvider::HANGAR):
             // HANGAR metadata update not yet implemented
             emitSucceeded();
@@ -144,6 +145,7 @@ void EnsureMetadataTask::executeTask()
             case (ModPlatform::ResourceProvider::FLAME):
                 project_task = flameProjectsTask();
                 break;
+            case (ModPlatform::ResourceProvider::LUNAPOST):
             case (ModPlatform::ResourceProvider::HANGAR):
                 // HANGAR metadata update not yet implemented
                 break;

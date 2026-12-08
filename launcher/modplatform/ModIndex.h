@@ -65,7 +65,8 @@ enum PluginLoaderType {
 };
 Q_DECLARE_FLAGS(PluginLoaderTypes, PluginLoaderType)
 
-enum class ResourceProvider { MODRINTH, FLAME, HANGAR };
+enum class ResourceProvider { MODRINTH, FLAME, HANGAR, LUNAPOST };
+inline constexpr auto LunaPostOrigin = "https://lunapost.sirrus.cc";
 
 enum class DependencyType { Required, Optional, Incompatible, Embedded, Tool, IncludeDep, Unknown };
 

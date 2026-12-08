@@ -1,10 +1,10 @@
 <template>
   <div ref="catalogRoot" class="pcl-catalog">
     <div class="pcl-catalog-toolbar">
-      <PclSelect v-model="provider" :options="providerOptions" :disabled="busy || searching" @update:model-value="changeProvider" />
+      <PclSelect v-model="provider" :options="providerOptions" :disabled="browseBusy || searching" @update:model-value="changeProvider" />
       <PclInput v-model="query" :placeholder="t('pcl.auto2.kb617f05c84')" @enter="search(0)" />
       <PclInput v-if="packs && provider === 'legacy-ftb'" v-model="privateCode" :placeholder="t('pcl.auto2.k0b67abdebc')" @enter="search(0)" />
-      <PclButton variant="highlight" icon="search" :disabled="busy || searching" @click="search(0)">{{ t('pcl.auto2.kf04090805c') }}</PclButton>
+      <PclButton variant="highlight" icon="search" :disabled="browseBusy || searching" @click="search(0)">{{ t('pcl.auto2.kf04090805c') }}</PclButton>
       <div class="pcl-catalog-provider-actions">
         <PclButton variant="ghost" icon="folder-open" :disabled="busy || providerRefreshing" @click="openProviderDirectory">{{ t('resource.providerDirectory') }}</PclButton>
         <PclButton variant="ghost" icon="refresh-cw" :disabled="busy || providerRefreshing" @click="refreshProviders">{{ providerRefreshing ? t('resource.providerRefreshing') : t('resource.providerRefresh') }}</PclButton>
@@ -12,8 +12,8 @@
     </div>
     <div v-if="!packs" class="pcl-catalog-filters">
       <PclInput v-model="gameVersion" :placeholder="t('pcl.auto2.kff0b86d5da')" />
-      <PclSelect v-model="loader" :options="loaderOptions" />
-      <PclSelect v-model="sort" :options="sortOptions" />
+      <PclSelect v-if="kind !== 'worlds'" v-model="loader" :options="loaderOptions" />
+      <PclSelect v-if="sortOptions.length" v-model="sort" :options="sortOptions" />
       <PclButton variant="ghost" icon="rotate-ccw" :disabled="busy" @click="resetFilters">{{ t('pcl.auto2.k3d81345303') }}</PclButton>
     </div>
 
@@ -60,8 +60,9 @@ import { isTaskItemFinished } from '../../composables/useTaskProgress';
 
 type Execute=(op:string,p?:Record<string,unknown>)=>Promise<any>;
 const props=defineProps<{packs?:boolean;instance?:string;kind?:string;minecraftVersion?:string;loader?:string;busy:boolean;execute:Execute;defaultProvider?:string;tag?:string;autoRefresh?:boolean;refreshToken?:number;active?:boolean}>();
+const browseBusy = computed(() => props.kind !== 'worlds' && props.busy);
 const emit=defineEmits<{installed:[result:any]; 'install-start':[info:any]; 'install-progress':[task:any]; 'install-done':[info:any]}>();
-const providers = ref<string[]>(props.packs ? ['modrinth','curseforge','atlauncher','ftb','technic','legacy-ftb'] : ['modrinth','curseforge']);
+const providers = ref<string[]>(props.packs ? ['modrinth','curseforge','atlauncher','ftb','technic','legacy-ftb'] : props.kind === 'worlds' ? ['curseforge'] : ['modrinth','curseforge']);
 const providerCatalog = ref<any[]>([]);
 const providerRefreshing = ref(false);
 const catalogRoot = ref<HTMLElement | null>(null);
@@ -75,16 +76,30 @@ let selectionGeneration = 0;
 // The selected instance is only the installation target; changing it must not
 // clear and rebuild the visible catalog results. Provider/kind changes still
 // reset the query because they change the catalog itself.
-watch(()=>[props.kind,props.packs],()=>reset());watch(()=>props.defaultProvider,v=>{if(v){provider.value=v;reset();}});watch(()=>[props.minecraftVersion,props.loader],()=>{gameVersion.value=props.minecraftVersion||'';loader.value=props.loader||'';});
-function providerLabel(v:string){return ({modrinth:'Modrinth',curseforge:'CurseForge',atlauncher:'ATLauncher',ftb:'FTB',technic:'Technic','legacy-ftb':'Legacy FTB',hangar:'Hangar'} as Record<string,string>)[v]||(v.startsWith('js:')?`JS · ${v.slice(3)}`:v);}
+watch(()=>[props.kind,props.packs],()=>reset());watch(()=>props.defaultProvider,v=>{if(v){provider.value=v;reset();}});watch(() => [props.instance, props.minecraftVersion, props.loader], () => {
+  gameVersion.value = props.minecraftVersion || '';
+  loader.value = props.loader || '';
+  clearSelectedProjects();
+  if (project.value) void select(project.value, true);
+});
+watch(() => [gameVersion.value, loader.value], () => {
+  searchGeneration += 1;
+  searching.value = false;
+  results.value = [];
+  searched.value = false;
+  offset.value = 0;
+  clearSelectedProjects();
+  if (!props.instance && project.value) void select(project.value, true);
+});
+function providerLabel(v:string){return ({modrinth:'Modrinth',lunapost:'LunaPost',curseforge:'CurseForge',atlauncher:'ATLauncher',ftb:'FTB',technic:'Technic','legacy-ftb':'Legacy FTB',hangar:'Hangar'} as Record<string,string>)[v]||(v.startsWith('js:')?`JS · ${v.slice(3)}`:v);}
 function clearSelectedProjects() { for (const key of Object.keys(selectedProjects)) delete selectedProjects[key]; batchConfirmOpen.value = false; }
-function reset(clearResults = true){searchGeneration += 1; selectionGeneration += 1; clearSelectedProjects(); if(clearResults){results.value=[];searched.value=false;offset.value=0;}project.value=null;versions.value=[];version.value='';error.value='';detailLoading.value=false;projectTab.value='overview';gameVersion.value=props.minecraftVersion||'';loader.value=props.loader||'';}
+function reset(clearResults = true){searchGeneration += 1;searching.value=false; selectionGeneration += 1; clearSelectedProjects(); if(clearResults){results.value=[];searched.value=false;offset.value=0;}project.value=null;versions.value=[];version.value='';error.value='';detailLoading.value=false;projectTab.value='overview';gameVersion.value=props.minecraftVersion||'';loader.value=props.loader||'';}
 function resetFilters(){query.value='';gameVersion.value=props.minecraftVersion||'';loader.value=props.loader||'';sort.value=sortOptions.value[0]?.value || '';reset();}
 const providerOptions = computed(() => providers.value.map(value => ({ label: providerLabel(value), value })));
 const sortOptions = computed(() => {
   if (props.packs) return [];
   const methods = providerCatalog.value.find(entry => String(entry?.id) === provider.value)?.sorts;
-  if (Array.isArray(methods) && methods.length) return methods.map((entry: any) => ({ label: String(entry.name || entry.id), value: String(entry.id) }));
+  if (Array.isArray(methods)) return methods.map((entry: any) => ({ label: String(entry.name || entry.id), value: String(entry.id) }));
   return [
     { label: t('pcl.auto2.k0e1b55305e'), value: 'relevance' },
     { label: t('pcl.auto2.k2a6c7441d8'), value: 'downloads' },
@@ -134,18 +149,18 @@ async function refreshProviders() {
 onMounted(async () => {
   if (props.active === false) return;
   await loadProviders();
-  if (props.autoRefresh !== false && !props.busy) void search(0);
+  if (props.autoRefresh !== false && !browseBusy.value) void search(0);
 });
 watch(() => props.busy, (busy, previous) => {
   if (props.active !== false && !busy && previous && props.autoRefresh !== false && !searched.value && !autoRefreshSuppressed.value) void search(0);
 });
 watch(() => props.autoRefresh, (enabled, previous) => {
-  if (props.active !== false && enabled && !previous && !searched.value && !props.busy && !autoRefreshSuppressed.value) void search(0);
+  if (props.active !== false && enabled && !previous && !searched.value && !browseBusy.value && !autoRefreshSuppressed.value) void search(0);
 });
 watch(() => props.refreshToken, token => {
   if (token === undefined) return;
   reset(false);
-  if (props.active !== false && props.autoRefresh !== false && !props.busy) void search(0);
+  if (props.active !== false && props.autoRefresh !== false && !browseBusy.value) void search(0);
 });
 watch(() => props.kind, () => { if (props.active !== false) void loadProviders(); });
 
@@ -325,7 +340,17 @@ function sanitizeHtml(value: string) {
 }
 
 function normalize(v:any){const id=String(v?.projectId||v?.slug||v?.id||v?.url||'');const icon=v?.iconUrl||v?.icon||v?.logoUrl||v?.logo?.url||'';return {...v,projectId:id,provider:String(v?.provider||provider.value),name:v?.displayName||v?.name||v?.title||v?.display_name||id,description:v?.description||v?.synopsis||v?.summary||'',iconUrl:icon};}
-function params(providerOverride = provider.value){const p:any={provider:providerOverride};if(props.packs){if(privateCode.value.trim())p.privateCode=privateCode.value.trim();}else{p.kind=props.kind||'mods';if(gameVersion.value)p.minecraftVersion=gameVersion.value;if(loader.value)p.loaders=[loader.value];if(sort.value!=='relevance')p.sort=sort.value;}return p;}
+function params(providerOverride = provider.value){const p:any={provider:providerOverride};if(props.packs){if(privateCode.value.trim())p.privateCode=privateCode.value.trim();}else{p.kind=props.kind||'mods';if(gameVersion.value)p.minecraftVersion=gameVersion.value;if(loader.value && props.kind !== 'worlds')p.loaders=[loader.value];}return p;}
+function versionParams(source: string) {
+  const request = params(source);
+  if (props.packs || !props.instance) return request;
+
+  delete request.minecraftVersion;
+  delete request.loaders;
+  if (props.minecraftVersion) request.minecraftVersion = props.minecraftVersion;
+  if (props.loader && props.kind === 'mods') request.loaders = [props.loader];
+  return request;
+}
 function versionLabel(v:any){const game=Array.isArray(v.minecraftVersions)?v.minecraftVersions.slice(0,2).join(', '):(v.minecraftVersion||'');return `${v.name||v.version||v.versionId}${game?' · '+game:''}`;}
 function scrollCatalogToTop() {
   void nextTick(() => {
@@ -341,7 +366,7 @@ function scrollCatalogToTop() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 }
-async function search(start:number){if(props.busy || searching.value || cancelling.value)return;autoRefreshSuppressed.value=false;const generation=++searchGeneration;searching.value=true;error.value='';if(start===0)clearSelectedProjects();try{const text=[query.value,props.tag&&props.tag!==t('pcl.auto2.k778fc8f994')?props.tag:''].filter(Boolean).join(' ');const aggregateMods=!props.packs&&props.kind==='mods';const operation=props.packs?'modpack.search':aggregateMods?'resource.search.v2':'resource.search';const request=aggregateMods?{...params(),providers:[provider.value],query:text,offset:start}:{...params(),query:text,offset:start};const r=await props.execute(operation,request);if(generation!==searchGeneration)return;const list=Array.isArray(r)?r:(r?.results||r?.projects||r?.modpacks||[]);results.value=list.map(normalize);offset.value=start;searched.value=true;project.value=null;scrollCatalogToTop();}catch(e){if(generation===searchGeneration)error.value=String(e);}finally{if(generation===searchGeneration)searching.value=false;}}
+async function search(start:number){if(browseBusy.value || searching.value || cancelling.value)return;autoRefreshSuppressed.value=false;const generation=++searchGeneration;searching.value=true;error.value='';if(start===0)clearSelectedProjects();try{const text=[query.value,props.tag&&props.tag!==t('pcl.auto2.k778fc8f994')?props.tag:''].filter(Boolean).join(' ');const aggregateMods=!props.packs&&props.kind==='mods'&&provider.value!=='lunapost';const operation=props.packs?'modpack.search':aggregateMods?'resource.search.v2':'resource.search';const request=aggregateMods?{...params(),providers:[provider.value],query:text,offset:start}:{...params(),query:text,offset:start};if (!props.packs && sort.value && sort.value !== 'relevance') request.sort = sort.value;const r=await props.execute(operation,request);if(generation!==searchGeneration)return;const list=Array.isArray(r)?r:(r?.results||r?.projects||r?.modpacks||[]);results.value=list.map(normalize);offset.value=start;searched.value=true;selectionGeneration += 1; detailLoading.value = false; project.value=null;scrollCatalogToTop();}catch(e){if(generation===searchGeneration)error.value=String(e);}finally{if(generation===searchGeneration)searching.value=false;}}
 async function cancelLoading(){
   if ((!searching.value && !detailLoading.value) || cancelling.value) return;
   // Invalidate the current request immediately so a late response cannot
@@ -367,13 +392,13 @@ function favoriteKey(item:any){return `${item?.provider||provider.value}:${props
 function readFavorites():any[]{try{return JSON.parse(localStorage.getItem('luna-pcl-favorites') || '[]');}catch{return [];}}
 function writeFavorites(value:any[]){try{localStorage.setItem('luna-pcl-favorites',JSON.stringify(value.slice(-200)));}catch{/* storage unavailable in native webview */}}
 function toggleFavorite(){if(!project.value)return;const key=favoriteKey(project.value),all=readFavorites();if(favorite.value){writeFavorites(all.filter(item=>item.key!==key));favorite.value=false;}else{writeFavorites([...all.filter(item=>item.key!==key),{key,provider:provider.value,kind:props.kind,name:project.value.name,description:project.value.description,projectId:project.value.projectId,iconUrl:project.value.iconUrl}]);favorite.value=true;}}
-async function select(item:any){if(props.busy)return;const generation=++selectionGeneration;const itemProvider=String(item?.provider||provider.value);error.value='';versions.value=[];version.value='';project.value=normalize({...item,provider:itemProvider});favorite.value=readFavorites().some(entry=>entry.key===favoriteKey(project.value));detailLoading.value=true;projectTab.value='overview';try{const detail=await props.execute(props.packs?'modpack.project':'resource.project',{...params(itemProvider),projectId:item.projectId});if(generation!==selectionGeneration)return;project.value={...project.value,...normalize({...detail,provider:itemProvider})};const r=await props.execute(props.packs?'modpack.versions':'resource.versions',{...params(itemProvider),projectId:item.projectId});if(generation!==selectionGeneration)return;versions.value=(Array.isArray(r)?r:(r?.versions||[])).map((entry:any)=>({ ...entry, versionId:String(entry?.versionId||entry?.id||entry?.version||'') })).filter((entry:any)=>entry.versionId).sort((a:any,b:any)=>String(b.datePublished||b.created||b.date||'').localeCompare(String(a.datePublished||a.created||a.date||'')));version.value=versions.value[0]?.versionId||'';instanceName.value=item.name;}catch(e){if(generation===selectionGeneration)error.value=String(e);}finally{if(generation===selectionGeneration)detailLoading.value=false;}}
+async function select(item:any, refresh = false){if(browseBusy.value && !refresh)return;const generation=++selectionGeneration;const itemProvider=String(item?.provider||provider.value);error.value='';versions.value=[];version.value='';project.value=normalize({...item,provider:itemProvider});favorite.value=readFavorites().some(entry=>entry.key===favoriteKey(project.value));detailLoading.value=true;if(!refresh)projectTab.value='overview';try{const detail=await props.execute(props.packs?'modpack.project':'resource.project',{...params(itemProvider),projectId:item.projectId});if(generation!==selectionGeneration)return;project.value={...project.value,...normalize({...detail,provider:itemProvider})};const r=await props.execute(props.packs?'modpack.versions':'resource.versions',{...versionParams(itemProvider),projectId:item.projectId});if(generation!==selectionGeneration)return;versions.value=(Array.isArray(r)?r:(r?.versions||[])).map((entry:any)=>({ ...entry, versionId:String(entry?.versionId||entry?.id||entry?.version||'') })).filter((entry:any)=>entry.versionId).sort((a:any,b:any)=>String(b.datePublished||b.created||b.date||'').localeCompare(String(a.datePublished||a.created||a.date||'')));version.value=versions.value[0]?.versionId||'';instanceName.value=item.name;}catch(e){if(generation===selectionGeneration)error.value=String(e);}finally{if(generation===selectionGeneration)detailLoading.value=false;}}
 async function toggleSelected(item: any, enabled: boolean) {
   if (props.packs) return;
   if (!enabled) { delete selectedProjects[item.projectId]; return; }
   const entry = selectedProjects[item.projectId] = { ...normalize(item), loadingVersions: true, checked: true, versionId: '', versionOptions: [], versionLabel: t('pcl.resourceDownload.searching') };
   try {
-    const response: any = await props.execute('resource.versions', { ...params(entry.provider), projectId: item.projectId });
+    const response: any = await props.execute('resource.versions', { ...versionParams(entry.provider), projectId: item.projectId });
     const list = (Array.isArray(response) ? response : response?.versions || [])
       .map((value: any) => ({ ...value, versionId: String(value?.versionId || value?.id || value?.version || '') }))
       .filter((value: any) => value.versionId);
@@ -392,27 +417,29 @@ async function toggleSelected(item: any, enabled: boolean) {
 function prepareBatchDownload() { if (selectedProjectsList.value.some(entry => entry.loadingVersions || !entry.versionId)) return; batchConfirmOpen.value = true; }
 async function installSelected() {
   const entries = selectedProjectsList.value.filter(entry => entry.checked && entry.versionId);
-  if (!entries.length || installing.value) return;
+  if (!entries.length || installing.value || !props.instance) return;
+  const targetId = props.instance;
+  const requests = entries.map(entry => ({ ...versionParams(entry.provider), projectId: entry.projectId, versionId: entry.versionId }));
   batchConfirmOpen.value = false;
   installing.value = true;
   const info = { title: t('pcl.auto2.k6e263f278c'), name: t('resource.selected', { count: entries.length }), kind: 'resource' };
   emit('install-start', info);
   let failure = '';
   try {
-    for (const entry of entries) {
-      const recursive = providerMetaFor(String(entry.provider || provider.value))?.dependencyResolution === true;
-      let task: any = await props.execute('neo.task.start', { operation: recursive ? 'resource.install-with-dependencies' : 'resource.install-version', priority: 'high', parameters: { ...params(entry.provider), instance: props.instance, projectId: entry.projectId, versionId: entry.versionId, ...(recursive ? { includeOptional: optional.value } : {}) } });
+    for (const request of requests) {
+      const recursive = props.kind !== 'worlds' && providerMetaFor(request.provider)?.dependencyResolution === true;
+      let task: any = await props.execute('neo.task.start', { operation: recursive ? 'resource.install-with-dependencies' : 'resource.install-version', priority: 'high', parameters: { ...request, instance: targetId, ...(recursive ? { includeOptional: optional.value } : {}) } });
       while (task && !isTaskItemFinished(task)) { emit('install-progress', task); await new Promise(resolve => setTimeout(resolve, 400)); task = await props.execute('neo.task.status', { taskId: task.taskId }); }
       emit('install-progress', task);
       if (!task || task.state !== 'succeeded') throw new Error(task?.error || t('pcl.auto2.k6c24c6cb06'));
-      delete selectedProjects[entry.projectId];
+      delete selectedProjects[request.projectId];
     }
     emit('installed', null);
   } catch (exception) { failure = exception instanceof Error ? exception.message : String(exception); error.value = failure; }
   finally { installing.value = false; emit('install-done', failure ? { ...info, error: failure } : info); }
 }
 async function install(){
-  if(!project.value||!version.value)return;
+  if(!project.value||!version.value||(!props.packs && !props.instance))return;
   installing.value=true;error.value='';
   const info={title:props.packs?t('pcl.auto2.k4c095994c9'):t('pcl.auto2.k6e263f278c'),name:props.packs?instanceName.value:project.value.name,kind:props.packs?'modpack':'resource'};
   emit('install-start',info);
@@ -438,11 +465,11 @@ async function install(){
       // Other providers still support direct version installation and must not
       // be rejected just because the optional-dependency checkbox is enabled.
       const projectProvider = String(project.value.provider || provider.value);
-      const recursive = providerMetaFor(projectProvider)?.dependencyResolution === true;
+      const recursive = props.kind !== 'worlds' && providerMetaFor(projectProvider)?.dependencyResolution === true;
       let task:any=await props.execute('neo.task.start',{
         operation:recursive ? 'resource.install-with-dependencies' : 'resource.install-version',
         priority:'high',
-        parameters:{...params(projectProvider),instance:props.instance,projectId:project.value.projectId,versionId:version.value,...(recursive ? { includeOptional: optional.value } : {})},
+        parameters:{...versionParams(projectProvider),instance:props.instance,projectId:project.value.projectId,versionId:version.value,...(recursive ? { includeOptional: optional.value } : {})},
       });
       while(task && !isTaskItemFinished(task)){
         emit('install-progress',task);
@@ -457,7 +484,7 @@ async function install(){
   finally{installing.value=false;emit('install-done',failure ? {...info,error:failure} : info);}
 }
 
-provide(PclCatalogContextKey, { t, props, emit, busy: toRef(props, 'busy'), searching, detailLoading, installing, cancelling, packs: props.packs, provider, query, privateCode, results, project, versions, version, error, gameVersion, loader, sort, optional, instanceName, offset, searched, projectTab, favorite, providerLabel, providerOptions, sortOptions, loaderOptions, versionOptions, renderedBody, resetFilters, changeProvider, search, select, install, toggleFavorite, versionLabel, catalogRoot, scrollCatalogToTop, selectedProjects, selectedProjectsList, batchConfirmOpen, toggleSelected, prepareBatchDownload, installSelected, clearSelectedProjects });
+provide(PclCatalogContextKey, { t, props, emit, busy: toRef(props, 'busy'), searching, detailLoading, installing, cancelling, packs: props.packs, provider, query, privateCode, results, project, versions, version, error, gameVersion, loader, sort, optional, instanceName, offset, searched, projectTab, favorite, providerLabel, providerOptions, sortOptions, loaderOptions, versionOptions, renderedBody, resetFilters, changeProvider, search, select, install, toggleFavorite, versionLabel, catalogRoot, scrollCatalogToTop, providerMetaFor, selectedProjects, selectedProjectsList, batchConfirmOpen, toggleSelected, prepareBatchDownload, installSelected, clearSelectedProjects });
 </script>
 <style>
 .pcl-catalog {

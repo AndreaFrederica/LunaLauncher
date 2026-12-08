@@ -417,6 +417,8 @@ QList<BasePage*> ShaderPackDownloadDialog::getPages()
 void ResourceDownloadDialog::setResourceMetadata(const std::shared_ptr<Metadata::ModStruct>& meta)
 {
     switch (meta->provider) {
+        case ModPlatform::ResourceProvider::LUNAPOST:
+            return;
         case ModPlatform::ResourceProvider::MODRINTH:
             selectPage(Modrinth::id());
             break;

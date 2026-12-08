@@ -67,6 +67,8 @@ const char* ProviderCapabilities::name(ResourceProvider p)
             return "curseforge";
         case ResourceProvider::HANGAR:
             return "hangar";
+        case ResourceProvider::LUNAPOST:
+            return "lunapost";
     }
     return {};
 }
@@ -80,6 +82,8 @@ QString ProviderCapabilities::readableName(ResourceProvider p)
             return "CurseForge";
         case ResourceProvider::HANGAR:
             return "Hangar";
+        case ResourceProvider::LUNAPOST:
+            return "LunaPost";
     }
     return {};
 }
@@ -88,6 +92,7 @@ QStringList ProviderCapabilities::hashType(ResourceProvider p)
 {
     switch (p) {
         case ResourceProvider::MODRINTH:
+        case ResourceProvider::LUNAPOST:
             return { "sha512", "sha1" };
         case ResourceProvider::FLAME:
             // Try newer formats first, fall back to old format
@@ -107,6 +112,8 @@ QString getMetaURL(ResourceProvider provider, QVariant projectID)
             return "https://modrinth.com/mod/" + projectID.toString();
         case ModPlatform::ResourceProvider::HANGAR:
             return "https://hangar.papermc.io/" + projectID.toString();
+        case ModPlatform::ResourceProvider::LUNAPOST:
+            return QString(LunaPostOrigin) + "/projects/" + projectID.toString();
     }
     return {};
 }

@@ -3,6 +3,7 @@ export default {
     title: '启动器交互',
     debugMode: '调试模式（显示 WebView 默认右键菜单）',
     globalModpackDrop: '允许在主窗口任意页面拖入整合包',
+    openLogFolder: '打开日志目录',
   },
   appearanceMedia: {
     gallery: '背景图库',

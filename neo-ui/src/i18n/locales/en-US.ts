@@ -3,6 +3,7 @@ export default {
     title: 'Launcher interaction',
     debugMode: 'Debug mode (show the WebView context menu)',
     globalModpackDrop: 'Allow dropping modpacks anywhere in the main window',
+    openLogFolder: 'Open log folder',
   },
   appearanceMedia: {
     gallery: 'Background gallery',

@@ -21,6 +21,7 @@
                 </select>
               </label>
               <DiagnosticExportButton v-if="props.execute" :instance="consoleMonitorId || selected?.id || ''" :console="logLines.join('\n')" :execute="props.execute" pcl />
+              <PclIconButton v-if="props.execute" icon="folder-open" :label="t('interactionSettings.openLogFolder')" :size="24" @click="openLogFolder" />
               <PclCheckbox v-model="preferences.pclLaunchLogAutoScroll" :label="t('launch.autoScroll')" />
               <PclIconButton icon="copy" :label="t('common.copyLog')" :size="24" :disabled="!logLines.length" @click="copyLog" />
               <PclIconButton icon="trash-2" :label="t('common.clearLog')" :size="24" :disabled="!logLines.length" @click="emit('clear-log')" />
@@ -130,6 +131,7 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue';
 import { formatPlayTime, totalPlayTimeSeconds } from '../../../../common/playtime';
+import { formatError } from '../../../../common/formatError';
 import { PclLaunchContextKey } from './PclLaunchContext';
 import PclAccountAvatar from '../../components/PclAccountAvatar.vue';
 import PclButton from '../../components/PclButton.vue';
@@ -152,6 +154,22 @@ const totalPlayTimeText = computed(() => formatPlayTime(
   totalPlayTimeSeconds(instances.value),
   { withoutDays: preferences.showPlaytimeWithoutDays, zeroText: '0 分钟' },
 ));
+async function openLogFolder() {
+  if (!props.execute) return;
+  try {
+    const instance = consoleMonitorId?.value || selected.value?.id;
+    if (instance) {
+      await props.execute('instance.open-folder', { instance, kind: 'logs' });
+    } else {
+      const info = await props.execute('runtime.info');
+      const root = info?.dataRoot || info?.root;
+      if (!root) throw new Error(t('pcl.auto2.k83bd4d1767'));
+      await props.execute('desktop.open-path', { path: `${root}/logs` });
+    }
+  } catch (exception) {
+    showPclToast({ type: 'error', title: t('interactionSettings.openLogFolder'), message: formatError(exception) });
+  }
+}
 </script>
 <style scoped>
 .pcl-home-instance__icon-wrap { position: relative; display: inline-flex; width: 38px; height: 38px; flex: 0 0 38px; align-items: center; justify-content: center; }

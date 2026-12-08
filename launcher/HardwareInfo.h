@@ -27,4 +27,8 @@ QString cpuInfo();
 uint64_t totalRamMiB();
 uint64_t availableRamMiB();
 QStringList gpuInfo();
+#ifdef Q_OS_WIN
+enum class GpuLaunchPreference { Default, NvidiaOptimus, WindowsGraphicsSettings };
+GpuLaunchPreference gpuLaunchPreference();
+#endif
 }  // namespace HardwareInfo

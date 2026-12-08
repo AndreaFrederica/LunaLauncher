@@ -1632,6 +1632,9 @@ target_link_libraries(Launcher_logic
 if(TARGET Luna_kvantum)
     target_link_libraries(Launcher_logic Luna_kvantum)
 endif()
+if(WIN32)
+    target_link_libraries(Launcher_logic cfgmgr32)
+endif()
 
 if(TARGET PkgConfig::libqrencode)
     target_link_libraries(Launcher_logic PkgConfig::libqrencode)

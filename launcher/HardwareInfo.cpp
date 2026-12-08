@@ -85,6 +85,44 @@ QStringList HardwareInfo::gpuInfo()
 #include <QSettings>
 
 #include "windows.h"
+#include <cfgmgr32.h>
+#include <vector>
+
+HardwareInfo::GpuLaunchPreference HardwareInfo::gpuLaunchPreference()
+{
+    // Present display-class devices include render-only adapters on hybrid laptops.
+    constexpr auto displayClass = L"{4d36e968-e325-11ce-bfc1-08002be10318}";
+    constexpr ULONG flags = CM_GETIDLIST_FILTER_CLASS | CM_GETIDLIST_FILTER_PRESENT;
+    ULONG length = 0;
+    if (CM_Get_Device_ID_List_SizeW(&length, displayClass, flags) != CR_SUCCESS || length == 0)
+        return GpuLaunchPreference::Default;
+    std::vector<wchar_t> devices(length);
+    if (CM_Get_Device_ID_ListW(displayClass, devices.data(), length, flags) != CR_SUCCESS)
+        return GpuLaunchPreference::Default;
+
+    int adapters = 0;
+    bool hasNvidia = false;
+    bool hasAmdOrIntel = false;
+    for (auto id = devices.data(); *id; id += wcslen(id) + 1) {
+        const auto device = QString::fromWCharArray(id);
+        if (!device.startsWith(QStringLiteral("PCI\\VEN_"), Qt::CaseInsensitive))
+            continue;
+        DEVINST node;
+        ULONG status, problem;
+        if (CM_Locate_DevNodeW(&node, id, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS ||
+            CM_Get_DevNode_Status(&status, &problem, node, 0) != CR_SUCCESS || !(status & DN_STARTED))
+            continue;
+        ++adapters;
+        hasNvidia |= device.startsWith(QStringLiteral("PCI\\VEN_10DE&"), Qt::CaseInsensitive);
+        hasAmdOrIntel |= device.startsWith(QStringLiteral("PCI\\VEN_1002&"), Qt::CaseInsensitive) ||
+                         device.startsWith(QStringLiteral("PCI\\VEN_8086&"), Qt::CaseInsensitive);
+    }
+    if (adapters < 2)
+        return GpuLaunchPreference::Default;
+    if (hasNvidia)
+        return GpuLaunchPreference::NvidiaOptimus;
+    return hasAmdOrIntel ? GpuLaunchPreference::WindowsGraphicsSettings : GpuLaunchPreference::Default;
+}
 
 QString HardwareInfo::cpuInfo()
 {

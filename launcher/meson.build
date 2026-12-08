@@ -220,6 +220,7 @@ launcher_logic = static_library(
     gamemode_dep,
     macos_frameworks_dep,
     developer_mode_dep,
+    is_windows ? cpp.find_library('cfgmgr32') : [],
   ],
   include_directories: [
     launcher_inc,

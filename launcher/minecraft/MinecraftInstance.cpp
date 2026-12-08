@@ -41,6 +41,7 @@
 #include "BuildConfig.h"
 #include "Commandline.h"
 #include "Json.h"
+#include "HardwareInfo.h"
 #include "QObjectPtr.h"
 #include "settings/Setting.h"
 #include "settings/SettingsObject.h"
@@ -802,7 +803,13 @@ QProcessEnvironment MinecraftInstance::createLaunchEnvironment()
     // prepare the process environment
     QProcessEnvironment env = createEnvironment();
 
-#ifdef Q_OS_LINUX
+#ifdef Q_OS_WIN
+    if (settings()->get("UseDiscreteGpu").toBool() && !env.contains("SHIM_MCCOMPAT") &&
+        HardwareInfo::gpuLaunchPreference() == HardwareInfo::GpuLaunchPreference::NvidiaOptimus) {
+        env.insert("SHIM_MCCOMPAT", "0x800000001");
+        qInfo() << "Requesting NVIDIA high-performance graphics for this launch";
+    }
+#elif defined(Q_OS_LINUX)
     if (settings()->get("EnableMangoHud").toBool() && APPLICATION->capabilities() & Application::SupportsMangoHud) {
         QStringList preloadList;
         if (auto value = env.value("LD_PRELOAD"); !value.isEmpty())

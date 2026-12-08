@@ -46,6 +46,58 @@
 #include "FileSystem.h"
 #include "launch/LaunchTask.h"
 #include "minecraft/MinecraftInstance.h"
+#ifdef Q_OS_WIN
+#include <QDir>
+#include <QLocale>
+#include <QMessageBox>
+#include <QPushButton>
+#include <qt_windows.h>
+#include "HardwareInfo.h"
+#include "cli/ScopedUserInteraction.h"
+
+namespace {
+constexpr wchar_t gpuPreferencesKey[] = L"Software\\Microsoft\\DirectX\\UserGpuPreferences";
+
+LSTATUS readGpuPreference(const QString& path, QString& value)
+{
+    const auto name = reinterpret_cast<LPCWSTR>(path.utf16());
+    DWORD bytes = 0;
+    auto status = RegGetValueW(HKEY_CURRENT_USER, gpuPreferencesKey, name, RRF_RT_REG_SZ, nullptr, nullptr, &bytes);
+    if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND) {
+        value.clear();
+        return ERROR_SUCCESS;
+    }
+    if (status != ERROR_SUCCESS)
+        return status;
+    QByteArray buffer(bytes, Qt::Uninitialized);
+    status = RegGetValueW(HKEY_CURRENT_USER, gpuPreferencesKey, name, RRF_RT_REG_SZ, nullptr, buffer.data(), &bytes);
+    if (status == ERROR_SUCCESS)
+        value = QString::fromWCharArray(reinterpret_cast<LPCWSTR>(buffer.constData()));
+    return status;
+}
+
+QString withHighPerformance(const QString& value)
+{
+    auto fields = value.split(';', Qt::SkipEmptyParts);
+    fields.removeIf([](const QString& field) {
+        return field.section('=', 0, 0).trimmed().compare("GpuPreference", Qt::CaseInsensitive) == 0;
+    });
+    fields.append("GpuPreference=2");
+    return fields.join(';') + ';';
+}
+
+LSTATUS setGpuPreference(const QString& path)
+{
+    QString previous;
+    auto status = readGpuPreference(path, previous);
+    if (status != ERROR_SUCCESS)
+        return status;
+    const auto value = withHighPerformance(previous);
+    return RegSetKeyValueW(HKEY_CURRENT_USER, gpuPreferencesKey, reinterpret_cast<LPCWSTR>(path.utf16()), REG_SZ,
+                           value.utf16(), DWORD((value.size() + 1) * sizeof(wchar_t)));
+}
+} // namespace
+#endif
 
 #ifdef WITH_GAMEMODE
 #include "gamemode_client.h"
@@ -102,6 +154,48 @@ void LauncherPartLaunch::executeTask()
 
     auto javaPath = FS::ResolveExecutable(instance->settings()->get("JavaPath").toString());
 
+#ifdef Q_OS_WIN
+    const auto gpuPath = QDir::toNativeSeparators(javaPath);
+    QString currentPreference;
+    if (!gpuPath.isEmpty() && instance->settings()->get("UseDiscreteGpu").toBool() &&
+        HardwareInfo::gpuLaunchPreference() == HardwareInfo::GpuLaunchPreference::WindowsGraphicsSettings &&
+        !(readGpuPreference(gpuPath, currentPreference) == ERROR_SUCCESS &&
+          currentPreference.split(';').contains("GpuPreference=2", Qt::CaseInsensitive))) {
+        const auto language = APPLICATION->settings()->get("Language").toString();
+        const bool chinese = (language.isEmpty() ? QLocale() : QLocale(language)).language() == QLocale::Chinese;
+        const auto prompt = (chinese
+            ? QStringLiteral("警告：自动设置会将以下 Java 程序的 Windows 显卡偏好改为「高性能」。所有使用此路径的实例和程序都会受影响。退出游戏或关闭启动器选项后，此设置仍然有效。\n\n%1\n\n可在 Windows「设置 → 系统 → 显示 → 图形」中选择此程序，改回「让 Windows 决定」。")
+            : tr("Warning: applying this change sets the Windows graphics preference for the Java executable below to High performance. It affects every instance and application using this path and persists after the game exits or the launcher option is disabled.\n\n%1\n\nTo undo it, select this executable under Windows Settings → System → Display → Graphics and choose Let Windows decide."))
+            .arg(gpuPath);
+        const auto launch = chinese ? QStringLiteral("直接启动") : tr("Launch without changes");
+        const auto apply = chinese ? QStringLiteral("设为高性能并启动") : tr("Set high performance and launch");
+        int selected = 0;
+        if (activeUserInteraction) {
+            selected = activeUserInteraction->select(prompt, QJsonArray{launch, apply, chinese ? QStringLiteral("取消") : tr("Cancel")}).value_or(-1);
+        } else if (!APPLICATION->isHeadless()) {
+            QMessageBox dialog(QMessageBox::Warning, chinese ? QStringLiteral("高性能显卡") : tr("High-performance GPU"), prompt, QMessageBox::Cancel);
+            dialog.setTextFormat(Qt::PlainText);
+            auto* launchButton = dialog.addButton(launch, QMessageBox::AcceptRole);
+            auto* applyButton = dialog.addButton(apply, QMessageBox::ActionRole);
+            dialog.setDefaultButton(launchButton);
+            dialog.exec();
+            selected = dialog.clickedButton() == launchButton ? 0 : dialog.clickedButton() == applyButton ? 1 : -1;
+        } else {
+            emit logLine(prompt, MessageLevel::Warning);
+        }
+        if (selected == 1) {
+            const auto status = setGpuPreference(gpuPath);
+            if (status != ERROR_SUCCESS) {
+                emitFailed((chinese ? QStringLiteral("无法保存 Windows 显卡偏好（错误 %1）。可选择「直接启动」重试。")
+                                    : tr("Could not save the Windows graphics preference (error %1). Retry with Launch without changes.")).arg(status));
+                return;
+            }
+        } else if (selected != 0) {
+            emitFailed(chinese ? QStringLiteral("已取消启动") : tr("Launch cancelled"));
+            return;
+        }
+    }
+#endif
     m_process.setProcessEnvironment(instance->createLaunchEnvironment());
 
     // make detachable - this will keep the process running even if the object is destroyed

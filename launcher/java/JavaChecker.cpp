@@ -69,7 +69,11 @@ void JavaChecker::executeTask()
     QString checkerJar = JavaUtils::getJavaCheckPath();
 
     if (checkerJar.isEmpty()) {
-        qDebug() << "Java checker library could not be found. Please check your installation.";
+        const auto reason = tr("JavaCheck.jar was not found.");
+        Result result{ m_path, m_id };
+        result.errorLog = reason;
+        emit checkFinished(result);
+        emitFailed(reason);
         return;
     }
 #ifdef Q_OS_WIN

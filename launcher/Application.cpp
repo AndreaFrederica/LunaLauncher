@@ -2357,7 +2357,9 @@ QString Application::getJarPath(QString jarFile)
         FS::PathCombine(m_rootPath, "share", BuildConfig.LAUNCHER_NAME),
 #endif
         FS::PathCombine(m_rootPath, "jars"), FS::PathCombine(applicationDirPath(), "jars"),
-        FS::PathCombine(applicationDirPath(), "..", "jars")  // from inside build dir, for debuging
+        // Build-tree layouts used by CMake and Meson.
+        FS::PathCombine(applicationDirPath(), "..", "jars"),
+        FS::PathCombine(applicationDirPath(), "..", "libraries")
     };
     for (QString p : potentialPaths) {
         QString jarPath = FS::PathCombine(p, jarFile);

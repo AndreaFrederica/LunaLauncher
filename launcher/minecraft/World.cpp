@@ -220,7 +220,7 @@ void World::repath(const QFileInfo& file)
 {
     m_containerFile = file;
     m_folderName = file.fileName();
-    if (file.isFile() && file.suffix() == "zip") {
+    if (file.isFile() && file.suffix().compare(QStringLiteral("zip"), Qt::CaseInsensitive) == 0) {
         m_iconFile = QString();
         readFromZip(file);
     } else if (file.isDir()) {
@@ -276,8 +276,7 @@ void World::readFromZip(const QFileInfo& file)
             m_containerOffsetPath = filePath.chopped(levelDat.length());
             m_levelDatTime = file->dateTime();
             loadFromLevelDat(file->readAll());
-            m_isValid = true;
-            stop = true;
+            stop = m_isValid;
         }
         return true;
     });
@@ -292,7 +291,7 @@ bool World::install(const QString& to, const QString& name)
     bool ok = false;
     if (m_containerFile.isFile()) {
         MMCZip::ArchiveReader zip(m_containerFile.absoluteFilePath());
-        ok = !MMCZip::extractSubDir(&zip, m_containerOffsetPath, finalPath);
+        ok = MMCZip::extractSubDir(&zip, m_containerOffsetPath, finalPath).has_value();
     } else if (m_containerFile.isDir()) {
         QString from = m_containerFile.filePath();
         ok = FS::copy(from, finalPath)();

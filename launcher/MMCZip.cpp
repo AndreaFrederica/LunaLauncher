@@ -208,6 +208,10 @@ std::optional<QStringList> extractSubDir(ArchiveReader* zip, const QString& subd
 
             auto relative_file_name = QDir::fromNativeSeparators(file_name.mid(subdir.size()));
             auto original_name = relative_file_name;
+            if (relative_file_name.split('/').contains(QStringLiteral(".."))) {
+                qWarning() << "Archive entry escapes the extraction directory:" << original_name;
+                return false;
+            }
 
             // Fix subdirs/files ending with a / getting transformed into absolute paths
             if (relative_file_name.startsWith('/'))
@@ -217,8 +221,6 @@ std::optional<QStringList> extractSubDir(ArchiveReader* zip, const QString& subd
             QString sub_path;
             if (relative_file_name.contains('/') && !relative_file_name.endsWith('/')) {
                 sub_path = relative_file_name.section('/', 0, -2) + '/';
-                FS::ensureFolderPathExists(FS::PathCombine(target, sub_path));
-
                 relative_file_name = relative_file_name.split('/').last();
             }
             QString target_file_path;
@@ -235,7 +237,8 @@ std::optional<QStringList> extractSubDir(ArchiveReader* zip, const QString& subd
                            << target;
                 return false;
             }
-            if (!f->writeFile(ext, target_file_path, target)) {
+            if ((!sub_path.isEmpty() && !FS::ensureFolderPathExists(FS::PathCombine(target, sub_path))) ||
+                !f->writeFile(ext, target_file_path, target)) {
                 qWarning() << "Failed to extract file" << original_name << "to" << target_file_path;
                 return false;
             }

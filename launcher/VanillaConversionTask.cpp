@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QVariantMap>
 #include <QtConcurrent>
 
 #include "Application.h"
@@ -45,6 +46,12 @@ void VanillaConversionTask::executeTask()
     feedback.cancelled = [state] { return state->cancelled.load(); };
     feedback.progress = [state](const VanillaConversionProgress& progress) {
         std::lock_guard lock(state->mutex);
+        if (state->progress.stage != progress.stage)
+            state->recentFiles.clear();
+        if (!progress.path.isEmpty() && (state->recentFiles.isEmpty() || state->recentFiles.constLast() != progress.path)) {
+            state->recentFiles.append(progress.path);
+            if (state->recentFiles.size() > 96) state->recentFiles.removeFirst();
+        }
         state->progress = progress;
         ++state->revision;
     };
@@ -62,12 +69,17 @@ void VanillaConversionTask::executeTask()
 void VanillaConversionTask::publishProgress()
 {
     VanillaConversionProgress progress;
+    QStringList recentFiles;
     {
         std::lock_guard lock(m_progressState->mutex);
         if (m_publishedRevision == m_progressState->revision) return;
         m_publishedRevision = m_progressState->revision;
         progress = m_progressState->progress;
+        recentFiles = m_progressState->recentFiles;
     }
+    setProperty("fileActivity", QVariantMap{ { "kind", "local" }, { "path", progress.path }, { "recentFiles", recentFiles },
+                                            { "completedFiles", progress.completedFiles }, { "totalFiles", progress.totalFiles },
+                                            { "unit", progress.unit } });
     setStatus(progress.stage);
     setDetails(progress.details);
     setProgress(progress.current, progress.total);

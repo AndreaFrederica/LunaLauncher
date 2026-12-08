@@ -54,6 +54,7 @@ class VanillaConversionTask final : public Task {
         std::atomic_bool cancelled = false;
         std::mutex mutex;
         VanillaConversionProgress progress;
+        QStringList recentFiles;
         quint64 revision = 0;
     };
     std::shared_ptr<ProgressState> m_progressState = std::make_shared<ProgressState>();

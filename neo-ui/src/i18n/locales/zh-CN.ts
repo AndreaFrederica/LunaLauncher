@@ -1,4 +1,9 @@
 export default {
+  importProgress: {
+    recentFiles: '查看当前步骤的最近文件（{count} 项）',
+    fileCount: '已处理 {done} / {total} 个文件或条目',
+    scannedCount: '已扫描 {count} 个文件或条目',
+  },
   interactionSettings: {
     title: '启动器交互',
     debugMode: '调试模式（显示 WebView 默认右键菜单）',

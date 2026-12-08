@@ -626,7 +626,8 @@ void InstanceImportTask::extractFinished()
             while (it.hasNext()) {
                 if (checkCancelled()) return report;
                 paths.append(it.next());
-                feedback.update(tr("正在扫描解压文件"), paths.size(), 0);
+                const auto relative = QDir(staging).relativeFilePath(paths.constLast());
+                feedback.update(tr("正在扫描解压文件"), paths.size(), 0, "files", relative, relative, paths.size());
             }
             feedback.update(tr("正在整理文件权限"), 0, paths.size());
             qint64 processed = 0;
@@ -638,7 +639,9 @@ void InstanceImportTask::extractFinished()
                 if (file.isDir()) permissions |= QFileDevice::Permission::ExeUser;
                 if (permissions != original && !QFile::setPermissions(path, permissions))
                     report.warnings.append(tr("Could not fix permissions for %1").arg(path));
-                feedback.update(tr("正在整理文件权限"), ++processed, paths.size(), "files", QDir(staging).relativeFilePath(path));
+                const auto relative = QDir(staging).relativeFilePath(path);
+                ++processed;
+                feedback.update(tr("正在整理文件权限"), processed, paths.size(), "files", relative, relative, processed, paths.size());
             }
             if (installer && !LegacyJarModPack::prepare(QDir(staging).filePath("pcl-source"), version, baseProfile, baseJar, feedback, report.error))
                 return report;

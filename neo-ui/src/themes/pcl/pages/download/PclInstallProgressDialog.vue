@@ -23,7 +23,20 @@
           <strong>{{ t('tasks.states.failed') }}</strong>
           <span>{{ failureMessage }}</span>
         </div>
-        <div v-if="activeFiles.length" class="pcl-install-progress__files">
+        <div v-if="localStep" class="pcl-install-progress__current">
+          <div class="pcl-install-progress__current-head">
+            <span :title="localStep.fileActivity.path">{{ localStep.fileActivity.path || statusText }}</span>
+            <small v-if="localPercent !== null">{{ localPercent }}%</small>
+          </div>
+          <div class="pcl-progress-track pcl-install-progress__current-track" :class="{ 'is-indeterminate': localPercent === null }">
+            <span :style="localPercent === null ? undefined : { width: `${localPercent}%` }" />
+          </div>
+          <div class="pcl-install-progress__current-meta">
+            <span v-if="localFileCount">{{ localFileCount }}</span>
+            <span v-if="localStep.fileActivity.unit === 'bytes'">{{ formatTaskSize(localStep.current) }} / {{ formatTaskSize(localStep.total) }}</span>
+          </div>
+        </div>
+        <div v-else-if="activeFiles.length" class="pcl-install-progress__files">
           <div v-for="file in activeFiles" :key="file.id || file.label" class="pcl-install-progress__current">
             <div class="pcl-install-progress__current-head">
               <span :title="taskItemLabel(file)">{{ taskItemLabel(file) }}</span>
@@ -53,7 +66,7 @@
             <span>{{ stage.label }}</span>
           </div>
         </div>
-        <div v-if="downloads.total || stats.byteSummary" class="pcl-install-progress__summary">
+        <div v-if="!localStep && (downloads.total || stats.byteSummary)" class="pcl-install-progress__summary">
           <span>{{ downloads.total ? fileSummary : metadataRows.length ? t('pcl.installDialog.metadataSummary', { completed: metadataRows.filter(row => taskState(row) === 'succeeded').length, total: metadataRows.length }) : stats.summary }}</span>
           <span v-if="stats.byteSummary"> · {{ stats.byteSummary }}</span>
           <span v-if="pendingCount"> · {{ t('pcl.installDialog.waitingCount', { count: pendingCount }) }}</span>
@@ -63,7 +76,13 @@
           <span v-if="rateText(task)">{{ rateText(task) }}</span>
           <span v-if="detailText">{{ detailText }}</span>
         </div>
-        <details v-if="fileRows.length" class="pcl-install-progress__file-details">
+        <details v-if="localStep?.fileActivity.recentFiles?.length" class="pcl-install-progress__file-details">
+          <summary>{{ t('importProgress.recentFiles', { count: localStep.fileActivity.recentFiles.length }) }}</summary>
+          <ol class="pcl-install-progress__children pcl-install-progress__local-list">
+            <li v-for="(path, index) in [...localStep.fileActivity.recentFiles].reverse()" :key="index" :title="path">{{ path }}</li>
+          </ol>
+        </details>
+        <details v-else-if="!localStep && fileRows.length" class="pcl-install-progress__file-details">
           <summary>{{ t('pcl.installDialog.fileList', { count: downloads.total || fileRows.length }) }}</summary>
           <div class="pcl-install-progress__children">
             <div v-for="file in fileRows" :key="file.id" class="pcl-install-progress__file-row">
@@ -127,6 +146,18 @@ const { t } = useI18n();
 
 const finished = computed(() => isTaskItemFinished(props.task));
 const children = computed<any[]>(() => flattenTaskItems(props.task));
+const localStep = computed(() => children.value.find(child => child.fileActivity?.kind && taskState(child) === 'running'));
+const localPercent = computed(() => {
+  const row = localStep.value;
+  return row?.total > 0 ? Math.min(100, Math.floor(100 * row.current / row.total)) : null;
+});
+const localFileCount = computed(() => {
+  const activity = localStep.value?.fileActivity;
+  if (!activity || activity.completedFiles < 0 || activity.completedFiles == null) return '';
+  return activity.totalFiles >= 0
+    ? t('importProgress.fileCount', { done: activity.completedFiles, total: activity.totalFiles })
+    : t('importProgress.scannedCount', { count: activity.completedFiles });
+});
 const failed = computed(() => {
   const state = taskState(props.task);
   return props.task?.successful === false || Boolean(props.task?.failReason || props.task?.error) || ['failed', 'error'].includes(state) || children.value.some(child => ['failed', 'error'].includes(taskState(child)));
@@ -146,6 +177,7 @@ const statusText = computed(() => {
   if (finished.value) return t(taskState(props.task) === 'succeeded' ? 'pcl.installDialog.done' : taskState(props.task) === 'cancelled' ? 'tasks.states.cancelled' : 'tasks.states.failed');
   if (props.task?.interaction?.interactionId || /waiting for input/i.test(String(props.task?.status || '')))
     return t('pcl.installDialog.awaitingConfirmation');
+  if (localStep.value) return localStep.value.status || props.task?.status || t('pcl.installDialog.preparing');
   if (activeMetadata.value.length) return t('pcl.installDialog.loadingGameMetadata');
   if (downloads.value.total && !finished.value && (downloads.value.active || downloads.value.waiting))
     return t(['instance.import', 'modpack.install'].includes(props.task?.operation) ? 'pcl.installDialog.downloadingMods' : 'pcl.installDialog.downloadingFiles',
@@ -159,11 +191,12 @@ const statusText = computed(() => {
   return status || t('pcl.installDialog.preparing');
 });
 const detailText = computed(() => {
-  if (activeMetadata.value.length) return '';
+  if (activeMetadata.value.length || localStep.value) return '';
   const text = String(props.task?.details || '');
   return /^\d+ out of \d+ complete$/i.test(text) ? '' : text;
 });
 const targetPercent = computed<number | null>(() => {
+  if (localStep.value) return localPercent.value;
   if (activeMetadata.value.length) {
     if (activeMetadata.value.some(row => !(Number(row.total) > 0))) return null;
     const total = activeMetadata.value.reduce((sum, row) => sum + Number(row.total), 0);
@@ -202,6 +235,7 @@ const stages = computed(() => {
   const finishedTask = props.task?.state === 'succeeded';
   let active = 0;
   if (finishedTask) active = labels.length - 1;
+  else if (localStep.value) active = 2;
   else if (downloads.value.active || downloads.value.waiting) active = props.task?.operation === 'modpack.install' ? 3 : 1;
   else if (/unpack|install|解压|整理|扫描|复制|校验|配置|写入|清理/.test(status)) active = Math.min(labels.length - 2, 2);
   else if (children.value.length || status.includes('download')) active = 1;
@@ -429,6 +463,13 @@ function rateText(value: any) {
 .pcl-install-progress__file-details summary { cursor: pointer; color: var(--pcl-c3); }
 .pcl-install-progress__file-row { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .pcl-install-progress__file-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcl-install-progress__local-list {
+  margin: 8px 0 0;
+  padding-left: 24px;
+  overflow-wrap: anywhere;
+  color: var(--pcl-text);
+  user-select: text;
+}
 .pcl-install-progress__file-row small, .pcl-install-progress__list-note { color: var(--pcl-muted); }
 
 .pcl-install-progress__children-head,

@@ -149,7 +149,7 @@ bool prepare(const QString& sourceRoot, const QString& version, const QJsonObjec
         }
         if (!patch.addFile(relative, bytes)) { error = QObject::tr("写入 JAR 补丁失败：%1").arg(relative); return false; }
         entries.append(QJsonObject{{"path", relative}, {"sha256", QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
-        feedback.update(QObject::tr("正在整理 JAR 补丁"), entries.size(), files.size(), "files", relative);
+        feedback.update(QObject::tr("正在整理 JAR 补丁"), entries.size(), 0, "files", relative, relative, entries.size());
     }
     if (!classCount || !patch.close()) { error = QObject::tr("补丁没有有效的 class 文件，或 JAR 补丁写入失败。"); return false; }
     MMCZip::ArchiveReader baseArchive(baseJar);
@@ -159,7 +159,8 @@ bool prepare(const QString& sourceRoot, const QString& version, const QJsonObjec
     Mod mod(patchPath);
     const auto client = QDir(output).filePath(version + ".jar");
     if (!MMCZip::createModdedJar(baseJar, client, {&mod}, [&](const QString& path) {
-        feedback.update(QObject::tr("正在合并客户端 JAR 补丁"), ++processed, total, "files", path);
+        ++processed;
+        feedback.update(QObject::tr("正在合并客户端 JAR 补丁"), processed, total, "files", path, path, processed, total);
         return !cancelled();
     })) {
         if (error.isEmpty()) error = QObject::tr("客户端 JAR 补丁合并失败。");
@@ -184,7 +185,8 @@ bool prepare(const QString& sourceRoot, const QString& version, const QJsonObjec
         int status = 0;
         const auto bytes = file->readAll(&status);
         if (status < 0 || QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) != pending.take(name)) return false;
-        feedback.update(QObject::tr("正在校验合并后的 JAR"), entries.size() - pending.size(), entries.size(), "files", name);
+        const auto verified = entries.size() - pending.size();
+        feedback.update(QObject::tr("正在校验合并后的 JAR"), verified, entries.size(), "files", name, name, verified, entries.size());
         return true;
     }) || !pending.isEmpty() || !foundMain) {
         if (error.isEmpty()) error = QObject::tr("合并后的客户端未通过补丁内容或主类校验。");
@@ -208,7 +210,7 @@ bool prepare(const QString& sourceRoot, const QString& version, const QJsonObjec
         if (!QDir().mkpath(QFileInfo(target).absolutePath()) || !QFile::copy(resource.absoluteFilePath(), target)) {
             error = QObject::tr("无法安装附带的资源包：%1").arg(resource.fileName()); return false;
         }
-        feedback.update(QObject::tr("正在安装附带资源包"), 1, 1, "files", resource.fileName());
+        feedback.update(QObject::tr("正在安装附带资源包"), 1, 1, "files", resource.fileName(), resource.fileName(), 1, 1);
     }
     const auto artifact = ImportedClientProfile::inspectClient(client, {}, &error);
     const QJsonObject report{{"formatVersion", 1}, {"type", "legacy-class-overlay"}, {"minecraftVersion", base},

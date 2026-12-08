@@ -27,6 +27,9 @@ struct VanillaConversionProgress {
     qint64 total = 0;
     QString unit = "files";
     QString details;
+    QString path;
+    qint64 completedFiles = -1;
+    qint64 totalFiles = -1;
 };
 
 // Callbacks run on the filesystem worker, never on an application model.
@@ -34,9 +37,10 @@ struct VanillaConversionFeedback {
     std::function<void(const VanillaConversionProgress&)> progress;
     std::function<bool()> cancelled;
     void update(const QString& stage, qint64 current = 0, qint64 total = 0,
-                const QString& unit = "files", const QString& details = {}) const
+                const QString& unit = "files", const QString& details = {}, const QString& path = {},
+                qint64 completedFiles = -1, qint64 totalFiles = -1) const
     {
-        if (progress) progress({stage, current, total, unit, details});
+        if (progress) progress({stage, current, total, unit, details, path, completedFiles, totalFiles});
     }
 };
 

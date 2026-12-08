@@ -1,4 +1,9 @@
 export default {
+  importProgress: {
+    recentFiles: 'Recent files in this step ({count})',
+    fileCount: '{done} / {total} files or entries processed',
+    scannedCount: '{count} files or entries scanned',
+  },
   interactionSettings: {
     title: 'Launcher interaction',
     debugMode: 'Debug mode (show the WebView context menu)',

@@ -164,7 +164,7 @@ auto ArchiveReader::goToFile(const QString& filename) -> std::unique_ptr<File>
     return nullptr;
 }
 
-static int copy_data(struct archive* ar, struct archive* aw, bool notBlock = false)
+static int copy_data(struct archive* ar, struct archive* aw, bool notBlock, const std::function<void(qint64)>& progress)
 {
     int r = 0;
     const void* buff = nullptr;
@@ -189,6 +189,7 @@ static int copy_data(struct archive* ar, struct archive* aw, bool notBlock = fal
             qCritical() << "Failed writing data block:" << archive_error_string(aw);
             return (r);
         }
+        if (progress) progress(offset + static_cast<qint64>(size));
     }
 }
 
@@ -226,7 +227,8 @@ bool ArchiveReader::File::writeFile(archive* out, const QString& targetFileName,
     return writeFile(out, targetFileName, {}, notBlock);
 };
 
-bool ArchiveReader::File::writeFile(archive* out, const QString& targetFileName, std::optional<QDir> root, bool notBlock)
+bool ArchiveReader::File::writeFile(archive* out, const QString& targetFileName, std::optional<QDir> root, bool notBlock,
+                                    const std::function<void(qint64)>& progress)
 {
     auto* entry = m_entry;
     std::unique_ptr<archive_entry, decltype(&archive_entry_free)> entryClone(nullptr, &archive_entry_free);
@@ -245,7 +247,7 @@ bool ArchiveReader::File::writeFile(archive* out, const QString& targetFileName,
         return false;
     }
     if (archive_entry_size(m_entry) > 0) {
-        auto r = copy_data(m_archive.get(), out, notBlock);
+        auto r = copy_data(m_archive.get(), out, notBlock, progress);
         if (r < ARCHIVE_OK) {
             qCritical() << "Failed reading data block:" << archive_error_string(out);
         }

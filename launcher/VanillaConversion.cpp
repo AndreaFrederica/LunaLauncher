@@ -191,13 +191,15 @@ bool copyTree(const QString& source, const QString& target, const QSet<QString>&
         if (info.isSymLink()) { error = QObject::tr("Symbolic links are not supported in imported game content: %1").arg(sourcePath); return false; }
         entries.append(info);
         if (info.isFile()) { totalBytes += info.size(); ++totalFiles; }
-        feedback.update(QObject::tr("正在扫描待复制文件"), entries.size(), 0, "files", relative);
+        if (info.isFile())
+            feedback.update(QObject::tr("正在扫描待复制文件"), totalFiles, 0, "files", relative, relative, totalFiles);
     }
     qint64 bytes = 0, files = 0;
     const auto label = stage.isEmpty() ? QObject::tr("正在复制实例文件") : stage;
     const auto update = [&](const QString& relative) {
         feedback.update(label, totalBytes > 0 ? bytes : files, totalBytes > 0 ? totalBytes : totalFiles,
-                        totalBytes > 0 ? "bytes" : "files", QObject::tr("%1 / %2 个文件 · %3").arg(files).arg(totalFiles).arg(relative));
+                        totalBytes > 0 ? "bytes" : "files", QObject::tr("%1 / %2 个文件 · %3").arg(files).arg(totalFiles).arg(relative),
+                        relative, files, totalFiles);
     };
     update({});
     for (const auto& info : entries) {
@@ -208,6 +210,7 @@ bool copyTree(const QString& source, const QString& target, const QSet<QString>&
         if (info.isDir()) {
             if (!QDir().mkpath(destination)) { error = QObject::tr("Could not create %1.").arg(destination); return false; }
         } else if (info.isFile()) {
+            update(relative);
             QFile input(sourcePath);
             // The whole destination tree is already transactional. Avoid a
             // per-file fsync for thousands of small assets/modpack files.
@@ -913,7 +916,8 @@ VanillaConversionReport VanillaConverter::importToVanilla(const QString& sourceR
             const auto relative = QDir(source).relativeFilePath(path);
             if (it.fileInfo().isSymLink() || !safeRelative(relative)) { error = QObject::tr("Unsafe source artifact: %1").arg(path); return fail(); }
             artifacts.insert(QDir(gameRoot).filePath(folder + '/' + relative), path);
-            options.feedback.update(QObject::tr("正在扫描运行库和资源文件"), artifacts.size(), 0, "files", relative);
+            const auto entry = folder + '/' + relative;
+            options.feedback.update(QObject::tr("正在扫描运行库和资源文件"), artifacts.size(), 0, "files", entry, entry, artifacts.size());
         }
     }
     QSet<QString> parents;
@@ -987,7 +991,10 @@ VanillaConversionReport VanillaConverter::importToVanilla(const QString& sourceR
     options.feedback.update(QObject::tr("正在复制并校验运行库和资源文件"), 0, artifacts.size());
     for (auto it = artifacts.begin(); it != artifacts.end(); ++it) {
         if (cancelled(options.feedback, error) || !copyArtifact(it.value(), it.key(), error)) return fail();
-        options.feedback.update(QObject::tr("正在复制并校验运行库和资源文件"), ++processed, artifacts.size(), "files", QDir(gameRoot).relativeFilePath(it.key()));
+        const auto relative = QDir(gameRoot).relativeFilePath(it.key());
+        ++processed;
+        options.feedback.update(QObject::tr("正在复制并校验运行库和资源文件"), processed, artifacts.size(), "files", relative,
+                                relative, processed, artifacts.size());
     }
     if (cancelled(options.feedback, error)) return fail();
     options.feedback.update(QObject::tr("正在写入实例目录"));
@@ -1096,7 +1103,9 @@ VanillaConversionReport VanillaConverter::exportToVanilla(const QString& prismRo
         if (options.isolated && it.key().startsWith("versions/" + versionId + '/'))
             destination = QDir(staging).filePath(it.key().mid(QString("versions/" + versionId + '/').size()));
         if (!copyArtifact(it.value(), destination, report.error)) return fail();
-        options.feedback.update(QObject::tr("正在复制并校验运行库和资源文件"), ++processed, artifacts.size(), "files", it.key());
+        ++processed;
+        options.feedback.update(QObject::tr("正在复制并校验运行库和资源文件"), processed, artifacts.size(), "files", it.key(),
+                                it.key(), processed, artifacts.size());
     }
     if (baseId != versionId) {
         const auto basePath = QDir(sharedRoot).filePath(QStringLiteral("versions/%1/%1.json").arg(baseId));

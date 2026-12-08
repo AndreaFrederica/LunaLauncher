@@ -17,14 +17,25 @@
  */
 #include "ExtractZipTask.h"
 #include <QtConcurrent>
+#include <QElapsedTimer>
+#include <QVariantMap>
 #include "FileSystem.h"
 #include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
 
 namespace MMCZip {
 
+ExtractZipTask::~ExtractZipTask()
+{
+    m_cancelled.store(true);
+    m_zipFuture.waitForFinished();
+}
+
 void ExtractZipTask::executeTask()
 {
+    setAbortable(true);
+    setStatus(tr("Scanning archive files"));
+    setProperty("fileActivity", QVariantMap{ { "kind", "extract" } });
     m_zipFuture = QtConcurrent::run(QThreadPool::globalInstance(), [this]() { return extractZip(); });
     connect(&m_zipWatcher, &QFutureWatcher<ZipResult>::finished, this, &ExtractZipTask::finish);
     m_zipWatcher.setFuture(m_zipFuture);
@@ -38,25 +49,50 @@ auto ExtractZipTask::extractZip() -> ZipResult
     QStringList extracted;
 
     qDebug() << "Extracting subdir" << m_subdirectory << "from" << m_input.getZipName() << "to" << target;
-    if (!m_input.collectFiles()) {
+    qint64 totalFiles = 0;
+    qint64 totalBytes = 0;
+    if (!m_input.parse([&](ArchiveReader::File* file) {
+            if (m_cancelled.load()) return false;
+            if (file->isFile() && file->filename().startsWith(m_subdirectory)) {
+                ++totalFiles;
+                totalBytes += std::max<qint64>(0, file->size());
+            }
+            return file->skip();
+        })) {
         return ZipResult(tr("Failed to enumerate files in archive"));
-    }
-    if (m_input.getFiles().isEmpty()) {
-        logWarning(tr("Extracting empty archives seems odd..."));
-        return ZipResult();
     }
 
     auto extPtr = ArchiveWriter::createDiskWriter();
     auto ext = extPtr.get();
 
-    setStatus("Extracting files...");
-    setProgress(0, m_input.getFiles().count());
+    qint64 completedFiles = 0;
+    qint64 completedBytes = 0;
+    QStringList recentFiles;
+    QString currentFile;
+    QElapsedTimer updateTimer;
+    const auto publish = [&](qint64 fileBytes, bool force = false) {
+        if (!force && updateTimer.isValid() && updateTimer.elapsed() < 100)
+            return;
+        updateTimer.start();
+        const auto current = totalBytes > 0 ? completedBytes + fileBytes : completedFiles;
+        const auto total = totalBytes > 0 ? totalBytes : totalFiles;
+        const QVariantMap activity{ { "kind", "extract" }, { "path", currentFile }, { "recentFiles", recentFiles },
+                                    { "completedFiles", completedFiles }, { "totalFiles", totalFiles },
+                                    { "unit", totalBytes > 0 ? "bytes" : "files" } };
+        QMetaObject::invokeMethod(this, [this, activity, current, total] {
+            if (isFinished()) return;
+            setProperty("fileActivity", activity);
+            setStatus(tr("Extracting modpack"));
+            setDetails(activity.value("path").toString());
+            setProgress(current, total);
+        }, Qt::QueuedConnection);
+    };
+    publish(0, true);
     ZipResult result;
     auto fileName = m_input.getZipName();
-    if (!m_input.parse([this, &result, &target, &target_top_dir, ext, &extracted](ArchiveReader::File* f) {
-            if (m_zipFuture.isCanceled())
+    if (!m_input.parse([&](ArchiveReader::File* f) {
+            if (m_cancelled.load())
                 return false;
-            setProgress(m_progress + 1, m_progressTotal);
             QString file_name = f->filename();
             if (!file_name.startsWith(m_subdirectory)) {
                 f->skip();
@@ -65,7 +101,7 @@ auto ExtractZipTask::extractZip() -> ZipResult
 
             auto relative_file_name = QDir::fromNativeSeparators(file_name.mid(m_subdirectory.size()));
             auto original_name = relative_file_name;
-            setStatus("Unpacking: " + relative_file_name);
+
 
             // Fix subdirs/files ending with a / getting transformed into absolute paths
             if (relative_file_name.startsWith('/'))
@@ -95,11 +131,25 @@ auto ExtractZipTask::extractZip() -> ZipResult
                 return false;
             }
 
-            if (!f->writeFile(ext, target_file_path, target)) {
+            const auto isFile = f->isFile();
+            if (isFile) {
+                currentFile = original_name.startsWith('/') ? original_name.mid(1) : original_name;
+                publish(0, completedFiles == 0);
+            }
+            if (!f->writeFile(ext, target_file_path, QDir(target), false, [&](qint64 bytes) {
+                    if (isFile) publish(bytes);
+                })) {
                 result = ZipResult(tr("Failed to extract file %1 to %2").arg(original_name, target_file_path));
                 return false;
             }
             extracted.append(target_file_path);
+            if (isFile) {
+                ++completedFiles;
+                completedBytes += std::max<qint64>(0, f->size());
+                recentFiles.append(currentFile);
+                if (recentFiles.size() > 96) recentFiles.removeFirst();
+                publish(0);
+            }
 
             qDebug() << "Extracted file" << relative_file_name << "to" << target_file_path;
             return true;
@@ -107,12 +157,13 @@ auto ExtractZipTask::extractZip() -> ZipResult
         FS::removeFiles(extracted);
         return result.has_value() ? result : ZipResult(tr("Failed to parse file %1").arg(fileName));
     }
+    publish(0, true);
     return ZipResult();
 }
 
 void ExtractZipTask::finish()
 {
-    if (m_zipFuture.isCanceled()) {
+    if (m_cancelled.load()) {
         emitAborted();
     } else if (auto result = m_zipFuture.result(); result.has_value()) {
         emitFailed(result.value());
@@ -124,7 +175,7 @@ void ExtractZipTask::finish()
 bool ExtractZipTask::abort()
 {
     if (m_zipFuture.isRunning()) {
-        m_zipFuture.cancel();
+        m_cancelled.store(true);
         // NOTE: Here we don't do `emitAborted()` because it will be done when `m_build_zip_future` actually cancels, which may not occur
         // immediately.
         return true;

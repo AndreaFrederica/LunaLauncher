@@ -22,6 +22,7 @@
 #include <QDir>
 #include <QIODevice>
 #include <QStringList>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -61,7 +62,8 @@ class ArchiveReader {
         bool copyTo(QIODevice& output, qint64 maximumBytes = -1);
         bool skip();
         bool writeFile(archive* out, const QString& targetFileName = "", bool notBlock = false);
-        bool writeFile(archive* out, const QString& targetFileName, std::optional<QDir> root, bool notBlock = false);
+        bool writeFile(archive* out, const QString& targetFileName, std::optional<QDir> root, bool notBlock = false,
+                       const std::function<void(qint64)>& progress = {});
 
        private:
         int readNextHeader();

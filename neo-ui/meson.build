@@ -40,6 +40,7 @@ neo_ui_sources = files(
   'src/common/continueConfirmation.ts',
   'src/common/minecraft-motd.ts',
   'src/common/runtime/runtime-debug.ts',
+  'src/common/playtime.ts',
   'src/common/runtime/lifecycle-debug.ts',
   'src/common/runtime/theme-runtime.ts',
   'src/common/runtime/launcher-session-store.ts',

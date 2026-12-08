@@ -1616,6 +1616,41 @@
   background: rgba(255, 255, 255, .07);
 }
 
+:is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-playtime-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 8px 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--pcl-border);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--pcl-card) 60%, transparent);
+}
+
+:is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-playtime-summary span {
+  font-size: 11px;
+  color: var(--pcl-muted);
+}
+
+:is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-playtime-summary strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pcl-text);
+}
+
+:is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-home-playtime {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pcl-c3) 14%, transparent);
+  color: var(--pcl-c3);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 /* ---------- legacy Quasar controls inside PCL pages ---------- */
 
 :is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-page .q-expansion-item {

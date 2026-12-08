@@ -134,6 +134,11 @@
           </div>
         </template>
       </div>
+      <div v-if="preferences.showTotalPlaytime" class="hmcl3-drawer__footer hmcl3-drawer__playtime" :title="`全部实例累计游玩时间：${totalPlayTimeText}`">
+        <span class="material-icons" aria-hidden="true">schedule</span>
+        <span>总计游玩</span>
+        <strong>{{ totalPlayTimeText }}</strong>
+      </div>
     </aside>
 
     <!-- Right Main Canvas (HMCL 3 RootPage canvas + optional full Luna home cards) -->
@@ -322,6 +327,7 @@ import PclIcon from '../../pcl/components/PclIcon.vue';
 import PclLaunchProgressDialog from '../../pcl/components/PclLaunchProgressDialog.vue';
 import PclLaunchPage from '../../pcl/pages/launch/PclLaunchPage.vue';
 import { applyPingResult, mapRawServer, motdSegmentStyle, pingLatencyClass, type LiveServerEntry } from '../../../common/minecraft-motd';
+import { formatPlayTime, instancePlayTimeSeconds, totalPlayTimeSeconds } from '../../../common/playtime';
 import { neoUiPreferences, persistNeoUiPreferences } from '../../../neo-ui-preferences';
 
 const props = withDefaults(defineProps<{
@@ -501,10 +507,22 @@ const activeAccountType = computed(() => formatAccountType(activeAccount.value))
 
 function formatInstanceMeta(item: any): string {
   if (!item) return '';
-  const mc = item.runtime?.minecraft || item.minecraftVersion || item.version || '';
+  const mc = item.runtime?.minecraftVersion || item.runtime?.minecraft || item.minecraftVersion || item.version || '';
   const loader = item.loader || item.modLoader || '';
-  return [mc, loader].filter(Boolean).join(' · ') || item.id || '';
+  const parts = [mc, loader].filter(Boolean);
+  if (preferences.showInstancePlaytime) {
+    const seconds = instancePlayTimeSeconds(item);
+    if (seconds > 0) {
+      parts.push(formatPlayTime(seconds, { withoutDays: preferences.showPlaytimeWithoutDays }));
+    }
+  }
+  return parts.join(' · ') || item.id || '';
 }
+
+const totalPlayTimeText = computed(() => formatPlayTime(
+  totalPlayTimeSeconds(props.instances),
+  { withoutDays: preferences.showPlaytimeWithoutDays, zeroText: '0 分钟' },
+));
 
 const selectedSubtitle = computed(() => {
   if (!props.selected) return '点击选择或下载版本';

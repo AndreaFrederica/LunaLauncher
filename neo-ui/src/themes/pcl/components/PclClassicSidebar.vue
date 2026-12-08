@@ -29,6 +29,7 @@
       </span>
       <strong>{{ instance?.name || t('nav.noInstance') }}</strong>
       <small>{{ version || 'Minecraft' }}</small>
+      <small v-if="instancePlayTimeText" class="pcl-classic-nav__playtime">游玩 {{ instancePlayTimeText }}</small>
     </div>
 
     <div class="pcl-classic-nav__actions">
@@ -92,6 +93,8 @@ import { useI18n } from 'vue-i18n';
 import PclIcon from './PclIcon.vue';
 import PclAccountAvatar from './PclAccountAvatar.vue';
 import { motdSegmentStyle, pingLatencyClass } from '../../../common/minecraft-motd';
+import { formatPlayTime, instancePlayTimeSeconds } from '../../../common/playtime';
+import { neoUiPreferences } from '../../../neo-ui-preferences';
 
 const props = defineProps<{
   instance?: any;
@@ -117,6 +120,11 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const iconSize = computed(() => Number(props.iconSize) || 96);
+const instancePlayTimeText = computed(() => {
+  if (!neoUiPreferences.showInstancePlaytime || !props.instance) return '';
+  const seconds = instancePlayTimeSeconds(props.instance);
+  return seconds > 0 ? formatPlayTime(seconds, { withoutDays: neoUiPreferences.showPlaytimeWithoutDays }) : '';
+});
 const accountMenu = ref(false);
 function accountKey(value: any) {
   return String(value?.internalId || value?.id || value?.profileName || '');

@@ -114,6 +114,7 @@ import PclListItem from '../../components/PclListItem.vue';
 import PclLoading from '../../components/PclLoading.vue';
 import PclExtraButton from '../../components/PclExtraButton.vue';
 import { neoUiPreferences, persistNeoUiPreferences } from '../../../../neo-ui-preferences';
+import { formatPlayTime, instancePlayTimeSeconds } from '../../../../common/playtime';
 import { pclMusic, togglePclMusic } from '../../composables/usePclMusic';
 import { showPclToast } from '../../composables/usePclToast';
 import PclAccountAvatar from '../../components/PclAccountAvatar.vue';
@@ -163,7 +164,14 @@ function instanceSubtitle(instance: any) {
   const loader = loaderType && loaderType !== 'vanilla' && loaderType !== 'unknown'
     ? `${loaderType.toUpperCase()}${instance?.loaderVersion ? ` ${instance.loaderVersion}` : ''}`
     : loaderType === 'vanilla' ? 'Vanilla' : 'Minecraft';
-  return version ? `${version} · ${loader}` : loader;
+  const base = version ? `${version} · ${loader}` : loader;
+  if (preferences.showInstancePlaytime) {
+    const seconds = instancePlayTimeSeconds(instance);
+    if (seconds > 0) {
+      return `${base} · ${formatPlayTime(seconds, { withoutDays: preferences.showPlaytimeWithoutDays })}`;
+    }
+  }
+  return base;
 }
 function homeCardOrder(key: string) {
   const order = preferences.shell === 'hmcl3' ? preferences.hmcl3HomeCardOrder : preferences.pclHomeCardOrder;

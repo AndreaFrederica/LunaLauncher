@@ -110,6 +110,27 @@
         <span class="pcl-form-row__hint">{{ t('pcl.auto2.kafa5fbe627') }}</span>
       </div>
       <div class="pcl-form-row">
+        <span class="pcl-form-row__label">实例游玩时间</span>
+        <div class="pcl-form-row__control">
+          <PclCheckbox v-model="preferences.showInstancePlaytime" label="显示单个实例的累计游玩时间" />
+        </div>
+        <span class="pcl-form-row__hint">在主页、实例列表、快速切换菜单与实例概览中显示</span>
+      </div>
+      <div class="pcl-form-row">
+        <span class="pcl-form-row__label">总计游玩时间</span>
+        <div class="pcl-form-row__control">
+          <PclCheckbox v-model="preferences.showTotalPlaytime" label="显示全部实例的总计游玩时间" />
+        </div>
+        <span class="pcl-form-row__hint">在侧边栏底部、全部实例卡片标题与实例库中汇总显示</span>
+      </div>
+      <div v-if="preferences.showInstancePlaytime || preferences.showTotalPlaytime" class="pcl-form-row">
+        <span class="pcl-form-row__label">时间格式</span>
+        <div class="pcl-form-row__control">
+          <PclCheckbox v-model="preferences.showPlaytimeWithoutDays" label="以累计小时显示（不换算为天）" />
+        </div>
+        <span class="pcl-form-row__hint">例如将 1 天 12 小时显示为 36 小时</span>
+      </div>
+      <div class="pcl-form-row">
         <span class="pcl-form-row__label">{{ t('pcl.auto2.k785c90db9e') }}</span>
         <div class="pcl-form-row__control">
           <PclCheckbox v-model="preferences.pclAutoRefreshOnPageOpen" :label="t('pcl.auto2.k08799dfbdd')" />

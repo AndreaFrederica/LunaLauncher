@@ -79,6 +79,12 @@ export interface NeoUiPreferences {
   hmcl3SidebarServers: boolean;
   /** Independent home card order for the HMCL 3 theme. */
   hmcl3HomeCardOrder: string[];
+  /** Show per-instance playtime in home, instance list, and instance overview. */
+  showInstancePlaytime: boolean;
+  /** Show aggregated total playtime across all instances. */
+  showTotalPlaytime: boolean;
+  /** Format playtime in cumulative hours instead of converting >=24h into days. */
+  showPlaytimeWithoutDays: boolean;
   /** Legacy data URL, also used by the browser preview. */
   pclBackgroundImage: string;
   pclBackgroundImageName: string;
@@ -156,6 +162,9 @@ const defaults: NeoUiPreferences = {
   hmcl3HomeCardsVisible: true,
   hmcl3SidebarServers: true,
   hmcl3HomeCardOrder: ['instances', 'servers', 'log', 'custom:welcome', 'hint'],
+  showInstancePlaytime: true,
+  showTotalPlaytime: true,
+  showPlaytimeWithoutDays: false,
   pclBackgroundImage: '',
   pclBackgroundImageName: '',
   pclBackgroundImageFile: '',
@@ -311,6 +320,15 @@ function normalizeLoaded(value: any): NeoUiPreferences {
     }
     if (typeof merged.hmcl3SidebarServers !== 'boolean') {
       merged.hmcl3SidebarServers = defaults.hmcl3SidebarServers;
+    }
+    if (typeof merged.showInstancePlaytime !== 'boolean') {
+      merged.showInstancePlaytime = defaults.showInstancePlaytime;
+    }
+    if (typeof merged.showTotalPlaytime !== 'boolean') {
+      merged.showTotalPlaytime = defaults.showTotalPlaytime;
+    }
+    if (typeof merged.showPlaytimeWithoutDays !== 'boolean') {
+      merged.showPlaytimeWithoutDays = defaults.showPlaytimeWithoutDays;
     }
     merged.hmcl3HomeCardOrder = Array.isArray(merged.hmcl3HomeCardOrder)
       ? merged.hmcl3HomeCardOrder.map(String).filter(Boolean)

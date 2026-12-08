@@ -29,6 +29,11 @@
           <small>{{ folderCount(folder) }}</small>
         </button>
 
+        <div v-if="preferences.showTotalPlaytime" class="pcl-playtime-summary">
+          <span>总计游玩时间</span>
+          <strong>{{ totalPlayTimeText }}</strong>
+        </div>
+
         <div class="pcl-folder-actions">
           <button type="button" @click="createFolder"><PclIcon name="folder-plus" :size="16" />{{ t('pcl.instanceSelect.newFolder') }}</button>
           <button type="button" @click="emit('download')"><PclIcon name="file-input" :size="16" />{{ t('download.importPack') }}</button>
@@ -109,6 +114,7 @@ import InstanceFormatBadge from '../../../../components/InstanceFormatBadge.vue'
 import PclIcon from '../../components/PclIcon.vue';
 import PclIconButton from '../../components/PclIconButton.vue';
 import PclListItem from '../../components/PclListItem.vue';
+import { formatPlayTime, instancePlayTimeSeconds, totalPlayTimeSeconds } from '../../../../common/playtime';
 import { neoUiPreferences, persistNeoUiPreferences } from '../../../../neo-ui-preferences';
 
 const props = defineProps<{ instances: any[]; icons: Record<string, string>; selected?: any }>();
@@ -151,12 +157,23 @@ function runContextAction(action: string) {
   contextOpen.value = false;
   if (item) emit('action', item, action);
 }
+const totalPlayTimeText = computed(() => formatPlayTime(
+  totalPlayTimeSeconds(props.instances),
+  { withoutDays: preferences.showPlaytimeWithoutDays, zeroText: '0 分钟' },
+));
+
 function instanceInfo(item: any) {
   const version = item.runtime?.minecraftVersion || item.runtime?.minecraft || item.minecraftVersion || 'Minecraft';
   const loader = item.loaderType && item.loaderType !== 'vanilla'
     ? `${String(item.loaderType).toUpperCase()}${item.loaderVersion ? ` ${item.loaderVersion}` : ''}`
     : 'Vanilla';
-  return `${version} · ${loader}${item.group ? ` · ${item.group}` : ''}`;
+  const parts = [version, loader];
+  if (item.group) parts.push(String(item.group));
+  if (preferences.showInstancePlaytime) {
+    const seconds = instancePlayTimeSeconds(item);
+    if (seconds > 0) parts.push(`游玩 ${formatPlayTime(seconds, { withoutDays: preferences.showPlaytimeWithoutDays })}`);
+  }
+  return parts.join(' · ');
 }
 </script>
 

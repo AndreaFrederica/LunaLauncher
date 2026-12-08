@@ -34,6 +34,7 @@
 
           <PclCard v-if="preferences.pclHomeShowInstances" :title="t('pcl.launchPage.allInstances')" class="pcl-home-instances" :style="[homeInstanceStyle, { order: homeCardOrder('instances') }]">
             <template #actions>
+              <span v-if="preferences.showTotalPlaytime" class="pcl-home-playtime">总计 {{ totalPlayTimeText }}</span>
               <PclIconButton icon="grid-2x2" :label="t('pcl.launchPage.grid')" :size="24" :class="{ active: preferences.pclHomeInstanceLayout === 'grid' }" @click="setInstanceLayout('grid')" />
               <PclIconButton icon="list" :label="t('pcl.launchPage.list')" :size="24" :class="{ active: preferences.pclHomeInstanceLayout === 'list' }" @click="setInstanceLayout('list')" />
               <PclIconButton icon="refresh-cw" :label="t('common.refresh')" :size="24" :disabled="busy" @click="emit('refresh')" />
@@ -127,7 +128,8 @@
         </div>
 </template>
 <script setup lang="ts">
-import { inject } from 'vue';
+import { computed, inject } from 'vue';
+import { formatPlayTime, totalPlayTimeSeconds } from '../../../../common/playtime';
 import { PclLaunchContextKey } from './PclLaunchContext';
 import PclAccountAvatar from '../../components/PclAccountAvatar.vue';
 import PclButton from '../../components/PclButton.vue';
@@ -146,6 +148,10 @@ import { motdSegmentStyle, pingLatencyClass } from '../../../../common/minecraft
 const context = inject(PclLaunchContextKey);
 if (!context) throw new Error('PclLaunchContext is missing');
 const { props, emit, selected, busy, notice, error, instances, icons, selectionOpen, accountMenu, accounts, accountId, launchState, activeAccount, launchDialogOpen, hasAccount, loginMethodLabel, launchButtonLabel, launchButtonDisabled, progressPercent, progressLabel, launchTitle, launchStage, launchLoginMethod, launchSpeed, launchDetails, launchChildren, launchError, launchHint, homeCards, preferences, homeInstanceUsesBelow, homeInstanceStyle, homeInstanceGridStyle, homeInstanceMaxHeight, orderedInstances, homeInstanceGroups, isHomeInstanceGroupCollapsed, toggleHomeInstanceGroup, draggingInstance, dragOverId, contextMenu, servers, serversLoading, serversError, instanceClickTimer, logElement, logLines, hintVisible, hintDialog, hintCode, accountKey, accountTypeLabel, chooseAccount, openAccountPage, selectInstance, onLaunch, confirmHint, formatRate, instanceSubtitle, homeCardOrder, startDrag, endDrag, moveInstanceToGroup, dropOnGroup, dropOnInstance, openContextMenu, closeContextMenu, contextActions, runContextMenu, loadServers, clickInstance, setInstanceLayout, quickLaunch, connectServer, scrollToLog, refreshHome, copyLog, loadHintVisibility, nextTick, showPclToast, pclMusic, togglePclMusic, t, consoleMonitorId, consoleMonitorOptions } = context;
+const totalPlayTimeText = computed(() => formatPlayTime(
+  totalPlayTimeSeconds(instances.value),
+  { withoutDays: preferences.showPlaytimeWithoutDays, zeroText: '0 分钟' },
+));
 </script>
 <style scoped>
 .pcl-home-instance__icon-wrap { position: relative; display: inline-flex; width: 38px; height: 38px; flex: 0 0 38px; align-items: center; justify-content: center; }

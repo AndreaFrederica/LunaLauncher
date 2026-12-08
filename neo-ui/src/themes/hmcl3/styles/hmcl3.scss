@@ -708,6 +708,27 @@
   border-top: 1px solid var(--hmcl-border);
 }
 
+.hmcl3-drawer__playtime {
+  padding: 9px 14px;
+  font-size: 12px;
+  color: var(--hmcl-text-secondary);
+  background: color-mix(in srgb, var(--hmcl-surface) 38%, transparent);
+
+  .material-icons {
+    font-size: 15px;
+    color: var(--hmcl-accent);
+    flex-shrink: 0;
+  }
+
+  strong {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--hmcl-text);
+    white-space: nowrap;
+  }
+}
+
 .hmcl3-drawer__footer-btn {
   flex: 1 1 0;
   display: inline-flex;

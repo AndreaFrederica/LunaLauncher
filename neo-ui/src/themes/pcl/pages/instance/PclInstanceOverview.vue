@@ -22,6 +22,8 @@
         <div><span>{{ t('instance.gameDir') }}</span><code>{{ details?.gameRoot || t('about.loadingRuntime') }}</code></div>
         <div><span>{{ t('instance.modsDir') }}</span><code>{{ details?.modsRoot || t('about.loadingRuntime') }}</code></div>
         <div><span>{{ t('instance.status') }}</span><strong>{{ instance.running ? t('instance.running') : t('instance.stopped') }}</strong></div>
+        <div v-if="preferences.showInstancePlaytime"><span>游玩时间</span><strong>{{ instancePlayTimeText }}</strong></div>
+        <div v-if="preferences.showInstancePlaytime && lastLaunchText"><span>上次启动</span><strong>{{ lastLaunchText }}</strong></div>
       </div>
     </PclCard>
 
@@ -67,12 +69,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclButton from '../../components/PclButton.vue';
 import PclCard from '../../components/PclCard.vue';
 import PclInput from '../../components/PclInput.vue';
 import PclIconPicker from '../../components/PclIconPicker.vue';
+import { formatLastLaunch, formatPlayTime, instancePlayTimeSeconds } from '../../../../common/playtime';
+import { neoUiPreferences } from '../../../../neo-ui-preferences';
 import fallback from '../../../xmcl-port/assets/minecraft.webp';
 
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
@@ -81,6 +85,14 @@ const { t } = useI18n();
 const emit = defineEmits<{ launch: []; 'open-folder': []; settings: []; 'change-icon': [iconKey?: string]; 'save-notes': [notes: string]; delete: []; action: [op: string] }>();
 const localNotes = ref(props.notes);
 const iconPickerOpen = ref(false);
+const preferences = neoUiPreferences;
+const instancePlayTimeText = computed(() => formatPlayTime(
+  instancePlayTimeSeconds(props.details || props.instance),
+  { withoutDays: preferences.showPlaytimeWithoutDays },
+));
+const lastLaunchText = computed(() => formatLastLaunch(
+  props.details?.lifecycle?.lastLaunch || props.instance?.lifecycle?.lastLaunch || props.details?.lastLaunch || props.instance?.lastLaunch,
+));
 watch(() => props.notes, value => { localNotes.value = value; });
 function selectIcon(key: string) { emit('change-icon', key); }
 </script>

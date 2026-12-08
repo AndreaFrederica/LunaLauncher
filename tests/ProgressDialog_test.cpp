@@ -5,9 +5,17 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSemaphore>
 #include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTimer>
+
+#ifdef Q_OS_WIN
+#include <share.h>
+#endif
 #include <QTest>
 
+#include "DataMigrationTask.h"
 #include "ui/dialogs/ProgressDialog.h"
 
 class ObservedProgressTask : public Task {
@@ -137,6 +145,115 @@ class ProgressDialogTest : public QObject {
         button->click();
         QCOMPARE(cancel.count(), 1);
     }
+
+    void cancelsStartupMigrationAndAllowsRetry()
+    {
+        QTemporaryDir source, target;
+        QVERIFY(source.isValid() && target.isValid());
+        const QString legacy = "prismlauncher.cfg", config = "lunalauncher.cfg";
+        QFile original(source.filePath(legacy));
+        QVERIFY(original.open(QIODevice::WriteOnly));
+        QCOMPARE(original.write("settings"), 8);
+        original.close();
+
+        QSemaphore scanning, resume;
+        bool pause = true;
+        DataMigrationTask task(source.path(), target.path(), [&](const QString&) {
+            if (pause) {
+                scanning.release();
+                resume.tryAcquire(1, 5000);
+            }
+            return true;
+        }, legacy, config);
+        ProgressDialog dialog;
+        dialog.setSkipButton(true, "Cancel");
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &dialog, [&] {
+            if (scanning.tryAcquire()) {
+                auto* button = dialog.findChild<QPushButton*>("skipButton");
+                button->click();
+                resume.release();
+                poll.stop();
+            }
+        });
+        poll.start(1);
+        QCOMPARE(dialog.execWithTask(&task), int(QDialog::Rejected));
+        QCOMPARE(task.getState(), Task::State::AbortedByUser);
+        QVERIFY(QDir(target.path()).isEmpty());
+        QVERIFY(original.exists());
+
+        pause = false;
+        task.start();
+        QTRY_VERIFY(task.isFinished());
+        QVERIFY2(task.wasSuccessful(), qPrintable(task.failReason()));
+        QFile copy(target.filePath(config));
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        QCOMPARE(copy.readAll(), QByteArray("settings"));
+        QVERIFY(!QFileInfo::exists(target.filePath(legacy)));
+    }
+
+    void migrationConflictRollsBackPublishedFiles()
+    {
+        QTemporaryDir source, target;
+        QVERIFY(source.isValid() && target.isValid());
+        auto write = [](const QString& path, const QByteArray& value) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(value) == value.size();
+        };
+        QVERIFY(write(source.filePath("a.jar"), "a"));
+        QVERIFY(QDir(source.path()).mkdir("z-dir"));
+        QVERIFY(write(source.filePath("z-dir/mod.jar"), "new"));
+        QVERIFY(write(target.filePath("z-dir"), "existing"));
+        DataMigrationTask task(source.path(), target.path(), {});
+        task.start();
+        QTRY_VERIFY(task.isFinished());
+        QCOMPARE(task.getState(), Task::State::Failed);
+        QVERIFY(task.failReason().contains("z-dir"));
+        QCOMPARE(QDir(target.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{"z-dir"});
+        QFile preserved(target.filePath("z-dir"));
+        QVERIFY(preserved.open(QIODevice::ReadOnly));
+        QCOMPARE(preserved.readAll(), QByteArray("existing"));
+        preserved.close();
+        QVERIFY(preserved.remove());
+        task.start();
+        QTRY_VERIFY(task.isFinished());
+        QVERIFY2(task.wasSuccessful(), qPrintable(task.failReason()));
+        QVERIFY(QFileInfo::exists(target.filePath("a.jar")));
+    }
+
+#ifdef Q_OS_WIN
+    void lockedSourceReportsPathAndRetryPreservesActiveLog()
+    {
+        QTemporaryDir source, target;
+        QVERIFY(source.isValid() && target.isValid());
+        const QString legacy = "prismlauncher.cfg", config = "lunalauncher.cfg";
+        const QString log = "logs/LunaLauncher-0.log";
+        for (const auto& dir : { source.path(), target.path() }) {
+            QVERIFY(QDir(dir).mkdir("logs"));
+            QFile file(QDir(dir).filePath(log));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write(dir == target.path() ? "active" : "old") > 0);
+        }
+        const auto path = source.filePath(legacy);
+        std::unique_ptr<FILE, decltype(&fclose)> locked(_wfsopen(path.toStdWString().c_str(), L"wb", _SH_DENYRW), &fclose);
+        QVERIFY(locked);
+        DataMigrationTask task(source.path(), target.path(), {}, legacy, config);
+        task.start();
+        QTRY_VERIFY(task.isFinished());
+        QCOMPARE(task.getState(), Task::State::Failed);
+        QVERIFY2(task.failReason().contains(path), qPrintable(task.failReason()));
+        QVERIFY(!QFileInfo::exists(target.filePath(config)));
+
+        locked.reset();
+        task.start();
+        QTRY_VERIFY(task.isFinished());
+        QVERIFY2(task.wasSuccessful(), qPrintable(task.failReason()));
+        QVERIFY(QFileInfo::exists(target.filePath(config)));
+        QFile activeLog(target.filePath(log));
+        QVERIFY(activeLog.open(QIODevice::ReadOnly));
+        QCOMPARE(activeLog.readAll(), QByteArray("active"));
+    }
+#endif
 
     void clearsDestroyedTaskAndCanObserveNextPhase()
     {

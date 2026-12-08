@@ -11,6 +11,7 @@
 #include <QFuture>
 #include <QFutureWatcher>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -27,27 +28,27 @@ class DataMigrationTask : public Task {
         bool instances = false;
     };
 
-    explicit DataMigrationTask(const QString& sourcePath, const QString& targetPath, Filter pathmatcher);
+    explicit DataMigrationTask(const QString& sourcePath, const QString& targetPath, Filter pathmatcher,
+                               QString legacyConfig = {}, QString launcherConfig = {});
     DataMigrationTask(QList<CopyLocation> locations, std::function<QString()> finish);
-    ~DataMigrationTask() override = default;
+    ~DataMigrationTask() override;
+    bool abort() override;
 
    protected:
     virtual void executeTask() override;
 
-   protected slots:
-    void dryRunFinished();
-    void dryRunAborted();
-    void copyFinished();
-    void copyAborted();
-
    private:
+    QString copyFiltered();
+    QString stageFile(const QString& from, const QString& stagedPath, const QString& destination, QByteArray& buffer) const;
+    QString publishStaged(QDir& staged, const QDir& target, const QString& relative, QStringList& published) const;
     QString copyLocations() const;
 
-    std::unique_ptr<FS::copy> m_copy;
+    enum class CopyState { Copying, Cancelled, Finished };
+    std::atomic<CopyState> m_copyState{ CopyState::Finished };
+    QString m_source, m_target;
+    Filter m_matcher;
+    QString m_legacyConfig, m_launcherConfig;
     QList<CopyLocation> m_locations;
     std::function<QString()> m_finish;
-    QFutureWatcher<QString> m_mergeWatcher;
-    int m_toCopy = 0;
-    QFuture<bool> m_copyFuture;
-    QFutureWatcher<bool> m_copyFutureWatcher;
+    QFutureWatcher<QString> m_watcher;
 };

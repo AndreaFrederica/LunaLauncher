@@ -810,6 +810,9 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
                 migrated = handleDataMigration(
                     m_dataPath, FS::PathCombine(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), "../../multimc"), "MultiMC",
                     "multimc.cfg");
+            // Leave before settings bootstrap creates a config that prevents retry.
+            if (m_status != Application::StartingUp)
+                return;
         }
     }
 
@@ -2437,7 +2440,7 @@ int Application::importPrismSettings(QString* errorMessage)
 bool Application::handleDataMigration(const QString& currentData,
                                       const QString& oldData,
                                       const QString& name,
-                                      const QString& configFile) const
+                                      const QString& configFile)
 {
     // A sidecar must never wait for an invisible migration dialog. Keep the old
     // profile intact; the existing GUI can offer migration on its next launch.
@@ -2514,23 +2517,18 @@ bool Application::handleDataMigration(const QString& currentData,
         filters.append(startsWith("themes/"));
 
         ProgressDialog diag;
-        DataMigrationTask task(oldData, currentData, any(std::move(filters)));
-        if (diag.execWithTask(&task)) {
-            const QString migratedConfig = FS::PathCombine(currentData, configFile);
-            const QString lunaConfig = FS::PathCombine(currentData, BuildConfig.LAUNCHER_CONFIGFILE);
-            if (configFile != BuildConfig.LAUNCHER_CONFIGFILE && QFileInfo::exists(migratedConfig) && !QFileInfo::exists(lunaConfig) &&
-                !FS::move(migratedConfig, lunaConfig)) {
-                const QString reason = tr("Could not rename %1 to %2.")
-                                           .arg(QDir::toNativeSeparators(migratedConfig), QDir::toNativeSeparators(lunaConfig));
-                qWarning() << "<> Migration failed:" << reason;
-                QMessageBox::critical(nullptr, BuildConfig.LAUNCHER_DISPLAYNAME, tr("Migration failed! Reason: %1").arg(reason));
-                return true;
-            }
+        diag.setSkipButton(true, tr("Cancel and exit"));
+        DataMigrationTask task(oldData, currentData, any(std::move(filters)), configFile, BuildConfig.LAUNCHER_CONFIGFILE);
+        diag.execWithTask(&task);
+        if (task.wasSuccessful()) {
             qDebug() << "<> Migration succeeded";
             setDoNotMigrate();
+        } else if (task.getState() == Task::State::AbortedByUser) {
+            m_status = Application::Succeeded;
         } else {
-            QString reason = task.failReason();
-            QMessageBox::critical(nullptr, BuildConfig.LAUNCHER_DISPLAYNAME, tr("Migration failed! Reason: %1").arg(reason));
+            QMessageBox::critical(nullptr, BuildConfig.LAUNCHER_DISPLAYNAME,
+                                  tr("Migration failed! Reason: %1").arg(task.failReason()));
+            m_status = Application::Failed;
         }
     } else {
         qWarning() << "<> Migration was skipped, due to existing data";

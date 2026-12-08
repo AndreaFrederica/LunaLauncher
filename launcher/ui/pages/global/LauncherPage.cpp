@@ -255,8 +255,10 @@ void LauncherPage::switchDataLocation(bool portable)
             return;
         }
         ProgressDialog dialog(this);
+        dialog.setSkipButton(true, tr("Cancel"));
         if (!dialog.execWithTask(task.get())) {
-            QMessageBox::critical(this, tr("Data Location"), tr("The data copy failed. The current data location has not been changed."));
+            if (task->getState() != Task::State::AbortedByUser)
+                QMessageBox::critical(this, tr("Data Location"), task->failReason());
             return;
         }
     }

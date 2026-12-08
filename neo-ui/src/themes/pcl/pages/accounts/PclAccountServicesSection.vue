@@ -18,7 +18,7 @@
               <PclButton size="sm" variant="ghost" icon="refresh-cw" :disabled="busy || refreshing || loginBusy || testingPreset === preset.name" @click.stop="testPreset(preset, 'ping')">{{ t('ui.ping') }}</PclButton>
               <PclButton size="sm" variant="ghost" icon="fact_check" :disabled="busy || refreshing || loginBusy || testingPreset === preset.name" @click.stop="testPreset(preset, 'function')">{{ t('account.functionTest') }}</PclButton>
               <PclButton v-if="!preset.builtin" size="sm" variant="ghost" :disabled="busy || refreshing || loginBusy" icon="pencil" @click.stop="openPreset(preset)">{{ t('account.edit') }}</PclButton>
-              <PclIconButton v-if="!preset.builtin" icon="trash-2" :label="t('account.deleteService')" :size="24" danger :disabled="busy || refreshing || loginBusy" @click.stop="removePreset(preset)" />
+              <PclIconButton v-if="!preset.builtin" icon="trash-2" :label="t('account.deleteService')" :size="28" danger :disabled="busy || refreshing || loginBusy" @click.stop="removePreset(preset)" />
             </template>
           </PclListItem>
           <div v-if="!presets.length" class="pcl-empty">{{ t('account.noServices') }}</div>

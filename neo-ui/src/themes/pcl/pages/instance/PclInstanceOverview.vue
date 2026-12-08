@@ -9,7 +9,7 @@
           <p>{{ instance.type || t('instance.client') }}</p>
         </div>
         <div class="pcl-overview-actions">
-          <PclButton size="sm" icon="folder-open" :disabled="busy" @click="emit('open-folder')">{{ t('instance.openFolder') }}</PclButton>
+          <PclButton icon="folder-open" :disabled="busy" @click="emit('open-folder')">{{ t('instance.openFolder') }}</PclButton>
           <PclButton variant="highlight" icon="play" :disabled="busy || instance.running" @click="emit('launch')">{{ t('instance.launch') }}</PclButton>
         </div>
       </div>

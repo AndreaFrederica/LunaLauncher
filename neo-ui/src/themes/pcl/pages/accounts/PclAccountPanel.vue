@@ -48,7 +48,7 @@
             <span>{{ t('account.skinPath') }}</span>
             <div class="pcl-field-row">
               <PclInput v-model="skinPath" placeholder="D:\skins\skin.png" />
-              <PclIconButton icon="folder-open" :label="t('account.chooseSkin')" :size="28" :disabled="busy" @click="chooseSkinFile" />
+              <PclIconButton icon="folder-open" :label="t('account.chooseSkin')" :size="32" :disabled="busy" @click="chooseSkinFile" />
               <PclButton icon="file-input" :disabled="busy || importing || !skinPath" @click="installSkin">{{ t(importing ? 'skinLibrary.importing' : 'account.import') }}</PclButton>
             </div>
           </label>

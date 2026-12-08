@@ -3,7 +3,7 @@
         <PclCard :title="t('account.account')">
           <template #actions>
             <PclButton size="sm" variant="highlight" icon="user-plus" :disabled="busy || refreshing || loginBusy" @click="openLogin(offlineAccountAllowed ? 'offline' : 'microsoft')">{{ t('account.add') }}</PclButton>
-            <PclIconButton icon="refresh-cw" :label="t('account.refresh')" :size="24" :disabled="busy || refreshing || loginBusy" @click="refreshAll" />
+            <PclIconButton icon="refresh-cw" :label="t('account.refresh')" :size="28" :disabled="busy || refreshing || loginBusy" @click="refreshAll" />
           </template>
           <PclAccountPanel v-if="accounts.length" :accounts="accounts" :busy="busy || refreshing || loginBusy" :execute="execute" @changed="emit('changed')" />
           <div v-else class="pcl-empty pcl-account-empty">

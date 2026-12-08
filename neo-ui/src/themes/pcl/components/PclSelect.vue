@@ -21,7 +21,7 @@
         <div v-if="open" ref="menu" class="pcl-select__menu" :style="menuStyle" role="listbox" @pointerdown.stop>
           <button
             v-for="(option, index) in normalizedOptions"
-            :key="String(option.value)"
+            :key="option.value"
             type="button"
             class="pcl-select__option"
             :class="{ active: option.value === modelValue, disabled: option.disabled }"

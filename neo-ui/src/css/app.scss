@@ -424,7 +424,7 @@ body { margin: 0; min-width: 320px; background: var(--neo-bg); color: var(--neo-
   --neo-panel-raised: #303238;
   --neo-border: rgba(215, 225, 240, .17);
   --neo-muted: #9ca6b6;
-  --neo-primary: #4799f4;
+  --neo-primary: var(--pcl-c3);
   --v-theme-primary: 55 145 235;
   --v-theme-on-primary: 255 255 255;
   --v-theme-surface: 43 44 47;
@@ -496,7 +496,7 @@ body { margin: 0; min-width: 320px; background: var(--neo-bg); color: var(--neo-
 :root[data-neo-shell="pcl"][data-neo-theme="dark"] .pcl-launch-instance,
 :root[data-neo-shell="pcl"][data-neo-theme="dark"] .pcl-launch-empty,
 :root[data-neo-shell="pcl"][data-neo-theme="dark"] .pcl-page-header { border-color:#41454e; }
-:root[data-neo-shell="pcl"][data-neo-theme="dark"] .pcl-launch-button { background:#3183d9 !important; }
+:root[data-neo-shell="pcl"][data-neo-theme="dark"] .pcl-launch-button { background:var(--pcl-c3) !important; }
 :root[data-neo-shell="pcl"][data-neo-theme="dark"] .pcl-launching-panel > strong,
 :root[data-neo-shell="pcl"][data-neo-theme="dark"] .pcl-launch-progress > strong { color:#edf3fc; }
 :root[data-neo-shell="pcl"][data-neo-theme="dark"] .global-search,

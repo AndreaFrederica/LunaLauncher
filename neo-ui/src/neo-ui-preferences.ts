@@ -518,25 +518,73 @@ export function persistNeoUiPreferences() {
   }
 }
 
-export const PCL_ACCENT_PRESETS = [
-  { name: i18n.global.t('neo.extra.accentCatBlue'), value: '#2a80e3' },
-  { name: i18n.global.t('neo.extra.accentMint'), value: '#2fa58a' },
-  { name: i18n.global.t('neo.extra.accentGreen'), value: '#3f9b55' },
-  { name: i18n.global.t('neo.extra.accentAmber'), value: '#d68a2e' },
-  { name: i18n.global.t('neo.extra.accentRed'), value: '#d0525a' },
-  { name: i18n.global.t('neo.extra.accentViolet'), value: '#8a5cf6' },
-  { name: i18n.global.t('neo.extra.accentPink'), value: '#d65c9a' },
-  { name: i18n.global.t('neo.extra.accentGraphite'), value: '#5c738a' },
+export interface AccentColorPreset {
+  readonly name: string;
+  readonly value: string;
+}
+
+export interface AccentColorGroup {
+  readonly id: string;
+  readonly label: string;
+  readonly colors: readonly AccentColorPreset[];
+}
+
+export const ACCENT_COLOR_GROUPS: readonly AccentColorGroup[] = [
+  {
+    id: 'blue',
+    label: '蓝靛系',
+    colors: [
+      { name: '猫蓝', value: '#2a80e3' },
+      { name: '经典靛蓝', value: '#5c6bc0' },
+      { name: '深邃海蓝', value: '#283593' },
+      { name: '晴空蓝', value: '#0288d1' },
+      { name: '湖青', value: '#0097a7' },
+    ],
+  },
+  {
+    id: 'green',
+    label: '青绿系',
+    colors: [
+      { name: '薄荷青', value: '#2fa58a' },
+      { name: '森意翠绿', value: '#43a047' },
+      { name: '苔藓绿', value: '#3f9b55' },
+      { name: '橄榄青', value: '#689f38' },
+    ],
+  },
+  {
+    id: 'warm',
+    label: '暖阳系',
+    colors: [
+      { name: '暖阳琥珀', value: '#e67e22' },
+      { name: '落日橙', value: '#d68a2e' },
+      { name: '珊瑚红', value: '#d0525a' },
+      { name: '绯红', value: '#b71c1c' },
+    ],
+  },
+  {
+    id: 'purple',
+    label: '紫粉系',
+    colors: [
+      { name: '幻紫', value: '#8a5cf6' },
+      { name: '紫罗兰', value: '#9c27b0' },
+      { name: '樱花粉', value: '#d65c9a' },
+      { name: '玫瑰粉', value: '#c2185b' },
+    ],
+  },
+  {
+    id: 'neutral',
+    label: '中性系',
+    colors: [
+      { name: '石墨灰', value: '#5c738a' },
+      { name: '蓝石板', value: '#455a64' },
+      { name: '暖褐灰', value: '#6d4c41' },
+    ],
+  },
 ] as const;
 
-export const HMCL3_ACCENT_PRESETS = [
-  { name: '经典靛蓝', value: '#5c6bc0' },
-  { name: '深邃海蓝', value: '#283593' },
-  { name: '森意翠绿', value: '#43a047' },
-  { name: '暖阳琥珀', value: '#e67e22' },
-  { name: '紫罗兰', value: '#9c27b0' },
-  { name: '绯红', value: '#b71c1c' },
-] as const;
+export const PCL_ACCENT_PRESETS: readonly AccentColorPreset[] = ACCENT_COLOR_GROUPS.flatMap(group => group.colors);
+
+export const HMCL3_ACCENT_PRESETS: readonly AccentColorPreset[] = PCL_ACCENT_PRESETS;
 
 export function normalizePclAccent(value: string): string {
   const match = String(value || '').trim().match(/^#?([0-9a-f]{6})$/i);
@@ -571,7 +619,9 @@ export function applyNeoUiPreferences() {
   const hmcl3Skin = neoUiPreferences.shell === 'hmcl3';
   root.dataset.neoTheme = isDark ? 'dark' : 'light';
   root.dataset.neoShell = endfieldSkin || hmcl3Skin ? 'pcl' : neoUiPreferences.shell;
-  root.dataset.neoSkin = endfieldSkin ? 'endfield' : hmcl3Skin ? 'hmcl3' : '';
+  if (endfieldSkin) root.dataset.neoSkin = 'endfield';
+  else if (hmcl3Skin) root.dataset.neoSkin = 'hmcl3';
+  else delete root.dataset.neoSkin;
   root.dataset.neoDensity = neoUiPreferences.density;
   root.dataset.neoBackground = neoUiPreferences.background;
   root.dataset.neoAnimations = neoUiPreferences.animations ? 'on' : 'off';
@@ -583,11 +633,19 @@ export function applyNeoUiPreferences() {
   root.style.setProperty('--neo-primary', neoUiPreferences.accent);
   const hmclAccent = normalizePclAccent(neoUiPreferences.hmcl3AccentColor || '#5c6bc0');
   const pclAccent = endfieldSkin ? '#fffa00' : hmcl3Skin ? hmclAccent : normalizePclAccent(neoUiPreferences.pclAccentColor);
-  root.style.setProperty('--hmcl-accent', hmclAccent);
-  root.style.setProperty('--hmcl-accent-dark', mixHex(hmclAccent, '#000000', 0.22));
-  root.style.setProperty('--hmcl-accent-light', mixHex(hmclAccent, '#ffffff', 0.28));
-  root.style.setProperty('--hmcl-on-accent', contrastOnHex(hmclAccent));
+  if (hmcl3Skin) {
+    root.style.setProperty('--hmcl-accent', hmclAccent);
+    root.style.setProperty('--hmcl-accent-dark', mixHex(hmclAccent, '#000000', 0.22));
+    root.style.setProperty('--hmcl-accent-light', mixHex(hmclAccent, '#ffffff', 0.28));
+    root.style.setProperty('--hmcl-on-accent', contrastOnHex(hmclAccent));
+  } else {
+    root.style.removeProperty('--hmcl-accent');
+    root.style.removeProperty('--hmcl-accent-dark');
+    root.style.removeProperty('--hmcl-accent-light');
+    root.style.removeProperty('--hmcl-on-accent');
+  }
   root.style.setProperty('--pcl-c3', pclAccent);
+  root.style.setProperty('--q-primary', pclAccent);
   root.style.setProperty('--pcl-c2', endfieldSkin ? '#fff45c' : isDark ? mixHex(pclAccent, '#ffffff', 0.4) : mixHex(pclAccent, '#000000', 0.2));
   root.style.setProperty('--pcl-c4', endfieldSkin ? '#fff2a6' : mixHex(pclAccent, '#ffffff', 0.2));
   root.style.setProperty('--pcl-c5', endfieldSkin ? '#f2ec00' : isDark ? mixHex(pclAccent, '#000000', 0.32) : mixHex(pclAccent, '#ffffff', 0.6));

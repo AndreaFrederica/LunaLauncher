@@ -56,7 +56,7 @@
   --pcl-hint-yellow-text: hsl(40 90% 75%);
   --pcl-scroll-thumb: rgba(255, 255, 255, .22);
   --pcl-scroll-thumb-hover: rgba(255, 255, 255, .36);
-  --q-primary: #2a80e3;
+  --q-primary: var(--pcl-c3);
   --q-secondary: #73b1ff;
   --q-positive: #34d399;
   --q-negative: #ff6b6b;
@@ -672,7 +672,7 @@
 }
 
 :is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-card:hover {
-  border-color: rgba(115, 177, 255, .24);
+  border-color: color-mix(in srgb, var(--pcl-c4) 36%, transparent);
   box-shadow: var(--pcl-shadow-hover);
 }
 
@@ -887,7 +887,7 @@
   border-color: var(--pcl-c3);
   background: var(--pcl-c3);
   color: #fff;
-  box-shadow: 0 2px 9px rgba(42, 128, 227, .28);
+  box-shadow: 0 2px 9px color-mix(in srgb, var(--pcl-c3) 28%, transparent);
 }
 
 :is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-btn--accent:hover:not(:disabled) {

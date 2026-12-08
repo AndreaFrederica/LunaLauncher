@@ -1,20 +1,29 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
 <template>
   <div class="pcl-color-picker">
-    <div class="pcl-color-picker__presets">
-      <button
-        v-for="preset in PCL_ACCENT_PRESETS"
-        :key="preset.value"
-        type="button"
-        class="pcl-color-picker__preset"
-        :class="{ active: normalized === preset.value }"
-        :title="`${preset.name} ${preset.value}`"
-        :aria-label="`${preset.name} ${preset.value}`"
-        :style="{ '--swatch': preset.value }"
-        @click="choose(preset.value)"
-      >
-        <PclIcon v-if="normalized === preset.value" name="circle-check" :size="14" />
-      </button>
+    <div class="pcl-color-picker__groups">
+      <div v-for="group in ACCENT_COLOR_GROUPS" :key="group.id" class="pcl-color-picker__group">
+        <span class="pcl-color-picker__group-label">{{ group.label }}</span>
+        <div class="pcl-color-picker__presets">
+          <button
+            v-for="preset in group.colors"
+            :key="preset.value"
+            type="button"
+            class="pcl-color-picker__chip"
+            :class="{ active: normalized === preset.value }"
+            :title="`${preset.name} ${preset.value}`"
+            :aria-label="`${preset.name} ${preset.value}`"
+            @click="choose(preset.value)"
+          >
+            <span class="pcl-color-picker__dot" :style="{ background: preset.value }">
+              <PclIcon v-if="normalized === preset.value" name="check" :size="11" />
+            </span>
+            <span class="pcl-color-picker__chip-name">{{ preset.name }}</span>
+          </button>
+        </div>
+      </div>
     </div>
+
     <div class="pcl-color-picker__custom">
       <label class="pcl-color-picker__swatch" :style="{ background: normalized }" :title="t('pcl.color.custom')">
         <input type="color" :value="normalized" @input="onNativeColor" />
@@ -22,16 +31,13 @@
       <PclInput v-model="draft" placeholder="#2a80e3" @enter="commit" />
       <PclButton size="sm" icon="check" @click="commit">{{ t('common.save') }}</PclButton>
     </div>
-    <div class="pcl-color-picker__names">
-      <span v-for="preset in PCL_ACCENT_PRESETS" :key="preset.value">{{ preset.name }}</span>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { PCL_ACCENT_PRESETS, normalizePclAccent } from '../../../neo-ui-preferences';
+import { ACCENT_COLOR_GROUPS, normalizePclAccent } from '../../../neo-ui-preferences';
 import PclButton from './PclButton.vue';
 import PclIcon from './PclIcon.vue';
 import PclInput from './PclInput.vue';
@@ -61,41 +67,88 @@ function onNativeColor(event: Event) {
 </script>
 
 <style scoped>
+.pcl-color-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pcl-color-picker__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pcl-color-picker__group {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.pcl-color-picker__group-label {
+  font-size: calc(11.5px * var(--pcl-font-scale, 1));
+  font-weight: 500;
+  color: var(--pcl-muted);
+  white-space: nowrap;
+}
+
 .pcl-color-picker__presets {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.pcl-color-picker__preset {
-  display: flex;
+.pcl-color-picker__chip {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: 5px;
-  background: var(--swatch);
-  color: #fff;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--pcl-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pcl-card) 75%, transparent);
+  color: var(--pcl-text);
+  font-size: calc(12px * var(--pcl-font-scale, 1));
   cursor: pointer;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2);
-  transition: transform .12s ease, border-color .12s ease;
+  transition: border-color .14s ease, background-color .14s ease, transform .12s ease;
 }
 
-.pcl-color-picker__preset:hover {
+.pcl-color-picker__chip:hover {
+  border-color: var(--pcl-c3);
+  background: var(--pcl-hover);
   transform: translateY(-1px);
 }
 
-.pcl-color-picker__preset.active {
-  border-color: var(--pcl-text);
+.pcl-color-picker__chip.active {
+  border-color: var(--pcl-c3);
+  background: var(--pcl-selected);
+  font-weight: 600;
+}
+
+.pcl-color-picker__dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex: 0 0 16px;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .24);
+}
+
+.pcl-color-picker__chip-name {
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .pcl-color-picker__custom {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 9px;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--pcl-border);
 }
 
 .pcl-color-picker__custom :deep(.pcl-input) {
@@ -111,7 +164,7 @@ function onNativeColor(event: Event) {
   height: 28px;
   overflow: hidden;
   border: 1px solid var(--pcl-border);
-  border-radius: 5px;
+  border-radius: 50%;
   cursor: pointer;
 }
 
@@ -124,12 +177,10 @@ function onNativeColor(event: Event) {
   cursor: pointer;
 }
 
-.pcl-color-picker__names {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px 11px;
-  margin-top: 5px;
-  color: var(--pcl-muted);
-  font-size: calc(9px * var(--pcl-font-scale, 1));
+@media (max-width: 600px) {
+  .pcl-color-picker__group {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
 }
 </style>

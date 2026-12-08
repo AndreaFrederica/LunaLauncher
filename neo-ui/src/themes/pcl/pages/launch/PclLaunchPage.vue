@@ -908,7 +908,13 @@ provide(PclLaunchContextKey, { props, emit, selected, busy, notice, error, insta
 .pcl-home-instance:hover .pcl-home-instance__hint { opacity: 1; }
 .pcl-home-instance__running { flex: 0 0 auto; color: var(--pcl-c3); font-size: var(--pcl-home-hint-size, 9px); }
 
-.pcl-home-server-list { display: flex; flex-direction: column; gap: 3px; max-height: 170px; overflow-y: auto; }
+.pcl-home-servers__viewport {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  height: 170px;
+}
+
+.pcl-home-server-list { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
 .pcl-home-server { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--pcl-text); text-align: left; cursor: pointer; }
 .pcl-home-server:hover { border-color: var(--pcl-border); background: var(--pcl-c8); }
 .pcl-home-server__copy { display: flex; flex-direction: column; min-width: 0; flex: 1; }
@@ -916,8 +922,8 @@ provide(PclLaunchContextKey, { props, emit, selected, busy, notice, error, insta
 .pcl-home-server__copy small { overflow: hidden; color: var(--pcl-muted); font-size: calc(9px * var(--pcl-font-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .pcl-home-server__play { color: var(--pcl-muted); }
 .pcl-home-servers__hint { margin: 6px 0 0; color: var(--pcl-muted); font-size: calc(9px * var(--pcl-font-scale, 1)); }
-.pcl-home-server-loading { display: flex; align-items: center; gap: 6px; color: var(--pcl-muted); font-size: calc(10px * var(--pcl-font-scale, 1)); }
-.pcl-home-server-error { color: #fb7185; font-size: calc(10px * var(--pcl-font-scale, 1)); }
+.pcl-home-server-loading { display: grid; place-items: center; }
+.pcl-home-server-error { overflow: auto; overflow-wrap: anywhere; color: #fb7185; font-size: calc(10px * var(--pcl-font-scale, 1)); }
 
 .pcl-home-instance-list.is-list {
   grid-template-columns: minmax(0, 1fr) !important;

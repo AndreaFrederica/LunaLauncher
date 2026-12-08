@@ -94,32 +94,34 @@
             <template #actions>
               <PclIconButton icon="refresh-cw" :label="t('server.refresh')" :size="24" :disabled="busy || serversLoading" @click="loadServers" />
             </template>
-            <div v-if="!selected" class="pcl-empty pcl-empty--compact">{{ t('launch.selectInstance') }}</div>
-            <div v-else-if="serversLoading" class="pcl-home-server-loading"><PclLoading inline /> {{ t('launch.loadingServers') }}</div>
-            <div v-else-if="serversError" class="pcl-home-server-error">{{ serversError }}</div>
-            <div v-else-if="servers.length" class="pcl-home-server-list">
-              <button v-for="server in servers" :key="server.ip" type="button" class="pcl-home-server" @click="connectServer(server)">
-                <img v-if="server.icon" :src="server.icon" class="mc-server-icon" alt="" />
-                <PclIcon v-else name="server" :size="18" />
-                <span class="pcl-home-server__copy">
-                  <span class="mc-server-head">
-                    <strong>{{ server.name || server.ip }}</strong>
-                    <span class="mc-server-meta">
-                      <span v-if="server.playersOnline !== null" class="mc-server-players">{{ server.playersOnline }}/{{ server.playersMax ?? '?' }}</span>
-                      <span v-if="server.status === 'pinging'" class="mc-ping is-pinging">…</span>
-                      <span v-else-if="server.status === 'online' && server.latencyMs !== null" class="mc-ping" :class="`is-${pingLatencyClass(server.latencyMs)}`">{{ server.latencyMs }}ms</span>
-                      <span v-else-if="server.status === 'offline'" class="mc-ping is-offline">离线</span>
+            <div class="pcl-home-servers__viewport">
+              <div v-if="!selected" class="pcl-empty pcl-empty--compact">{{ t('launch.selectInstance') }}</div>
+              <div v-else-if="serversLoading" class="pcl-home-server-loading"><PclLoading inline :text="t('launch.loadingServers')" /></div>
+              <div v-else-if="serversError" class="pcl-home-server-error">{{ serversError }}</div>
+              <div v-else-if="servers.length" class="pcl-home-server-list">
+                <button v-for="server in servers" :key="server.ip" type="button" class="pcl-home-server" @click="connectServer(server)">
+                  <img v-if="server.icon" :src="server.icon" class="mc-server-icon" alt="" />
+                  <PclIcon v-else name="server" :size="18" />
+                  <span class="pcl-home-server__copy">
+                    <span class="mc-server-head">
+                      <strong>{{ server.name || server.ip }}</strong>
+                      <span class="mc-server-meta">
+                        <span v-if="server.playersOnline !== null" class="mc-server-players">{{ server.playersOnline }}/{{ server.playersMax ?? '?' }}</span>
+                        <span v-if="server.status === 'pinging'" class="mc-ping is-pinging">…</span>
+                        <span v-else-if="server.status === 'online' && server.latencyMs !== null" class="mc-ping" :class="`is-${pingLatencyClass(server.latencyMs)}`">{{ server.latencyMs }}ms</span>
+                        <span v-else-if="server.status === 'offline'" class="mc-ping is-offline">离线</span>
+                      </span>
                     </span>
+                    <span v-if="server.motdSegments?.length" class="mc-motd">
+                      <span v-for="(seg, idx) in server.motdSegments" :key="idx" :style="motdSegmentStyle(seg)">{{ seg.text }}</span>
+                    </span>
+                    <small v-else>{{ server.ip }}</small>
                   </span>
-                  <span v-if="server.motdSegments?.length" class="mc-motd">
-                    <span v-for="(seg, idx) in server.motdSegments" :key="idx" :style="motdSegmentStyle(seg)">{{ seg.text }}</span>
-                  </span>
-                  <small v-else>{{ server.ip }}</small>
-                </span>
-                <PclIcon name="play" :size="14" class="pcl-home-server__play" />
-              </button>
+                  <PclIcon name="play" :size="14" class="pcl-home-server__play" />
+                </button>
+              </div>
+              <div v-else class="pcl-empty pcl-empty--compact">{{ t('launch.noServers') }}</div>
             </div>
-            <div v-else class="pcl-empty pcl-empty--compact">{{ t('launch.noServers') }}</div>
             <p class="pcl-home-servers__hint">{{ t('launch.serverHint') }}</p>
           </PclCard>
         </div>

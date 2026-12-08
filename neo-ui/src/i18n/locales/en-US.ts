@@ -1,4 +1,5 @@
 export default {
+  gpu: { recommend: "Detect and recommend a high-performance GPU" },
   importProgress: {
     recentFiles: 'Recent files in this step ({count})',
     fileCount: '{done} / {total} files or entries processed',

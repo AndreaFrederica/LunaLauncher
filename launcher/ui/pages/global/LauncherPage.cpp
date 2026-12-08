@@ -294,6 +294,7 @@ void LauncherPage::applySettings()
 
     s->set("MenuBarInsteadOfToolBar", ui->preferMenuBarCheckBox->isChecked());
 
+    s->set("KeepImportedClientFilename", ui->keepClientFilename->isChecked());
     s->set("FileOperationThreadLimit", ui->fileThreads->value());
     s->set("NumberOfConcurrentTasks", ui->numberOfConcurrentTasksSpinBox->value());
     s->set("NumberOfConcurrentDownloads", ui->numberOfConcurrentDownloadsSpinBox->value());
@@ -378,6 +379,7 @@ void LauncherPage::loadSettings()
     ui->showTerracottaStatusBarCheckBox->setChecked(s->get("ShowTerracottaStatusBar").toBool());
     ui->showYukariConnectStatusBarCheckBox->setChecked(s->get("ShowYukariConnectStatusBar").toBool());
 
+    ui->keepClientFilename->setChecked(s->get("KeepImportedClientFilename").toBool());
     ui->fileThreads->setValue(s->get("FileOperationThreadLimit").toInt());
     ui->numberOfConcurrentTasksSpinBox->setValue(s->get("NumberOfConcurrentTasks").toInt());
     ui->numberOfConcurrentDownloadsSpinBox->setValue(s->get("NumberOfConcurrentDownloads").toInt());

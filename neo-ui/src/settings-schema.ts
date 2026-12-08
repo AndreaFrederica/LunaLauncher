@@ -73,6 +73,10 @@ export const settingMetadata: Record<string, {label:string;group:string;minimum?
     "label": "neo.schema.kdedb43a2ff",
     "group": "compatibility"
   },
+  "RecommendDiscreteGpu": {
+    "label": "gpu.recommend",
+    "group": "compatibility"
+  },
   "UseDiscreteGpu": {
     "label": "neo.schema.k505ed891dc",
     "group": "compatibility"
@@ -278,6 +282,10 @@ export const settingMetadata: Record<string, {label:string;group:string;minimum?
   },
   "NumberOfConcurrentTasks": {
     "label": "NumberOfConcurrentTasks",
+    "group": "Launcher"
+  },
+  "KeepImportedClientFilename": {
+    "label": "Keep original client JAR filename on import",
     "group": "Launcher"
   },
   "FileOperationThreadLimit": {

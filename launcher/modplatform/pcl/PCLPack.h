@@ -43,6 +43,7 @@ QStringList findNestedPackCandidates(const QStringList& archiveFiles);
 QStringList javaAgentPaths(const QString& arguments);
 QStringList unavailableJavaAgentFiles(const QString& arguments, const QString& gameRoot);
 QString pclBuiltinIconCandidate(const QString& logo);
+QJsonArray applyInstanceIcon(MinecraftInstance& instance, const QString& logoRoot, const Setup& setup);
 ConversionResult convertInstanceConfig(MinecraftInstance& instance);
 
 }  // namespace PCL

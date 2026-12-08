@@ -763,6 +763,13 @@ It is most likely you will need to change the path - please refer to the mod's w
                </widget>
               </item>
               <item>
+               <widget class="QCheckBox" name="recommendDiscreteGpuCheck">
+                <property name="text">
+                 <string>Detect and recommend a high-performance GPU</string>
+                </property>
+               </widget>
+              </item>
+              <item>
                <widget class="QCheckBox" name="useDiscreteGpuCheck">
                 <property name="toolTip">
                  <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Use the discrete GPU instead of the primary GPU.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>

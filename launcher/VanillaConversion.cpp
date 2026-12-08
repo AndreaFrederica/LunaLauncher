@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "VanillaConversion.h"
+#include "Application.h"
+#include "settings/SettingsObject.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -351,9 +353,15 @@ bool copyArtifact(const QString& source, const QString& target, QString& error)
         error = QObject::tr("An existing game file differs from the installed dependency: %1").arg(target);
         return false;
     }
-    if (QDir().mkpath(QFileInfo(target).absolutePath()) && QFile::copy(source, target))
+    const auto directory = QFileInfo(target).absolutePath();
+    if (!QDir().mkpath(directory)) {
+        error = QObject::tr("Could not create the dependency directory %1.").arg(directory);
+        return false;
+    }
+    QFile input(source);
+    if (input.copy(target))
         return true;
-    error = QObject::tr("Could not copy dependency %1 to %2.").arg(source, target);
+    error = QObject::tr("Could not copy dependency %1 to %2: %3").arg(source, target, input.errorString());
     return false;
 }
 
@@ -756,6 +764,12 @@ QJsonObject VanillaConversionReport::toJson() const
     return { { "succeeded", succeeded }, { "blockers", blockersJson }, { "warnings", warningsJson }, { "copied", copiedJson }, { "error", error }, { "destination", destination }, { "clientArtifact", clientArtifact }, { "libraryChecks", libraryChecks } };
 }
 
+bool VanillaImportOptions::defaultKeepClientFilename()
+{
+    const auto app = APPLICATION_DYN;
+    return !app || !app->settings() || app->settings()->get("KeepImportedClientFilename").toBool();
+}
+
 VanillaConversionReport VanillaConverter::importToPrism(const QString& sourceRoot, const QString& prismTarget, const VanillaImportOptions& options)
 {
     options.feedback.update(QObject::tr("正在解析实例配置"));
@@ -862,19 +876,21 @@ VanillaConversionReport VanillaConverter::importToPrism(const QString& sourceRoo
     if (!standardMetadataOnly && QFileInfo(layout.clientJar).isFile()) {
         report.clientArtifact = ImportedClientProfile::inspectClient(layout.clientJar, resolvedVersion, &error);
         if (report.clientArtifact.isEmpty()) { report.error = error; FS::deletePath(staging); return report; }
-        const auto filename = "imported-client-" + report.clientArtifact.value("sha256").toString().left(24) + ".jar";
-        const auto destination = QDir(staging).filePath("libraries/" + filename);
-        if (!QDir().mkpath(QFileInfo(destination).absolutePath()) || !QFile::copy(layout.clientJar,destination)
+        const auto hashFilename = "imported-client-" + report.clientArtifact.value("sha256").toString().left(24) + ".jar";
+        auto filename = options.keepClientFilename ? QFileInfo(layout.clientJar).fileName() : hashFilename;
+        const QDir libraries(QDir(staging).filePath("libraries"));
+        // Both the Forge ignore list and the Java classpath use delimiters without escaping.
+        if (filename.contains(',') || filename.contains(QDir::listSeparator()) || libraries.exists(filename))
+            filename = hashFilename;
+        const auto destination = libraries.filePath(filename);
+        if (!copyArtifact(layout.clientJar, destination, error)
             || !ImportedClientProfile::verifyClient(destination, report.clientArtifact, &error)) {
             report.error = error.isEmpty() ? QObject::tr("Could not preserve the imported client JAR.") : error;
             FS::deletePath(staging); return report;
         }
         report.clientArtifact.insert("path", "libraries/" + filename);
         baseVersion.insert("mainJar", ImportedClientProfile::localMainJar(report.clientArtifact, filename));
-        // The preserved client is the authoritative main JAR. Keeping the
-        // official downloads.client entry makes the resolved profile expose
-        // both the local client and the vanilla client as modules. Forge then
-        // fails with a split-package ResolutionException.
+        // The mainJar entry points at the verified local copy.
         auto downloads = baseVersion.value("downloads").toObject();
         downloads.remove("client");
         baseVersion.insert("downloads", downloads);
@@ -977,7 +993,7 @@ VanillaConversionReport VanillaConverter::importToVanilla(const QString& sourceR
         report.error = QObject::tr("The destination already exists: %1").arg(vanillaTarget); return report;
     }
     const auto staging = vanillaTarget + ".tmp-import-" + QString::number(QRandomGenerator::global()->generate());
-    const auto gameRoot = QDir(vanillaTarget).absoluteFilePath("../..");
+    const auto gameRoot = QFileInfo(QFileInfo(vanillaTarget).absolutePath()).absolutePath();
     QString error;
     QJsonObject raw;
     if (!readJsonObject(layout.versionJson, raw, error)) { report.error = error; return report; }
@@ -1081,6 +1097,17 @@ VanillaConversionReport VanillaConverter::importToVanilla(const QString& sourceR
     qint64 processed = 0;
     options.feedback.update(QObject::tr("正在复制并校验运行库和资源文件"), 0, artifacts.size());
     auto destinations = artifacts.keys();
+    QSet<QString> directories;
+    for (const auto& destination : destinations) {
+        if (cancelled(options.feedback, error)) return fail();
+        const auto directory = QFileInfo(destination).absolutePath();
+        if (directories.contains(directory)) continue;
+        if (!QDir().mkpath(directory)) {
+            error = QObject::tr("Could not create the dependency directory %1.").arg(directory);
+            return fail();
+        }
+        directories.insert(directory);
+    }
     const auto& sources = std::as_const(artifacts);
     std::mutex feedbackMutex;
     processFiles(destinations, [&](const QString& destination) {

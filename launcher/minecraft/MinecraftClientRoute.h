@@ -10,6 +10,8 @@ public:
     static MinecraftClientRoute external(QString clientJar, QString version, QString loaderType);
 
     QStringList applyToClassPath(const QStringList& jars) const;
+    QString clientPath() const { return m_clientJar; }
+    static QString includeClientInForgeIgnoreList(const QString& argument, const QString& clientPath);
     QStringList jvmArguments() const;
 
 private:

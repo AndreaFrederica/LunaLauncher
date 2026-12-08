@@ -340,17 +340,22 @@ QJsonObject VanillaCompatibleProvider::prismRuntimePatch(QJsonObject source, con
     if (!loader && !source.contains("assets") && !source.contains("assetIndex")
         && source.value("minecraftArguments").toString().contains("${game_assets}")) source.insert("assets","legacy");
     const auto arguments = source.value("arguments").toObject();
-    const auto flatten = [](const QJsonArray& values) {
+    const auto flatten = [](const QJsonArray& values, const QString& feature = {}) {
         QStringList result;
         for (const auto& value : values) {
-            if (value.isString()) { result.append(value.toString()); continue; }
+            if (value.isString()) { if (feature.isEmpty()) result.append(value.toString()); continue; }
             const auto object = value.toObject();
             const auto rules = object.value("rules").toArray();
             bool allowed = rules.isEmpty();
+            bool mentionsFeature = false;
             for (const auto& item : rules) {
                 const auto rule = item.toObject();
                 // Feature arguments are supplied by Luna's launch context.
-                if (rule.contains("features")) continue;
+                if (rule.contains("features")) {
+                    const auto conditions = rule.value("features").toObject();
+                    if (feature.isEmpty() || conditions.size() != 1 || !conditions.value(feature).toBool()) continue;
+                    mentionsFeature = true;
+                }
                 const auto os = rule.value("os").toObject();
 #ifdef Q_OS_WIN
                 const QString platform = "windows";
@@ -366,13 +371,21 @@ QJsonObject VanillaCompatibleProvider::prismRuntimePatch(QJsonObject source, con
                 if (!requested.isEmpty() && requested != arch && !(requested == "amd64" && arch == "x86_64")) continue;
                 allowed = rule.value("action").toString() == "allow";
             }
-            if (!allowed) continue;
+            if (!allowed || (!feature.isEmpty() && !mentionsFeature)) continue;
             const auto argument = object.value("value");
             if (argument.isString()) result.append(argument.toString());
             else for (const auto& nested : argument.toArray()) if (nested.isString()) result.append(nested.toString());
         }
         return result;
     };
+    const auto gameArguments = arguments.value("game").toArray();
+    auto traits = source.value("+traits").toArray();
+    for (const QString feature : {QStringLiteral("is_quick_play_multiplayer"), QStringLiteral("is_quick_play_singleplayer")}) {
+        const auto option = feature.endsWith("multiplayer") ? "--quickPlayMultiplayer" : "--quickPlaySingleplayer";
+        const auto trait = "feature:" + feature;
+        if (flatten(gameArguments, feature).contains(option) && !traits.contains(trait)) traits.append(trait);
+    }
+    if (!traits.isEmpty()) source.insert("+traits", traits);
     QStringList game;
     for (auto argument : flatten(arguments.value("game").toArray())) {
         if (argument.isEmpty() || argument.contains(QRegularExpression("[\\s\"]"))) {
@@ -388,8 +401,7 @@ QJsonObject VanillaCompatibleProvider::prismRuntimePatch(QJsonObject source, con
     for (const auto& argument : flatten(arguments.value("jvm").toArray())) {
         if (skipNext) { skipNext = false; continue; }
         if (argument == "-cp" || argument == "-classpath" || argument == "--class-path") { skipNext = true; continue; }
-        if (argument.contains("${classpath}") || argument.contains("${natives_directory}")
-            || argument.contains("${launcher_name}") || argument.contains("${launcher_version}")) continue;
+        if (argument == "-Djava.library.path=${natives_directory}") continue;
         // JVM options are an ordered token stream. Repeated switches such as
         // --add-opens/--add-exports each consume their following operand;
         // deduplicating tokens turns later operands into a bogus main class.

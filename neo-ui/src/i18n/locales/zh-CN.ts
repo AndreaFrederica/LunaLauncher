@@ -1,4 +1,5 @@
 export default {
+  gpu: { recommend: "检测并推荐使用高性能 GPU" },
   importProgress: {
     recentFiles: '查看当前步骤的最近文件（{count} 项）',
     fileCount: '已处理 {done} / {total} 个文件或条目',

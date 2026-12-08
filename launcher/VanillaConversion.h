@@ -46,6 +46,8 @@ struct VanillaConversionFeedback {
 };
 
 struct VanillaImportOptions {
+    static bool defaultKeepClientFilename();
+    bool keepClientFilename = defaultKeepClientFilename();
     QString name;
     QString group;
     bool copyGameContent = true;

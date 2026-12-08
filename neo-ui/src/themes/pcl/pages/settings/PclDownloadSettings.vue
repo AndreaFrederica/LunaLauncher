@@ -156,6 +156,7 @@
                 <span class="pcl-form-row__hint">{{ t('pcl.auto2.k71fd57e730') }}</span>
               </div>
 
+              <PclCheckbox :model-value="bool('KeepImportedClientFilename')" label="导入时保留客户端 JAR 原文件名（关闭后按哈希命名）" @update:model-value="save('KeepImportedClientFilename', $event)" />
               <PclCheckbox :model-value="bool('CacheDownloadArtifacts')" label="保留下载文件副本（模组 JAR / 整合包，默认关闭）" @update:model-value="save('CacheDownloadArtifacts', $event)" />
               <PclCheckbox :model-value="bool('PclDownloadSmartConcurrency')" label="智能并发上限" @update:model-value="save('PclDownloadSmartConcurrency', $event)" />
               <PclHint theme="blue">适用于 Luna .NET 下载器（PCL.Download）：小文件（≤256 KiB）优先，总文件并发最多 32；大文件及大小未知文件最多 8。只替代同时下载文件数，不改变单文件分段连接数。</PclHint>

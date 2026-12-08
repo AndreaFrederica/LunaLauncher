@@ -330,7 +330,7 @@ QString settingCategory(const QString& id)
         "Aria2ProxyType", "Aria2ProxyAddr", "Aria2ProxyPort", "Aria2ProxyUser", "Aria2ProxyPass"
     };
     static const QSet<QString> downloads{
-        "NumberOfConcurrentTasks", "FileOperationThreadLimit", "NumberOfConcurrentDownloads", "NumberOfManualRetries", "AssetCacheExpiryDays",
+        "NumberOfConcurrentTasks", "FileOperationThreadLimit", "KeepImportedClientFilename", "NumberOfConcurrentDownloads", "NumberOfManualRetries", "AssetCacheExpiryDays",
         "DownloadsDirWatchRecursive", "MoveModsFromDownloadsDir", "ModMetadataDisabled", "ModDependenciesDisabled", "McModSearchEnabled",
         "SkipModpackUpdatePrompt", "GlobalDataPacksEnabled", "ModDownloadLoaders", "OverrideModDownloadLoaders",
         "AssetVerificationMode", "DownloadBackend", "PclDownloadFallbackToQt", "PclDownloadThreadLimit", "PclDownloadChunkLimit", "CacheDownloadArtifacts",
@@ -359,7 +359,7 @@ QString settingCategory(const QString& id)
         "ShowConsole", "AutoCloseConsole", "ShowConsoleOnError", "LogPrePostOutput", "ConsoleMaxLines", "ConsoleOverflowStop"
     };
     static const QSet<QString> compatibility{
-        "OnlineFixes", "UseNativeGLFW", "UseNativeOpenAL", "EnableFeralGamemode", "EnableMangoHud", "UseDiscreteGpu",
+        "OnlineFixes", "UseNativeGLFW", "UseNativeOpenAL", "EnableFeralGamemode", "EnableMangoHud", "UseDiscreteGpu", "RecommendDiscreteGpu",
         "UseZink", "OverrideLegacySettings"
     };
     static const QSet<QString> time{ "ShowGameTime", "RecordGameTime", "ShowGlobalGameTime", "ShowGameTimeWithoutDays" };

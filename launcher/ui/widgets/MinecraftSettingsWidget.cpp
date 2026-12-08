@@ -274,6 +274,10 @@ void MinecraftSettingsWidget::loadSettings()
     m_ui->perfomanceGroupBox->setChecked(m_instance == nullptr || settings->get("OverridePerformance").toBool());
     m_ui->enableFeralGamemodeCheck->setChecked(settings->get("EnableFeralGamemode").toBool());
     m_ui->enableMangoHud->setChecked(settings->get("EnableMangoHud").toBool());
+    const bool showGpuRecommendation = !m_instance && settings->getSetting("RecommendDiscreteGpu");
+    m_ui->recommendDiscreteGpuCheck->setVisible(showGpuRecommendation);
+    if (showGpuRecommendation)
+        m_ui->recommendDiscreteGpuCheck->setChecked(settings->get("RecommendDiscreteGpu").toBool());
     m_ui->useDiscreteGpuCheck->setChecked(settings->get("UseDiscreteGpu").toBool());
     m_ui->useZink->setChecked(settings->get("UseZink").toBool());
 
@@ -479,6 +483,8 @@ void MinecraftSettingsWidget::saveSettings()
         if (performance) {
             settings->set("EnableFeralGamemode", m_ui->enableFeralGamemodeCheck->isChecked());
             settings->set("EnableMangoHud", m_ui->enableMangoHud->isChecked());
+            if (!m_instance && settings->getSetting("RecommendDiscreteGpu"))
+                settings->set("RecommendDiscreteGpu", m_ui->recommendDiscreteGpuCheck->isChecked());
             settings->set("UseDiscreteGpu", m_ui->useDiscreteGpuCheck->isChecked());
             settings->set("UseZink", m_ui->useZink->isChecked());
         } else {

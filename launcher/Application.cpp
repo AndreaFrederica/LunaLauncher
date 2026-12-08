@@ -904,6 +904,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("TerracottaStartupMode", 1);
 
         m_settings->registerSetting("NumberOfConcurrentTasks", 10);
+        m_settings->registerSetting("KeepImportedClientFilename", true);
         auto fileLimit = m_settings->registerSetting("FileOperationThreadLimit", 0);
         const auto configureFilePool = [](int limit) {
             fileOperationPool().setMaxThreadCount(limit > 0 ? limit : qMax(1, QThread::idealThreadCount()));
@@ -1062,6 +1063,9 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("EnableFeralGamemode", false);
         m_settings->registerSetting("EnableMangoHud", false);
         m_settings->registerSetting("UseDiscreteGpu", false);
+#ifdef Q_OS_WIN
+        m_settings->registerSetting("RecommendDiscreteGpu", true);
+#endif
         m_settings->registerSetting("UseZink", false);
 
         // Game time
@@ -1369,6 +1373,24 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             legacy.enabled = true;
             legacy.writable = true;
             m_instanceStores->addOrUpdate(std::move(legacy));
+        }
+        const auto lunaInstances = m_portable ? InstanceStoreRegistry::portableInstancesPath(m_rootPath)
+                                              : m_settings->get("InstanceDir").toString();
+        const auto vanillaPath = QFileInfo(lunaInstances).absoluteDir().absoluteFilePath(QStringLiteral("vanilla-instances"));
+        if (QDir().mkpath(vanillaPath)) {
+            const QString id = QStringLiteral("luna-vanilla");
+            if (auto* existing = m_instanceStores->find(id)) {
+                existing->path = vanillaPath;
+            } else {
+                InstanceStore vanilla;
+                vanilla.id = id;
+                vanilla.name = tr("原版格式实例");
+                vanilla.path = vanillaPath;
+                vanilla.format = InstanceStoreFormat::VanillaCompatible;
+                m_instanceStores->addOrUpdate(std::move(vanilla));
+            }
+        } else {
+            qWarning() << "Could not create vanilla instance directory:" << vanillaPath;
         }
         m_instanceStores->normalize(m_rootPath, m_portable);
         if (!m_instanceStores->save(registryPath, &registryError) && !registryError.isEmpty())

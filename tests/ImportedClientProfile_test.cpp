@@ -8,6 +8,7 @@
 #include "VanillaInstance.h"
 #include "VanillaConversionTask.h"
 #include "minecraft/ImportedClientProfile.h"
+#include "minecraft/MinecraftClientRoute.h"
 #include "minecraft/OneSixVersionFormat.h"
 #include "minecraft/VersionFile.h"
 #include "minecraft/LaunchProfile.h"
@@ -99,6 +100,8 @@ private slots:
         QVERIFY(seed(source));
         auto profile = sourceProfile();
         const QJsonArray expected{
+            "-Djna.tmpdir=${natives_directory}", "-Dio.netty.native.workdir=${natives_directory}",
+            "-Dtest.brand=${launcher_name}-${launcher_version}",
             "--enable-native-access", "ALL-UNNAMED",
             "--add-opens", "java.base/java.io=ALL-UNNAMED",
             "--add-opens", "java.base/java.lang=ALL-UNNAMED",
@@ -232,6 +235,38 @@ private slots:
         QVERIFY(!updates.isEmpty());
     }
 
+    void clientNameAndForgeIgnoreList_data()
+    {
+        QTest::addColumn<bool>("keepName");
+        QTest::newRow("original") << true;
+        QTest::newRow("content-hash") << false;
+    }
+
+    void clientNameAndForgeIgnoreList()
+    {
+        QFETCH(bool, keepName);
+        QTemporaryDir temp;
+        const auto source = temp.filePath("source");
+        QVERIFY(seed(source));
+        VanillaImportOptions options;
+        options.keepClientFilename = keepName;
+        const auto target = temp.filePath("instance");
+        const auto report = VanillaConverter::importToPrism(QDir(source).filePath("versions/AnotherCore"), target, options);
+        QVERIFY2(report.succeeded, qPrintable(report.error));
+        const auto patch = read(QDir(target).filePath("patches/net.minecraft.json"));
+        const auto name = patch.value("mainJar").toObject().value("MMC-filename").toString();
+        const auto expected = keepName ? QStringLiteral("AnotherCore.jar")
+            : "imported-client-" + report.clientArtifact.value("sha256").toString().left(24) + ".jar";
+        QCOMPARE(name, expected);
+        const auto actual = QDir(target).filePath("libraries/" + name);
+        QVERIFY(QFileInfo::exists(actual));
+        const auto argument = QStringLiteral("-DignoreList=asm,1.20.1.jar");
+        const auto updated = MinecraftClientRoute::includeClientInForgeIgnoreList(argument, actual);
+        QVERIFY(updated.mid(13).split(',').contains(name));
+        QCOMPARE(MinecraftClientRoute::includeClientInForgeIgnoreList(updated, actual), updated);
+        QCOMPARE(MinecraftClientRoute::includeClientInForgeIgnoreList("-Dother=1.20.1.jar", actual), QString("-Dother=1.20.1.jar"));
+    }
+
     void preservesUnknownModifiedClient()
     {
         QTemporaryDir temp;
@@ -283,9 +318,16 @@ private slots:
         const auto source = temp.filePath("source");
         QVERIFY(seed(source));
         const auto target = temp.filePath("store/.minecraft/versions/Renamed");
+        const auto library = QStringLiteral("libraries/com/example/core/1.0/core-1.0.jar");
+        QVERIFY(put(QDir(source).filePath(library), "bundled-library"));
+        for (int i = 0; i < 64; ++i)
+            QVERIFY(put(QDir(source).filePath(QString("libraries/com/example/module%1/1.0/file.jar").arg(i)), "module"));
         QVERIFY(QDir().mkpath(QFileInfo(target).absolutePath()));
         const auto report = VanillaConverter::importToVanilla(QDir(source).filePath("versions/AnotherCore"),target);
         QVERIFY2(report.succeeded,qPrintable(report.error));
+        QFile copiedLibrary(temp.filePath("store/.minecraft/" + library));
+        QVERIFY(copiedLibrary.open(QIODevice::ReadOnly));
+        QCOMPARE(copiedLibrary.readAll(), QByteArray("bundled-library"));
         const auto raw = read(QDir(target).filePath("Renamed.json"));
         QCOMPARE(raw.value("id").toString(),QString("Renamed"));
         QCOMPARE(raw.value("jar").toString(),QString("Renamed"));

@@ -7,6 +7,7 @@
 #include "minecraft/PackProfile.h"
 #include "minecraft/ImportedClientProfile.h"
 #include "Exception.h"
+#include "modplatform/pcl/PCLPack.h"
 #include "settings/Setting.h"
 #include <QCryptographicHash>
 #include <QDir>
@@ -254,6 +255,17 @@ VanillaInstance::VanillaInstance(SettingsObject* globalSettings,
     m_settings->registerSetting("VanillaGameDirectoryMode", QStringLiteral("auto"));
     m_settings->set("name", descriptor.name);
     m_settings->set("InstanceType", QStringLiteral("Vanilla"));
+    m_settings->registerSetting("ImportedPclIconApplied", false);
+    const QDir versionDir(QFileInfo(descriptor.layout.versionJson).absolutePath());
+    if (iconKey() == "default" && !m_settings->get("ImportedPclIconApplied").toBool() &&
+        versionDir.exists("luna-imported/source-profile.json") && APPLICATION_DYN && APPLICATION_DYN->icons()) {
+        QFile setup(versionDir.filePath("PCL/Setup.ini"));
+        if (setup.open(QIODevice::ReadOnly)) {
+            PCL::applyInstanceIcon(*this, versionDir.absolutePath(), PCL::parseSetup(setup.readAll()));
+            if (iconKey() != "default")
+                m_settings->set("ImportedPclIconApplied", true);
+        }
+    }
     const auto invalidateDirectories = [this](const Setting& setting) {
         if (setting.id() != "VanillaGameDirectoryMode") return;
         m_loader_mod_list.reset(); m_core_mod_list.reset(); m_nil_mod_list.reset();

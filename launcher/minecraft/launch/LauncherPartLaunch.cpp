@@ -155,6 +155,33 @@ void LauncherPartLaunch::executeTask()
     auto javaPath = FS::ResolveExecutable(instance->settings()->get("JavaPath").toString());
 
 #ifdef Q_OS_WIN
+    auto* global = APPLICATION->settings();
+    if (global->get("RecommendDiscreteGpu").toBool() && !global->get("UseDiscreteGpu").toBool() &&
+        !instance->settings()->get("OverridePerformance").toBool() &&
+        HardwareInfo::gpuLaunchPreference() != HardwareInfo::GpuLaunchPreference::Default) {
+        const auto language = global->get("Language").toString();
+        const bool chinese = (language.isEmpty() ? QLocale() : QLocale(language)).language() == QLocale::Chinese;
+        const auto prompt = chinese ? QStringLiteral("检测到可切换的高性能显卡。要为使用全局设置的游戏启用高性能 GPU 吗？")
+                                    : tr("A high-performance GPU is available. Enable it for games using global settings?");
+        const auto later = chinese ? QStringLiteral("本次跳过") : tr("Skip this time");
+        const auto enable = chinese ? QStringLiteral("启用高性能 GPU") : tr("Enable high-performance GPU");
+        const auto dismiss = chinese ? QStringLiteral("关闭推荐") : tr("Turn off recommendations");
+        int choice = 0;
+        if (activeUserInteraction) {
+            choice = activeUserInteraction->select(prompt, QJsonArray{later, enable, dismiss}).value_or(0);
+        } else if (!APPLICATION->isHeadless()) {
+            QMessageBox dialog(QMessageBox::Question, tr("GPU"), prompt, QMessageBox::NoButton);
+            auto* skip = dialog.addButton(later, QMessageBox::RejectRole);
+            auto* accept = dialog.addButton(enable, QMessageBox::AcceptRole);
+            auto* disable = dialog.addButton(dismiss, QMessageBox::ActionRole);
+            dialog.setDefaultButton(skip);
+            dialog.exec();
+            if (dialog.clickedButton() == accept) choice = 1;
+            if (dialog.clickedButton() == disable) choice = 2;
+        }
+        if (choice == 1) global->set("UseDiscreteGpu", true);
+        if (choice == 2) global->set("RecommendDiscreteGpu", false);
+    }
     const auto gpuPath = QDir::toNativeSeparators(javaPath);
     QString currentPreference;
     if (!gpuPath.isEmpty() && instance->settings()->get("UseDiscreteGpu").toBool() &&

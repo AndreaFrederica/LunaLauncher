@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "MinecraftClientRoute.h"
 
+#include "FileSystem.h"
 #include <QDir>
 #include <QFileInfo>
 #include <utility>
@@ -40,6 +41,22 @@ QStringList MinecraftClientRoute::applyToClassPath(const QStringList& jars) cons
     if (!filtered.contains(clientPath, Qt::CaseInsensitive))
         filtered.append(clientPath);
     return filtered;
+}
+
+QString MinecraftClientRoute::includeClientInForgeIgnoreList(const QString& argument, const QString& clientPath)
+{
+    const QString prefix = QStringLiteral("-DignoreList=");
+    if (!argument.startsWith(prefix) || clientPath.isEmpty()) return argument;
+    auto entries = argument.mid(prefix.size()).split(',', Qt::SkipEmptyParts);
+    const auto addName = [&](const QString& path) {
+        const auto name = QFileInfo(path).fileName();
+        if (!name.isEmpty() && !name.contains(',') && !entries.contains(name)) entries.append(name);
+    };
+    addName(clientPath);
+#ifdef Q_OS_WIN
+    addName(FS::getPathNameInLocal8bit(clientPath));
+#endif
+    return prefix + entries.join(',');
 }
 
 QStringList MinecraftClientRoute::jvmArguments() const

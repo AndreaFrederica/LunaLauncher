@@ -581,8 +581,22 @@ QStringList MinecraftInstance::extraArguments()
     if (!addn.isEmpty()) {
         QMap<QString, QString> tokenMapping = makeProfileVarMapping(m_components->getProfile());
 
+        for (const auto& argument : addn) {
+            if (argument.contains("${classpath}")) {
+                tokenMapping["classpath"] = getClassPath().join(QDir::listSeparator());
+                break;
+            }
+        }
+        QString clientPath;
+        if (const auto route = clientArtifactRoute()) {
+            clientPath = route->clientPath();
+        } else if (const auto jar = m_components->getProfile()->getMainJar(); jar && jar->isLocal()) {
+            QStringList files, natives, native32, native64;
+            jar->getApplicableFiles(runtimeContext(), files, natives, native32, native64, getLocalLibraryPath());
+            clientPath = jarMods.isEmpty() ? files.value(0) : QDir(binRoot()).filePath("minecraft.jar");
+        }
         for (const QString& item : addn) {
-            list.append(replaceTokensIn(item, tokenMapping));
+            list.append(MinecraftClientRoute::includeClientInForgeIgnoreList(replaceTokensIn(item, tokenMapping), clientPath));
         }
     }
     auto agents = m_components->getProfile()->getAgents();
@@ -686,9 +700,8 @@ QStringList MinecraftInstance::javaArguments(AuthSessionPtr session)
 
     // HACK: Stupid hack for Intel drivers. See: https://mojang.atlassian.net/browse/MCL-767
 #ifdef Q_OS_WIN32
-    args << QString(
-        "-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_"
-        "minecraft.exe.heapdump");
+    if (args.filter(QRegularExpression(QStringLiteral("^-XX:HeapDumpPath="))).isEmpty())
+        args << QStringLiteral("-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump");
 #endif
 
     // LWJGL2 reads `LWJGL_DISABLE_XRANDR` to force disable xrandr usage and fall back to xf86videomode.
@@ -887,6 +900,8 @@ QStringList MinecraftInstance::processMinecraftArgs(AuthSessionPtr session, Mine
         tokenMapping["auth_session"] = session->session;
         tokenMapping["auth_access_token"] = session->access_token;
         tokenMapping["auth_player_name"] = session->player_name;
+        tokenMapping["clientid"] = session->clientId;
+        tokenMapping["auth_xuid"] = session->xuid;
         tokenMapping["auth_uuid"] = session->uuid;
         tokenMapping["user_properties"] = session->serializeUserProperties();
         tokenMapping["user_type"] = session->user_type;
@@ -1153,6 +1168,9 @@ QMap<QString, QString> MinecraftInstance::makeProfileVarMapping(std::shared_ptr<
 {
     QMap<QString, QString> result;
 
+    result["natives_directory"] = getNativePath();
+    result["launcher_name"] = BuildConfig.LAUNCHER_NAME;
+    result["launcher_version"] = BuildConfig.printableVersionString();
     result["profile_name"] = name();
     result["version_name"] = profile->getMinecraftVersion();
     result["version_type"] = m_settings->get("OverrideVersionType").toBool()

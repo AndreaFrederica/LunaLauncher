@@ -343,6 +343,61 @@ QString pclBuiltinIconCandidate(const QString& logo)
     return exactResources.contains(name) ? name : QString{};
 }
 
+QJsonArray applyInstanceIcon(MinecraftInstance& instance, const QString& logoRoot, const Setup& setup)
+{
+    QJsonArray entries;
+    auto record = [&entries](const QString& key, const QString& value, const QString& status,
+                             const QString& target = {}, const QString& detail = {}) {
+        entries.append(entry(key, value, status, target, detail));
+    };
+    if (parseBool(setup.values.value("LogoCustom")) && setup.values.contains("Logo")) {
+        const auto relative = QString(setup.values.value("Logo")).replace('\\', '/');
+        const auto logoPath = QDir(logoRoot).absoluteFilePath(relative);
+        const QFileInfo logoInfo(logoPath);
+        const auto canonicalRoot = QFileInfo(logoRoot).canonicalFilePath();
+        const auto canonicalLogo = logoInfo.canonicalFilePath();
+        const auto rootUrl = QUrl::fromLocalFile(canonicalRoot + '/');
+        if (!QDir::isAbsolutePath(relative) && !canonicalRoot.isEmpty() && !canonicalLogo.isEmpty() && logoInfo.isFile() &&
+            rootUrl.isParentOf(QUrl::fromLocalFile(canonicalLogo)) && IconUtils::isIconSuffix(logoInfo.suffix().toLower())) {
+            const auto iconKey = installPortableInstanceIcon(canonicalLogo);
+            if (!iconKey.isEmpty()) {
+                instance.setIconKey(iconKey);
+                record("Logo", setup.values.value("Logo"), "mapped", QString("iconKey=%1").arg(iconKey));
+                record("LogoCustom", setup.values.value("LogoCustom"), "mapped", QString("iconKey=%1").arg(iconKey));
+            } else {
+                record("Logo", setup.values.value("Logo"), "invalid", {}, "Could not install the icon");
+                record("LogoCustom", setup.values.value("LogoCustom"), "invalid");
+            }
+        } else {
+            record("Logo", setup.values.value("Logo"), "invalid", {}, "Logo path is missing, unsafe, or unsupported");
+            record("LogoCustom", setup.values.value("LogoCustom"), "invalid");
+        }
+    } else if (setup.values.contains("Logo")) {
+        const auto value = setup.values.value("Logo");
+        const auto resourceName = pclBuiltinIconCandidate(value);
+        const auto resourcePath = QString(":/pcl/lucide/%1.svg").arg(resourceName);
+        const auto iconKey = resourceName.isEmpty() ? QString{} : installPortableInstanceIcon(resourcePath);
+        if (!iconKey.isEmpty() && installBundledIconLicense(instance.instanceRoot())) {
+            instance.setIconKey(iconKey);
+            record("Logo", value, "mapped", QString("iconKey=%1").arg(iconKey),
+                   "An exact same-name bundled resource was installed as a portable MMC custom icon with its license notice");
+            if (setup.values.contains("LogoCustom"))
+                record("LogoCustom", setup.values.value("LogoCustom"), "mapped", QString("iconKey=%1").arg(iconKey));
+        } else if (!resourceName.isEmpty()) {
+            record("Logo", value, "invalid", {}, "Could not install the bundled icon or its license notice");
+            if (setup.values.contains("LogoCustom"))
+                record("LogoCustom", setup.values.value("LogoCustom"), "mapped-noop", {}, "No custom PCL icon is enabled");
+        } else {
+            record("Logo", value, "unsupported", {}, "The referenced PCL built-in icon has no exact same-name bundled resource");
+            if (setup.values.contains("LogoCustom"))
+                record("LogoCustom", setup.values.value("LogoCustom"), "mapped-noop", {}, "No custom PCL icon is enabled");
+        }
+    } else if (setup.values.contains("LogoCustom")) {
+        record("LogoCustom", setup.values.value("LogoCustom"), "mapped-noop", {}, "No PCL icon is selected");
+    }
+    return entries;
+}
+
 ConversionResult convertInstanceConfig(MinecraftInstance& instance)
 {
     ConversionResult result;
@@ -545,50 +600,9 @@ ConversionResult convertInstanceConfig(MinecraftInstance& instance)
         }
     }
 
-    if (parseBool(setup.values.value("LogoCustom")) && setup.values.contains("Logo")) {
-        const auto relative = QDir::fromNativeSeparators(setup.values.value("Logo"));
-        const auto logoPath = QDir(instance.gameRoot()).absoluteFilePath(relative);
-        const QFileInfo logoInfo(logoPath);
-        const auto canonicalRoot = QFileInfo(instance.gameRoot()).canonicalFilePath();
-        const auto canonicalLogo = logoInfo.canonicalFilePath();
-        const auto rootUrl = QUrl::fromLocalFile(canonicalRoot + '/');
-        if (!QDir::isAbsolutePath(relative) && !canonicalRoot.isEmpty() && !canonicalLogo.isEmpty() && logoInfo.isFile() &&
-            rootUrl.isParentOf(QUrl::fromLocalFile(canonicalLogo)) && IconUtils::isIconSuffix(logoInfo.suffix().toLower())) {
-            const auto iconKey = installPortableInstanceIcon(canonicalLogo);
-            if (!iconKey.isEmpty()) {
-                instance.setIconKey(iconKey);
-                record("Logo", setup.values.value("Logo"), "mapped", QString("iconKey=%1").arg(iconKey));
-                record("LogoCustom", setup.values.value("LogoCustom"), "mapped", QString("iconKey=%1").arg(iconKey));
-            } else {
-                record("Logo", setup.values.value("Logo"), "invalid", {}, "Could not install the icon");
-                record("LogoCustom", setup.values.value("LogoCustom"), "invalid");
-            }
-        } else {
-            record("Logo", setup.values.value("Logo"), "invalid", {}, "Logo path is missing, unsafe, or unsupported");
-            record("LogoCustom", setup.values.value("LogoCustom"), "invalid");
-        }
-    } else if (setup.values.contains("Logo")) {
-        const auto value = setup.values.value("Logo");
-        const auto resourceName = pclBuiltinIconCandidate(value);
-        const auto resourcePath = QString(":/pcl/lucide/%1.svg").arg(resourceName);
-        const auto iconKey = resourceName.isEmpty() ? QString{} : installPortableInstanceIcon(resourcePath);
-        if (!iconKey.isEmpty() && installBundledIconLicense(instance.instanceRoot())) {
-            instance.setIconKey(iconKey);
-            record("Logo", value, "mapped", QString("iconKey=%1").arg(iconKey),
-                   "An exact same-name bundled resource was installed as a portable MMC custom icon with its license notice");
-            if (setup.values.contains("LogoCustom"))
-                record("LogoCustom", setup.values.value("LogoCustom"), "mapped", QString("iconKey=%1").arg(iconKey));
-        } else if (!resourceName.isEmpty()) {
-            record("Logo", value, "invalid", {}, "Could not install the bundled icon or its license notice");
-            if (setup.values.contains("LogoCustom"))
-                record("LogoCustom", setup.values.value("LogoCustom"), "mapped-noop", {}, "No custom PCL icon is enabled");
-        } else {
-            record("Logo", value, "unsupported", {}, "The referenced PCL built-in icon has no exact same-name bundled resource");
-            if (setup.values.contains("LogoCustom"))
-                record("LogoCustom", setup.values.value("LogoCustom"), "mapped-noop", {}, "No custom PCL icon is enabled");
-        }
-    } else if (setup.values.contains("LogoCustom")) {
-        record("LogoCustom", setup.values.value("LogoCustom"), "mapped-noop", {}, "No PCL icon is selected");
+    for (const auto& item : applyInstanceIcon(instance, instance.gameRoot(), setup)) {
+        handled.insert(item.toObject().value("key").toString());
+        result.entries.append(item);
     }
 
     for (const auto& key : { "VersionArgumentIndie", "VersionArgumentIndieV2", "VersionAdvanceDisableJLW", "VersionAdvanceDisableLUA" }) {

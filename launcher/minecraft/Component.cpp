@@ -52,17 +52,19 @@
 
 const QMap<QString, ModloaderMapEntry> Component::KNOWN_MODLOADERS = {
     { "net.neoforged",
-      { ModPlatform::NeoForge, { "net.minecraftforge", "com.cleanroommc.cleanroom", "net.fabricmc.fabric-loader", "org.quiltmc.quilt-loader" } } },
+      { ModPlatform::NeoForge, { "net.minecraftforge", "com.cleanroommc.cleanroom", "top.outlands.outlands", "net.fabricmc.fabric-loader", "org.quiltmc.quilt-loader" } } },
     { "net.minecraftforge",
-      { ModPlatform::Forge, { "net.neoforged", "com.cleanroommc.cleanroom", "net.fabricmc.fabric-loader", "org.quiltmc.quilt-loader" } } },
+      { ModPlatform::Forge, { "net.neoforged", "com.cleanroommc.cleanroom", "top.outlands.outlands", "net.fabricmc.fabric-loader", "org.quiltmc.quilt-loader" } } },
+    { "top.outlands.outlands",
+      { ModPlatform::Cleanroom, { "net.minecraftforge", "net.neoforged", "com.cleanroommc.cleanroom", "net.fabricmc.fabric-loader", "org.quiltmc.quilt-loader" } } },
     { "com.cleanroommc.cleanroom",
-      { ModPlatform::Cleanroom, { "net.minecraftforge", "net.neoforged", "net.fabricmc.fabric-loader", "org.quiltmc.quilt-loader" } } },
+      { ModPlatform::Cleanroom, { "net.minecraftforge", "net.neoforged", "top.outlands.outlands", "net.fabricmc.fabric-loader", "org.quiltmc.quilt-loader" } } },
     { "net.fabricmc.fabric-loader",
-      { ModPlatform::Fabric, { "net.minecraftforge", "net.neoforged", "com.cleanroommc.cleanroom", "org.quiltmc.quilt-loader" } } },
+      { ModPlatform::Fabric, { "net.minecraftforge", "net.neoforged", "com.cleanroommc.cleanroom", "top.outlands.outlands", "org.quiltmc.quilt-loader" } } },
     { "net.legacyfabric",
-      { ModPlatform::LegacyFabric, { "net.neoforged", "net.minecraftforge", "com.cleanroommc.cleanroom", "net.fabricmc.fabric-loader", "org.quiltmc.quilt-loader" } } },
+      { ModPlatform::LegacyFabric, { "net.neoforged", "net.minecraftforge", "com.cleanroommc.cleanroom", "top.outlands.outlands", "net.fabricmc.fabric-loader", "org.quiltmc.quilt-loader" } } },
     { "org.quiltmc.quilt-loader",
-      { ModPlatform::Quilt, { "net.minecraftforge", "net.neoforged", "com.cleanroommc.cleanroom", "net.fabricmc.fabric-loader" } } },
+      { ModPlatform::Quilt, { "net.minecraftforge", "net.neoforged", "com.cleanroommc.cleanroom", "top.outlands.outlands", "net.fabricmc.fabric-loader" } } },
     { "com.mumfrey.liteloader", { ModPlatform::LiteLoader, {} } }
 };
 
@@ -173,6 +175,7 @@ QString Component::getName()
         { QStringLiteral("org.quiltmc.quilt-loader"), QStringLiteral("Quilt Loader") },
         { QStringLiteral("net.legacyfabric"), QStringLiteral("Legacy Fabric") },
         { QStringLiteral("com.cleanroommc.cleanroom"), QStringLiteral("Cleanroom") },
+        { QStringLiteral("top.outlands.outlands"), QStringLiteral("Outlands") },
         { QStringLiteral("com.mumfrey.liteloader"), QStringLiteral("LiteLoader") },
     };
     if (const auto iter = standardNames.constFind(m_uid); iter != standardNames.cend())

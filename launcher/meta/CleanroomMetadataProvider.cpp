@@ -16,7 +16,7 @@ bool CleanroomMetadataProvider::handlesUid(const QString& uid) const
 
 QStringList CleanroomMetadataProvider::knownUids() const
 {
-    return { QLatin1String(Cleanroom::uid) };
+    return { QLatin1String(Cleanroom::uid), QLatin1String(Cleanroom::outlandsUid) };
 }
 
 Task::Ptr CleanroomMetadataProvider::loadVersionListTask(VersionList* list) const

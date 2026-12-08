@@ -90,6 +90,10 @@ InstanceImportTask::InstanceImportTask(const QUrl& sourceUrl, QWidget* parent, Q
     : m_sourceUrl(sourceUrl), m_extra_info(extra_info), m_parent(parent)
 {}
 
+InstanceImportTask::InstanceImportTask(const QString& loaderUid, const QString& version, QWidget* parent)
+    : m_loaderUid(loaderUid), m_loaderVersion(version), m_parent(parent)
+{}
+
 bool InstanceImportTask::abort()
 {
     if (!canAbort())
@@ -105,7 +109,16 @@ void InstanceImportTask::executeTask()
 {
     setAbortable(true);
 
-    if (m_sourceUrl.isLocalFile()) {
+    if (!m_loaderUid.isEmpty()) {
+        auto download = Meta::Cleanroom::downloadPackageTask(m_loaderUid, m_loaderVersion, m_archivePath);
+        connect(download.get(), &Task::succeeded, this, &InstanceImportTask::processZipPack, Qt::QueuedConnection);
+        connect(download.get(), &Task::status, this, &InstanceImportTask::setStatus);
+        connect(download.get(), &Task::progress, this, &InstanceImportTask::setProgress);
+        connect(download.get(), &Task::failed, this, &InstanceImportTask::emitFailed);
+        connect(download.get(), &Task::aborted, this, &InstanceImportTask::emitAborted);
+        m_task = download;
+        download->start();
+    } else if (m_sourceUrl.isLocalFile()) {
         m_archivePath = m_sourceUrl.toLocalFile();
         processZipPack();
     } else {

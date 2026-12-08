@@ -12,7 +12,7 @@ export interface PclFeature {
 const feature = (id: string): PclFeature => ({ id, label: i18n.global.t(`pcl.features.${id}.label`), description: i18n.global.t(`pcl.features.${id}.description`) });
 export const pclSetupFeatures: PclFeature[] = ['java', 'advanced', 'game', 'network', 'language', 'misc', 'download-settings', 'paths', 'console', 'advanced-settings', 'about', 'update', 'feedback', 'logs'].map(feature);
 
-export const pclDownloadFeatures: PclFeature[] = ['mods', 'modpacks', 'datapacks', 'resourcepacks', 'shaders', 'worlds', 'favorites', 'forge', 'neoforge', 'cleanroom', 'fabric', 'liteloader', 'legacyfabric', 'labymod-production', 'labymod-snapshot'].map(feature);
+export const pclDownloadFeatures: PclFeature[] = ['mods', 'modpacks', 'datapacks', 'resourcepacks', 'shaders', 'worlds', 'favorites', 'forge', 'neoforge', 'cleanroom', 'outlands', 'fabric', 'liteloader', 'legacyfabric', 'labymod-production', 'labymod-snapshot'].map(feature);
 
 function load(): Record<string, boolean> {
   if (typeof localStorage === 'undefined') return {};

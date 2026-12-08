@@ -91,6 +91,7 @@ const componentItems: ComponentItem[] = [
   { id: 'labymod-production', label: t('pcl.auto2.k00de822a92'), icon: 'sparkles', alias: 'labymod-production', special: 'labymod-production' },
   { id: 'labymod-snapshot', label: t('pcl.auto2.k46e7c2f01d'), icon: 'sparkles', alias: 'labymod-snapshot', special: 'labymod-snapshot' },
 ];
+  { id: 'outlands', label: 'Outlands', icon: 'flask-conical', uid: 'top.outlands.outlands', alias: 'outlands' },
 
 const navGroups: PclNavGroup[] = [
   { items: [

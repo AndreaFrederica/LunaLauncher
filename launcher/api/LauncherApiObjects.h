@@ -418,7 +418,8 @@ class InstanceObject {
             // plain Vanilla.
             QString loaderType = profileLoaded ? QStringLiteral("vanilla") : QStringLiteral("unknown");
             QString loaderVersion;
-            for (const auto& entry : { QPair<QString, QString>{ QStringLiteral("com.cleanroommc.cleanroom"), QStringLiteral("cleanroom") },
+            for (const auto& entry : { QPair<QString, QString>{ QStringLiteral("top.outlands.outlands"), QStringLiteral("outlands") },
+                                       QPair<QString, QString>{ QStringLiteral("com.cleanroommc.cleanroom"), QStringLiteral("cleanroom") },
                                        QPair<QString, QString>{ QStringLiteral("net.neoforged"), QStringLiteral("neoforge") },
                                        QPair<QString, QString>{ QStringLiteral("net.minecraftforge"), QStringLiteral("forge") },
                                        QPair<QString, QString>{ QStringLiteral("net.fabricmc.fabric-loader"), QStringLiteral("fabric") },

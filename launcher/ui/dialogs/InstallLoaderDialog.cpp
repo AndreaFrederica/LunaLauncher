@@ -27,6 +27,8 @@
 #include "BuildConfig.h"
 #include "DesktopServices.h"
 #include "meta/Index.h"
+#include "meta/CleanroomMeta.h"
+#include "ui/dialogs/ProgressDialog.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
 #include "api/LauncherApiSpecial.h"
@@ -166,6 +168,7 @@ QList<BasePage*> InstallLoaderDialog::getPages()
              new InstallLoaderPage("net.minecraftforge", "forge", tr("Forge"), {}, profile),
              // Cleanroom (1.12.2 Forge fork)
              new InstallLoaderPage("com.cleanroommc.cleanroom", "cleanroom", tr("Cleanroom"), {}, profile),
+             new InstallLoaderPage("top.outlands.outlands", "cleanroom", tr("Outlands"), {}, profile),
              // Fabric
              new InstallLoaderPage("net.fabricmc.fabric-loader", "fabricmc", tr("Fabric"), Version("1.14"), profile),
              // Quilt
@@ -206,6 +209,22 @@ void InstallLoaderDialog::done(int result)
                                                          selected->commitRef(),
                                                          &error)) {
                     QMessageBox::critical(this, tr("Install Loader"), error.isEmpty() ? tr("Could not install the loader.") : error);
+                    QDialog::done(QDialog::Rejected);
+                    return;
+                }
+            } else if (Meta::Cleanroom::isUid(page->id())) {
+                profile->saveNow();
+                auto task = Meta::Cleanroom::updateInstanceTask(profile->instance()->componentRoot(), page->id(),
+                                                               page->selectedVersion()->descriptor());
+                ProgressDialog progress(this);
+                if (progress.execWithTask(task.get()) != QDialog::Accepted) {
+                    if (!task->failReason().isEmpty())
+                        QMessageBox::critical(this, tr("Install Loader"), task->failReason());
+                    QDialog::done(QDialog::Rejected);
+                    return;
+                }
+                if (const auto loaded = profile->reload(Net::Mode::Online); !loaded) {
+                    QMessageBox::critical(this, tr("Install Loader"), loaded.error);
                     QDialog::done(QDialog::Rejected);
                     return;
                 }

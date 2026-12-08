@@ -556,7 +556,7 @@ void VersionPage::on_actionChange_version_triggered()
 
     if (Meta::Cleanroom::isUid(uid)) {
         m_profile->saveNow();
-        auto task = Meta::Cleanroom::updateInstanceTask(m_inst->instanceRoot(), vselect.selectedVersion()->descriptor());
+        auto task = Meta::Cleanroom::updateInstanceTask(m_inst->componentRoot(), uid, vselect.selectedVersion()->descriptor());
         ProgressDialog dialog(this);
         if (dialog.execWithTask(task.get()) != QDialog::Accepted) {
             if (!task->failReason().isEmpty()) {

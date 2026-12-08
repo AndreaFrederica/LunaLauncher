@@ -343,7 +343,7 @@ bool PackProfile::save_internal()
 PackProfile::Result PackProfile::load()
 {
     if (Meta::Cleanroom::normalizeInstance(d->m_instance->componentRoot())) {
-        qCInfo(instanceProfileC) << d->m_instance->name() << "| Migrated legacy Cleanroom component UID";
+        qCInfo(instanceProfileC) << d->m_instance->name() << "| Migrated legacy loader component UID";
     }
 
     auto filename = componentsFilePath();

@@ -79,6 +79,7 @@ const loaderState = reactive<Record<string, { loading: boolean; error: string; v
 const loaderCards: LoaderCard[] = [
   { id: 'forge', label: 'Forge', icon: 'anvil', uid: 'net.minecraftforge', alias: 'forge' },
   { id: 'cleanroom', label: 'Cleanroom', icon: 'flask-conical', uid: 'com.cleanroommc.cleanroom', alias: 'cleanroom' },
+  { id: 'outlands', label: 'Outlands', icon: 'flask-conical', uid: 'top.outlands.outlands', alias: 'outlands' },
   { id: 'neoforge', label: 'NeoForge', icon: 'cat', uid: 'net.neoforged', alias: 'neoforge' },
   { id: 'fabric', label: 'Fabric', icon: 'scroll', uid: 'net.fabricmc.fabric-loader', alias: 'fabric' },
   { id: 'quilt', label: 'Quilt', icon: 'layers', uid: 'org.quiltmc.quilt-loader', alias: 'quilt' },

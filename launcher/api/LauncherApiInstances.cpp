@@ -90,6 +90,7 @@ QString loaderUid(QString loader)
                                                   { "forge", "net.minecraftforge" },
                                                   { "neoforge", "net.neoforged" },
                                                   { "cleanroom", "com.cleanroommc.cleanroom" },
+                                                  { "outlands", "top.outlands.outlands" },
                                                   { "liteloader", "com.mumfrey.liteloader" } };
     return aliases.value(loader, loader);
 }
@@ -304,6 +305,8 @@ QJsonObject createInstance(const QJsonObject& parameters, UserInteraction& inter
                 return OperationService::failure(QObject::tr("loaderVersion is required when loader is specified."), 2);
             if (!ApiSupport::identifier(loader) || !ApiSupport::identifier(loaderVersionName))
                 return OperationService::failure(QObject::tr("Invalid loader or loader version."), 2);
+            if (Meta::Cleanroom::isUid(loader) && versionName != QLatin1String("1.12.2"))
+                return OperationService::failure(QObject::tr("%1 requires Minecraft 1.12.2.").arg(Meta::Cleanroom::name(loader)), 2);
             interaction.status(QObject::tr("Loading %1 version %2...").arg(loader, loaderVersionName));
             if (!ApiSupport::wait(api, index->loadVersion(loader, loaderVersionName), interaction, metadataError))
                 return OperationService::failure(metadataError);
@@ -314,7 +317,7 @@ QJsonObject createInstance(const QJsonObject& parameters, UserInteraction& inter
                 // Cleanroom is distributed as a complete instance package;
                 // creating a vanilla profile with only the loader component
                 // omits the package and patch files required at launch.
-                rawTask = new InstanceImportTask(QUrl(Meta::Cleanroom::packageUrl(loaderVersion->descriptor())));
+                rawTask = new InstanceImportTask(loader, loaderVersion->descriptor());
             } else {
                 rawTask = new VanillaCreationTask(version, loader, loaderVersion);
             }

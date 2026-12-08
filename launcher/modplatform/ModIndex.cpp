@@ -170,7 +170,7 @@ auto getModLoaderFromString(QString type) -> ModLoaderType
         return Ornithe;
     if (type == "rift")
         return Rift;
-    if (type == "cleanroom")
+    if (type == "cleanroom" || type == "outlands")
         return Cleanroom;
     return {};
 }

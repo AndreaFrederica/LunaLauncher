@@ -817,11 +817,16 @@ QJsonObject metadata(LauncherApi& api, const QJsonObject& p, UserInteraction& in
     // index is merged.  That left the Web UI with a successful
     // `{ versions: [] }` response on a fresh data directory even though the
     // metadata endpoint had a complete list.
-    if (!Meta::findProviderForUid(uid)) {
+    const auto* provider = Meta::findProviderForUid(uid);
+    if (!provider) {
         if (!loadMetadata(api, *index, offline, interaction, error)) return OperationService::failure(error);
     }
     auto list = index->get(uid);
-    if (!loadMetadata(api, *list, offline, interaction, error)) return OperationService::failure(error);
+    if (provider && !offline) {
+        if (!wait(api, list->getLoadTask(), interaction, error)) return OperationService::failure(error);
+    } else if (!loadMetadata(api, *list, offline, interaction, error)) {
+        return OperationService::failure(error);
+    }
     QJsonArray versions;
     for (const auto& version : list->versions()) {
         QJsonArray requirements;

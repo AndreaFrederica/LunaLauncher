@@ -221,7 +221,7 @@ void ModPreflightTask::executeTask()
     }();
     auto loaderComponent = [&]() -> QString {
         if (isCleanroom)
-            return "com.cleanroommc.cleanroom";
+            return profile->getComponentVersion("top.outlands.outlands").isEmpty() ? "com.cleanroommc.cleanroom" : "top.outlands.outlands";
         if (primaryLoaderStr == "neoforge")
             return "net.neoforged";
         if (primaryLoaderStr == "forge")

@@ -19,7 +19,7 @@
       <article v-for="component in filtered" :key="component.id" class="component-row" :class="{ 'is-disabled': component.enabled === false }">
         <div class="component-row-head">
           <span class="component-order">{{ rows.indexOf(component) + 1 }}</span>
-          <PclCheckbox :model-value="component.enabled !== false" :label="t('componentsPanel.enabled')" :disabled="locked || !component.canDisable" @update:model-value="change('set-enabled', component, { enabled: $event })" />
+          <PclCheckbox :model-value="component.enabled !== false" :title="t('componentsPanel.enabled')" :aria-label="t('componentsPanel.enabled')" :disabled="locked || !component.canDisable" @update:model-value="change('set-enabled', component, { enabled: $event })" />
           <button type="button" class="component-heading" :aria-expanded="expanded === component.id" @click="expanded = expanded === component.id ? '' : component.id">
             <span class="component-name">{{ component.name || component.id }} <small v-if="component.custom">{{ t('componentsPanel.custom') }}</small><small v-if="component.important">{{ t('componentsPanel.required') }}</small><small v-if="component.dependencyOnly">{{ t('componentsPanel.dependency') }}</small></span>
             <code>{{ component.id }}</code>
@@ -172,7 +172,7 @@ async function submitDialog() {
   else success = await change(dialogKind.value, selected.value, { confirm: true });
   if (success) dialog.value = false;
 }
-const loaders = [ { uid: 'net.minecraft', name: 'Minecraft' }, { uid: 'net.minecraftforge', name: 'Forge' }, { uid: 'net.neoforged', name: 'NeoForge' }, { uid: 'com.cleanroommc.cleanroom', name: 'Cleanroom' }, { uid: 'net.fabricmc.fabric-loader', name: 'Fabric' }, { uid: 'org.quiltmc.quilt-loader', name: 'Quilt' }, { uid: 'com.mumfrey.liteloader', name: 'LiteLoader' } ];
+const loaders = [ { uid: 'net.minecraft', name: 'Minecraft' }, { uid: 'net.minecraftforge', name: 'Forge' }, { uid: 'net.neoforged', name: 'NeoForge' }, { uid: 'com.cleanroommc.cleanroom', name: 'Cleanroom' }, { uid: 'top.outlands.outlands', name: 'Outlands' }, { uid: 'net.fabricmc.fabric-loader', name: 'Fabric' }, { uid: 'org.quiltmc.quilt-loader', name: 'Quilt' }, { uid: 'com.mumfrey.liteloader', name: 'LiteLoader' } ];
 async function downloadAll() {
   if (working.value || profile.value.running) return;
   const token = generation;

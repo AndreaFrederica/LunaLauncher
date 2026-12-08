@@ -47,6 +47,7 @@ class InstanceImportTask : public InstanceTask {
     Q_OBJECT
    public:
     explicit InstanceImportTask(const QUrl& sourceUrl, QWidget* parent = nullptr, QMap<QString, QString>&& extra_info = {});
+    InstanceImportTask(const QString& loaderUid, const QString& version, QWidget* parent = nullptr);
     virtual ~InstanceImportTask() = default;
     void preserveVanillaSource(bool value) { m_preserveVanillaSource = value; }
     QString vanillaSource() const { return m_vanillaSource; }
@@ -74,6 +75,8 @@ class InstanceImportTask : public InstanceTask {
 
    private: /* data */
     QUrl m_sourceUrl;
+    QString m_loaderUid;
+    QString m_loaderVersion;
     QString m_archivePath;
     std::unique_ptr<QTemporaryFile> m_nestedArchive;
     QString m_nestedArchiveName;

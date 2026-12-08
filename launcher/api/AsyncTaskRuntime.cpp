@@ -87,6 +87,7 @@ QString loaderUid(QString loader)
                                                   { "forge", "net.minecraftforge" },
                                                   { "neoforge", "net.neoforged" },
                                                   { "cleanroom", "com.cleanroommc.cleanroom" },
+                                                  { "outlands", "top.outlands.outlands" },
                                                   { "liteloader", "com.mumfrey.liteloader" } };
     return aliases.value(loader, loader);
 }
@@ -877,24 +878,24 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         // use the same dedicated task as the legacy VersionPage.
         if (Meta::Cleanroom::isUid(uid)) {
             profile->saveNow();
-            const auto cleanroomTask = Meta::Cleanroom::updateInstanceTask(instance->instanceRoot(), version);
-            if (!cleanroomTask) { finish(id, false, "The Cleanroom update task could not be created."); return; }
+            const auto packageTask = Meta::Cleanroom::updateInstanceTask(instance->componentRoot(), uid, version);
+            if (!packageTask) { finish(id, false, "The loader package update task could not be created."); return; }
             auto& stored = m_records[id];
-            stored.task = cleanroomTask.get();
-            stored.holder = cleanroomTask;
-            stored.status = "正在更新 Cleanroom " + version;
-            connect(cleanroomTask.get(), &Task::status, this, [this, id](const QString& status) {
+            stored.task = packageTask.get();
+            stored.holder = packageTask;
+            stored.status = "正在更新 " + Meta::Cleanroom::name(uid) + " " + version;
+            connect(packageTask.get(), &Task::status, this, [this, id](const QString& status) {
                 if (m_records.contains(id)) m_records[id].status = status;
             });
-            connect(cleanroomTask.get(), &Task::progress, this, [this, id](qint64 current, qint64 total) {
+            connect(packageTask.get(), &Task::progress, this, [this, id](qint64 current, qint64 total) {
                 if (!m_records.contains(id)) return;
                 m_records[id].progress = current;
                 m_records[id].total = total;
             });
-            connect(cleanroomTask.get(), &Task::finished, this, [this, id, profile, cleanroomTask, instanceId = instance->id()]() {
+            connect(packageTask.get(), &Task::finished, this, [this, id, uid, profile, packageTask, instanceId = instance->id()]() {
                 if (!m_records.contains(id) || m_records[id].finished) return;
-                if (!cleanroomTask->wasSuccessful()) {
-                    finish(id, false, cleanroomTask->failReason(), instanceId);
+                if (!packageTask->wasSuccessful()) {
+                    finish(id, false, packageTask->failReason(), instanceId);
                     return;
                 }
                 const auto reloaded = profile->reload(Net::Mode::Online);
@@ -911,7 +912,7 @@ void AsyncTaskRuntime::startRecord(const Record& record)
                 auto& record = m_records[id];
                 record.task = resolveTask.get();
                 record.holder = resolveTask;
-                record.status = "正在解析 Cleanroom 组件依赖";
+                record.status = "正在解析 " + Meta::Cleanroom::name(uid) + " 组件依赖";
                 connect(resolveTask.get(), &Task::status, this, [this, id](const QString& status) {
                     if (m_records.contains(id)) m_records[id].status = status;
                 });
@@ -927,7 +928,7 @@ void AsyncTaskRuntime::startRecord(const Record& record)
                     finish(id, success, success ? QString() : resolveTask->failReason(), instanceId);
                 });
             });
-            cleanroomTask->start();
+            packageTask->start();
             return;
         }
 

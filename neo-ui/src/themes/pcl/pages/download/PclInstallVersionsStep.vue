@@ -1,7 +1,7 @@
 <template>
 <div key="versions" class="pcl-install-step">
         <PclCard v-if="loading">
-          <PclLoading :text="t('pcl.installPage.loadingVersions')" />
+          <PclLoading class="pcl-install-versions-loading" :text="t('pcl.installPage.loadingVersions')" />
         </PclCard>
 
         <PclCard v-else-if="loadError">
@@ -71,3 +71,10 @@ import PclButton from '../../components/PclButton.vue'; import PclCard from '../
 const context = inject(PclInstallContextKey); if (!context) throw new Error('PclInstallContext is missing');
 const { t, props, emit, busy, execute, instances, preset, initialMinecraftVersion, step, loading, loadError, loadErrorContext, installing, error, versions, selectedVersion, selectedLoader, openLoader, instanceName, nameTouched, categoryOpen, loaderState, loaderCards, sortedVersions, releaseVersions, snapshotVersions, oldVersions, latestVersions, versionCategories, nameError, canInstall, groupOf, versionInfo, generatedName, isLoaderCompatible, isLoaderDisabled, loaderStateLabel, clearLoaderState, loadMinecraft, selectMinecraft, backToVersions, toggleLoader, selectLoader, clearLoader, install } = context;
 </script>
+
+<style scoped>
+.pcl-install-versions-loading {
+  width: 100%;
+  text-align: center;
+}
+</style>

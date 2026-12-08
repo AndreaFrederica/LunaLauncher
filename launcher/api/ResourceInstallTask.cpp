@@ -33,7 +33,7 @@ ModPlatform::ModLoaderTypes loaderFlags(const QStringList& loaders)
         else if (loader == "neoforge") flags |= ModPlatform::NeoForge;
         else if (loader == "fabric") flags |= ModPlatform::Fabric;
         else if (loader == "quilt") flags |= ModPlatform::Quilt;
-        else if (loader == "cleanroom") flags |= ModPlatform::Cleanroom;
+        else if (loader == "cleanroom" || loader == "outlands") flags |= ModPlatform::Cleanroom;
         else if (loader == "liteloader") flags |= ModPlatform::LiteLoader;
     }
     return flags;

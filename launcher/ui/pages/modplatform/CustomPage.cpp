@@ -65,6 +65,7 @@ CustomPage::CustomPage(NewInstanceDialog* dialog, QWidget* parent) : QWidget(par
     connect(ui->loaderVersionList, &VersionSelectWidget::selectedVersionChanged, this, &CustomPage::setSelectedLoaderVersion);
     connect(ui->noneFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
     connect(ui->forgeFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
+    connect(ui->outlandsFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
     connect(ui->cleanroomFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
     connect(ui->fabricFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
     connect(ui->legacyFabricFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
@@ -137,6 +138,9 @@ void CustomPage::loaderFilterChanged()
     } else if (ui->forgeFilter->isChecked()) {
         ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, minecraftVersion);
         m_selectedLoader = "net.minecraftforge";
+    } else if (ui->outlandsFilter->isChecked()) {
+        ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, minecraftVersion);
+        m_selectedLoader = "top.outlands.outlands";
     } else if (ui->cleanroomFilter->isChecked()) {
         ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, minecraftVersion);
         m_selectedLoader = "com.cleanroommc.cleanroom";
@@ -235,9 +239,8 @@ void CustomPage::suggestCurrent()
                                                                                            selected->commitRef()));
     }
     else if (Meta::Cleanroom::isUid(m_selectedLoader)) {
-        const auto cleanroomVersion = m_selectedLoaderVersion->descriptor();
-        dialog->setSuggestedPack("Cleanroom", cleanroomVersion,
-                                 new InstanceImportTask(QUrl(Meta::Cleanroom::packageUrl(cleanroomVersion)), this));
+        const auto version = m_selectedLoaderVersion->descriptor();
+        dialog->setSuggestedPack(Meta::Cleanroom::name(m_selectedLoader), version, new InstanceImportTask(m_selectedLoader, version, this));
     }
     else {
         dialog->setSuggestedPack(m_selectedVersion->descriptor(),

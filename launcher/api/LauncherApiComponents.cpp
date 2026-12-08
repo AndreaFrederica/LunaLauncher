@@ -22,6 +22,7 @@
 #include "api/LauncherApi.h"
 #include "cli/OperationService.h"
 #include "cli/UserInteraction.h"
+#include "meta/CleanroomMeta.h"
 #include "minecraft/Component.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
@@ -329,14 +330,25 @@ QJsonObject setComponentVersion(LauncherApi& api, const QJsonObject& parameters,
     if (!ensureLoaded(instance, api, interaction, &error))
         return OperationService::failure(error, 2);
 
-    const auto uid = parameters.value("component").toString().trimmed();
+    auto uid = parameters.value("component").toString().trimmed();
+    if (uid == QLatin1String("outlands"))
+        uid = QLatin1String(Meta::Cleanroom::outlandsUid);
+    else if (uid == QLatin1String("cleanroom"))
+        uid = QLatin1String(Meta::Cleanroom::uid);
     const auto version = parameters.value("version").toString().trimmed();
     if (uid.isEmpty() || version.isEmpty())
         return OperationService::failure(QObject::tr("A component id and non-empty version are required."), 2);
 
     const bool important = parameters.value("important").toBool(false);
     auto profile = instance->getPackProfile();
-    if (!profile->setComponentVersion(uid, version, important))
+    if (Meta::Cleanroom::isUid(uid)) {
+        profile->saveNow();
+        const auto task = Meta::Cleanroom::updateInstanceTask(instance->componentRoot(), uid, version);
+        if (!waitForTask(api, task.get(), interaction, &error))
+            return OperationService::failure(error);
+        if (const auto result = profile->reload(Net::Mode::Offline); !result)
+            return OperationService::failure(result.error);
+    } else if (!profile->setComponentVersion(uid, version, important))
         return OperationService::failure(QObject::tr("The component version could not be changed."));
 
     const bool resolve = parameters.value("resolve").toBool(true);

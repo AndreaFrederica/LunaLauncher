@@ -36,7 +36,12 @@
       </template>
       <div class="pcl-profile-grid">
         <div class="pcl-profile-skin">
-          <PclSkinPreview v-if="profile.skin?.url" :src="profile.skin.url" />
+          <PclSkinPreview
+            v-if="profile.skin?.url || activeCapeUrl"
+            :src="profile.skin?.url"
+            :variant="profile.skin?.variant"
+            :cape-src="activeCapeUrl"
+          />
           <div v-else class="pcl-skin-empty">{{ t('account.skinEquipped') }}</div>
 
           <label class="pcl-field">
@@ -99,7 +104,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclAccountAvatar from '../../components/PclAccountAvatar.vue';
 import PclButton from '../../components/PclButton.vue';
@@ -120,6 +125,7 @@ const emit = defineEmits<{ changed: [] }>();
 const launcherSession = useLauncherSessionStore();
 
 const selected = ref<any>(''), profile = ref<any>(null), skins = ref<any[]>([]);
+const activeCapeUrl = computed(() => profile.value?.capes?.find((cape: { current: boolean }) => cape.current)?.url);
 const skinPath = ref<any>(''), skinName = ref<any>(''), variant = ref<any>('classic'), error = ref<any>('');
 const importing = ref(false), skinNotice = ref('');
 const skinNames = ref<string[]>([]);

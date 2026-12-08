@@ -386,8 +386,29 @@ QJsonObject VanillaCompatibleProvider::prismRuntimePatch(QJsonObject source, con
         if (flatten(gameArguments, feature).contains(option) && !traits.contains(trait)) traits.append(trait);
     }
     if (!traits.isEmpty()) source.insert("+traits", traits);
+    const auto structuredGame = flatten(gameArguments);
+    auto gameTokens = QProcess::splitCommand(source.value("minecraftArguments").toString());
+    gameTokens.append(structuredGame);
+    if (gameTokens.contains(QStringLiteral("net.minecraftforge.fml.common.launcher.FMLTweaker"))) {
+        for (qsizetype i = 1; i < gameTokens.size(); ++i) {
+            if (gameTokens.at(i - 1) == "--tweakClass" && gameTokens.at(i) == "optifine.OptiFineTweaker")
+                gameTokens[i] = QStringLiteral("optifine.OptiFineForgeTweaker");
+        }
+        auto libraries = source.value("libraries").toArray();
+        const auto isForgeWrapper = [](const QJsonValue& value) {
+            return value.toObject().value("name").toString().startsWith("net.minecraft:launchwrapper:");
+        };
+        if (std::any_of(libraries.begin(), libraries.end(), isForgeWrapper)) {
+            QJsonArray filtered;
+            for (const auto& library : libraries) {
+                if (!library.toObject().value("name").toString().startsWith("optifine:launchwrapper-of:"))
+                    filtered.append(library);
+            }
+            source.insert("libraries", filtered);
+        }
+    }
     QStringList game;
-    for (auto argument : flatten(arguments.value("game").toArray())) {
+    for (auto argument : gameTokens) {
         if (argument.isEmpty() || argument.contains(QRegularExpression("[\\s\"]"))) {
             argument.replace('\\', "\\\\");
             argument.replace('"', "\\\"");

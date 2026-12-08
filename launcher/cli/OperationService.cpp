@@ -40,6 +40,7 @@
 #include "java/JavaInstall.h"
 #include "java/JavaInstallList.h"
 #include "minecraft/MinecraftInstance.h"
+#include "minecraft/MinecraftLoadAndCheck.h"
 #include "minecraft/OneSixVersionFormat.h"
 #include "server/ServerInstance.h"
 #include "minecraft/mod/PluginFolderModel.h"
@@ -1132,13 +1133,19 @@ QJsonObject OperationService::updateInstance(const QJsonObject& parameters, User
         return failure(tr("Instance not found: %1").arg(reference), 2);
     if (instance->isRunning())
         return failure(tr("A running instance cannot be updated."), 2);
+    QString error;
+    if (auto* minecraft = dynamic_cast<MinecraftInstance*>(instance)) {
+        minecraft->loadSpecificSettings();
+        MinecraftLoadAndCheck load(minecraft, Net::Mode::Online);
+        if (!waitForTask(&load, interaction, &error))
+            return failure(error);
+    }
     const auto updateTasks = instance->createUpdateTask();
     if (updateTasks.isEmpty())
         return success(QJsonObject{ { "id", instance->id() }, { "updated", false } });
     auto task = makeShared<SequentialTask>(tr("Update instance %1").arg(instance->name()));
     for (const auto& updateTask : updateTasks)
         task->addTask(updateTask);
-    QString error;
     if (!waitForTask(task.get(), interaction, &error))
         return failure(error);
     int syncedProfiles = 0;

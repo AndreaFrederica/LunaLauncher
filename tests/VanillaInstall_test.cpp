@@ -53,7 +53,7 @@ VanillaExportOptions fixture(const QString& root)
         "mainJar":{"name":"com.mojang:minecraft:1.20.1:client", "downloads":{"artifact":{"url":"https://example.org/client.jar", "sha1":"0123456789012345678901234567890123456789", "size":18}}},
         "assetIndex":{"id":"test-assets", "url":"https://example.org/assets.json", "sha1":"0123456789012345678901234567890123456789", "size":100, "totalSize":100},
         "compatibleJavaMajors":[17], "compatibleJavaName":"java-runtime-gamma",
-        "+traits":["FirstThreadOnMacOS"],
+        "+traits":["FirstThreadOnMacOS","legacyServices"],
         "libraries":[{"name":"example:library:1", "MMC-absoluteUrl":"https://example.org/library.jar"}]
     })").object();
     const auto loader = QJsonDocument::fromJson(R"({
@@ -117,6 +117,7 @@ void VanillaInstallTest::installsIntoVanillaStore()
     QCOMPARE(profile.value("mainClass").toString(), QStringLiteral("net.fabricmc.loader.impl.launch.knot.KnotClient"));
     QVERIFY(profile.value("downloads").toObject().value("client").toObject().contains("url"));
     QCOMPARE(profile.value("javaVersion").toObject().value("majorVersion").toInt(), 17);
+    QVERIFY(!profile.contains("+traits"));
     const auto args = profile.value("arguments").toObject();
     QVERIFY(args.value("game").toArray().contains("--username"));
     QVERIFY(args.value("game").toArray().contains("--loader-argument"));

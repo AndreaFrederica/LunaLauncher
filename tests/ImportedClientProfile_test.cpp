@@ -395,6 +395,17 @@ private slots:
         QCOMPARE(patch.value("compatibleJavaMajors").toArray(),QJsonArray{17});
     }
 
+    void mixedGameArgumentsKeepForgeAndOptiFineTweakers()
+    {
+        const auto profile = QJsonDocument::fromJson(R"({
+            "minecraftArguments":"--gameDir ${game_directory} --assetsDir ${assets_root} --tweakClass net.minecraftforge.fml.common.launcher.FMLTweaker",
+            "arguments":{"game":["--tweakClass","optifine.OptiFineTweaker"]}
+        })").object();
+        const auto patch = VanillaCompatibleProvider::prismRuntimePatch(profile, "net.minecraft", "1.12.2", false);
+        QCOMPARE(patch.value("minecraftArguments").toString(),
+                 QStringLiteral("--gameDir ${game_directory} --assetsDir ${assets_root} --tweakClass net.minecraftforge.fml.common.launcher.FMLTweaker --tweakClass optifine.OptiFineForgeTweaker"));
+    }
+
     void rejectsBrokenInheritanceAndParentCollision()
     {
         QTemporaryDir temp;

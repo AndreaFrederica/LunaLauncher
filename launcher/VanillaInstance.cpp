@@ -95,10 +95,30 @@ std::shared_ptr<VersionFile> VanillaInstance::loadForeignComponent(const QString
     if (uid != standardLoaderUid())
         return {};
 
-    const auto source = m_descriptor.loaderProfileOverride.isEmpty() ? sourceLoaderProfile() : m_descriptor.loaderProfileOverride;
+    auto source = m_descriptor.loaderProfileOverride.isEmpty() ? sourceLoaderProfile() : m_descriptor.loaderProfileOverride;
     if (source.isEmpty())
         return {};
 
+    const auto sourceLoader = sourceLoaderProfile();
+    if ((!raw.value("patches").toArray().isEmpty() || !m_descriptor.loaderProfileOverride.isEmpty())
+        && VanillaCompatibleProvider::isStandardLoaderProfile(raw, m_descriptor.loaderType, sourceLoader)) {
+        // Prism applies a component's game argument string as a replacement.
+        // Resolve the foreign game's arguments together with the loader before
+        // flattening them, while leaving the loader's own JVM options intact.
+        const auto base = sourceMinecraftVersion();
+        auto arguments = source.value("arguments").toObject();
+        if (source.value("minecraftArguments").toString().isEmpty()) {
+            auto game = base.value("arguments").toObject().value("game").toArray();
+            for (const auto& item : arguments.value("game").toArray())
+                game.append(item);
+            if (!game.isEmpty())
+                arguments.insert("game", game);
+            if (base.contains("minecraftArguments"))
+                source.insert("minecraftArguments", base.value("minecraftArguments"));
+        }
+        if (!arguments.isEmpty())
+            source.insert("arguments", arguments);
+    }
     return parseForeignComponent(source, uid, version, true, m_descriptor.layout.versionJson);
 }
 

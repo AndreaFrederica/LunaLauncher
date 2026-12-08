@@ -551,6 +551,10 @@ bool vanillaProfile(const QString& prismRoot, const VanillaExportOptions& option
         auto jvm = arguments.value("jvm").toArray();
         for (const auto& argument : profile.value("+jvmArgs").toArray()) jvm.append(argument);
         for (const auto& trait : profile.value("+traits").toArray()) {
+            // This only enables Prism's optional OnlineFixes setting.
+            // The vanilla launcher profile has no equivalent.
+            if (trait.toString() == "legacyServices")
+                continue;
             if (trait.toString() == "FirstThreadOnMacOS") {
                 jvm.append(QJsonObject{ { "rules", QJsonArray{ QJsonObject{ { "action", "allow" }, { "os", QJsonObject{ { "name", "osx" } } } } } },
                                          { "value", "-XstartOnFirstThread" } });
@@ -907,13 +911,26 @@ VanillaConversionReport VanillaConverter::importToPrism(const QString& sourceRoo
     } else if (!standardMetadataOnly && !QFileInfo(layout.clientJar).isFile()) {
         report.warnings.append(QObject::tr("The source client JAR was not found; Prism will download the client from the resolved profile URL."));
     }
-    if (!standardMetadataOnly && !localizeLibraries(baseVersion, layout.librariesRoot, staging, report, options.feedback)) {
-        FS::deletePath(staging);
-        return report;
-    }
     QJsonObject basePatch;
     if (!standardMetadataOnly) {
         basePatch = VanillaCompatibleProvider::prismRuntimePatch(baseVersion, QStringLiteral("net.minecraft"), minecraftVersion, false);
+        if (basePatch.value("minecraftArguments").toString().contains("optifine.OptiFineForgeTweaker")) {
+            auto libraries = basePatch.value("libraries").toArray();
+            for (auto it = libraries.begin(); it != libraries.end(); ++it) {
+                const auto library = (*it).toObject();
+                GradleSpecifier spec(library.value("name").toString());
+                if (spec.groupId() != "optifine" || spec.artifactId() != "OptiFine" || !spec.classifier().isEmpty())
+                    continue;
+                spec.setClassifier("installer");
+                if (QFileInfo(QDir(layout.librariesRoot).filePath(spec.toPath())).isFile())
+                    *it = QJsonObject{{"name", spec.serialize()}};
+            }
+            basePatch.insert("libraries", libraries);
+        }
+        if (!localizeLibraries(basePatch, layout.librariesRoot, staging, report, options.feedback)) {
+            FS::deletePath(staging);
+            return report;
+        }
         basePatch.insert(QStringLiteral("version"), componentVersion);
     }
     QJsonArray components{ QJsonObject{ { "uid", "net.minecraft" }, { "version", componentVersion }, { "important", true } } };

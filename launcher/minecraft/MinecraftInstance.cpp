@@ -519,6 +519,24 @@ QStringList MinecraftInstance::getClassPath()
     QStringList jars, nativeJars;
     auto profile = m_components->getProfile();
     profile->getLibraryFiles(runtimeContext(), jars, nativeJars, getLocalLibraryPath(), binRoot());
+    if (profile->getMainClass() == "net.minecraft.launchwrapper.Launch"
+        && profile->getMinecraftArguments().contains("optifine.OptiFineForgeTweaker")) {
+        QStringList installers;
+        for (auto& jar : jars) {
+            const QFileInfo file(jar);
+            if (!jar.contains("/optifine/OptiFine/"))
+                continue;
+            const auto installer = file.completeBaseName().endsWith("-installer")
+                ? jar : file.dir().filePath(file.completeBaseName() + "-installer.jar");
+            if (QFileInfo(installer).isFile()) {
+                if (!installers.contains(installer))
+                    installers.append(installer);
+                jar.clear();
+            }
+        }
+        jars.removeAll(QString{});
+        jars.append(installers);
+    }
     if (const auto route = clientArtifactRoute(); route.has_value())
         return route->applyToClassPath(jars);
     return jars;

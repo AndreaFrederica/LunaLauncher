@@ -25,7 +25,10 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 const { t } = useI18n();
-import { computed, provide, ref, toRef, watch } from 'vue';
+import { computed, nextTick, provide, ref, toRef, watch } from 'vue';
+import { isTauri } from '@tauri-apps/api/core';
+import { TauriEvent } from '@tauri-apps/api/event';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import PclPageNav from '../../components/PclPageNav.vue';
 import PclCard from '../../components/PclCard.vue';
 import PclButton from '../../components/PclButton.vue';
@@ -60,7 +63,7 @@ type Execute = (operation: string, parameters?: Record<string, unknown>) => Prom
 type ComponentItem = { id: string; label: string; icon: string; uid?: string; alias?: string; special?: string; channel?: string };
 
 const props = defineProps<{ busy: boolean; execute: Execute; selected?: any; instances?: any[]; initialComponentUid?: string; initialSection?: string; ignoreFeatureVisibility?: boolean; active?: boolean }>();
-const emit = defineEmits<{ refresh: []; launch: []; installed: [result: any]; 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any] }>();
+const emit = defineEmits<{ refresh: []; launch: []; 'open-import': []; installed: [result: any]; 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any] }>();
 const pageActive = computed(() => props.active !== false);
 useRuntimeLifecycle('theme:pcl.download-page', pageActive);
 
@@ -159,7 +162,6 @@ const resourceTag = ref(t('pcl.auto2.k778fc8f994'));
 const favorites = ref<any[]>([]);
 const importPath = ref(''), importName = ref(''), importError = ref('');
 const importing = ref(false), importDragOver = ref(false);
-let unlistenDragDrop: (() => void) | undefined;
 
 function readFavorites() {
   try {
@@ -312,16 +314,29 @@ async function importInstance() {
   }
 }
 useThemeResource('pcl', () => {
+  if (!isTauri()) return;
   let disposed = false;
+  let unlistenDragDrop: (() => void) | undefined;
   const listen = async () => {
-    const tauri = (window as any).__TAURI__;
-    if (!tauri?.event?.listen) return;
     try {
-      const unlisten = await tauri.event.listen('tauri://drag-drop', (event: any) => {
-        const payload = event?.payload;
-        const path = Array.isArray(payload) ? payload[0] : payload?.paths?.[0] || payload?.path;
-        if (path) importPath.value = String(path);
-      });
+      const unlisten = await getCurrentWebview().listen<{ paths: string[]; position: { x: number; y: number } }>(
+        TauriEvent.DRAG_DROP, async ({ payload }) => {
+          const path = payload.paths.find(item => /\.(zip|mrpack|rar)$/i.test(item));
+          if (disposed || importing.value || !path) return;
+          if (!preferences.globalModpackDrop) {
+            if (!pageActive.value || section.value !== 'import') return;
+            const { x, y } = payload.position;
+            const target = document.elementFromPoint(x / window.devicePixelRatio, y / window.devicePixelRatio);
+            if (!target?.closest('.pcl-import-drop')) return;
+          }
+          if (!pageActive.value) emit('open-import');
+          await nextTick();
+          if (disposed || !pageActive.value) return;
+          section.value = 'import';
+          importPath.value = path;
+          importError.value = '';
+        },
+      );
       if (disposed) unlisten?.();
       else unlistenDragDrop = unlisten;
     } catch {

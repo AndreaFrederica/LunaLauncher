@@ -1,4 +1,9 @@
 export default {
+  interactionSettings: {
+    title: '启动器交互',
+    debugMode: '调试模式（显示 WebView 默认右键菜单）',
+    globalModpackDrop: '允许在主窗口任意页面拖入整合包',
+  },
   appearanceMedia: {
     gallery: '背景图库',
     emptyGallery: '导入图片后会显示在这里。',

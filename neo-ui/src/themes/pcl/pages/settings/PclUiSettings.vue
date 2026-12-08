@@ -1,6 +1,12 @@
 <template>
 <div class="pcl-settings-section">
             <PclAppearancePanel />
+            <PclCard :title="t('interactionSettings.title')">
+              <div class="pcl-check-grid">
+                <PclCheckbox v-model="neoUiPreferences.debugMode" :label="t('interactionSettings.debugMode')" @update:model-value="persistNeoUiPreferences" />
+                <PclCheckbox v-model="neoUiPreferences.globalModpackDrop" :label="t('interactionSettings.globalModpackDrop')" @update:model-value="persistNeoUiPreferences" />
+              </div>
+            </PclCard>
             <PclCard v-if="neoUiPreferences.shell !== 'hmcl3'" :title="t('pcl.auto2.k119e538904')" collapsible>
               <PclHint theme="blue">{{ t('pcl.auto2.k4bc53f2a29') }}</PclHint>
               <div class="pcl-check-grid"><PclCheckbox :model-value="bool('MenuBarInsteadOfToolBar')" :label="t('pcl.auto2.kcfe01d2e68')" @update:model-value="save('MenuBarInsteadOfToolBar', $event)" /><PclCheckbox :model-value="bool('UseNewUI')" :label="t('pcl.auto2.kfd0f0be669')" @update:model-value="save('UseNewUI', $event)" /><PclCheckbox :model-value="bool('ShowNewsBar')" :label="t('pcl.auto2.kbb3e9b3130')" @update:model-value="save('ShowNewsBar', $event)" /><PclCheckbox :model-value="bool('StatusBarVisible')" :label="t('pcl.auto2.ka80d0756b7')" @update:model-value="save('StatusBarVisible', $event)" /><PclCheckbox :model-value="bool('ShowServerPreview')" :label="t('pcl.auto2.k7fc810e95d')" @update:model-value="save('ShowServerPreview', $event)" /><PclCheckbox :model-value="bool('ServerPreviewDynamicWidth')" :label="t('pcl.auto2.k7372f1409c')" @update:model-value="save('ServerPreviewDynamicWidth', $event)" /><PclCheckbox :model-value="bool('ShowTerracottaToolBar')" :label="t('pcl.auto2.kbf6344c295')" @update:model-value="save('ShowTerracottaToolBar', $event)" /><PclCheckbox :model-value="bool('ShowYukariConnectToolBar')" :label="t('pcl.auto2.k875aaa909c')" @update:model-value="save('ShowYukariConnectToolBar', $event)" /><PclCheckbox :model-value="bool('ShowTerracottaStatusBar')" :label="t('pcl.auto2.k13ab5bf5eb')" @update:model-value="save('ShowTerracottaStatusBar', $event)" /><PclCheckbox :model-value="bool('ShowYukariConnectStatusBar')" :label="t('pcl.auto2.ke107eb3edb')" @update:model-value="save('ShowYukariConnectStatusBar', $event)" /></div>
@@ -19,7 +25,7 @@ import PclCard from '../../components/PclCard.vue';
 import PclCheckbox from '../../components/PclCheckbox.vue';
 import PclHint from '../../components/PclHint.vue';
 import PclSelect from '../../components/PclSelect.vue';
-import { neoUiPreferences } from '../../../../neo-ui-preferences';
+import { neoUiPreferences, persistNeoUiPreferences } from '../../../../neo-ui-preferences';
 
 const context = inject(PclSetupContextKey);
 if (!context) throw new Error('PclSetupContext is missing');

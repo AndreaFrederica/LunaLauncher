@@ -29,6 +29,8 @@ export interface NeoUiPreferences {
   density: NeoDensity;
   background: NeoBackground;
   animations: boolean;
+  debugMode: boolean;
+  globalModpackDrop: boolean;
   instanceFolders: string[];
   /** Font stack used by the PCL-inspired shell only. */
   pclFont: PclFont;
@@ -129,6 +131,8 @@ const defaults: NeoUiPreferences = {
   density: 'comfortable',
   background: 'gradient',
   animations: true,
+  debugMode: false,
+  globalModpackDrop: true,
   instanceFolders: [],
   pclFont: 'system',
   // PCL Style is the shell; its initial visual preset follows Luna Neo.
@@ -288,6 +292,8 @@ const pclFontStacks: Record<PclFont, string> = {
 
 function normalizeLoaded(value: any): NeoUiPreferences {
     const merged = { ...defaults, ...(value && typeof value === 'object' ? value : {}) };
+    merged.debugMode = merged.debugMode === true;
+    merged.globalModpackDrop = merged.globalModpackDrop !== false;
     merged.instanceFolders = Array.isArray(merged.instanceFolders)
       ? [...new Set(merged.instanceFolders.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean))]
       : [];

@@ -1,4 +1,9 @@
 export default {
+  interactionSettings: {
+    title: 'Launcher interaction',
+    debugMode: 'Debug mode (show the WebView context menu)',
+    globalModpackDrop: 'Allow dropping modpacks anywhere in the main window',
+  },
   appearanceMedia: {
     gallery: 'Background gallery',
     emptyGallery: 'Import an image to add it to the gallery.',

@@ -27,7 +27,7 @@
 
           <PclMemorySettings v-show="section === 'memory'" :active="section === 'memory'" :t="t" :max-mem="maxMem" :memory-mode="memoryMode" :memory-used-percent="memoryUsedPercent" :memory-alloc-after-percent="memoryAllocAfterPercent" :memory-used-gib="memoryUsedGiB" :memory-total-gib="memoryTotalGiB" :drafts="drafts" :draft-number="draftNumber" :format-mib="formatMib" :on-memory-mode="onMemoryMode" :save="save" />
 
-                    <PclAdvancedSettings v-show="section === 'advanced'" :t="t" :drafts="drafts" :draft-value="draftValue" :bool="bool" :save="save" />
+          <PclAdvancedSettings v-show="section === 'advanced'" :t="t" :drafts="drafts" :draft-value="draftValue" :bool="bool" :save="save" :env-disabled="isInstance && !bool('OverrideEnv')" />
 
                     <PclDownloadSettings v-show="section === 'download-settings'" />
 
@@ -465,12 +465,14 @@ const overrideGroups: Record<string, string[]> = {
   OverrideMiscellaneous: ['CloseAfterLaunch', 'QuitAfterGameStop'],
   OverrideCommands: ['PreLaunchCommand', 'WrapperCommand', 'PostExitCommand'],
   OverrideJavaArgs: ['JvmArgs'],
+  OverrideEnv: ['Env'],
 };
 const sectionOverrideGroups = computed(() => {
   const sections: Record<string, { key: string; label: string }[]> = {
     launch: [{ key: 'OverrideWindow', label: t('pcl.auto2.k6d35264835') }, { key: 'OverrideConsole', label: t('pcl.auto2.kc0c465ebf4') }, { key: 'OverrideMiscellaneous', label: t('pcl.auto2.k42b3c4070c') }],
     memory: [{ key: 'OverrideMemory', label: t('pcl.auto2.k8952f181d8') }],
-    advanced: [{ key: 'OverrideCommands', label: t('pcl.auto2.k347f57b633') }, { key: 'OverrideJavaArgs', label: t('pcl.auto2.k132a0f71b7') }],
+    advanced: [{ key: 'OverrideCommands', label: t('pcl.auto2.k347f57b633') }, { key: 'OverrideJavaArgs', label: t('pcl.auto2.k132a0f71b7') },
+      { key: 'OverrideEnv', label: t('neo.auto2.kb96aa91522') }],
     'advanced-settings': [{ key: 'OverrideAssetVerification', label: t('pcl.auto2.k38603922ea') }, { key: 'OverrideNativeWorkarounds', label: t('pcl.auto2.k1d8d0ba1d6') },
       { key: 'OverridePerformance', label: t('pcl.auto2.k5921928fa7') }, { key: 'OverrideLegacySettings', label: t('pcl.auto2.k74dc0961a0') }, { key: 'OverrideGameTime', label: t('pcl.auto2.k38b6f73b0a') }],
   };

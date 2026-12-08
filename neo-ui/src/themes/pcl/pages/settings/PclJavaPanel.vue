@@ -47,16 +47,16 @@
     </PclCard>
 
     <PclCard :title="t('java.manual')">
-      <div class="pcl-form-row">
+      <div class="java-manual-row">
         <span class="pcl-form-row__label">{{ t('java.directory') }}</span>
-        <div class="pcl-form-row__control">
+        <div class="java-manual-path">
           <PclInput v-model="manualPath" :placeholder="t('java.pathPlaceholder')" />
           <PclIconButton icon="folder-open" :label="t('java.chooseDirectory')" :size="28" :disabled="busy || localBusy" @click="chooseJavaDirectory" />
           <PclIconButton icon="file" :label="t('java.chooseExecutable')" :size="28" :disabled="busy || localBusy" @click="chooseJavaExecutable" />
         </div>
-        <div class="pcl-actions">
+        <div class="java-manual-actions">
           <PclButton variant="highlight" icon="plus" :disabled="busy || localBusy || !manualPath.trim()" @click="addCustom">添加到列表</PclButton>
-          <PclButton icon="check" :disabled="busy || localBusy || !manualPath.trim()" @click="applyManual">{{ t('java.apply') }}</PclButton>
+          <PclButton icon="check" :disabled="busy || localBusy || !manualPath.trim() || (!automatic && manualPath.trim() === selectedPath)" @click="applyManual">{{ t('java.apply') }}</PclButton>
         </div>
       </div>
       <PclHint theme="blue">{{ t('java.manualHint') }}</PclHint>
@@ -228,6 +228,7 @@ function select(path: string) {
   return perform(async () => {
     await props.execute('java.select', { ...props.scope, path });
     manualPath.value = path;
+    automatic.value = false;
     emit('changed');
   });
 }
@@ -391,6 +392,29 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.java-manual-row,
+.java-manual-path,
+.java-manual-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.java-manual-row {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.java-manual-path {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.java-manual-path > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .pcl-java-list {
   max-height: 420px;
   overflow-y: auto;

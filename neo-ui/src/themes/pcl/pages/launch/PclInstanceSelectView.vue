@@ -100,6 +100,7 @@
       <div class="pcl-select-menu__sep" />
       <button type="button" class="danger" @click="runContextAction('delete')"><PclIcon name="trash-2" :size="15" /><span>{{ t('instance.delete') }}</span></button>
     </div>
+    <PclMsg v-model="folderDialog" :title="t('pcl.instanceSelect.newFolderPrompt')" v-model:answer="folderName" @finish="finishFolder" />
   </section>
 </template>
 
@@ -114,6 +115,7 @@ import InstanceFormatBadge from '../../../../components/InstanceFormatBadge.vue'
 import PclIcon from '../../components/PclIcon.vue';
 import PclIconButton from '../../components/PclIconButton.vue';
 import PclListItem from '../../components/PclListItem.vue';
+import PclMsg from '../../components/PclMsg.vue';
 import { formatPlayTime, instancePlayTimeSeconds, totalPlayTimeSeconds } from '../../../../common/playtime';
 import { neoUiPreferences, persistNeoUiPreferences } from '../../../../neo-ui-preferences';
 
@@ -123,7 +125,11 @@ const { t } = useI18n();
 const search = ref(''), activeFolder = ref('');
 const preferences = neoUiPreferences;
 const contextItem = ref<any>(null), contextOpen = ref(false);
-const folders = computed(() => { const values = props.instances.map(item => String(item.group || '').trim()).filter(Boolean); return [...new Set(values)].sort((a, b) => a.localeCompare(b)); });
+const folderDialog = ref(false), folderName = ref('');
+const folders = computed(() => {
+  const assigned = props.instances.map(item => String(item.group || '').trim()).filter(Boolean);
+  return [...new Set([...preferences.instanceFolders, ...assigned])].sort((a, b) => a.localeCompare(b));
+});
 const filteredInstances = computed(() => { const query = search.value.trim().toLowerCase(); return props.instances.filter(item => (!activeFolder.value || String(item.group || '') === activeFolder.value) && (!query || `${item.name} ${item.group || ''} ${item.runtime?.minecraftVersion || item.minecraftVersion || ''}`.toLowerCase().includes(query))); });
 const instanceGroups = computed(() => { const groups = new Map<string, any[]>(); for (const item of filteredInstances.value) { const id = String(item.group || '').trim() || '__regular'; const list = groups.get(id) || []; list.push(item); groups.set(id, list); } return [...groups.entries()].map(([id, items]) => ({ id, label: id === '__regular' ? t('pcl.instanceSelect.regular') : id, items })); });
 const expandedGroups = computed(() => new Set(instanceGroups.value.map(group => group.id).filter(id => !preferences.pclHomeInstanceCollapsedGroups.includes(id))));
@@ -135,7 +141,20 @@ function setGroup(id: string, open: boolean) {
   persistNeoUiPreferences();
 }
 function folderCount(folder: string) { return props.instances.filter(item => String(item.group || '') === folder).length; }
-function createFolder() { const name = window.prompt(t('pcl.instanceSelect.newFolderPrompt')); if (name?.trim()) activeFolder.value = name.trim(); }
+function createFolder() {
+  folderName.value = '';
+  folderDialog.value = true;
+}
+function finishFolder(confirmed: boolean) {
+  folderDialog.value = false;
+  const name = folderName.value.trim().replace(/\s+/g, ' ');
+  if (!confirmed || !name || name === '-' || name === '__regular') return;
+  if (!folders.value.includes(name)) {
+    preferences.instanceFolders = [...preferences.instanceFolders, name];
+    persistNeoUiPreferences();
+  }
+  activeFolder.value = name;
+}
 const contextPos = ref({ x: 0, y: 0 });
 function openContext(item: any, event?: MouseEvent) {
   contextItem.value = item;

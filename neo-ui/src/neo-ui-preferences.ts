@@ -29,6 +29,7 @@ export interface NeoUiPreferences {
   density: NeoDensity;
   background: NeoBackground;
   animations: boolean;
+  instanceFolders: string[];
   /** Font stack used by the PCL-inspired shell only. */
   pclFont: PclFont;
   /** Selected sub-preset inside the PCL Style theme. */
@@ -128,6 +129,7 @@ const defaults: NeoUiPreferences = {
   density: 'comfortable',
   background: 'gradient',
   animations: true,
+  instanceFolders: [],
   pclFont: 'system',
   // PCL Style is the shell; its initial visual preset follows Luna Neo.
   // Users can still switch to the classic PCL preset in personalization.
@@ -286,6 +288,9 @@ const pclFontStacks: Record<PclFont, string> = {
 
 function normalizeLoaded(value: any): NeoUiPreferences {
     const merged = { ...defaults, ...(value && typeof value === 'object' ? value : {}) };
+    merged.instanceFolders = Array.isArray(merged.instanceFolders)
+      ? [...new Set(merged.instanceFolders.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean))]
+      : [];
     const pageNavWidth = Number(merged.pclPageNavWidth);
     merged.pclPageNavWidth = Number.isFinite(pageNavWidth)
       ? Math.max(140, Math.min(360, Math.round(pageNavWidth)))

@@ -427,22 +427,24 @@ async function changeIcon(iconKey?: string){
 }
 async function moveInstanceToGroup(instance: { id: string; group?: string }) {
  const currentGroup = instance.group || '';
- const groupNames = [...new Set<string>(instances.value.map(item => item.group || ''))]
+ const groupNames = [...new Set([...neoUiPreferences.instanceFolders, ...instances.value.map(item => item.group || '')])]
   .filter(group => group && group !== currentGroup)
   .sort((left, right) => left.localeCompare(right));
  const choices: { label: string; value: string | number }[] = [
+  { label: t('app.createGroup'), value: 0 },
   { label: t('xmcl.overlays.ungrouped'), value: '' },
   ...groupNames.map(group => ({ label: group, value: group })),
-  { label: t('app.createGroup'), value: 0 },
  ];
  if (currentGroup) choices.unshift({ label: currentGroup, value: currentGroup });
  const choice = await ask(t('app.moveGroup'), currentGroup, false, choices);
  if (choice === null || choice === currentGroup) return;
 
  if (choice === 0) {
+  await nextTick();
   const name = await ask(t('app.createGroup'));
-  if (typeof name !== 'string' || !name.trim()) return;
-  await run('instance.group', { instance: instance.id, group: name.trim() });
+  const group = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
+  if (!group || group === '-' || group === '__regular') return;
+  await run('instance.group', { instance: instance.id, group });
   return;
  }
  await run('instance.group', { instance: instance.id, group: choice });

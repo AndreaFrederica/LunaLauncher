@@ -12,7 +12,7 @@ export function useNeoDialogs() {
 
   function ask(title:string, value:any = '', confirm = false, options:any[] | null = null, password = false):Promise<any> {
     prompt.value = title;
-    answer.value = options?.length ? options[0].value : value;
+    answer.value = options?.length && !options.some(option => option.value === value) ? options[0].value : value;
     confirmation.value = confirm;
     choices.value = options;
     secret.value = password;
@@ -21,9 +21,10 @@ export function useNeoDialogs() {
   }
 
   function finishDialog(ok:boolean) {
-    dialog.value = false;
-    resolveDialog?.(ok ? (confirmation.value ? true : answer.value) : null);
+    const resolver = resolveDialog;
     resolveDialog = undefined;
+    dialog.value = false;
+    resolver?.(ok ? (confirmation.value ? true : answer.value) : null);
   }
 
   const message = formatError;

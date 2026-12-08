@@ -12,7 +12,7 @@
       :settings="settings"
       :component-error="componentError"
       :notes="notes"
-      :busy="refreshing || taskRunning || browseLoading"
+      :busy="refreshing || taskRunning"
       :execute="execute"
       :console-lines="consoleLines"
       :console-state="consoleState"
@@ -31,7 +31,6 @@
       @component-enabled="updateComponentEnabled"
       @component-version="updateComponentVersion"
       @action="workspaceAction"
-      @browse="browseComponent"
       @export="exportInstance"
       @save-setting="(key, value) => execute('settings.set', { scope: 'instance', instance: instanceId, key, value })"
       @install-start="installStarted"
@@ -46,34 +45,7 @@
       <span>{{ taskMessage }}</span>
     </div>
 
-    <q-dialog v-model="browseOpen">
-      <q-card class="pcl-dialog pcl-standalone-editor__browse">
-        <q-card-section class="pcl-standalone-editor__browse-head">
-          <div>
-            <div class="pcl-kicker">// COMPONENT VERSIONS</div>
-            <h3>{{ browseLabel }}</h3>
-          </div>
-          <PclButton icon="x" variant="ghost" @click="browseOpen = false">{{ t('window.close') }}</PclButton>
-        </q-card-section>
-        <q-card-section>
-          <div class="pcl-standalone-editor__browse-filter">
-            <PclInput v-model="browseMinecraft" :placeholder="t('pcl.auto2.k48ad119705')" @enter="loadBrowseVersions" />
-            <PclButton variant="highlight" icon="refresh-cw" :disabled="browseLoading" @click="loadBrowseVersions">
-              {{ browseLoading ? t('pcl.auto2.k3667cb105a') : t('pcl.auto2.k68f7347528') }}
-            </PclButton>
-          </div>
-          <PclHint v-if="browseError" theme="red">{{ browseError }}</PclHint>
-          <PclLoading v-if="browseLoading" :text="t('pcl.auto2.k8e5fed83c5')" inline />
-          <div v-else-if="!browseVersions.length" class="pcl-empty">{{ t('pcl.auto2.k926bc43f38') }}</div>
-          <div v-else class="pcl-standalone-editor__versions">
-            <button v-for="version in browseVersions" :key="String(version.version || version.id)" type="button" @click="applyBrowseVersion(version)">
-              <span>{{ version.version || version.id }}</span>
-              <small>{{ version.type || version.channel || '' }}</small>
-            </button>
-          </div>
-        </q-card-section>
-      </q-card>
-    </q-dialog>
+
   </div>
 </template>
 
@@ -84,8 +56,6 @@ import { onMounted, onUnmounted, ref } from 'vue';
 import PclHint from '../../components/PclHint.vue';
 import PclWindowTitleBar from '../../components/PclWindowTitleBar.vue';
 import PclLoading from '../../components/PclLoading.vue';
-import PclButton from '../../components/PclButton.vue';
-import PclInput from '../../components/PclInput.vue';
 import PclInstancePage from '../instance/PclInstancePage.vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { launcher } from '../../../../boot/launcher-api';
@@ -111,13 +81,6 @@ const consoleLines = ref<string[]>([]);
 const consoleState = ref(t('pcl.standalone.disconnected'));
 const taskMessage = ref('');
 const taskRunning = ref(false);
-const browseOpen = ref(false);
-const browseUid = ref('');
-const browseLabel = ref('');
-const browseMinecraft = ref('');
-const browseVersions = ref<any[]>([]);
-const browseLoading = ref(false);
-const browseError = ref('');
 let disposed = false;
 let consoleSubscription = '';
 let unlistenConsole: (() => void) | undefined;
@@ -190,41 +153,6 @@ async function workspaceAction(operation: string) {
   } catch (exception) {
     error.value = exception instanceof Error ? exception.message : String(exception);
   }
-}
-
-async function browseComponent(uid: string) {
-  browseUid.value = String(uid || '');
-  const component = components.value.find(item => String(item?.id || item?.uid || '').toLowerCase() === browseUid.value.toLowerCase());
-  browseLabel.value = component?.name || browseUid.value;
-  browseMinecraft.value = String(components.value.find(item => String(item?.id || item?.uid || '').toLowerCase() === 'net.minecraft')?.version || details.value?.minecraftVersion || '');
-  browseVersions.value = [];
-  browseError.value = '';
-  browseOpen.value = true;
-  await loadBrowseVersions();
-}
-
-async function loadBrowseVersions() {
-  if (!browseUid.value) return;
-  browseLoading.value = true;
-  browseError.value = '';
-  try {
-    const result: any = await execute('component.versions', {
-      uid: browseUid.value,
-      ...(browseMinecraft.value.trim() ? { minecraftVersion: browseMinecraft.value.trim() } : {}),
-    });
-    browseVersions.value = Array.isArray(result) ? result : (result?.versions || []);
-  } catch (exception) {
-    browseError.value = exception instanceof Error ? exception.message : String(exception);
-  } finally {
-    browseLoading.value = false;
-  }
-}
-
-async function applyBrowseVersion(version: any) {
-  const value = String(version?.version || version?.id || '').trim();
-  if (!value) return;
-  browseOpen.value = false;
-  await updateComponentVersion({ id: browseUid.value }, value);
 }
 
 async function exportInstance(payload: any) {
@@ -465,63 +393,4 @@ onUnmounted(() => { disposed = true; disconnectConsole(); });
   font-size: 12px;
 }
 
-.pcl-standalone-editor__browse {
-  width: 620px;
-  max-width: 94vw;
-  max-height: 82vh;
-  overflow: hidden;
-}
-
-.pcl-standalone-editor__browse-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  border-bottom: 1px solid var(--pcl-border);
-}
-
-.pcl-standalone-editor__browse-head h3 {
-  margin: 4px 0 0;
-  color: var(--pcl-text);
-  font-size: 17px;
-}
-
-.pcl-standalone-editor__browse-filter {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.pcl-standalone-editor__browse-filter .pcl-input {
-  flex: 1;
-}
-
-.pcl-standalone-editor__versions {
-  max-height: 52vh;
-  overflow: auto;
-  display: grid;
-  gap: 5px;
-}
-
-.pcl-standalone-editor__versions button {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  padding: 9px 10px;
-  border: 1px solid var(--pcl-card-border);
-  border-radius: 4px;
-  background: var(--pcl-half-white);
-  color: var(--pcl-text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.pcl-standalone-editor__versions button:hover {
-  border-color: var(--pcl-c3);
-  background: var(--pcl-hover);
-}
-
-.pcl-standalone-editor__versions small {
-  color: var(--pcl-muted);
-}
 </style>

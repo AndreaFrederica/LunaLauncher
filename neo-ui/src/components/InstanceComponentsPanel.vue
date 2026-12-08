@@ -57,7 +57,7 @@
     <details v-if="allowBrowse && !profile.readOnly" class="component-install-more">
       <summary>{{ t('componentsPanel.installMore') }}</summary>
       <p>{{ t('componentsPanel.installMoreHint') }}</p>
-      <div class="component-actions"><PclButton v-for="loader in loaders" :key="loader.uid" :disabled="locked" @click="emit('browse', loader.uid)">{{ loader.name }}</PclButton></div>
+      <div class="component-actions"><PclButton v-for="loader in loaders" :key="loader.uid" :disabled="locked" @click="openVersions(loader.uid, loader.name)">{{ loader.name }}</PclButton></div>
     </details>
 
     <q-dialog v-model="dialog" :persistent="pending">
@@ -66,10 +66,16 @@
         <p v-if="dialogKind === 'remove' || dialogKind === 'revert'">{{ t(`componentsPanel.${dialogKind}Warning`) }}</p>
         <PclInput v-if="dialogKind === 'empty'" v-model="newName" :placeholder="t('componentsPanel.name')" :aria-label="t('componentsPanel.name')" />
         <PclInput v-if="dialogKind === 'empty'" v-model="newUid" placeholder="com.example.component" :aria-label="t('componentsPanel.uid')" />
-        <template v-if="dialogKind === 'version'"><PclInput v-model="newVersion" :aria-label="t('componentsPanel.version')" /><PclButton v-if="allowBrowse" :disabled="locked" @click="browseVersion">{{ t('componentsPanel.browse') }}</PclButton></template>
+        <template v-if="dialogKind === 'version'">
+          <p v-if="versionsLoading">{{ t('componentsPanel.loading') }}</p>
+          <p v-else-if="!versions.length && !dialogError">{{ t('pcl.auto2.k926bc43f38') }}</p>
+          <select v-else-if="versions.length" v-model="newVersion" class="component-version-list" size="9" :disabled="pending" :aria-label="t('componentsPanel.version')">
+            <option v-for="entry in versions" :key="entry.version" :value="entry.version">{{ entry.version }}</option>
+          </select>
+        </template>
         <template v-if="dialogKind === 'json'"><code class="component-json-path">{{ jsonFilename }}</code><PclInput v-model="jsonContent" multiline :rows="18" :aria-label="t('componentsPanel.editJson')" spellcheck="false" /></template>
         <PclHint v-if="dialogError" theme="red">{{ dialogError }}</PclHint>
-        <div class="component-actions component-dialog-actions"><PclButton :disabled="pending" @click="dialog = false">{{ t('componentsPanel.cancel') }}</PclButton><PclButton variant="highlight" :disabled="locked" @click="submitDialog">{{ t('componentsPanel.confirm') }}</PclButton></div>
+        <div class="component-actions component-dialog-actions"><PclButton :disabled="pending" @click="dialog = false">{{ t('componentsPanel.cancel') }}</PclButton><PclButton variant="highlight" :disabled="locked || (dialogKind === 'version' && !chosenVersion)" @click="submitDialog">{{ t('componentsPanel.confirm') }}</PclButton></div>
       </div>
     </q-dialog>
   </section>
@@ -88,7 +94,7 @@ import { pickPclFiles } from '../themes/pcl/composables/usePclFileDialog';
 import { isTaskItemFinished, taskItemPercent } from '../themes/pcl/composables/useTaskProgress';
 
 const props = defineProps<{ instance: string; components: any[]; componentError?: string; busy?: boolean; allowBrowse?: boolean; execute: (op: string, params?: Record<string, unknown>) => Promise<any> }>();
-const emit = defineEmits<{ refresh: []; browse: [uid: string]; 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any] }>();
+const emit = defineEmits<{ refresh: []; 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any] }>();
 const { t } = useI18n();
 const rows = ref<any[]>([]), profile = ref({ readOnly: true, running: false, canInstallCustom: false });
 const query = ref(''), expanded = ref(''), error = ref(''), loading = ref(false), pending = ref(false), task = ref<any>(null);
@@ -151,8 +157,48 @@ const dialogTitle = computed(() => `${t(`componentsPanel.${dialogKind.value === 
 function showDialog(kind: string, c: any = null) { dialogKind.value = kind; selected.value = c; dialogError.value = ''; dialog.value = true; }
 function openEmpty() { newName.value = ''; newUid.value = ''; showDialog('empty'); }
 function confirmChange(kind: string, c: any) { showDialog(kind, c); }
-function showVersion(c: any) { newVersion.value = c.version || ''; showDialog('version', c); }
-function browseVersion() { dialog.value = false; emit('browse', selected.value.id); }
+type VersionEntry = { version: string; loaderVersion?: string; commitRef?: string };
+const versions = ref<VersionEntry[]>([]);
+const versionsLoading = ref(false);
+const chosenVersion = computed(() => versions.value.find(entry => entry.version === newVersion.value));
+const minecraftVersion = computed(() => rows.value.find(row => row.id === 'net.minecraft')?.version || '');
+const specialLoaders: Record<string, string> = {
+  'net.legacyfabric': 'legacyfabric',
+  'net.labymod': 'labymod-production',
+  'net.labymod-snapshot': 'labymod-snapshot',
+};
+let versionRequest = 0;
+
+function showVersion(component: any) {
+  const uid = component.id === 'net.labymod' && component.version?.includes('|labymod-snapshot')
+    ? 'net.labymod-snapshot' : component.id;
+  void openVersions(uid, component.name);
+}
+
+async function openVersions(uid: string, name: string) {
+  if (locked.value) return;
+  const request = ++versionRequest, token = generation;
+  const installedUid = uid === 'net.labymod-snapshot' ? 'net.labymod' : uid;
+  newVersion.value = rows.value.find(row => row.id === installedUid)?.version || '';
+  versions.value = [];
+  versionsLoading.value = true;
+  showDialog('version', { id: uid, name });
+  try {
+    const loader = specialLoaders[uid];
+    const minecraft = minecraftVersion.value;
+    if (!minecraft && uid !== 'net.minecraft') return;
+    if (['net.fabricmc.fabric-loader', 'org.quiltmc.quilt-loader'].includes(uid) && /^1\.(?:[0-9]|1[0-3])(?:\.|$)/.test(minecraft)) return;
+    const result = loader
+      ? await props.execute('special.loader.versions', { loader, minecraftVersion: minecraft })
+      : await props.execute('component.versions', { uid, minecraftVersion: minecraft });
+    if (request === versionRequest && token === generation) versions.value = result.versions || [];
+  } catch (e) {
+    if (request === versionRequest && token === generation) dialogError.value = message(e);
+  } finally {
+    if (request === versionRequest && token === generation) versionsLoading.value = false;
+  }
+}
+
 async function editJson(c: any) {
   const token = generation;
   pending.value = true;
@@ -168,19 +214,39 @@ async function submitDialog() {
   let success = false;
   if (dialogKind.value === 'empty') success = await mutate('instance.component.add-empty', { component: newUid.value.trim(), name: newName.value.trim() });
   else if (dialogKind.value === 'json') success = await change('write-json', selected.value, { content: jsonContent.value, revision: jsonRevision.value });
-  else if (dialogKind.value === 'version') success = await change('set-version', selected.value, { version: newVersion.value.trim() });
+  else if (dialogKind.value === 'version') {
+    const entry = chosenVersion.value;
+    if (!entry) return;
+    const uid = selected.value.id, loader = specialLoaders[uid];
+    dialog.value = false;
+    const title = t('app.installingComponent', { name: selected.value.name || uid });
+    if (loader) {
+      await runInstanceTask('instance.special-loader.install', { loader, minecraftVersion: minecraftVersion.value, loaderVersion: entry.loaderVersion, commitRef: entry.commitRef }, title);
+    } else {
+      await runInstanceTask('instance.component.set-version', { component: uid, version: entry.version }, title);
+    }
+    return;
+  }
   else success = await change(dialogKind.value, selected.value, { confirm: true });
   if (success) dialog.value = false;
 }
-const loaders = [ { uid: 'net.minecraft', name: 'Minecraft' }, { uid: 'net.minecraftforge', name: 'Forge' }, { uid: 'net.neoforged', name: 'NeoForge' }, { uid: 'com.cleanroommc.cleanroom', name: 'Cleanroom' }, { uid: 'top.outlands.outlands', name: 'Outlands' }, { uid: 'net.fabricmc.fabric-loader', name: 'Fabric' }, { uid: 'org.quiltmc.quilt-loader', name: 'Quilt' }, { uid: 'com.mumfrey.liteloader', name: 'LiteLoader' } ];
+const loaders = [ { uid: 'net.minecraft', name: 'Minecraft' }, { uid: 'net.minecraftforge', name: 'Forge' }, { uid: 'net.neoforged', name: 'NeoForge' }, { uid: 'com.cleanroommc.cleanroom', name: 'Cleanroom' }, { uid: 'top.outlands.outlands', name: 'Outlands' }, { uid: 'net.fabricmc.fabric-loader', name: 'Fabric' }, { uid: 'org.quiltmc.quilt-loader', name: 'Quilt' }, { uid: 'com.mumfrey.liteloader', name: 'LiteLoader' },
+  { uid: 'net.legacyfabric', name: 'Legacy Fabric' },
+  { uid: 'net.labymod', name: 'LabyMod (Production)' },
+  { uid: 'net.labymod-snapshot', name: 'LabyMod (Snapshot)' },
+];
 async function downloadAll() {
+  await runInstanceTask('instance.update', {}, t('componentsPanel.downloadAll'));
+}
+
+async function runInstanceTask(operation: string, parameters: Record<string, unknown>, title: string) {
   if (working.value || profile.value.running) return;
   const token = generation;
-  const info = { title: t('componentsPanel.downloadAll'), name: props.instance };
+  const info = { title, name: props.instance };
   pending.value = true; error.value = ''; emit('install-start', info);
   let failure = '';
   try {
-    let current = await props.execute('neo.task.start', { operation: 'instance.update', parameters: { instance: props.instance }, priority: 'high' });
+    let current = await props.execute('neo.task.start', { operation, parameters: { ...parameters, instance: props.instance }, priority: 'high' });
     while (token === generation && current && !isTaskItemFinished(current)) {
       task.value = current; emit('install-progress', current);
       await new Promise(resolve => setTimeout(resolve, 350));
@@ -226,6 +292,34 @@ void refresh();
 .component-install-more p { margin:12px 0; }
 .component-dialog { background:var(--pcl-menu-bg, var(--neo-panel)); color:var(--pcl-text, var(--neo-text)); border:1px solid var(--pcl-card-border, var(--neo-border)); padding:22px; border-radius:10px; width:540px; max-width:94vw!important; max-height:90vh; overflow:auto; display:flex; flex-direction:column; gap:14px; }
 .component-dialog h3 { font-size:18px; line-height:1.5; margin:0; overflow-wrap:anywhere; }
+.component-version-list {
+  --version-accent: var(--pcl-accent, var(--q-primary, #469de9));
+  appearance: none;
+  width: 100%;
+  max-height: 45vh;
+  padding: 4px;
+  border: 1px solid var(--pcl-border, var(--neo-border));
+  border-radius: 6px;
+  background: var(--pcl-card, var(--neo-panel));
+  color: inherit;
+  font: inherit;
+}
+.component-version-list option {
+  padding: 6px 10px;
+  border-radius: 4px;
+}
+.component-version-list option:hover {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+.component-version-list option:checked {
+  background: linear-gradient(var(--version-accent), var(--version-accent));
+  color: white;
+  font-weight: 600;
+}
+.component-version-list:focus-visible {
+  outline: 2px solid var(--version-accent);
+  outline-offset: 2px;
+}
 .component-dialog p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .component-dialog-json { width:880px; } .component-json-path { font-size:11px; overflow-wrap:anywhere; }
 .component-dialog-json textarea { font-family:monospace; max-height:52vh; overflow:auto; resize:vertical; }

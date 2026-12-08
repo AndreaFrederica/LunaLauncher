@@ -195,7 +195,7 @@ const detailText = computed(() => {
   const text = String(props.task?.details || '');
   return /^\d+ out of \d+ complete$/i.test(text) ? '' : text;
 });
-const targetPercent = computed<number | null>(() => {
+const stagePercent = computed<number | null>(() => {
   if (localStep.value) return localPercent.value;
   if (activeMetadata.value.length) {
     if (activeMetadata.value.some(row => !(Number(row.total) > 0))) return null;
@@ -208,22 +208,7 @@ const targetPercent = computed<number | null>(() => {
 const percent = ref<number | null>(null);
 const now = ref(Date.now());
 const waitTimer = setInterval(() => { now.value = Date.now(); }, 1000);
-let percentFrame = 0;
-watch(targetPercent, value => {
-  cancelAnimationFrame(percentFrame);
-  if (value === null) { percent.value = null; return; }
-  const start = percent.value ?? 0;
-  const started = performance.now();
-  const duration = 240;
-  const tick = (now: number) => {
-    const ratio = Math.min(1, (now - started) / duration);
-    const eased = 1 - Math.pow(1 - ratio, 3);
-    percent.value = Math.round(start + (value - start) * eased);
-    if (ratio < 1) percentFrame = requestAnimationFrame(tick);
-  };
-  percentFrame = requestAnimationFrame(tick);
-}, { immediate: true });
-onUnmounted(() => { cancelAnimationFrame(percentFrame); clearInterval(waitTimer); });
+onUnmounted(() => clearInterval(waitTimer));
 const activeFiles = computed(() => taskActiveItems(fileRows.value, 3));
 const activeCount = computed(() => activeMetadata.value.length || (downloads.value.total ? downloads.value.active : stats.value.active));
 const pendingCount = computed(() => activeMetadata.value.length ? metadataRows.value.filter(row => taskState(row) === 'waiting').length : downloads.value.total ? downloads.value.waiting : stats.value.waiting);
@@ -232,7 +217,7 @@ const stages = computed(() => {
     ? [t('pcl.installDialog.prepare'), t('pcl.installDialog.downloadPack'), t('pcl.installDialog.unpack'), t('pcl.installDialog.downloadMods'), t('pcl.installDialog.done')]
     : [t('pcl.installDialog.prepare'), t('pcl.installDialog.download'), t('pcl.installDialog.install'), t('pcl.installDialog.done')];
   const status = String(props.task?.status || '').toLowerCase();
-  const finishedTask = props.task?.state === 'succeeded';
+  const finishedTask = taskState(props.task) === 'succeeded';
   let active = 0;
   if (finishedTask) active = labels.length - 1;
   else if (localStep.value) active = 2;
@@ -241,6 +226,25 @@ const stages = computed(() => {
   else if (children.value.length || status.includes('download')) active = 1;
   return labels.map((label, index) => ({ label, state: index < active ? 'done' : index === active ? 'active' : 'waiting' }));
 });
+// The final marker denotes success and carries no work of its own.
+const overallEstimate = computed(() => {
+  if (!props.task) return null;
+  if (taskState(props.task) === 'succeeded') return 100;
+  if (finished.value) return null;
+  const active = stages.value.findIndex(stage => stage.state === 'active');
+  const fraction = stagePercent.value;
+  if (active === 0 && fraction === null) return null;
+  return Math.min(99, Math.floor((100 * active + (fraction ?? 0)) / (stages.value.length - 1)));
+});
+
+watch([() => props.task?.taskId ?? props.task?.id, () => props.modelValue, overallEstimate],
+  ([id, open, estimate], [previousId, previouslyOpen]) => {
+    if (!props.task || !open || !previouslyOpen || id !== previousId) {
+      percent.value = open ? estimate : null;
+    } else if (estimate !== null) {
+      percent.value = Math.max(percent.value ?? 0, estimate);
+    }
+  }, { immediate: true });
 const childPercent = taskItemPercent;
 function fileBytesText(file: any) {
   if (!taskItemIsBytes(file)) return taskItemProgressText(file);

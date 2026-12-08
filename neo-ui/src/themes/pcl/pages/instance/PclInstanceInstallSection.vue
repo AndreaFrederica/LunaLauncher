@@ -2,7 +2,7 @@
   <InstanceComponentsPanel v-if="props.section === 'install' && props.instance && props.execute"
     :instance="props.instance" :components="props.components" :component-error="props.componentError"
     :busy="props.busy" :execute="props.execute" allow-browse
-    @refresh="emit('refresh')" @browse="emit('browse', $event)"
+    @refresh="emit('refresh')"
     @install-start="emit('install-start', $event)" @install-progress="emit('install-progress', $event)" @install-done="emit('install-done', $event)" />
 </template>
 <script setup lang="ts">

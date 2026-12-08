@@ -15,6 +15,7 @@ mod startup;
 mod appearance_media;
 mod webui;
 mod melody;
+mod standalone_pool;
 mod window_geometry;
 
 #[derive(Default)]
@@ -268,35 +269,28 @@ fn percent_encode(value: &str) -> String {
 
 #[tauri::command]
 async fn open_resource_download(app: tauri::AppHandle, instance: String, kind: String, name: String) -> Result<(), String> {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    instance.hash(&mut hasher);
-    kind.hash(&mut hasher);
-    let label = format!("resource-download-{:x}", hasher.finish());
-    if let Some(window) = app.get_webview_window(&label) {
-        window.show().map_err(|e| e.to_string())?;
-        return window.set_focus().map_err(|e| e.to_string());
-    }
-    let path = format!(
+    let slot_key = format!("resource:{instance}:{kind}");
+    let cold_path = format!(
         "index.html?resourceDownload={}&kind={}&name={}",
         percent_encode(&instance),
         percent_encode(&kind),
         percent_encode(&name),
     );
-    let mut builder = tauri::WebviewWindowBuilder::new(
+    let assignment = standalone_pool::StandaloneAssignment {
+        mode: "resourceDownload".to_string(),
+        instance_id: instance,
+        instance_name: name.clone(),
+        kind,
+    };
+    standalone_pool::open_standalone(
         &app,
-        label,
-        tauri::WebviewUrl::External(webui::app_url(&path)),
+        slot_key,
+        assignment,
+        cold_path,
+        format!("Resource download - {name}"),
+        1020.0,
+        780.0,
     )
-    .title(format!("Resource download - {name}"))
-    .decorations(false)
-    .inner_size(1020.0, 780.0)
-    .min_inner_size(720.0, 480.0);
-    if let Some(path) = &app.state::<startup::Startup>().webview_data_dir {
-        builder = builder.data_directory(path.clone());
-    }
-    builder.build().map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 #[tauri::command]
@@ -330,29 +324,23 @@ fn open_devtools(window: tauri::WebviewWindow) -> Result<(), String> {
 
 #[tauri::command]
 async fn open_instance_editor(app: tauri::AppHandle, id: String, name: String) -> Result<(), String> {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    id.hash(&mut hasher);
-    let label = format!("instance-editor-{:x}", hasher.finish());
-    if let Some(window) = app.get_webview_window(&label) {
-        window.show().map_err(|e| e.to_string())?;
-        return window.set_focus().map_err(|e| e.to_string());
-    }
-    let path = format!("index.html?instanceEditor={}", percent_encode(&id));
-    let mut builder = tauri::WebviewWindowBuilder::new(
+    let slot_key = format!("editor:{id}");
+    let cold_path = format!("index.html?instanceEditor={}", percent_encode(&id));
+    let assignment = standalone_pool::StandaloneAssignment {
+        mode: "instanceEditor".to_string(),
+        instance_id: id,
+        instance_name: name.clone(),
+        kind: String::new(),
+    };
+    standalone_pool::open_standalone(
         &app,
-        label,
-        tauri::WebviewUrl::External(webui::app_url(&path)),
+        slot_key,
+        assignment,
+        cold_path,
+        format!("Instance settings - {name}"),
+        980.0,
+        760.0,
     )
-    .title(format!("Instance settings - {name}"))
-    .decorations(false)
-    .inner_size(980.0, 760.0)
-    .min_inner_size(720.0, 480.0);
-    if let Some(path) = &app.state::<startup::Startup>().webview_data_dir {
-        builder = builder.data_directory(path.clone());
-    }
-    builder.build().map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 fn main() {
@@ -365,6 +353,7 @@ fn main() {
         .manage(startup)
         .manage(AppState(Mutex::new(None)))
         .manage(melody::HostState::default())
+        .manage(standalone_pool::StandalonePoolState::default())
         .manage(webui::WebUiState(Mutex::new(webui::Registry::default())))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -378,17 +367,23 @@ fn main() {
         })
         .setup(webui::setup)
         .on_page_load(|webview, payload| {
-            if webview.label() == "main"
-                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
-            {
-                // New documents call the bridge while scripts are loading,
-                // before PageLoadEvent::Finished (including external modules).
-                if let Ok(mut state) = webview.state::<webui::WebUiState>().0.lock() {
-                    state.switching = false;
+            if webview.label() == "main" {
+                match payload.event() {
+                    tauri::webview::PageLoadEvent::Started => {
+                        // New documents call the bridge while scripts are loading,
+                        // before PageLoadEvent::Finished (including external modules).
+                        if let Ok(mut state) = webview.state::<webui::WebUiState>().0.lock() {
+                            state.switching = false;
+                        }
+                    }
+                    tauri::webview::PageLoadEvent::Finished => {
+                        standalone_pool::schedule_initial_prewarm(webview.app_handle().clone());
+                    }
                 }
             }
         })
         .on_window_event(|window, event| {
+            standalone_pool::handle_window_event(window, event);
             if window.label() == "main" {
                 if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                     // CloseRequested is the last reliable point at which the
@@ -399,6 +394,7 @@ fn main() {
                 }
                 if matches!(event, tauri::WindowEvent::Destroyed) {
                     melody::close_children(window.app_handle());
+                    standalone_pool::shutdown(window.app_handle());
                     // The recovery window must not keep a closed launcher alive.
                     if let Some(manager) = window.get_webview_window("webui-manager") {
                         let _ = manager.close();
@@ -410,6 +406,7 @@ fn main() {
             launcher_request,
             open_instance_editor,
             open_resource_download,
+            standalone_pool::standalone_pool_ready,
             open_runtime_debug,
             open_devtools,
             melody::open_melody_window,

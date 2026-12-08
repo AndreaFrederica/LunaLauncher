@@ -84,6 +84,12 @@ pub fn prepare(context: &mut tauri::Context<tauri::Wry>) -> Startup {
     // version. Resolve that ID before Tauri creates a window or starts MCP.
     let launcher = launcher_context();
     let config = context.config_mut();
+    // Match IPC origin validation to the loopback URL selected by the dev launcher.
+    if tauri::is_dev() {
+        if let Some(url) = crate::webui::dev_server_url() {
+            config.build.dev_url = Some(url);
+        }
+    }
     let webview_data_dir = dirs::data_local_dir().map(|root| root.join(&config.identifier));
     if let Ok(native) = &launcher {
         config.identifier = format!("{}.{}", config.identifier, native.instance_id);

@@ -47,7 +47,7 @@
     </div>
 
     <q-dialog v-model="browseOpen">
-      <q-card class="pcl-standalone-editor__browse">
+      <q-card class="pcl-dialog pcl-standalone-editor__browse">
         <q-card-section class="pcl-standalone-editor__browse-head">
           <div>
             <div class="pcl-kicker">// COMPONENT VERSIONS</div>
@@ -87,7 +87,9 @@ import PclLoading from '../../components/PclLoading.vue';
 import PclButton from '../../components/PclButton.vue';
 import PclInput from '../../components/PclInput.vue';
 import PclInstancePage from '../instance/PclInstancePage.vue';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { launcher } from '../../../../boot/launcher-api';
+import { applyNeoUiPreferences } from '../../../../neo-ui-preferences';
 import { pickPclFile } from '../../composables/usePclFileDialog';
 import { isTaskItemFinished } from '../../composables/useTaskProgress';
 
@@ -282,11 +284,8 @@ async function load() {
   error.value = '';
   componentError.value = '';
   try {
-    const info: any = await execute('instance.info', { instance: props.instanceId });
-    instance.value = { ...info, id: info?.id || props.instanceId };
-    details.value = info;
-    notes.value = String(info?.notes || '');
-    const [iconResult, componentResult, settingResult, logs]: any[] = await Promise.all([
+    const [info, iconResult, componentResult, settingResult, logs]: any[] = await Promise.all([
+      execute('instance.info', { instance: props.instanceId }),
       execute('instance.icon', { instance: props.instanceId }).catch(() => null),
       execute('instance.components.list', { instance: props.instanceId }).catch((exception: any) => {
         componentError.value = exception instanceof Error ? exception.message : String(exception);
@@ -295,6 +294,9 @@ async function load() {
       execute('settings.list', { scope: 'instance', instance: props.instanceId }).catch(() => []),
       execute('instance.log.list', { instance: props.instanceId }).catch(() => []),
     ]);
+    instance.value = { ...info, id: info?.id || props.instanceId };
+    details.value = info;
+    notes.value = String(info?.notes || '');
     icon.value = String(iconResult?.dataUrl || '');
     components.value = Array.isArray(componentResult?.components) ? componentResult.components : [];
     settings.value = Array.isArray(settingResult) ? settingResult : [];
@@ -383,7 +385,7 @@ async function removeInstance() {
   if (!window.confirm(t('pcl.standalone.confirmRemove'))) return;
   try {
     await execute('instance.delete', { instance: props.instanceId, confirm: true });
-    window.close();
+    try { await getCurrentWindow().close(); } catch { window.close(); }
   } catch (exception) {
     error.value = exception instanceof Error ? exception.message : String(exception);
   }
@@ -400,6 +402,7 @@ async function readLog(file: string) {
 
 onMounted(() => {
   disposed = false;
+  applyNeoUiPreferences();
   document.documentElement.dataset.neoShell = 'pcl';
   document.title = `${t('instance.client')} - Luna Launcher`;
   void load();

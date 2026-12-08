@@ -1,36 +1,25 @@
 // SPDX-License-Identifier: MPL-2.0
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { createLunaClient } from './core';
 import { createLunaSession } from './session';
 import type { HostTransport } from './types';
 
-interface TauriEvent<T> {
-  payload: T;
-}
-
-interface TauriGlobal {
-  core: {
-    invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
-  };
-  event: {
-    listen<T>(event: string, handler: (event: TauriEvent<T>) => void): Promise<() => void>;
-  };
-}
-
 declare global {
   interface Window {
-    __TAURI__?: TauriGlobal;
     luna?: unknown;
   }
 }
 
-const host = typeof window !== 'undefined' ? window.__TAURI__ : undefined;
-
-if (!host) {
+if (typeof window !== 'undefined' && window.self === window.top && !isTauri()) {
   console.error('[luna] Native host bridge is unavailable. Open this UI inside Luna Neo UI.');
-} else {
+}
+
+// Tauri installs its global API after plugin initialization scripts.
+if (typeof window !== 'undefined' && window.self === window.top && isTauri()) {
   const transport: HostTransport = {
-    invoke: (command, args) => host.core.invoke(command, args),
-    listen: <T>(event: string, handler: (payload: T) => void) => host.event.listen<T>(event, payload => handler(payload.payload)),
+    invoke: (command, args) => invoke(command, args),
+    listen: <T>(event: string, handler: (payload: T) => void) => listen<T>(event, payload => handler(payload.payload)),
   };
 
   const client = createLunaClient({
@@ -51,7 +40,7 @@ if (!host) {
     dispose: session.dispose,
   });
 
-  const invokeHost = <T = unknown>(command: string, args?: Record<string, unknown>) => host.core.invoke<T>(command, args);
+  const invokeHost = <T = unknown>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
 
   const bridge = {
     apiVersion: 1,

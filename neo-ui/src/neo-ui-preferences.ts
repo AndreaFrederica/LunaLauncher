@@ -378,9 +378,18 @@ function patchPreferences(value: Partial<NeoUiPreferences>) {
 }
 
 function load(): NeoUiPreferences {
-  if (isTauri() || typeof localStorage === 'undefined') return { ...defaults };
+  if (typeof localStorage === 'undefined') return { ...defaults };
   try { return normalizeLoaded(JSON.parse(localStorage.getItem(storageKey) || '{}')); }
   catch { return { ...defaults }; }
+}
+
+function mirrorPreferencesCache(value: NeoUiPreferences) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    // Avoid storing huge inline data URLs in localStorage while keeping theme/shell/accent instant.
+    const cacheable = { ...value, pclBackgroundImage: value.pclBackgroundImage.length > 2048 ? '' : value.pclBackgroundImage };
+    localStorage.setItem(storageKey, JSON.stringify(cacheable));
+  } catch { /* Ignore storage quota or private mode failures. */ }
 }
 
 export const neoUiPreferences = reactive<NeoUiPreferences>(load());
@@ -440,6 +449,7 @@ export async function hydrateNeoUiPreferences() {
     if (stored) patchPreferences(stored);
   } catch (error) { console.error('Unable to load Neo UI preferences', error); }
   syncedPreferences = snapshotPreferences();
+  mirrorPreferencesCache(syncedPreferences);
   hydrated = true;
   startNeoPreferencesBridge();
   try {
@@ -488,6 +498,7 @@ export function persistNeoUiPreferences() {
   if (!Object.keys(preferences).length) return;
   syncedPreferences = value;
   if (isTauri()) {
+    mirrorPreferencesCache(value);
     const writeId = ++preferenceWriteId;
     for (const key of Object.keys(preferences)) pendingFields.set(key, writeId);
     pendingSave = pendingSave

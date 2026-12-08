@@ -425,7 +425,29 @@ async function changeIcon(iconKey?: string){
  }
  if(!error.value){const icon=await call('instance.icon',{instance:selected.value.id});if(icon?.dataUrl)icons.value[selected.value.id]=icon.dataUrl;}
 }
-async function instanceAction(op:string,field:string|undefined,label:string){const p:any={instance:selected.value.id};if(field){const v=await ask(label,field==='group'?(selected.value.group||''):selected.value.name);if(v===null)return;p[field]=v;}await run('instance.'+op,p);}
+async function moveInstanceToGroup(instance: { id: string; group?: string }) {
+ const currentGroup = instance.group || '';
+ const groupNames = [...new Set<string>(instances.value.map(item => item.group || ''))]
+  .filter(group => group && group !== currentGroup)
+  .sort((left, right) => left.localeCompare(right));
+ const choices: { label: string; value: string | number }[] = [
+  { label: t('xmcl.overlays.ungrouped'), value: '' },
+  ...groupNames.map(group => ({ label: group, value: group })),
+  { label: t('app.createGroup'), value: 0 },
+ ];
+ if (currentGroup) choices.unshift({ label: currentGroup, value: currentGroup });
+ const choice = await ask(t('app.moveGroup'), currentGroup, false, choices);
+ if (choice === null || choice === currentGroup) return;
+
+ if (choice === 0) {
+  const name = await ask(t('app.createGroup'));
+  if (typeof name !== 'string' || !name.trim()) return;
+  await run('instance.group', { instance: instance.id, group: name.trim() });
+  return;
+ }
+ await run('instance.group', { instance: instance.id, group: choice });
+}
+async function instanceAction(op:string,field:string|undefined,label:string){const p:any={instance:selected.value.id};if(field==='group'){await moveInstanceToGroup(selected.value);return;}if(field){const v=await ask(label,selected.value.name);if(v===null)return;p[field]=v;}await run('instance.'+op,p);}
 async function workspaceAction(op:string){const labels:Record<string,string>={rename:t('xmcl.instance.rename'),copy:t('xmcl.instance.copy'),group:t('xmcl.instance.group')};if(labels[op]){await instanceAction(op,op==='group'?'group':'name',labels[op]);return;}await instanceAction(op,undefined,op);}
 async function convertInstanceToPrism(instance:any){
  if(!instance?.id)return;
@@ -473,8 +495,9 @@ async function instanceSelectionAction(instance:any,op:string){
  if(!instance?.id)return;
  if(op==='convert'){await convertInstanceToPrism(instance);return;}
  if(op==='delete'){if(await ask(t('app.confirmRemove', { name: instance.name }),'',true))await run('instance.delete',{instance:instance.id,confirm:true});return;}
- const labels:Record<string,string>={rename:t('xmcl.instance.rename'),group:t('app.moveGroup'),copy:t('xmcl.instance.copy')};
- if(labels[op]){const field=op==='group'?'group':'name';const value=await ask(labels[op],field==='group'?(instance.group||''):(instance.name||''));if(value===null)return;await run(`instance.${op}`,{instance:instance.id,[field]:value});return;}
+ if(op==='group'){await moveInstanceToGroup(instance);return;}
+ const labels:Record<string,string>={rename:t('xmcl.instance.rename'),copy:t('xmcl.instance.copy')};
+ if(labels[op]){const value=await ask(labels[op],instance.name||'');if(value===null)return;await run(`instance.${op}`,{instance:instance.id,name:value});return;}
  if(op==='verify'){await run('instance.verify',{instance:instance.id});return;}
  if(op==='stop'){await run('instance.stop',{instance:instance.id});return;}
  if(op==='shortcut'){await run('instance.create-shortcut',{instance:instance.id,target:'desktop'});return;}

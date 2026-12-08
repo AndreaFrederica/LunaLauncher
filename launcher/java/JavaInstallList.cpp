@@ -47,8 +47,13 @@
 #include "java/JavaUtils.h"
 #include "tasks/ConcurrentTask.h"
 
-JavaInstallList::JavaInstallList(QObject* parent, bool onlyManagedVersions)
-    : BaseVersionList(parent), m_only_managed_versions(onlyManagedVersions)
+bool isCustomJavaRuntimePath(const QString& path)
+{
+    return JavaUtils::isCustomJavaPath(path);
+}
+
+JavaInstallList::JavaInstallList(QObject* parent, bool onlyManagedVersions, bool includeCustomVersions)
+    : BaseVersionList(parent), m_only_managed_versions(onlyManagedVersions), m_include_custom_versions(includeCustomVersions)
 {}
 
 Task::Ptr JavaInstallList::getLoadTask()
@@ -69,7 +74,7 @@ void JavaInstallList::load()
 {
     if (m_status != Status::InProgress) {
         m_status = Status::InProgress;
-        m_load_task.reset(new JavaListLoadTask(this, m_only_managed_versions));
+        m_load_task.reset(new JavaListLoadTask(this, m_only_managed_versions, m_include_custom_versions));
         m_load_task->start();
     }
 }
@@ -147,7 +152,8 @@ void JavaInstallList::sortVersions()
     endResetModel();
 }
 
-JavaListLoadTask::JavaListLoadTask(JavaInstallList* vlist, bool onlyManagedVersions) : Task(), m_only_managed_versions(onlyManagedVersions)
+JavaListLoadTask::JavaListLoadTask(JavaInstallList* vlist, bool onlyManagedVersions, bool includeCustomVersions)
+    : Task(), m_only_managed_versions(onlyManagedVersions), m_include_custom_versions(includeCustomVersions)
 {
     m_list = vlist;
     m_current_recommended = NULL;
@@ -159,6 +165,10 @@ void JavaListLoadTask::executeTask()
 
     JavaUtils ju;
     QList<QString> candidate_paths = m_only_managed_versions ? getPrismJavaBundle() : ju.FindJavaPaths();
+    if (m_only_managed_versions && m_include_custom_versions) {
+        candidate_paths.append(JavaUtils::customJavaPaths());
+        candidate_paths.removeDuplicates();
+    }
 
     ConcurrentTask::Ptr job(new ConcurrentTask("Java detection", APPLICATION->settings()->get("NumberOfConcurrentTasks").toInt()));
     m_job.reset(job);

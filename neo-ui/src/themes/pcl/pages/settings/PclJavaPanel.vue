@@ -26,13 +26,15 @@
           :key="runtime.path"
           :title="runtimeTitle(runtime)"
           :info="runtimeInfo(runtime)"
+          :tags="runtimeTags(runtime)"
           :selected="!automatic && selectedPath === runtime.path"
           @click="select(runtime.path)"
         >
           <template #icon><PclIcon name="coffee" :size="19" /></template>
           <template #actions>
             <PclIcon v-if="!automatic && selectedPath === runtime.path" name="circle-check" :size="16" />
-            <PclIconButton v-if="isManaged(runtime)" icon="trash-2" :label="t('java.removeManaged')" :size="24" danger @click.stop="remove(runtime)" />
+            <PclIconButton v-if="runtime.custom" icon="trash-2" label="移除自定义 Java" :size="24" danger @click.stop="removeCustom(runtime)" />
+            <PclIconButton v-else-if="isManaged(runtime)" icon="trash-2" :label="t('java.removeManaged')" :size="24" danger @click.stop="remove(runtime)" />
           </template>
         </PclListItem>
 
@@ -52,7 +54,10 @@
           <PclIconButton icon="folder-open" :label="t('java.chooseDirectory')" :size="28" :disabled="busy || localBusy" @click="chooseJavaDirectory" />
           <PclIconButton icon="file" :label="t('java.chooseExecutable')" :size="28" :disabled="busy || localBusy" @click="chooseJavaExecutable" />
         </div>
-        <PclButton variant="highlight" icon="check" :disabled="busy || localBusy || !manualPath.trim()" @click="applyManual">{{ t('java.apply') }}</PclButton>
+        <div class="pcl-actions">
+          <PclButton variant="highlight" icon="plus" :disabled="busy || localBusy || !manualPath.trim()" @click="addCustom">添加到列表</PclButton>
+          <PclButton icon="check" :disabled="busy || localBusy || !manualPath.trim()" @click="applyManual">{{ t('java.apply') }}</PclButton>
+        </div>
       </div>
       <PclHint theme="blue">{{ t('java.manualHint') }}</PclHint>
     </PclCard>
@@ -234,6 +239,41 @@ async function chooseJavaExecutable() {
   const selected = await pickPclFile({ title: t('java.chooseExecutable'), filters: [{ name: t('java.executableFilter'), extensions: ['exe'] }, { name: t('java.allFiles'), extensions: ['*'] }] });
   if (selected) manualPath.value = selected;
 }
+function runtimeTags(runtime: any): string[] {
+  const tags: string[] = [];
+  if (runtime?.custom) tags.push('自定义');
+  else if (isManaged(runtime)) tags.push('托管');
+  return tags;
+}
+
+function addCustom() {
+  const path = manualPath.value.trim().replace(/^"(.*)"$/, '$1');
+  if (!path) return;
+  return perform(async () => {
+    const result = await props.execute('java.custom.add', { path });
+    if (Array.isArray(result?.runtimes)) {
+      installed.value = result.runtimes;
+    } else {
+      await fetchInstalled();
+    }
+    manualPath.value = '';
+    emit('changed');
+  });
+}
+
+async function removeCustom(runtime: any) {
+  if (!window.confirm(`从自定义 Java 列表中移除 ${runtime.version || runtime.path}？（不会删除磁盘文件）`)) return;
+  await perform(async () => {
+    const result = await props.execute('java.custom.remove', { path: runtime.path });
+    if (Array.isArray(result?.runtimes)) {
+      installed.value = result.runtimes;
+    } else {
+      await fetchInstalled();
+    }
+    emit('changed');
+  });
+}
+
 function applyManual() {
   let path = manualPath.value.trim().replace(/^"(.*)"$/, '$1');
   if (!path) return;

@@ -90,6 +90,13 @@
           </widget>
          </item>
          <item>
+          <widget class="QPushButton" name="addCustomJavaButton">
+           <property name="text">
+            <string>Add Custom...</string>
+           </property>
+          </widget>
+         </item>
+         <item>
           <widget class="QPushButton" name="removeJavaButton">
            <property name="text">
             <string>Remove</string>

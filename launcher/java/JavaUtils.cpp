@@ -35,11 +35,15 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
 #include <settings/Setting.h>
+#include <settings/SettingsObject.h>
 
 #include <QDebug>
 #include "Application.h"
@@ -186,6 +190,9 @@ QStringList addJavasFromEnv(QList<QString> javas)
     for (QString i : javaPaths) {
         javas.append(i);
     };
+    for (const QString& custom : JavaUtils::customJavaPaths()) {
+        javas.append(custom);
+    }
     return javas;
 }
 
@@ -526,6 +533,163 @@ QList<QString> JavaUtils::FindJavaPaths()
 QString JavaUtils::getJavaCheckPath()
 {
     return APPLICATION->getJarPath("JavaCheck.jar");
+}
+
+namespace {
+QString normalizeCustomJavaKey(const QString& path)
+{
+    const QFileInfo info(path.trimmed());
+    const QString resolved = info.exists() ? info.canonicalFilePath() : QDir::cleanPath(info.absoluteFilePath());
+    const QString normalized = QDir::fromNativeSeparators(resolved.isEmpty() ? path.trimmed() : resolved);
+#ifdef Q_OS_WIN32
+    return normalized.toLower();
+#else
+    return normalized;
+#endif
+}
+
+void saveCustomJavaPaths(const QStringList& paths)
+{
+    if (!APPLICATION || !APPLICATION->settings())
+        return;
+    QJsonArray array;
+    for (const auto& path : paths) {
+        if (!path.trimmed().isEmpty())
+            array.append(path);
+    }
+    APPLICATION->settings()->set("CustomJavaPaths", QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact)));
+}
+}  // namespace
+
+QString JavaUtils::resolveJavaExecutable(const QString& inputPath)
+{
+    QString trimmed = inputPath.trimmed();
+    if (trimmed.size() >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"'))
+        trimmed = trimmed.mid(1, trimmed.size() - 2).trimmed();
+    if (trimmed.isEmpty())
+        return {};
+
+    const QFileInfo info(trimmed);
+    if (info.isFile())
+        return info.absoluteFilePath();
+
+    if (info.isDir()) {
+        const QDir dir(info.absoluteFilePath());
+        const QStringList candidates = {
+#ifdef Q_OS_WIN32
+            "bin/javaw.exe",
+            "bin/java.exe",
+            "jre/bin/javaw.exe",
+            "jre/bin/java.exe",
+            "javaw.exe",
+            "java.exe",
+#elif defined(Q_OS_MACOS)
+            "Contents/Home/bin/java",
+            "bin/java",
+            "jre/bin/java",
+            "java",
+#else
+            "bin/java",
+            "jre/bin/java",
+            "java",
+#endif
+        };
+        for (const auto& rel : candidates) {
+            const QFileInfo candidate(dir.filePath(rel));
+            if (candidate.isFile())
+                return candidate.absoluteFilePath();
+        }
+    }
+    return {};
+}
+
+QStringList JavaUtils::customJavaPaths()
+{
+    QStringList result;
+    if (!APPLICATION || !APPLICATION->settings())
+        return result;
+    const QString raw = APPLICATION->settings()->get("CustomJavaPaths").toString().trimmed();
+    if (raw.isEmpty())
+        return result;
+
+    QStringList rawEntries;
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(raw.toUtf8(), &parseError);
+    if (parseError.error == QJsonParseError::NoError && doc.isArray()) {
+        for (const auto& value : doc.array()) {
+            if (value.isString())
+                rawEntries.append(value.toString().trimmed());
+        }
+    } else {
+        rawEntries = raw.split(QRegularExpression(QStringLiteral("[\\r\\n;]+")), Qt::SkipEmptyParts);
+    }
+
+    QSet<QString> seen;
+    for (const auto& entry : rawEntries) {
+        if (entry.isEmpty())
+            continue;
+        const QString key = normalizeCustomJavaKey(entry);
+        if (seen.contains(key))
+            continue;
+        seen.insert(key);
+        result.append(QDir::toNativeSeparators(entry));
+    }
+    return result;
+}
+
+bool JavaUtils::isCustomJavaPath(const QString& path)
+{
+    if (path.trimmed().isEmpty())
+        return false;
+    const QString targetKey = normalizeCustomJavaKey(path);
+    for (const auto& entry : customJavaPaths()) {
+        if (normalizeCustomJavaKey(entry) == targetKey)
+            return true;
+    }
+    return false;
+}
+
+bool JavaUtils::addCustomJavaPath(const QString& inputPath, QString* resolvedOut, QString* errorOut)
+{
+    const QString resolved = resolveJavaExecutable(inputPath);
+    if (resolved.isEmpty()) {
+        if (errorOut)
+            *errorOut = QObject::tr("Could not find a Java executable at: %1").arg(inputPath);
+        return false;
+    }
+    const QString nativePath = QDir::toNativeSeparators(resolved);
+    if (resolvedOut)
+        *resolvedOut = nativePath;
+
+    QStringList paths = customJavaPaths();
+    const QString newKey = normalizeCustomJavaKey(nativePath);
+    for (const auto& existing : paths) {
+        if (normalizeCustomJavaKey(existing) == newKey)
+            return true;
+    }
+    paths.append(nativePath);
+    saveCustomJavaPaths(paths);
+    return true;
+}
+
+bool JavaUtils::removeCustomJavaPath(const QString& path)
+{
+    if (path.trimmed().isEmpty())
+        return false;
+    const QString targetKey = normalizeCustomJavaKey(path);
+    QStringList paths = customJavaPaths();
+    QStringList kept;
+    bool removed = false;
+    for (const auto& existing : paths) {
+        if (normalizeCustomJavaKey(existing) == targetKey) {
+            removed = true;
+            continue;
+        }
+        kept.append(existing);
+    }
+    if (removed)
+        saveCustomJavaPaths(kept);
+    return removed;
 }
 
 QStringList getMinecraftJavaBundle()

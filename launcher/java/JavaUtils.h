@@ -43,4 +43,10 @@ class JavaUtils : public QObject {
 
     static QString getJavaCheckPath();
     static const QString javaExecutable;
+
+    static QString resolveJavaExecutable(const QString& inputPath);
+    static QStringList customJavaPaths();
+    static bool isCustomJavaPath(const QString& path);
+    static bool addCustomJavaPath(const QString& inputPath, QString* resolvedOut = nullptr, QString* errorOut = nullptr);
+    static bool removeCustomJavaPath(const QString& path);
 };

@@ -63,11 +63,11 @@ JavaPage::JavaPage(QWidget* parent) : QWidget(parent), ui(new Ui::JavaPage)
     ui->setupUi(this);
 
     if (BuildConfig.JAVA_DOWNLOADER_ENABLED) {
-        ui->managedJavaList->initialize(new JavaInstallList(this, true));
+        ui->managedJavaList->initialize(new JavaInstallList(this, true, true));
         ui->managedJavaList->setResizeOn(2);
         ui->managedJavaList->selectCurrent();
-        ui->managedJavaList->setEmptyString(tr("No managed Java versions are installed"));
-        ui->managedJavaList->setEmptyErrorString(tr("Couldn't load the managed Java list!"));
+        ui->managedJavaList->setEmptyString(tr("No managed or custom Java versions are installed"));
+        ui->managedJavaList->setEmptyErrorString(tr("Couldn't load the Java list!"));
     } else
         ui->tabWidget->tabBar()->hide();
 }
@@ -96,11 +96,49 @@ void JavaPage::on_downloadJavaButton_clicked()
     ui->managedJavaList->loadList();
 }
 
+void JavaPage::on_addCustomJavaButton_clicked()
+{
+    const QString filter =
+#ifdef Q_OS_WIN32
+        tr("Java Executable (javaw.exe java.exe);;All Files (*)");
+#else
+        tr("Java Executable (java);;All Files (*)");
+#endif
+    const QString selected = QFileDialog::getOpenFileName(this, tr("Select Java Executable"), QString(), filter);
+    if (selected.isEmpty())
+        return;
+
+    QString resolved;
+    QString error;
+    if (!JavaUtils::addCustomJavaPath(selected, &resolved, &error)) {
+        QMessageBox::warning(this, tr("Invalid Java Runtime"), error);
+        return;
+    }
+    ui->managedJavaList->loadList();
+    if (auto* globalList = APPLICATION->javalist())
+        globalList->getLoadTask();
+}
+
 void JavaPage::on_removeJavaButton_clicked()
 {
     auto version = ui->managedJavaList->selectedVersion();
     auto dcast = std::dynamic_pointer_cast<JavaInstall>(version);
     if (!dcast) {
+        return;
+    }
+    if (JavaUtils::isCustomJavaPath(dcast->path)) {
+        auto response = CustomMessageBox::selectable(
+                            this, tr("Remove Custom Java"),
+                            tr("Remove custom Java runtime \"%1\" from the list?\n(Files on disk will not be deleted.)")
+                                .arg(dcast->path),
+                            QMessageBox::Question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                            ->exec();
+        if (response == QMessageBox::Yes) {
+            JavaUtils::removeCustomJavaPath(dcast->path);
+            ui->managedJavaList->loadList();
+            if (auto* globalList = APPLICATION->javalist())
+                globalList->getLoadTask();
+        }
         return;
     }
     QDir dir(APPLICATION->javaPath());

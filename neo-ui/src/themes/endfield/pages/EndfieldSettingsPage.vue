@@ -110,6 +110,14 @@
             <EfButton icon="fact_check" :disabled="busy" @click="diagnoseJava">检测</EfButton>
             <EfButton icon="build" :disabled="busy" @click="repairJava">修复</EfButton>
           </div>
+          <EfCard title="添加自定义 Java">
+            <div class="ef-settings-form">
+              <label>Java 路径或目录<EfInput v-model="customJavaPath" placeholder="C:\Program Files\Java\jdk-21\bin\javaw.exe 或 JDK 目录" /></label>
+            </div>
+            <div class="ef-settings-actions">
+              <EfButton variant="accent" icon="add" :disabled="busy || !customJavaPath.trim()" @click="addCustomJava">添加到列表</EfButton>
+            </div>
+          </EfCard>
           <div class="ef-settings-list">
             <article class="ef-settings-item">
               <div>
@@ -120,10 +128,13 @@
             </article>
             <article v-for="runtime in javaRuntimes" :key="runtime.path" class="ef-settings-item">
               <div>
-                <strong>{{ runtime.version || runtime.name || runtime.path }}</strong>
+                <strong>{{ runtime.version || runtime.name || runtime.path }}<template v-if="runtime.custom"> · 自定义</template></strong>
                 <small>{{ runtime.path }}</small>
               </div>
-              <EfButton size="sm" variant="ghost" :disabled="busy" @click="selectJava(runtime.path)">选择</EfButton>
+              <div class="ef-settings-actions">
+                <EfButton size="sm" variant="ghost" :disabled="busy" @click="selectJava(runtime.path)">选择</EfButton>
+                <EfButton v-if="runtime.custom" size="sm" variant="red" :disabled="busy" @click="removeCustomJava(runtime.path)">移除</EfButton>
+              </div>
             </article>
           </div>
           <pre v-if="javaDiagnostic" class="ef-settings-log">{{ javaDiagnostic }}</pre>
@@ -480,11 +491,29 @@ async function saveMemory() {
   if (scope.value === 'instance' && !props.selected?.id) return;
   await saveSetting('MaxMemAlloc', memoryMax.value);
 }
+const customJavaPath = ref('');
 async function loadJava() {
   try {
     const result: any = await props.execute('java.refresh', {});
     javaRuntimes.value = Array.isArray(result) ? result : (result?.runtimes || []);
   } catch { javaRuntimes.value = []; }
+}
+async function addCustomJava() {
+  const path = customJavaPath.value.trim();
+  if (!path) return;
+  try {
+    const result: any = await props.execute('java.custom.add', { path });
+    javaRuntimes.value = Array.isArray(result?.runtimes) ? result.runtimes : javaRuntimes.value;
+    customJavaPath.value = '';
+    emit('toast', 'success', '已添加自定义 Java');
+  } catch { /* shell toast */ }
+}
+async function removeCustomJava(path: string) {
+  try {
+    const result: any = await props.execute('java.custom.remove', { path });
+    javaRuntimes.value = Array.isArray(result?.runtimes) ? result.runtimes : javaRuntimes.value;
+    emit('toast', 'success', '已移除自定义 Java');
+  } catch { /* shell toast */ }
 }
 async function selectJava(path: string) {
   try {

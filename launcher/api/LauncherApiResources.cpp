@@ -323,7 +323,11 @@ QJsonObject refreshJava(const QJsonObject& parameters, UserInteraction& interact
         if (!java)
             continue;
         installations.append(QJsonObject{
-            { "version", java->id.toString() }, { "architecture", java->arch }, { "path", java->path }, { "is64Bit", java->is_64bit } });
+            { "version", java->id.toString() },
+            { "architecture", java->arch },
+            { "path", java->path },
+            { "is64Bit", java->is_64bit },
+            { "custom", JavaUtils::isCustomJavaPath(java->path) } });
     }
     return OperationService::success(installations);
 }
@@ -349,6 +353,86 @@ QString resolveManagedJavaPath(const QString& reference)
             return entry.absoluteFilePath();
     }
     return {};
+}
+
+QJsonObject selectJava(const QJsonObject& parameters, UserInteraction& interaction);
+
+QJsonObject addCustomJava(const QJsonObject& parameters, UserInteraction& interaction, LauncherApi& api)
+{
+    const auto rawPath = parameters.value("path").toString(parameters.value("java").toString()).trimmed();
+    if (rawPath.isEmpty())
+        return OperationService::failure(QObject::tr("A Java executable or directory path is required."), 2);
+
+    const auto resolved = JavaUtils::resolveJavaExecutable(rawPath);
+    if (resolved.isEmpty())
+        return OperationService::failure(QObject::tr("Could not find a Java executable at: %1").arg(rawPath), 2);
+
+    JavaChecker checker(resolved, {}, 0, 0, 0, 0);
+    JavaChecker::Result probeResult;
+    QObject::connect(&checker, &JavaChecker::checkFinished, [&probeResult](const JavaChecker::Result& result) { probeResult = result; });
+    QString error;
+    if (!waitForTask(&checker, interaction, &error, &api))
+        return OperationService::failure(error);
+    if (probeResult.validity != JavaChecker::Result::Validity::Valid) {
+        const auto details = probeResult.outLog.isEmpty() ? probeResult.errorLog : probeResult.outLog;
+        return OperationService::failure(
+            QObject::tr("The selected file is not a valid Java runtime: %1").arg(details.isEmpty() ? resolved : details), 2);
+    }
+
+    QString storedPath;
+    QString addError;
+    if (!JavaUtils::addCustomJavaPath(resolved, &storedPath, &addError))
+        return OperationService::failure(addError, 2);
+
+    if (parameters.value("select").toBool(false)) {
+        auto selectParams = parameters;
+        selectParams.insert("path", storedPath);
+        const auto selected = selectJava(selectParams, interaction);
+        if (!selected.value("ok").toBool())
+            return selected;
+    }
+
+    if (auto* globalList = APPLICATION->javalist()) {
+        if (const auto loadTask = globalList->getLoadTask()) {
+            QString ignored;
+            waitForTask(loadTask.get(), interaction, &ignored, &api);
+        }
+    }
+    const auto refreshed = refreshJava({}, interaction, api);
+    QJsonObject runtime{
+        { "version", probeResult.javaVersion.toString() },
+        { "architecture", probeResult.realPlatform },
+        { "path", storedPath },
+        { "is64Bit", probeResult.is_64bit },
+        { "custom", true },
+    };
+    return OperationService::success(QJsonObject{
+        { "added", true },
+        { "runtime", runtime },
+        { "runtimes", refreshed.value("data").toArray() },
+    });
+}
+
+QJsonObject removeCustomJava(const QJsonObject& parameters, UserInteraction& interaction, LauncherApi& api)
+{
+    const auto path = parameters.value("path").toString(parameters.value("java").toString()).trimmed();
+    if (path.isEmpty())
+        return OperationService::failure(QObject::tr("A Java executable path is required."), 2);
+    if (!JavaUtils::removeCustomJavaPath(path))
+        return OperationService::failure(QObject::tr("Custom Java runtime not found: %1").arg(path), 2);
+
+    if (auto* globalList = APPLICATION->javalist()) {
+        if (const auto loadTask = globalList->getLoadTask()) {
+            QString ignored;
+            waitForTask(loadTask.get(), interaction, &ignored, &api);
+        }
+    }
+    const auto refreshed = refreshJava({}, interaction, api);
+    return OperationService::success(QJsonObject{
+        { "removed", true },
+        { "path", path },
+        { "runtimes", refreshed.value("data").toArray() },
+    });
 }
 
 QJsonObject removeJava(const QJsonObject& parameters)
@@ -527,6 +611,19 @@ void registerLauncherApiResourceOperations(LauncherApi& api)
                                          { "confirm" }),
                             "java", true },
                           [](const QJsonObject& parameters, UserInteraction&) { return removeJava(parameters); });
+    api.registerOperation({ "java.custom.add", "Validate and add a custom Java executable or JDK/JRE directory to the launcher's Java runtime list.",
+                            objectSchema({ { "path", stringProperty("Java executable or JDK/JRE directory path.") },
+                                           { "java", stringProperty("Alias for path.") },
+                                           { "select", boolProperty("Also select the added runtime for the given scope.") },
+                                           { "scope", stringProperty("launcher or instance when select=true.") },
+                                           { "instance", stringProperty("Instance ID when scope=instance.") } }),
+                            "java" },
+                          [&api](const QJsonObject& parameters, UserInteraction& interaction) { return addCustomJava(parameters, interaction, api); });
+    api.registerOperation({ "java.custom.remove", "Remove a custom Java runtime entry from the launcher's Java runtime list without deleting files on disk.",
+                            objectSchema({ { "path", stringProperty("Custom Java executable path.") },
+                                           { "java", stringProperty("Alias for path.") } }),
+                            "java" },
+                          [&api](const QJsonObject& parameters, UserInteraction& interaction) { return removeCustomJava(parameters, interaction, api); });
     api.registerOperation({ "java.select", "Select a Java executable for launcher or instance settings.",
                             objectSchema({ { "path", stringProperty("Java executable path.") },
                                            { "java", stringProperty("Alias for path.") },

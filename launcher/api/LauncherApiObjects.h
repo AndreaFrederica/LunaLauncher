@@ -222,7 +222,8 @@ class JavaObject {
                             { "version", m_java->id.toString() },
                             { "architecture", m_java->arch },
                             { "path", m_java->path },
-                            { "is64Bit", m_java->is_64bit } };
+                            { "is64Bit", m_java->is_64bit },
+                            { "custom", isCustomJavaRuntimePath(m_java->path) } };
     }
 
    private:

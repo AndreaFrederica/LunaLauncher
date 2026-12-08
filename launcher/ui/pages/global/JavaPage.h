@@ -65,6 +65,7 @@ class JavaPage : public QWidget, public BasePage {
 
    private slots:
     void on_downloadJavaButton_clicked();
+    void on_addCustomJavaButton_clicked();
     void on_removeJavaButton_clicked();
     void on_refreshJavaButton_clicked();
 

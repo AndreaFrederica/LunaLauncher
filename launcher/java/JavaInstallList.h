@@ -28,12 +28,14 @@
 
 class JavaListLoadTask;
 
+bool isCustomJavaRuntimePath(const QString& path);
+
 class JavaInstallList : public BaseVersionList {
     Q_OBJECT
     enum class Status { NotDone, InProgress, Done };
 
    public:
-    explicit JavaInstallList(QObject* parent = 0, bool onlyManagedVersions = false);
+    explicit JavaInstallList(QObject* parent = 0, bool onlyManagedVersions = false, bool includeCustomVersions = false);
 
     Task::Ptr getLoadTask() override;
     bool isLoaded() override;
@@ -56,13 +58,14 @@ class JavaInstallList : public BaseVersionList {
     shared_qobject_ptr<JavaListLoadTask> m_load_task;
     QList<BaseVersion::Ptr> m_vlist;
     bool m_only_managed_versions;
+    bool m_include_custom_versions;
 };
 
 class JavaListLoadTask : public Task {
     Q_OBJECT
 
    public:
-    explicit JavaListLoadTask(JavaInstallList* vlist, bool onlyManagedVersions = false);
+    explicit JavaListLoadTask(JavaInstallList* vlist, bool onlyManagedVersions = false, bool includeCustomVersions = false);
     virtual ~JavaListLoadTask() = default;
 
    protected:
@@ -76,4 +79,5 @@ class JavaListLoadTask : public Task {
     JavaInstall* m_current_recommended;
     QList<JavaChecker::Result> m_results;
     bool m_only_managed_versions;
+    bool m_include_custom_versions;
 };

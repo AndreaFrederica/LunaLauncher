@@ -22,8 +22,18 @@ async function loadBridge() {
   });
   const calls = [];
   const listeners = new Map();
+  const callbacks = new Map();
+  let callbackId = 0;
   const invoke = async (command, args) => {
     calls.push({ command, args });
+    if (command === 'plugin:event|listen') {
+      listeners.set(args.event, callbacks.get(args.handler));
+      return args.handler;
+    }
+    if (command === 'plugin:event|unlisten') {
+      callbacks.delete(args.eventId);
+      return;
+    }
     if (command === 'launcher_request') {
       if (args.method === 'launcher/catalog') return { apiVersion: 1, operations: [] };
       if (args.method === 'launcher/respond') return { accepted: true };
@@ -40,16 +50,19 @@ async function loadBridge() {
   };
   const context = {
     window: {
-      __TAURI__: {
-        core: { invoke },
-        event: {
-          listen: async (event, handler) => {
-            listeners.set(event, handler);
-            return () => listeners.delete(event);
-          },
+      __TAURI_INTERNALS__: {
+        invoke,
+        transformCallback(handler) {
+          const id = ++callbackId;
+          callbacks.set(id, handler);
+          return id;
         },
       },
+      __TAURI_EVENT_PLUGIN_INTERNALS__: {
+        unregisterListener: event => listeners.delete(event),
+      },
     },
+    isTauri: true,
     document: { addEventListener: () => {} },
     console,
     setTimeout,
@@ -101,7 +114,7 @@ test('onExit receives the backend payload rather than the Tauri event wrapper', 
   const unlisten = await luna.onExit(value => { reason = value; });
   listeners.get('launcher-exit')({ payload: { message: 'backend gone' } });
   assert.equal(reason.message, 'backend gone');
-  unlisten();
+  await unlisten();
 });
 
 test('runtime refreshes instances, accounts and selection from one shared model', async () => {

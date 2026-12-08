@@ -312,8 +312,18 @@ void registerLauncherApiMultiplayerOperations(LauncherApi& api)
                 started = selectedMode == "host" ? service.startScanning(playerName) : service.joinRoom(p.value("room").toString(), playerName);
             } else {
                 auto& service = YukariConnect::instance();
-                started = selectedMode == "host" ? service.httpStartHost(playerName, p.value("scaffoldingPort").toInt())
-                                                 : service.httpStartGuest(p.value("room").toString(), playerName);
+                const auto roomCode = p.value("room").toString().trimmed();
+                if (selectedMode == "host") {
+                    started = service.httpStartHost(playerName, p.value("scaffoldingPort").toInt());
+                    if (!started) {
+                        started = service.startScanning(playerName);
+                    }
+                } else {
+                    started = service.httpStartGuest(roomCode, playerName);
+                    if (!started) {
+                        started = service.joinRoom(roomCode, playerName);
+                    }
+                }
             }
             if (!started) return OperationService::failure("The backend rejected the host/guest request.");
             auto result = backendStatus(id, true);

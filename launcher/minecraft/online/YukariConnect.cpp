@@ -904,13 +904,23 @@ QJsonObject YukariConnect::sendHttpRequest(const QString& endpoint, const QJsonO
     loop.exec();
 
     QJsonObject result;
-    if (reply->error() == QNetworkReply::NoError) {
+    const int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (reply->error() == QNetworkReply::NoError && (statusCode == 0 || (statusCode >= 200 && statusCode < 300))) {
         const QByteArray responseData = reply->readAll();
         QJsonParseError parseError;
         const QJsonDocument doc = QJsonDocument::fromJson(responseData, &parseError);
-        if (parseError.error == QJsonParseError::NoError) {
+        if (parseError.error == QJsonParseError::NoError && doc.isObject() && !doc.object().isEmpty()) {
             result = doc.object();
+        } else {
+            // Treat HTTP 2xx with empty or non-JSON body as a successful acknowledgement.
+            result["ok"] = true;
+            if (statusCode > 0) {
+                result["statusCode"] = statusCode;
+            }
         }
+    } else {
+        qWarning() << "YukariConnect HTTP request failed:" << method << endpoint << "status:" << statusCode
+                   << "error:" << reply->errorString();
     }
     reply->deleteLater();
 
@@ -932,11 +942,7 @@ bool YukariConnect::httpRetryRoom()
 bool YukariConnect::httpStartHost(const QString& player, int scaffoldingPort)
 {
     QJsonObject data;
-    if (!player.isEmpty()) {
-        data["playerName"] = "Host";
-    } else {
-        data["playerName"] = player;
-    }
+    data["playerName"] = player.trimmed().isEmpty() ? QStringLiteral("Host") : player.trimmed();
     if (scaffoldingPort > 0) {
         data["scaffoldingPort"] = scaffoldingPort;
     }
@@ -951,12 +957,8 @@ bool YukariConnect::httpStartHost(const QString& player, int scaffoldingPort)
 bool YukariConnect::httpStartGuest(const QString& room, const QString& player)
 {
     QJsonObject data;
-    data["roomCode"] = room;
-    if (!player.isEmpty()) {
-        data["playerName"] = "Guest";
-    } else {
-        data["playerName"] = player;
-    }
+    data["roomCode"] = room.trimmed();
+    data["playerName"] = player.trimmed().isEmpty() ? QStringLiteral("Guest") : player.trimmed();
     // Add launcher custom string if set
     QString launcherString = QString("Luna/%1").arg(BuildConfig.versionString());
     data["launcherCustomString"] = launcherString;

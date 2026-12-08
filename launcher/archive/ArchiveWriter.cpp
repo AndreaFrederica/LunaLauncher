@@ -65,7 +65,8 @@ bool ArchiveWriter::open()
         return false;
     }
 
-    auto archiveNameW = m_filename.toStdWString();
+    std::wstring archiveNameW(m_filename.size(), L'\0');
+    archiveNameW.resize(m_filename.toWCharArray(archiveNameW.data()));
     if (archive_write_open_filename_w(m_archive, archiveNameW.data()) != ARCHIVE_OK) {
         qCritical() << "Failed to open archive file:" << m_filename << "-" << archive_error_string(m_archive);
         return false;

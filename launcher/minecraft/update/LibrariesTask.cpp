@@ -76,7 +76,11 @@ void LibrariesTask::executeTask()
         return;
     }
 
-    connect(downloadJob.get(), &NetJob::succeeded, this, &LibrariesTask::emitSucceeded);
+    connect(downloadJob.get(), &NetJob::succeeded, this, [this] {
+        const auto error = prepareForgeWrapperLibraries(m_inst);
+        if (error.isEmpty()) emitSucceeded();
+        else emitFailed(error);
+    });
     connect(downloadJob.get(), &NetJob::failed, this, &LibrariesTask::jarlibFailed);
     connect(downloadJob.get(), &NetJob::aborted, this, &LibrariesTask::emitAborted);
     connect(downloadJob.get(), &NetJob::progress, this, &LibrariesTask::setProgress);
@@ -84,6 +88,50 @@ void LibrariesTask::executeTask()
     connect(downloadJob.get(), &NetJob::transferRate, this, &LibrariesTask::setTransferRate);
 
     downloadJob->start();
+}
+
+QString LibrariesTask::prepareForgeWrapperLibraries(MinecraftInstance* instance)
+{
+    const auto profile = instance->getPackProfile()->getProfile();
+    if (profile->getMainClass() != QStringLiteral("io.github.zekerzhayard.forgewrapper.installer.Main"))
+        return {};
+
+    const auto context = instance->runtimeContext();
+    const QDir local(instance->getLocalLibraryPath());
+    // ForgeWrapper infers its root from ModLauncher, falling back to NeoForge FMLLoader.
+    bool localRoot = false;
+    for (const auto& anchor : { QStringLiteral("cpw.mods:modlauncher"), QStringLiteral("net.neoforged.fancymodloader:loader") }) {
+        bool found = false;
+        for (const auto& lib : profile->getLibraries()) {
+            if (lib->artifactPrefix() != anchor)
+                continue;
+            QStringList jars, natives, native32, native64;
+            lib->getApplicableFiles(context, jars, natives, native32, native64, local.absolutePath());
+            if (jars.isEmpty()) continue;
+            const auto relative = local.relativeFilePath(jars.first());
+            localRoot = !relative.startsWith("../") && !QDir::isAbsolutePath(relative);
+            found = true;
+            break;
+        }
+        if (found) break;
+    }
+    if (!localRoot)
+        return {};
+
+    auto required = profile->getMavenFiles();
+    required.append(profile->getLibraries());
+    if (!instance->clientArtifactRoute() && profile->getMainJar())
+        required.append(profile->getMainJar());
+    QSet<QString> checked;
+    for (const auto& lib : required) {
+        if (!lib || lib->isNative()) continue;
+        const auto path = lib->rawName().toPath(lib->filename(context));
+        if (checked.contains(path)) continue;
+        checked.insert(path);
+        const auto error = lib->ensureInstanceArtifact(context, local.absolutePath());
+        if (!error.isEmpty()) return error;
+    }
+    return {};
 }
 
 bool LibrariesTask::canAbort() const

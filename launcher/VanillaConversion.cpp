@@ -15,7 +15,10 @@
 #include <QHash>
 #include <QProcess>
 #include <algorithm>
+#include <atomic>
+#include <mutex>
 
+#include "FileOperationPool.h"
 #include "FileSystem.h"
 #include "VanillaCompatibleProvider.h"
 #include "minecraft/GradleSpecifier.h"
@@ -96,48 +99,93 @@ bool hasClientDownload(const QJsonObject& profile)
     return !profile.value(QStringLiteral("downloads")).toObject().value(QStringLiteral("client")).toObject().value(QStringLiteral("url")).toString().isEmpty();
 }
 
-bool localizeLibraries(QJsonObject& profile, const QString& sourceLibrariesRoot, const QString& targetRoot, QStringList& copied,
-                       QStringList& warnings, QString& error)
+bool copyArtifact(const QString& source, const QString& target, QString& error);
+
+bool localizeLibraries(QJsonObject& profile, const QString& sourceLibrariesRoot, const QString& targetRoot,
+                       VanillaConversionReport& report, const VanillaConversionFeedback& feedback)
 {
-    auto libraries = profile.value(QStringLiteral("libraries")).toArray();
-    QHash<QString, QString> localized;
-    for (qsizetype index = 0; index < libraries.size(); ++index) {
-        auto library = libraries.at(index).toObject();
-        const auto name = library.value(QStringLiteral("name")).toString();
-        if (name.isEmpty() || library.contains(QStringLiteral("natives"))) {
-            // Native classifiers retain the Maven tree copied above. Library
-            // resolution uses that tree before considering a remote download.
+    auto libraries = profile.value("libraries").toArray();
+    struct Check {
+        QJsonObject library;
+        QString source;
+        QString sha1;
+        QString error;
+    };
+    QList<Check> checks;
+    for (const auto& value : libraries) checks.append(Check{value.toObject()});
+
+    feedback.update(QObject::tr("正在校验运行库"));
+    std::mutex cancellationMutex;
+    processFiles(checks, [&](Check& check) {
+        if (check.library.contains("natives") || check.library.value("name").toString().isEmpty()) return;
+        check.source = findLocalLibrary(sourceLibrariesRoot, check.library);
+        if (check.source.isEmpty()) return;
+        QFile file(check.source);
+        QCryptographicHash hash(QCryptographicHash::Sha1);
+        if (!file.open(QIODevice::ReadOnly)) { check.error = file.errorString(); return; }
+        while (!file.atEnd()) {
+            if (feedback.cancelled) {
+                std::lock_guard lock(cancellationMutex);
+                if (feedback.cancelled()) return;
+            }
+            const auto block = file.read(1024 * 1024);
+            if (file.error() != QFile::NoError) { check.error = file.errorString(); return; }
+            hash.addData(block);
+        }
+        check.sha1 = QString::fromLatin1(hash.result().toHex());
+    });
+    for (qsizetype i = 0; i < checks.size(); ++i) {
+        if (feedback.cancelled && feedback.cancelled()) { report.error = QObject::tr("导入已取消。"); return false; }
+        const auto& check = checks.at(i);
+        if (!check.error.isEmpty()) { report.error = check.source + ": " + check.error; return false; }
+        auto library = check.library;
+        const auto name = library.value("name").toString();
+        if (name.isEmpty() || library.contains("natives")) continue;
+        if (check.source.isEmpty()) {
+            report.warnings.append(hasDownloadSource(library)
+                ? QObject::tr("Library %1 was not found in the source directory; Prism will download it from the profile URL.").arg(name)
+                : QObject::tr("Library %1 was not found and has no download URL.").arg(name));
             continue;
         }
-        const auto source = findLocalLibrary(sourceLibrariesRoot, library);
-        if (source.isEmpty()) {
-            if (hasDownloadSource(library))
-                warnings.append(QObject::tr("Library %1 was not found in the source directory; Prism will download it from the profile URL.").arg(name));
-            else
-                warnings.append(QObject::tr("Library %1 was not found and has no download URL; the converted instance may not launch until this file is supplied.").arg(name));
-            continue;
+        const GradleSpecifier spec(name);
+        auto downloads = library.value("downloads").toObject();
+        auto artifact = downloads.value("artifact").toObject();
+        const auto expected = artifact.value("sha1").toString().toLower();
+        const bool matches = expected == check.sha1;
+        const auto filename = matches ? spec.getFileName() : QFileInfo(check.source).fileName();
+        const auto path = spec.toPath(filename);
+        if (!spec.valid() || path.isEmpty() || QDir::cleanPath(path) != path || QDir::isAbsolutePath(path)
+            || path.startsWith("../") || path.contains(':') || path.contains(QChar(92))) {
+            report.error = QObject::tr("Invalid library coordinate: %1").arg(name);
+            return false;
         }
-        auto targetName = localized.value(source);
-        if (targetName.isEmpty()) {
-            const auto digest = QCryptographicHash::hash(name.toUtf8(), QCryptographicHash::Sha256).toHex().left(12);
-            targetName = QStringLiteral("pcl-%1-%2").arg(QString::fromLatin1(digest), QFileInfo(source).fileName());
-            const auto destination = QDir(targetRoot).filePath(QStringLiteral("libraries/%1").arg(targetName));
-            if (!QDir().mkpath(QFileInfo(destination).absolutePath())) {
-                error = QObject::tr("Could not create the local library directory for %1.").arg(name);
-                return false;
-            }
-            if (!QFileInfo::exists(destination) && !QFile::copy(source, destination)) {
-                error = QObject::tr("Could not preserve the local library %1.").arg(source);
-                return false;
-            }
-            copied.append(QDir(targetRoot).relativeFilePath(destination));
-            localized.insert(source, targetName);
+        const auto relative = "libraries/" + path;
+        const auto target = QDir(targetRoot).filePath(relative);
+        // The bulk copy may already have placed these exact bytes here.
+        if (QDir(sourceLibrariesRoot).relativeFilePath(check.source) != path || !QFileInfo::exists(target)) {
+            if (!copyArtifact(check.source, target, report.error)) return false;
+            report.copied.append(relative);
         }
-        library.insert(QStringLiteral("MMC-hint"), QStringLiteral("local"));
-        library.insert(QStringLiteral("MMC-filename"), targetName);
-        libraries.replace(index, library);
+        artifact.insert("path", path);
+        artifact.insert("size", QFileInfo(check.source).size());
+        if (!artifact.contains("url")) artifact.insert("url", "");
+        if (!matches) {
+            library.insert("MMC-hint", "local");
+            library.insert("MMC-filename", filename);
+            artifact.insert("sha1", check.sha1);
+            artifact.insert("url", "");
+        } else {
+            library.remove("MMC-hint");
+            library.remove("MMC-filename");
+        }
+        downloads.insert("artifact", artifact);
+        library.insert("downloads", downloads);
+        libraries.replace(i, library);
+        report.libraryChecks.append(QJsonObject{{"name", name}, {"sha1", check.sha1}, {"declaredSha1", expected},
+            {"source", QDir(sourceLibrariesRoot).relativeFilePath(check.source)}, {"destination", relative},
+            {"comparison", expected.isEmpty() ? "unverified" : matches ? "matches-profile" : "differs-from-profile"}});
     }
-    profile.insert(QStringLiteral("libraries"), libraries);
+    profile.insert("libraries", libraries);
     return true;
 }
 
@@ -194,47 +242,82 @@ bool copyTree(const QString& source, const QString& target, const QSet<QString>&
         if (info.isFile())
             feedback.update(QObject::tr("正在扫描待复制文件"), totalFiles, 0, "files", relative, relative, totalFiles);
     }
-    qint64 bytes = 0, files = 0;
+    QList<QFileInfo> filesToCopy;
+    for (const auto& info : entries) {
+        if (info.isDir()) {
+            const auto relative = QDir(source).relativeFilePath(info.absoluteFilePath());
+            const auto destination = QDir(target).filePath(relative);
+            if (!QDir().mkpath(destination)) { error = QObject::tr("Could not create %1.").arg(destination); return false; }
+        } else if (info.isFile()) {
+            filesToCopy.append(info);
+        }
+    }
+
+    std::atomic<qint64> bytes{ 0 };
+    std::atomic<qint64> files{ 0 };
+    std::atomic_bool failed{ false };
+    std::mutex stateMutex;
+    std::mutex progressMutex;
+    const auto shouldStop = [&] {
+        std::lock_guard lock(progressMutex);
+        return failed.load() || (feedback.cancelled && feedback.cancelled());
+    };
+    const auto fail = [&](const QString& reason) {
+        std::lock_guard lock(stateMutex);
+        if (!failed.exchange(true)) error = reason;
+    };
     const auto label = stage.isEmpty() ? QObject::tr("正在复制实例文件") : stage;
     const auto update = [&](const QString& relative) {
-        feedback.update(label, totalBytes > 0 ? bytes : files, totalBytes > 0 ? totalBytes : totalFiles,
-                        totalBytes > 0 ? "bytes" : "files", QObject::tr("%1 / %2 个文件 · %3").arg(files).arg(totalFiles).arg(relative),
-                        relative, files, totalFiles);
+        std::lock_guard lock(progressMutex);
+        feedback.update(label, totalBytes > 0 ? bytes.load() : files.load(), totalBytes > 0 ? totalBytes : totalFiles,
+                        totalBytes > 0 ? "bytes" : "files", QObject::tr("%1 / %2 个文件 · %3").arg(files.load()).arg(totalFiles).arg(relative),
+                        relative, files.load(), totalFiles);
     };
     update({});
-    for (const auto& info : entries) {
-        if (cancelled(feedback, error)) return false;
+    processFiles(filesToCopy, [&](const QFileInfo& info) {
+        if (shouldStop()) {
+            fail(QObject::tr("导入已取消。"));
+            return;
+        }
         const auto sourcePath = info.absoluteFilePath();
         const auto relative = QDir(source).relativeFilePath(sourcePath);
         const auto destination = QDir(target).filePath(relative);
-        if (info.isDir()) {
-            if (!QDir().mkpath(destination)) { error = QObject::tr("Could not create %1.").arg(destination); return false; }
-        } else if (info.isFile()) {
-            update(relative);
-            QFile input(sourcePath);
-            // The whole destination tree is already transactional. Avoid a
-            // per-file fsync for thousands of small assets/modpack files.
-            QFile output(destination);
-            if (!QDir().mkpath(QFileInfo(destination).absolutePath()) || !input.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly)) {
-                error = QObject::tr("Could not copy %1.").arg(sourcePath); return false;
+        update(relative);
+        QFile input(sourcePath);
+        // The whole destination tree is already transactional. Avoid a
+        // per-file fsync for thousands of small assets/modpack files.
+        QFile output(destination);
+        if (!QDir().mkpath(QFileInfo(destination).absolutePath()) || !input.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly)) {
+            fail(QObject::tr("Could not copy %1.").arg(sourcePath));
+            return;
+        }
+        while (!input.atEnd()) {
+            if (shouldStop()) {
+                fail(QObject::tr("导入已取消。"));
+                return;
             }
-            while (!input.atEnd()) {
-                if (cancelled(feedback, error)) return false;
-                const auto buffer = input.read(1024 * 1024);
-                if (input.error() != QFile::NoError || output.write(buffer) != buffer.size()) {
-                    error = QObject::tr("Could not copy %1.").arg(sourcePath); return false;
-                }
-                bytes += buffer.size();
-                update(relative);
+            const auto buffer = input.read(1024 * 1024);
+            if (input.error() != QFile::NoError || output.write(buffer) != buffer.size()) {
+                fail(QObject::tr("Could not copy %1.").arg(sourcePath));
+                return;
             }
-            output.close();
-            if (output.error() != QFile::NoError) { error = output.errorString(); return false; }
-            ++files;
+            bytes.fetch_add(buffer.size());
             update(relative);
+        }
+        output.close();
+        if (output.error() != QFile::NoError) {
+            fail(output.errorString());
+            return;
+        }
+        files.fetch_add(1);
+        {
+            std::lock_guard lock(stateMutex);
             copied.append(relative);
         }
-    }
-    return true;
+        update(relative);
+    });
+    if (failed.load()) return false;
+    return !cancelled(feedback, error);
 }
 
 bool writeJson(const QString& path, const QJsonObject& value, QString& error)
@@ -308,6 +391,8 @@ bool vanillaLibrary(QJsonObject& library, const QString& prismRoot, const Vanill
         auto source = local ? QDir(prismRoot).filePath("libraries/" + filename)
                             : QDir(options.librariesRoot).filePath(path);
         if (!local && !QFileInfo(source).isFile()) source = QDir(prismRoot).filePath("libraries/" + path);
+        if (local && QFileInfo::exists(QDir(prismRoot).filePath("libraries/" + spec.toPath(filename))))
+            source = QDir(prismRoot).filePath("libraries/" + spec.toPath(filename));
         if (local && !QFileInfo(source).isFile()) {
             error = QObject::tr("The instance-local library is missing: %1").arg(source);
             return false;
@@ -668,7 +753,7 @@ QJsonObject VanillaConversionReport::toJson() const
     QJsonArray blockersJson; for (const auto& value : blockers) blockersJson.append(value);
     QJsonArray warningsJson; for (const auto& value : warnings) warningsJson.append(value);
     QJsonArray copiedJson; for (const auto& value : copied) copiedJson.append(value);
-    return { { "succeeded", succeeded }, { "blockers", blockersJson }, { "warnings", warningsJson }, { "copied", copiedJson }, { "error", error }, { "destination", destination }, { "clientArtifact", clientArtifact } };
+    return { { "succeeded", succeeded }, { "blockers", blockersJson }, { "warnings", warningsJson }, { "copied", copiedJson }, { "error", error }, { "destination", destination }, { "clientArtifact", clientArtifact }, { "libraryChecks", libraryChecks } };
 }
 
 VanillaConversionReport VanillaConverter::importToPrism(const QString& sourceRoot, const QString& prismTarget, const VanillaImportOptions& options)
@@ -786,6 +871,13 @@ VanillaConversionReport VanillaConverter::importToPrism(const QString& sourceRoo
         }
         report.clientArtifact.insert("path", "libraries/" + filename);
         baseVersion.insert("mainJar", ImportedClientProfile::localMainJar(report.clientArtifact, filename));
+        // The preserved client is the authoritative main JAR. Keeping the
+        // official downloads.client entry makes the resolved profile expose
+        // both the local client and the vanilla client as modules. Forge then
+        // fails with a split-package ResolutionException.
+        auto downloads = baseVersion.value("downloads").toObject();
+        downloads.remove("client");
+        baseVersion.insert("downloads", downloads);
         if (!writeJson(QDir(staging).filePath("luna-imported/client-artifact.json"),report.clientArtifact,error)) {
             report.error = error; FS::deletePath(staging); return report;
         }
@@ -799,8 +891,7 @@ VanillaConversionReport VanillaConverter::importToPrism(const QString& sourceRoo
     } else if (!standardMetadataOnly && !QFileInfo(layout.clientJar).isFile()) {
         report.warnings.append(QObject::tr("The source client JAR was not found; Prism will download the client from the resolved profile URL."));
     }
-    if (!standardMetadataOnly && !localizeLibraries(baseVersion, layout.librariesRoot, staging, report.copied, report.warnings, error)) {
-        report.error = error;
+    if (!standardMetadataOnly && !localizeLibraries(baseVersion, layout.librariesRoot, staging, report, options.feedback)) {
         FS::deletePath(staging);
         return report;
     }
@@ -811,8 +902,7 @@ VanillaConversionReport VanillaConverter::importToPrism(const QString& sourceRoo
     }
     QJsonArray components{ QJsonObject{ { "uid", "net.minecraft" }, { "version", componentVersion }, { "important", true } } };
     if (splitStandardLoader) {
-        if (!standardMetadataOnly && !localizeLibraries(loaderProfile, layout.librariesRoot, staging, report.copied, report.warnings, error)) {
-            report.error = error;
+        if (!standardMetadataOnly && !localizeLibraries(loaderProfile, layout.librariesRoot, staging, report, options.feedback)) {
             FS::deletePath(staging);
             return report;
         }
@@ -859,6 +949,7 @@ VanillaConversionReport VanillaConverter::importToPrism(const QString& sourceRoo
         if (!complete) report.warnings.append(local ? QObject::tr("The custom asset bundle is incomplete; its files are preserved but cannot be repaired without a verified index source.")
             : QObject::tr("The bundled official assets are incomplete; the standard asset downloader will complete them."));
     }
+    if (!report.libraryChecks.isEmpty() && !writeJson(QDir(staging).filePath("luna-imported/library-checks.json"), {{"libraries", report.libraryChecks}}, report.error)) { FS::deletePath(staging); return report; }
     if (!loaderUid.isEmpty() && !standardMetadataOnly)
         report.warnings.append(QObject::tr("The full imported runtime is preserved in the base component; the loader component records its identity."));
     else if (!standardMetadataOnly)
@@ -989,13 +1080,27 @@ VanillaConversionReport VanillaConverter::importToVanilla(const QString& sourceR
     }
     qint64 processed = 0;
     options.feedback.update(QObject::tr("正在复制并校验运行库和资源文件"), 0, artifacts.size());
-    for (auto it = artifacts.begin(); it != artifacts.end(); ++it) {
-        if (cancelled(options.feedback, error) || !copyArtifact(it.value(), it.key(), error)) return fail();
-        const auto relative = QDir(gameRoot).relativeFilePath(it.key());
+    auto destinations = artifacts.keys();
+    const auto& sources = std::as_const(artifacts);
+    std::mutex feedbackMutex;
+    processFiles(destinations, [&](const QString& destination) {
+        {
+            std::lock_guard lock(feedbackMutex);
+            if (!error.isEmpty() || cancelled(options.feedback, error)) return;
+        }
+        QString copyError;
+        const bool ok = copyArtifact(sources.value(destination), destination, copyError);
+        std::lock_guard lock(feedbackMutex);
+        if (!ok) {
+            if (error.isEmpty()) error = copyError;
+            return;
+        }
+        const auto relative = QDir(gameRoot).relativeFilePath(destination);
         ++processed;
-        options.feedback.update(QObject::tr("正在复制并校验运行库和资源文件"), processed, artifacts.size(), "files", relative,
-                                relative, processed, artifacts.size());
-    }
+        options.feedback.update(QObject::tr("正在复制并校验运行库和资源文件"), processed, sources.size(), "files", relative,
+                                relative, processed, sources.size());
+    });
+    if (!error.isEmpty()) return fail();
     if (cancelled(options.feedback, error)) return fail();
     options.feedback.update(QObject::tr("正在写入实例目录"));
     if (!QDir().rename(staging, vanillaTarget)) { error = QObject::tr("Could not commit the vanilla directory pack."); return fail(); }

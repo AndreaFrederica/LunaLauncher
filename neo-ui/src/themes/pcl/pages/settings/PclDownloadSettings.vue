@@ -220,6 +220,11 @@
                 <span class="pcl-form-row__hint">{{ t('pcl.auto2.k7571a8cbc9') }}</span>
               </div>
               <div class="pcl-form-row">
+                <span class="pcl-form-row__label">文件处理线程上限</span>
+                <div class="pcl-form-row__control"><PclNumberInput label="文件处理线程上限" :model-value="draftNumber('FileOperationThreadLimit', 0)" :min="0" :max="256" @update:model-value="save('FileOperationThreadLimit', $event)" /></div>
+                <span class="pcl-form-row__hint">导入、解包和复制使用的线程数，0 表示按系统逻辑核心数运行。</span>
+              </div>
+              <div class="pcl-form-row">
                 <span class="pcl-form-row__label">{{ t('pcl.auto2.ka55f917b70') }}</span>
                 <div class="pcl-form-row__control"><PclNumberInput :label="t('pcl.auto2.ka55f917b70')" :model-value="draftNumber('NumberOfConcurrentDownloads', 6)" :min="1" :max="99" @update:model-value="save('NumberOfConcurrentDownloads', $event)" /></div>
                 <span class="pcl-form-row__hint">{{ t('pcl.auto2.k15d325f0de') }}</span>

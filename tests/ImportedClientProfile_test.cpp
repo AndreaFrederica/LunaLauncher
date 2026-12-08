@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "VanillaConversion.h"
+#include "FileOperationPool.h"
+#include "archive/ArchiveWriter.h"
+#include "archive/ExtractZipTask.h"
+#include <QScopeGuard>
 #include "VanillaCompatibleProvider.h"
 #include "VanillaInstance.h"
 #include "VanillaConversionTask.h"
@@ -53,6 +57,41 @@ class ImportedClientProfileTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void extractsSameFilesWithSerialAndAutomaticLimits()
+    {
+        QTemporaryDir temp;
+        const auto zip = temp.filePath("pack.zip");
+        MMCZip::ArchiveWriter writer(zip);
+        QVERIFY(writer.open());
+        QByteArray data(1024 * 1024, 'x');
+        for (int i = 0; i < 64; ++i) {
+            data[0] = static_cast<char>(i);
+            QVERIFY(writer.addFile(QString("pack/mods/%1.jar").arg(i), data));
+        }
+        QVERIFY(writer.close());
+        auto& pool = fileOperationPool();
+        const int original = pool.maxThreadCount();
+        auto restore = qScopeGuard([&] { pool.setMaxThreadCount(original); });
+        for (int limit : {1, original}) {
+            pool.setMaxThreadCount(limit);
+            QTemporaryDir output;
+            MMCZip::ExtractZipTask task(zip, QDir(output.path()), "pack/");
+            QElapsedTimer timer;
+            timer.start();
+            QSignalSpy finished(&task, &Task::finished);
+            task.start();
+            QVERIFY(task.isFinished() || finished.wait(30000));
+            QVERIFY2(task.wasSuccessful(), qPrintable(task.failReason()));
+            qInfo() << "Extracted 64 MiB with thread limit" << limit << "in" << timer.elapsed() << "ms";
+            for (int i = 0; i < 64; ++i) {
+                QFile file(output.filePath(QString("mods/%1.jar").arg(i)));
+                QVERIFY(file.open(QIODevice::ReadOnly));
+                data[0] = static_cast<char>(i);
+                QCOMPARE(file.readAll(), data);
+            }
+        }
+    }
+
     void retainsOrderedRepeatedJvmOptions()
     {
         QTemporaryDir temp;
@@ -83,6 +122,53 @@ private slots:
         QStringList tokens;
         for (const auto& value : expected) tokens.append(value.toString());
         QCOMPARE(launch.getAddnJvmArguments(), tokens);
+    }
+
+    void keepsMavenPathForModuleLibraries()
+    {
+        QTemporaryDir temp;
+        const auto source = temp.filePath("source");
+        QVERIFY(seed(source));
+        auto profile = sourceProfile();
+        const auto known = [](const QString& name, const QByteArray& bytes) {
+            return QJsonObject{{"name", name}, {"downloads", QJsonObject{{"artifact", QJsonObject{
+                {"sha1", QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha1).toHex())},
+                {"size", bytes.size()}, {"url", ""}}}}}};
+        };
+        auto relocated = known("com.google.guava:guava:31.1-jre", "guava");
+        auto artifact = relocated.value("downloads").toObject().value("artifact").toObject();
+        artifact.insert("path", "renamed/guava.jar");
+        relocated.insert("downloads", QJsonObject{{"artifact", artifact}});
+        profile.insert("libraries", QJsonArray{
+            known("net.sf.jopt-simple:jopt-simple:5.0.4", "jopt-simple"),
+            relocated,
+            known("example:patched:1", "original"),
+            QJsonObject{{"name", "example:custom:1.0"},
+                        {"downloads", QJsonObject{{"artifact", QJsonObject{{"path", "custom.jar"}}}}}}
+        });
+        QVERIFY(put(QDir(source).filePath("versions/AnotherCore/AnotherCore.json"), QJsonDocument(profile).toJson()));
+        QVERIFY(put(QDir(source).filePath("libraries/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar"), "jopt-simple"));
+        QVERIFY(put(QDir(source).filePath("libraries/renamed/guava.jar"), "guava"));
+        QVERIFY(put(QDir(source).filePath("libraries/example/patched/1/patched-1.jar"), "modified"));
+        QVERIFY(put(QDir(source).filePath("libraries/custom.jar"), "custom"));
+
+        const auto target = temp.filePath("mmc");
+        const auto report = VanillaConverter::importToPrism(QDir(source).filePath("versions/AnotherCore"), target);
+        QVERIFY2(report.succeeded, qPrintable(report.error));
+        const auto patch = read(QDir(target).filePath("patches/net.minecraft.json"));
+        const auto libraries = patch.value("libraries").toArray();
+        QCOMPARE(libraries.size(), 4);
+        QCOMPARE(report.libraryChecks.at(2).toObject().value("comparison").toString(), QString("differs-from-profile"));
+        QCOMPARE(libraries.at(3).toObject().value("MMC-hint").toString(), QString("local"));
+        QVERIFY(!libraries.at(0).toObject().contains("MMC-hint"));
+        QVERIFY(!libraries.at(0).toObject().contains("MMC-filename"));
+        QVERIFY(!libraries.at(1).toObject().contains("MMC-hint"));
+        QVERIFY(!libraries.at(1).toObject().contains("MMC-filename"));
+        QVERIFY(libraries.at(2).toObject().value("MMC-hint").toString() == "local");
+        QVERIFY(QFileInfo::exists(QDir(target).filePath("libraries/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar")));
+        QVERIFY(QFileInfo::exists(QDir(target).filePath("libraries/com/google/guava/guava/31.1-jre/guava-31.1-jre.jar")));
+        QVERIFY(QFileInfo::exists(QDir(target).filePath("libraries/example/custom/1.0/custom.jar")));
+        QCOMPARE(report.libraryChecks.last().toObject().value("comparison").toString(), QString("unverified"));
     }
 
     void copyingReportsRealProgressAndCancels_data()
@@ -160,6 +246,7 @@ private slots:
         QCOMPARE(patch.value("version").toString(),QString("1.20.1"));
         QCOMPARE(patch.value("mainClass").toString(),QString("example.CustomMain"));
         QCOMPARE(patch.value("compatibleJavaMajors").toArray(),QJsonArray{17});
+        QVERIFY(!patch.value("downloads").toObject().contains("client"));
         const auto mainJar = patch.value("mainJar").toObject();
         QCOMPARE(mainJar.value("MMC-hint").toString(),QString("local"));
         QString error;

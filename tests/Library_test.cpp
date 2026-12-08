@@ -34,6 +34,7 @@
  */
 
 #include <QTest>
+#include <QCryptographicHash>
 #include <QTemporaryDir>
 
 #include <FileSystem.h>
@@ -105,6 +106,33 @@ class LibraryTest : public QObject {
         natives.clear();
         lib->getApplicableFiles(context, jars, natives, native32, native64, instance.path());
         QCOMPARE(natives, getStorage(relative));
+    }
+
+    void test_instance_forge_installer_repair()
+    {
+        QTemporaryDir cacheRoot, instance;
+        Library lib("net.minecraftforge:forge:1.20.1-47.4.28:installer");
+        lib.setStoragePrefix(cacheRoot.path());
+        const auto relative = lib.rawName().toPath();
+        const auto source = QDir(cacheRoot.path()).filePath(relative);
+        const auto destination = QDir(instance.path()).filePath(relative);
+        QVERIFY(FS::ensureFilePathExists(source));
+        const QByteArray contents("fixture-installer");
+        auto artifact = std::make_shared<MojangDownloadInfo>();
+        artifact->sha1 = QCryptographicHash::hash(contents, QCryptographicHash::Sha1).toHex();
+        lib.setMojangDownloadInfo(std::make_shared<MojangLibraryDownloadInfo>(artifact));
+        FS::write(source, contents);
+        QVERIFY(lib.ensureInstanceArtifact(dummyContext(), instance.path()).isEmpty());
+        QCOMPARE(FS::read(destination), contents);
+        FS::write(destination, "damaged");
+        FS::write(source, "invalid-cache");
+        QVERIFY(!lib.ensureInstanceArtifact(dummyContext(), instance.path()).isEmpty());
+        QCOMPARE(FS::read(destination), QByteArray("damaged"));
+        FS::write(source, contents);
+        QVERIFY(lib.ensureInstanceArtifact(dummyContext(), instance.path()).isEmpty());
+        QCOMPARE(FS::read(destination), contents);
+        QVERIFY(QFile::remove(source));
+        QVERIFY(lib.ensureInstanceArtifact(dummyContext(), instance.path()).isEmpty());
     }
 
     void initTestCase()

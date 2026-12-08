@@ -330,7 +330,7 @@ QString settingCategory(const QString& id)
         "Aria2ProxyType", "Aria2ProxyAddr", "Aria2ProxyPort", "Aria2ProxyUser", "Aria2ProxyPass"
     };
     static const QSet<QString> downloads{
-        "NumberOfConcurrentTasks", "NumberOfConcurrentDownloads", "NumberOfManualRetries", "AssetCacheExpiryDays",
+        "NumberOfConcurrentTasks", "FileOperationThreadLimit", "NumberOfConcurrentDownloads", "NumberOfManualRetries", "AssetCacheExpiryDays",
         "DownloadsDirWatchRecursive", "MoveModsFromDownloadsDir", "ModMetadataDisabled", "ModDependenciesDisabled", "McModSearchEnabled",
         "SkipModpackUpdatePrompt", "GlobalDataPacksEnabled", "ModDownloadLoaders", "OverrideModDownloadLoaders",
         "AssetVerificationMode", "DownloadBackend", "PclDownloadFallbackToQt", "PclDownloadThreadLimit", "PclDownloadChunkLimit", "CacheDownloadArtifacts",

@@ -54,6 +54,7 @@ class ArchiveReader {
         QString linkTarget();
         bool isHardLink();
         bool isEncrypted();
+        bool isZip() const;
         qint64 size();
         QDateTime dateTime();
         const char* error();

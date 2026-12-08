@@ -40,12 +40,21 @@
 #include "net/NetRequest.h"
 
 #include <QCryptographicHash>
+#include <QSaveFile>
 
 #include "Application.h"
 #include <BuildConfig.h>
 #include <FileSystem.h>
 #include <net/ApiDownload.h>
 #include <net/ChecksumValidator.h>
+
+static bool matchesSha1(const QString& path, const QString& expected)
+{
+    QFile file(path);
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    return file.open(QIODevice::ReadOnly) && hash.addData(&file)
+        && hash.result().toHex().compare(expected.toLatin1(), Qt::CaseInsensitive) == 0;
+}
 
 QString Library::bundledFile(const QString& storage, const QString& overridePath) const
 {
@@ -75,14 +84,56 @@ QString Library::bundledFile(const QString& storage, const QString& overridePath
             }
         }
     }
-    if (!sha1.isEmpty()) {
-        QFile file(path);
-        QCryptographicHash hash(QCryptographicHash::Sha1);
-        if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)
-            || hash.result().toHex().compare(sha1.toLatin1(), Qt::CaseInsensitive) != 0)
-            return {};
-    }
+    if (!sha1.isEmpty() && !matchesSha1(path, sha1))
+        return {};
     return path;
+}
+
+// ForgeWrapper opens Maven coordinates relative to one library directory.
+QString Library::ensureInstanceArtifact(const RuntimeContext& context, const QString& root) const
+{
+    const auto relative = QDir::cleanPath(QDir::fromNativeSeparators(storageSuffix(context)));
+    if (relative.isEmpty() || relative == "." || relative == ".." || relative.startsWith("../") || QDir::isAbsolutePath(relative))
+        return QObject::tr("Invalid library path: %1").arg(relative);
+    if (!bundledFile(relative, root).isEmpty())
+        return {};
+
+    const auto destination = QDir(root).absoluteFilePath(relative);
+    // A local-only artifact may also use the legacy flat instance layout.
+    const auto source = isLocal() ? QDir(root).filePath(QFileInfo(relative).fileName())
+                                  : QDir(storagePrefix()).filePath(relative);
+    QFile input(source);
+    if (!input.open(QIODevice::ReadOnly) || input.size() == 0)
+        return QObject::tr("Missing required library %1 (checked %2).").arg(destination, source);
+
+    // Do not follow a package-supplied link outside the instance on repair.
+    QDir parent(root);
+    const auto parts = relative.split('/');
+    for (const auto& part : parts.mid(0, parts.size() - 1)) {
+        QFileInfo child(parent.filePath(part));
+        if (child.isSymLink() || child.isJunction() || !parent.mkpath(part) || !parent.cd(part))
+            return QObject::tr("Could not prepare library directory %1.").arg(child.absoluteFilePath());
+    }
+    if (QFileInfo(destination).isSymLink())
+        return QObject::tr("Could not replace linked library %1.").arg(destination);
+    QSaveFile output(destination);
+    if (!output.open(QIODevice::WriteOnly))
+        return QObject::tr("Could not write library %1: %2").arg(destination, output.errorString());
+    const auto expected = m_mojangDownloads && m_mojangDownloads->artifact ? m_mojangDownloads->artifact->sha1 : QString();
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    char buffer[65536];
+    qint64 count;
+    while ((count = input.read(buffer, sizeof(buffer))) > 0) {
+        if (output.write(buffer, count) != count)
+            return QObject::tr("Could not write library %1: %2").arg(destination, output.errorString());
+        if (!expected.isEmpty())
+            hash.addData(QByteArrayView(buffer, count));
+    }
+    if (count < 0 || (!expected.isEmpty() && hash.result().toHex().compare(expected.toLatin1(), Qt::CaseInsensitive) != 0))
+        return QObject::tr("Could not verify required library %1 from %2.").arg(destination, source);
+    if (!output.commit())
+        return QObject::tr("Could not save library %1: %2").arg(destination, output.errorString());
+    return {};
 }
 
 /**
@@ -222,13 +273,20 @@ QList<Net::NetRequest::Ptr> Library::getDownloads(const RuntimeContext& runtimeC
         for (const auto& candidate : urls) fallbacks.append(QUrl(candidate));
 
         auto entry = cache->resolveEntry("libraries", storage);
-        if (stale) {
-            entry->setStale(true);
+        // A cache timestamp/ETag cannot certify the artifact against this profile.
+        // After a mismatch, request the bytes even if the server's ETag is unchanged.
+        const bool invalidCache = !sha1.isEmpty() && QFileInfo::exists(entry->getFullPath())
+            && !matchesSha1(entry->getFullPath(), sha1);
+        if (invalidCache) {
+            entry->setETag({});
+            entry->setRemoteChangedTimestamp({});
         }
+        if (stale || invalidCache)
+            entry->setStale(true);
         if (!entry->isStale())
             return true;
         Net::Download::Options options;
-        if (stale) {
+        if (stale && !invalidCache) {
             options |= Net::Download::Option::AcceptLocalFiles;
         }
 

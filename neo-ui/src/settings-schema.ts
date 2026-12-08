@@ -280,6 +280,10 @@ export const settingMetadata: Record<string, {label:string;group:string;minimum?
     "label": "NumberOfConcurrentTasks",
     "group": "Launcher"
   },
+  "FileOperationThreadLimit": {
+    "label": "FileOperationThreadLimit",
+    "group": "Launcher"
+  },
   "NumberOfConcurrentDownloads": {
     "label": "NumberOfConcurrentDownloads",
     "group": "Launcher"

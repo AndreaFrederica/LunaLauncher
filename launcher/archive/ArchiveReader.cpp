@@ -147,7 +147,8 @@ auto ArchiveReader::goToFile(const QString& filename) -> std::unique_ptr<File>
     auto f = std::make_unique<File>();
     auto* a = f->m_archive.get();
     configureReader(a, m_passphrase);
-    auto fileName = m_archivePath.toStdWString();
+    std::wstring fileName(m_archivePath.size(), L'\0');
+    fileName.resize(m_archivePath.toWCharArray(fileName.data()));
     if (archive_read_open_filename_w(a, fileName.data(), m_blockSize) != ARCHIVE_OK) {
         qCritical() << "Failed to open archive file:" << m_archivePath << "-" << archive_error_string(a);
         return nullptr;
@@ -250,8 +251,6 @@ bool ArchiveReader::File::writeFile(archive* out, const QString& targetFileName,
         auto r = copy_data(m_archive.get(), out, notBlock, progress);
         if (r < ARCHIVE_OK) {
             qCritical() << "Failed reading data block:" << archive_error_string(out);
-        }
-        if (r < ARCHIVE_WARN) {
             return false;
         }
     }
@@ -267,14 +266,16 @@ bool ArchiveReader::parse(const std::function<bool(File*, bool&)>& doStuff)
     auto f = std::make_unique<File>();
     auto* a = f->m_archive.get();
     configureReader(a, m_passphrase);
-    auto fileName = m_archivePath.toStdWString();
+    std::wstring fileName(m_archivePath.size(), L'\0');
+    fileName.resize(m_archivePath.toWCharArray(fileName.data()));
     if (archive_read_open_filename_w(a, fileName.data(), m_blockSize) != ARCHIVE_OK) {
         qCritical() << "Failed to open archive file:" << m_archivePath << "-" << f->error();
         return false;
     }
 
     bool breakControl = false;
-    while (f->readNextHeader() == ARCHIVE_OK) {
+    int headerStatus;
+    while ((headerStatus = f->readNextHeader()) == ARCHIVE_OK) {
         if (f && !doStuff(f.get(), breakControl)) {
             qCritical() << "Failed to parse file:" << f->filename() << "-" << f->error();
             return false;
@@ -284,8 +285,7 @@ bool ArchiveReader::parse(const std::function<bool(File*, bool&)>& doStuff)
         }
     }
 
-    archive_read_close(a);
-    return true;
+    return (breakControl || headerStatus == ARCHIVE_EOF) && archive_read_close(a) == ARCHIVE_OK;
 }
 
 bool ArchiveReader::parse(const std::function<bool(File*)>& doStuff)
@@ -296,6 +296,11 @@ bool ArchiveReader::parse(const std::function<bool(File*)>& doStuff)
 bool ArchiveReader::File::isFile()
 {
     return (archive_entry_filetype(m_entry) & AE_IFMT) == AE_IFREG;
+}
+bool ArchiveReader::File::isZip() const
+{
+    return (archive_format(m_archive.get()) & ARCHIVE_FORMAT_BASE_MASK) == ARCHIVE_FORMAT_ZIP
+        && archive_filter_code(m_archive.get(), 0) == ARCHIVE_FILTER_NONE;
 }
 bool ArchiveReader::File::isEncrypted()
 {

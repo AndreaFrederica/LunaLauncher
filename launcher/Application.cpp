@@ -43,6 +43,8 @@
  */
 
 #include "Application.h"
+#include "FileOperationPool.h"
+#include <QThread>
 #include "LauncherDataPath.h"
 
 // Qt's bundled rcc emits this probe when resources are compressed with zstd.
@@ -902,6 +904,15 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("TerracottaStartupMode", 1);
 
         m_settings->registerSetting("NumberOfConcurrentTasks", 10);
+        auto fileLimit = m_settings->registerSetting("FileOperationThreadLimit", 0);
+        const auto configureFilePool = [](int limit) {
+            fileOperationPool().setMaxThreadCount(limit > 0 ? limit : qMax(1, QThread::idealThreadCount()));
+        };
+        configureFilePool(fileLimit->get().toInt());
+        connect(fileLimit.get(), &Setting::SettingChanged, this, [configureFilePool](const Setting&, QVariant value) {
+            configureFilePool(value.toInt());
+        });
+        connect(fileLimit.get(), &Setting::settingReset, this, [configureFilePool] { configureFilePool(0); });
         m_settings->registerSetting("NumberOfConcurrentDownloads", 6);
         m_settings->registerSetting("NumberOfManualRetries", 1);
         m_settings->registerSetting("RequestTimeout", 60);

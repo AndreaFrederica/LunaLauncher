@@ -17,6 +17,9 @@
  */
 #include "ExtractZipTask.h"
 #include <QtConcurrent>
+#include <QSet>
+#include <mutex>
+#include "FileOperationPool.h"
 #include <QElapsedTimer>
 #include <QVariantMap>
 #include "FileSystem.h"
@@ -51,8 +54,34 @@ auto ExtractZipTask::extractZip() -> ZipResult
     qDebug() << "Extracting subdir" << m_subdirectory << "from" << m_input.getZipName() << "to" << target;
     qint64 totalFiles = 0;
     qint64 totalBytes = 0;
+    bool independent = true;
+    QSet<QString> names;
+    QSet<QString> fileNames;
+    QSet<QString> parentNames;
+    qsizetype entryCount = 0;
     if (!m_input.parse([&](ArchiveReader::File* file) {
             if (m_cancelled.load()) return false;
+            ++entryCount;
+            if (independent && file->filename().startsWith(m_subdirectory)) {
+                auto name = QDir::fromNativeSeparators(file->filename().mid(m_subdirectory.size()));
+                if (name.startsWith('/')) name.remove(0, 1);
+                if (name.endsWith('/')) name.chop(1);
+                const auto key = name.normalized(QString::NormalizationForm_C).toCaseFolded();
+                if (name.isEmpty() && file->isDirectory()) return file->skip();
+                independent = file->isZip() && (file->isFile() || file->isDirectory())
+                    && file->linkTarget().isEmpty() && QDir::cleanPath(name) == name
+                    && !name.contains(':') && !names.contains(key);
+                if (file->isFile()) {
+                    if (parentNames.contains(key)) independent = false;
+                    fileNames.insert(key);
+                }
+                for (int slash = key.indexOf('/'); slash >= 0; slash = key.indexOf('/', slash + 1)) {
+                    const auto parent = key.left(slash);
+                    if (fileNames.contains(parent)) independent = false;
+                    parentNames.insert(parent);
+                }
+                names.insert(key);
+            }
             if (file->isFile() && file->filename().startsWith(m_subdirectory)) {
                 ++totalFiles;
                 totalBytes += std::max<qint64>(0, file->size());
@@ -62,8 +91,8 @@ auto ExtractZipTask::extractZip() -> ZipResult
         return ZipResult(tr("Failed to enumerate files in archive"));
     }
 
-    auto extPtr = ArchiveWriter::createDiskWriter();
-    auto ext = extPtr.get();
+    std::mutex state;
+    std::atomic_bool failed{false};
 
     qint64 completedFiles = 0;
     qint64 completedBytes = 0;
@@ -90,71 +119,80 @@ auto ExtractZipTask::extractZip() -> ZipResult
     publish(0, true);
     ZipResult result;
     auto fileName = m_input.getZipName();
-    if (!m_input.parse([&](ArchiveReader::File* f) {
-            if (m_cancelled.load())
-                return false;
-            QString file_name = f->filename();
-            if (!file_name.startsWith(m_subdirectory)) {
-                f->skip();
-                return true;
-            }
-
-            auto relative_file_name = QDir::fromNativeSeparators(file_name.mid(m_subdirectory.size()));
-            auto original_name = relative_file_name;
-
-
-            // Fix subdirs/files ending with a / getting transformed into absolute paths
-            if (relative_file_name.startsWith('/'))
-                relative_file_name = relative_file_name.mid(1);
-
-            // Fix weird "folders with a single file get squashed" thing
-            QString sub_path;
-            if (relative_file_name.contains('/') && !relative_file_name.endsWith('/')) {
-                sub_path = relative_file_name.section('/', 0, -2) + '/';
-                FS::ensureFolderPathExists(FS::PathCombine(target, sub_path));
-
-                relative_file_name = relative_file_name.split('/').last();
-            }
-
-            QString target_file_path;
-            if (relative_file_name.isEmpty()) {
-                target_file_path = target + '/';
-            } else {
-                target_file_path = FS::PathCombine(target_top_dir.toLocalFile(), sub_path, relative_file_name);
-                if (relative_file_name.endsWith('/') && !target_file_path.endsWith('/'))
-                    target_file_path += '/';
-            }
-
-            if (!target_top_dir.isParentOf(QUrl::fromLocalFile(target_file_path))) {
-                result = ZipResult(tr("Extracting %1 was cancelled, because it was effectively outside of the target path %2")
-                                       .arg(relative_file_name, target));
+    // Stream solid archives and entries with order-dependent links in one pass.
+    // Seekable ZIP readers can independently skip compressed entries.
+    const auto workers = independent ? std::max<qint64>(1, std::min<qint64>(fileOperationPool().maxThreadCount(), totalFiles)) : 1;
+    QList<qsizetype> ranges;
+    for (qsizetype i = 0; i < workers; ++i) ranges.append(i);
+    // Keep directory fixups alive until every child has been written.
+    auto directoryWriter = ArchiveWriter::createDiskWriter();
+    std::mutex directoryMutex;
+    processFiles(ranges, [&](qsizetype range) {
+        ArchiveReader reader = m_input;
+        auto extPtr = ArchiveWriter::createDiskWriter();
+        auto ext = extPtr.get();
+        qsizetype index = 0;
+        const auto begin = entryCount * range / workers;
+        const auto end = entryCount * (range + 1) / workers;
+        const bool ok = reader.parse([&](ArchiveReader::File* f, bool& stop) {
+            if (failed.load() || m_cancelled.load()) return false;
+            if (index++ < begin) return f->skip();
+            if (index > end) { stop = true; return true; }
+            const auto fileName = f->filename();
+            if (!fileName.startsWith(m_subdirectory)) return f->skip();
+            auto original_name = QDir::fromNativeSeparators(fileName.mid(m_subdirectory.size()));
+            if (!m_subdirectory.isEmpty() && original_name.startsWith('/')) original_name.remove(0, 1);
+            if (original_name.isEmpty() && f->isDirectory()) return f->skip();
+            const auto target_file_path = QDir::cleanPath(m_outputDir.absoluteFilePath(original_name));
+            if (QDir::isAbsolutePath(original_name) || original_name.split('/').contains("..")
+                || !target_top_dir.isParentOf(QUrl::fromLocalFile(target_file_path))) {
+                std::lock_guard lock(state);
+                if (!result) result = ZipResult(tr("Extracting %1 was cancelled, because it was effectively outside of the target path %2")
+                                                   .arg(original_name, target));
                 return false;
             }
-
             const auto isFile = f->isFile();
             if (isFile) {
+                std::lock_guard lock(state);
                 currentFile = original_name.startsWith('/') ? original_name.mid(1) : original_name;
                 publish(0, completedFiles == 0);
             }
-            if (!f->writeFile(ext, target_file_path, QDir(target), false, [&](qint64 bytes) {
-                    if (isFile) publish(bytes);
+            qint64 written = 0;
+            std::unique_lock directoryLock(directoryMutex, std::defer_lock);
+            auto writer = ext;
+            if (workers > 1 && f->isDirectory()) {
+                directoryLock.lock();
+                writer = directoryWriter.get();
+            }
+            if (!f->writeFile(writer, target_file_path, QDir(target), false, [&](qint64 bytes) {
+                    if (!isFile) return;
+                    std::lock_guard lock(state);
+                    completedBytes += bytes - written;
+                    written = bytes;
+                    publish(0);
                 })) {
-                result = ZipResult(tr("Failed to extract file %1 to %2").arg(original_name, target_file_path));
+                std::lock_guard lock(state);
+                if (!result) result = ZipResult(tr("Failed to extract file %1 to %2").arg(original_name, target_file_path));
                 return false;
             }
-            extracted.append(target_file_path);
+            std::lock_guard lock(state);
+            if (isFile) extracted.append(target_file_path);
             if (isFile) {
                 ++completedFiles;
-                completedBytes += std::max<qint64>(0, f->size());
+                completedBytes += std::max<qint64>(0, f->size()) - written;
+                currentFile = original_name;
                 recentFiles.append(currentFile);
                 if (recentFiles.size() > 96) recentFiles.removeFirst();
                 publish(0);
             }
 
-            qDebug() << "Extracted file" << relative_file_name << "to" << target_file_path;
             return true;
-        })) {
-        FS::removeFiles(extracted);
+        });
+        if (!ok) failed.store(true);
+    });
+    directoryWriter.reset();
+    if (failed.load()) {
+        for (const auto& path : extracted) QFile::remove(path);
         return result.has_value() ? result : ZipResult(tr("Failed to parse file %1").arg(fileName));
     }
     publish(0, true);

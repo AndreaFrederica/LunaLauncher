@@ -111,6 +111,8 @@ class Library {
                             QStringList& native64,
                             const QString& overridePath) const;
 
+    QString ensureInstanceArtifact(const RuntimeContext& context, const QString& root) const;
+
     void setAbsoluteUrl(const QString& absolute_url) { m_absoluteURL = absolute_url; }
 
     void setFilename(const QString& filename) { m_filename = filename; }

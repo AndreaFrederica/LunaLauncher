@@ -19,6 +19,7 @@
 #include "EnsureOfflineLibraries.h"
 
 #include "minecraft/PackProfile.h"
+#include "minecraft/update/LibrariesTask.h"
 
 EnsureOfflineLibraries::EnsureOfflineLibraries(LaunchTask* parent, MinecraftInstance* instance) : LaunchStep(parent), m_instance(instance)
 {}
@@ -28,6 +29,11 @@ void EnsureOfflineLibraries::executeTask()
     QString clientError;
     if (!m_instance->validateClientArtifact(&clientError)) {
         emitFailed(clientError);
+        return;
+    }
+    const auto libraryError = LibrariesTask::prepareForgeWrapperLibraries(m_instance);
+    if (!libraryError.isEmpty()) {
+        emitFailed(libraryError);
         return;
     }
     const auto profile = m_instance->getPackProfile()->getProfile();

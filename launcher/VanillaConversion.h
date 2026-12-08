@@ -17,6 +17,7 @@ struct VanillaConversionReport {
     QString error;
     QString destination;
     QJsonObject clientArtifact;
+    QJsonArray libraryChecks;
 
     QJsonObject toJson() const;
 };

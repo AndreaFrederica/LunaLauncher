@@ -203,8 +203,8 @@
                         />
                       </td>
                       <td class="pcl-mirror-script-order">
-                        <PclIconButton icon="arrow-up" label="上移" :disabled="index === 0 || mirrorScriptsBusy" @click="moveMirrorScript(index, -1)" />
-                        <PclIconButton icon="arrow-down" label="下移" :disabled="index === mirrorScripts.length - 1 || mirrorScriptsBusy" @click="moveMirrorScript(index, 1)" />
+                        <PclIconButton icon="chevron-up" label="上移" :disabled="index === 0 || mirrorScriptsBusy" @click="moveMirrorScript(index, -1)" />
+                        <PclIconButton icon="chevron-down" label="下移" :disabled="index === mirrorScripts.length - 1 || mirrorScriptsBusy" @click="moveMirrorScript(index, 1)" />
                       </td>
                     </tr>
                   </tbody>

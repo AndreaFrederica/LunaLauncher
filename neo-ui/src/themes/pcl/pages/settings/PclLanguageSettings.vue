@@ -1,41 +1,133 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
 <template>
-<div class="pcl-settings-section">
-            <PclCard :title="t('pcl.auto2.kcd99b225a0')">
-              <div class="pcl-form-row">
-                <span class="pcl-form-row__label">{{ t('pcl.auto2.kd5d8edd12c') }}</span>
-                <div class="pcl-form-row__control">
-                  <PclSelect
-                    :model-value="languageId"
-                    :options="languageOptions"
-                    :placeholder="t('pcl.auto2.kf4bbd91f79')"
-                    @update:model-value="selectLanguage"
-                  />
-                </div>
-                <PclButton icon="refresh-cw" :disabled="busy || languagesLoading" @click="loadLanguages(true)">{{ t('pcl.auto2.k38108eaa1d') }}</PclButton>
-              </div>
-              <PclCheckbox :model-value="useSystemLocale" :label="t('pcl.auto2.k726bce844f')" @update:model-value="setSystemLocale" />
-              <PclLoading v-if="languagesLoading" :text="t('pcl.auto2.kffd7a06887')" inline />
-            </PclCard>
+  <div class="pcl-settings-section luna-lang-page">
+    <PclCard :title="t('pcl.auto2.kcd99b225a0')">
+      <div class="pcl-form-row">
+        <span class="pcl-form-row__label">{{ isEn ? 'Core Language (C++ / Qt)' : '核心语言（C++ / Qt）' }}</span>
+        <div class="pcl-form-row__control luna-lang-control">
+          <PclSelect
+            :model-value="languageId"
+            :options="languageOptions"
+            :placeholder="t('pcl.auto2.kf4bbd91f79')"
+            @update:model-value="selectLanguage"
+          />
+          <PclButton icon="refresh-cw" :disabled="busy || languagesLoading" @click="loadLanguages(true)">
+            {{ t('pcl.auto2.k38108eaa1d') }}
+          </PclButton>
+        </div>
+        <span class="pcl-form-row__hint">
+          {{ isEn ? 'Controls native Qt UI, backend task messages, crash diagnostics, and syncs NeoUI.' : '控制原生 Qt 界面、后端任务与诊断文案，切换时会自动同步前端语言' }}
+        </span>
+      </div>
 
-            <div class="pcl-language-banner">
-              <PclIcon name="earth" :size="190" class="pcl-language-banner__earth" />
-              <div class="pcl-language-banner__copy">
-                <div class="pcl-language-banner__title">{{ t('pcl.auto2.k12628589c6') }}<b>Luna</b>{{ t('pcl.auto2.k256bab05d0') }}</div>
-                <p>{{ t('pcl.auto2.k23e1871996') }}</p>
-                <p>{{ t('pcl.auto2.k2fd54e48a1') }}</p>
-                <p>{{ t('pcl.auto2.kf3d356c728') }}</p>
-                <div class="pcl-actions">
-                  <PclButton variant="highlight" icon="upload" @click="openUrl(projectUrl + '/pulls')">{{ t('pcl.auto2.k5927da4a31') }}</PclButton>
-                  <PclButton icon="book-marked" @click="openUrl(docsUrl)">{{ t('pcl.auto2.k550fd49891') }}</PclButton>
-                </div>
-              </div>
+      <div class="pcl-form-row">
+        <span class="pcl-form-row__label">{{ isEn ? 'NeoUI Locale (Vue I18n)' : '前端语言（NeoUI）' }}</span>
+        <div class="pcl-form-row__control">
+          <PclSelect
+            :model-value="neoLocale"
+            :options="neoLocaleOptions"
+            @update:model-value="onSelectNeoLocale"
+          />
+        </div>
+        <span class="pcl-form-row__hint">
+          {{ isEn ? 'Controls NeoUI pages, themes, and widgets; can be overridden independently.' : '控制 NeoUI 页面、主题与控件文案，支持独立于核心语言单独切换' }}
+        </span>
+      </div>
+
+      <div class="pcl-form-row">
+        <span class="pcl-form-row__label">{{ isEn ? 'System Locale' : '系统区域' }}</span>
+        <div class="pcl-form-row__control">
+          <PclCheckbox :model-value="useSystemLocale" :label="t('pcl.auto2.k726bce844f')" @update:model-value="setSystemLocale" />
+        </div>
+        <span class="pcl-form-row__hint">
+          {{ isEn ? 'Follow the operating system language automatically on startup.' : '启动时自动跟随操作系统的默认语言设置' }}
+        </span>
+      </div>
+
+      <PclLoading v-if="languagesLoading" :text="t('pcl.auto2.kffd7a06887')" inline />
+    </PclCard>
+
+    <PclCard :title="isEn ? 'Dual Localization Architecture' : '双语言系统说明'">
+      <p class="luna-lang-intro">
+        {{
+          isEn
+            ? 'Luna uses two independent localization layers for the C++ launcher core and the NeoUI frontend. Changing the core language maps to the closest NeoUI locale automatically; unsupported frontend locales fall back cleanly.'
+            : 'Luna 由 C++ 启动器核心与 NeoUI 前端共同组成，两者分别维护独立的翻译体系。切换核心语言时会自动映射到对应的 NeoUI 语言，前端暂未覆盖的语种将自动回退。'
+        }}
+      </p>
+
+      <div class="luna-lang-grid">
+        <article class="luna-lang-tile">
+          <header class="luna-lang-tile__head">
+            <span class="luna-lang-tile__icon"><PclIcon name="settings" :size="16" /></span>
+            <div>
+              <strong>{{ isEn ? 'Launcher Core (C++ / Qt)' : '启动器核心（C++ / Qt）' }}</strong>
+              <small>launcher/translations/*.po</small>
             </div>
+            <span class="pcl-tag">{{ currentCoreLabel }}</span>
+          </header>
+          <p class="luna-lang-tile__desc">
+            {{
+              isEn
+                ? 'Covers native Qt dialogs, launch pipeline statuses, error diagnostics, and backend services.'
+                : '负责原生 Qt 界面、启动流程状态、崩溃诊断与后端服务提示，采用标准 Qt / gettext 翻译格式。'
+            }}
+          </p>
+          <div class="luna-lang-tile__meta">
+            <span>{{ isEn ? `Available: ${languages.length || 0}` : `已加载语言：${languages.length || 0} 种` }}</span>
           </div>
+        </article>
+
+        <article class="luna-lang-tile">
+          <header class="luna-lang-tile__head">
+            <span class="luna-lang-tile__icon"><PclIcon name="earth" :size="16" /></span>
+            <div>
+              <strong>{{ isEn ? 'NeoUI Frontend (Vue I18n)' : 'NeoUI 前端（Vue I18n）' }}</strong>
+              <small>neo-ui/src/i18n/locales/*.ts</small>
+            </div>
+            <span class="pcl-tag">{{ currentNeoLabel }}</span>
+          </header>
+          <p class="luna-lang-tile__desc">
+            {{
+              isEn
+                ? 'Covers all NeoUI shells (HMCL 3, PCL, Endfield, Melody, Native), settings cards, and dialogs.'
+                : '负责 HMCL 3 / PCL / 终末地 / 忘却的旋律 / 原生等全部 NeoUI 界面文案，采用 TypeScript 词条即时热切换。'
+            }}
+          </p>
+          <div class="luna-lang-tile__meta">
+            <span>{{ isEn ? `Built-in: ${supportedLocales.length}` : `内置语言：${supportedLocales.length} 种（zh-CN / en-US）` }}</span>
+          </div>
+        </article>
+      </div>
+
+      <footer class="luna-lang-contrib">
+        <div class="luna-lang-contrib__copy">
+          <strong>{{ isEn ? 'Contribute Translations' : '参与完善翻译' }}</strong>
+          <span>
+            {{
+              isEn
+                ? 'You can improve either the C++ core .po files or NeoUI locale dictionaries via Pull Request.'
+                : '欢迎补充 C++ 核心翻译文件或新增 NeoUI 前端语言词条，提交前请确认界面无截断或错位。'
+            }}
+          </span>
+        </div>
+        <div class="pcl-actions">
+          <PclButton variant="highlight" icon="upload" @click="openUrl(projectUrl + '/pulls')">
+            {{ t('pcl.auto2.k5927da4a31') }}
+          </PclButton>
+          <PclButton icon="book-marked" @click="openUrl(docsUrl)">
+            {{ t('pcl.auto2.k550fd49891') }}
+          </PclButton>
+        </div>
+      </footer>
+    </PclCard>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { inject } from 'vue';
+import { computed, inject } from 'vue';
 import { PclSetupContextKey } from './PclSetupContext';
+import { i18n, setNeoLocale, supportedLocales } from '../../../../i18n';
 import PclButton from '../../components/PclButton.vue';
 import PclCard from '../../components/PclCard.vue';
 import PclCheckbox from '../../components/PclCheckbox.vue';
@@ -45,6 +137,172 @@ import PclSelect from '../../components/PclSelect.vue';
 
 const context = inject(PclSetupContextKey);
 if (!context) throw new Error('PclSetupContext is missing');
-const { t, props, settings, scope, busy, execute, drafts, languages, languageId, useSystemLocale, languagesLoading, runtimeInfo, updateState, updateCheck, updateChecked, updateChecking, proxy, proxyTestUrl, proxyTestResult, cacheState, cacheRoutes, cacheBusy, cacheError, onlineBackends, onlineBusy, isInstance, windowMode, mirrorType, windowOptions, mirrorOptions, downloadBackendOptions, modApiMirrorOptions, proxyTypeOptions, consoleColorOptions, consoleFontOptions, assetVerificationOptions, assetVerificationDescriptions, languageOptions, pathSettings, toolPathSettings, ariaProxyDisabled, formatBytes, applicationVersion, credits, contributors, projectUrl, licenseUrl, docsUrl, bmclApiUrl, mcimUrl, maxMem, memoryMode, memoryTotalGiB, memoryUsedGiB, memoryUsedPercent, memoryAllocAfterPercent, sectionOverrideGroups, error, notice, val, num, bool, draftNumber, draftValue, formatMib, formatSpeed, setWindowMode, save, saveMirrorType, savePasteUrl, chooseGlobalDataPacks, chooseDirectory, chooseFilePath, secretConfigured, onMemoryMode, refreshSection, verifyAndTrust, loadOnlineBackends, loadCache, purgeYggdrasilCache, clearMetadataCache, loadLanguages, selectLanguage, setSystemLocale, loadRuntime, loadUpdate, configureUpdate, checkUpdate, applyUpdate, loadProxy, saveProxy, testProxy, openUrl, openPath, openLogs, openUpdateLog, section } = context;
+const {
+  t,
+  busy,
+  languages,
+  languageId,
+  useSystemLocale,
+  languagesLoading,
+  languageOptions,
+  projectUrl,
+  docsUrl,
+  loadLanguages,
+  selectLanguage,
+  setSystemLocale,
+  openUrl,
+} = context;
+
+const neoLocale = computed(() => String(i18n.global.locale.value || 'zh-CN'));
+const isEn = computed(() => neoLocale.value.startsWith('en'));
+
+const neoLocaleOptions = [
+  { label: '简体中文 (zh-CN)', value: 'zh-CN' },
+  { label: 'English (en-US)', value: 'en-US' },
+];
+
+const currentCoreLabel = computed(() => {
+  const matched = languageOptions.value.find((item: any) => String(item.value) === String(languageId.value));
+  return matched?.label || languageId.value || (isEn.value ? 'Default' : '默认');
+});
+
+const currentNeoLabel = computed(() => (
+  neoLocaleOptions.find(item => item.value === neoLocale.value)?.label || neoLocale.value
+));
+
+function onSelectNeoLocale(value: unknown) {
+  setNeoLocale(value);
+}
 </script>
 
+<style scoped>
+.luna-lang-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.luna-lang-control :deep(.pcl-select) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.luna-lang-intro {
+  margin: 0 0 14px;
+  font-size: calc(12.5px * var(--pcl-font-scale, 1));
+  line-height: 1.65;
+  color: var(--hmcl-text-secondary, var(--pcl-muted));
+}
+
+.luna-lang-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.luna-lang-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 15px;
+  border: 1px solid var(--hmcl-border, var(--pcl-border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--hmcl-surface-raised, var(--pcl-c7)) 68%, transparent);
+}
+
+.luna-lang-tile__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.luna-lang-tile__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--hmcl-accent, var(--pcl-c3)) 15%, transparent);
+  color: var(--hmcl-accent, var(--pcl-c3));
+}
+
+.luna-lang-tile__head > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.luna-lang-tile__head strong {
+  font-size: calc(13px * var(--pcl-font-scale, 1));
+  font-weight: 600;
+  color: var(--hmcl-text, var(--pcl-text));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.luna-lang-tile__head small {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: calc(11px * var(--pcl-font-scale, 1));
+  color: var(--hmcl-text-muted, var(--pcl-muted));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.luna-lang-tile__desc {
+  margin: 0;
+  font-size: calc(12px * var(--pcl-font-scale, 1));
+  line-height: 1.6;
+  color: var(--hmcl-text-secondary, var(--pcl-muted));
+  flex: 1 1 auto;
+}
+
+.luna-lang-tile__meta {
+  padding-top: 8px;
+  border-top: 1px solid var(--hmcl-divider, var(--pcl-border));
+  font-size: calc(11.5px * var(--pcl-font-scale, 1));
+  color: var(--hmcl-text-muted, var(--pcl-muted));
+}
+
+.luna-lang-contrib {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hmcl-divider, var(--pcl-border));
+}
+
+.luna-lang-contrib__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 220px;
+  flex: 1 1 280px;
+}
+
+.luna-lang-contrib__copy strong {
+  font-size: calc(13px * var(--pcl-font-scale, 1));
+  font-weight: 600;
+  color: var(--hmcl-text, var(--pcl-text));
+}
+
+.luna-lang-contrib__copy span {
+  font-size: calc(12px * var(--pcl-font-scale, 1));
+  line-height: 1.5;
+  color: var(--hmcl-text-secondary, var(--pcl-muted));
+}
+
+@media (max-width: 760px) {
+  .luna-lang-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

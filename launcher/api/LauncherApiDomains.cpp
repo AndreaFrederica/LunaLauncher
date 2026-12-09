@@ -768,14 +768,15 @@ QJsonObject updateCheck(LauncherApi& api, bool releases = false)
     if (process.state() != QProcess::NotRunning) { process.kill(); process.waitForFinished(5000); }
     if (timedOut || api.isCancellationRequested()) return OperationService::failure(timedOut ? "Updater check timed out." : "Updater check cancelled.");
     if (process.error() == QProcess::FailedToStart) return OperationService::failure(process.errorString());
-    const auto output = QString::fromLocal8Bit(process.readAllStandardOutput());
-    const auto error = QString::fromLocal8Bit(process.readAllStandardError());
     if (process.exitStatus() != QProcess::NormalExit || (process.exitCode() != 0 && process.exitCode() != 100))
-        return OperationService::failure("Updater check failed: " + error);
+        return OperationService::failure("Updater check failed: " + QString::fromUtf8(process.readAllStandardError()));
+    const auto stdoutBytes = process.readAllStandardOutput();
     if (releases) {
-        const auto document = QJsonDocument::fromJson(output.toUtf8());
+        const auto document = QJsonDocument::fromJson(stdoutBytes);
         return document.isArray() ? OperationService::success(document.array()) : OperationService::failure("Updater returned an invalid release catalog.");
     }
+    const auto output = QString::fromUtf8(stdoutBytes);
+    const auto error = QString::fromUtf8(process.readAllStandardError());
     settings.setValue("last_check", QDateTime::currentDateTime().toString(Qt::ISODate)); settings.sync();
     const auto lines = output.split('\n');
     return OperationService::success(QJsonObject{ { "exitCode", process.exitCode() }, { "available", process.exitCode() == 100 },

@@ -295,6 +295,8 @@
   margin: 0;
   gap: 0;
   transform: translateX(-50%);
+  -webkit-app-region: no-drag;
+  user-select: none;
 }
 
 :root[data-neo-shell="pcl"] .system-bar-pcl-tabs__indicator {
@@ -376,7 +378,6 @@
   overflow-y: auto;
   background: var(--pcl-nav-bg);
   border-right: 1px solid var(--pcl-border);
-  -webkit-app-region: no-drag;
 }
 
 :root[data-neo-shell="pcl"][data-pcl-main-navigation="vertical"] .system-bar-pcl-tabs button {

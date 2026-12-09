@@ -83,7 +83,10 @@ void appDebugOutput(QtMsgType type, const QMessageLogContext& context, const QSt
         app->logFile->flush();
     }
     if (app->logToConsole) {
-        QTextStream(stderr) << out.toLocal8Bit();
+        QTextStream stream(stderr);
+        stream.setEncoding(QStringConverter::Utf8);
+        stream << out;
+        stream.flush();
         fflush(stderr);
     }
 }
@@ -484,7 +487,10 @@ void PrismUpdaterApp::run()
                 { "publishedAt", release.published_at.toString(Qt::ISODate) }, { "prerelease", release.prerelease }, { "assets", assets } });
         }
         if (!m_manifestError.isEmpty()) return showFatalErrorMessage(tr("Update check failed"), m_manifestError);
-        QTextStream out(stdout); out << QJsonDocument(result).toJson(QJsonDocument::Compact) << '\n'; out.flush();
+        QTextStream out(stdout);
+        out.setEncoding(QStringConverter::Utf8);
+        out << QJsonDocument(result).toJson(QJsonDocument::Compact) << '\n';
+        out.flush();
         m_status = Succeeded; return exit(0);
     }
     if (m_printOnly) {
@@ -518,6 +524,7 @@ void PrismUpdaterApp::run()
     if (m_checkOnly) {
         if (need_update) {
             QTextStream stdOutStream(stdout);
+            stdOutStream.setEncoding(QStringConverter::Utf8);
             stdOutStream << "Name: " << latest.name << "\n";
             stdOutStream << "Version: " << latest.tag_name << "\n";
             stdOutStream << "TimeStamp: " << latest.created_at.toString(Qt::ISODate) << "\n";

@@ -12,7 +12,7 @@
       <small class="system-bar-title-pcl-subtitle">NEOUI</small>
       <span v-if="showVersion && launcherVersion" class="system-bar-version">{{ launcherVersion }}</span>
     </div>
-    <nav ref="pclTabsRef" class="system-bar-pcl-tabs" :aria-label="t('xmcl.system.mainNavigation')">
+    <nav ref="pclTabsRef" class="system-bar-pcl-tabs" :aria-label="t('xmcl.system.mainNavigation')" @dragstart.prevent>
       <span class="system-bar-pcl-tabs__indicator" aria-hidden="true" :style="pclTabIndicatorStyle" />
       <button :ref="el => setTabRef('home', el)" :aria-label="t('xmcl.system.home')" :title="t('xmcl.system.home')" :class="{ active: activePclTab === 'home' }" @click="emit('navigate', 'instances')"><PclIcon name="layout-dashboard" :size="16" /><span v-if="neoUiPreferences.pclMainNavigationText">{{ t('xmcl.system.home') }}</span></button>
       <button :ref="el => setTabRef('instance', el)" :aria-label="t('xmcl.system.instance')" :class="{ active: activePclTab === 'instance' }" :title="`${t('xmcl.system.instance')}：${instanceName || t('xmcl.system.noInstance')}`" :disabled="busy" @click="emit('navigate', 'manage')"><PclIcon name="box" :size="16" /><span v-if="neoUiPreferences.pclMainNavigationText">{{ t('xmcl.system.instance') }}</span></button>

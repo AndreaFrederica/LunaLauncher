@@ -15,6 +15,8 @@ class VanillaProviderSyncTest : public QObject {
    private slots:
     void scansAndRoundTripsSidecar();
     void scansVersionIsolatedInstance();
+    void recognizesLauncherMetadata_data();
+    void recognizesLauncherMetadata();
     void detectsModernForgeProfile();
     void installsLoaderIntoDirectIsolatedRoot();
     void rejectsConflictingSyncPlan();
@@ -24,6 +26,83 @@ class VanillaProviderSyncTest : public QObject {
     void scansRealExternalFixtureWhenProvided();
     void writesAndReloadsLunaSettingsJson();
 };
+
+void VanillaProviderSyncTest::recognizesLauncherMetadata_data()
+{
+    QTest::addColumn<QString>("marker");
+    QTest::addColumn<QByteArray>("contents");
+    QTest::addColumn<QString>("provider");
+    QTest::newRow("fold-craft") << QString(".minecraft/versions/pack/fclversion.cfg") << QByteArray(R"({"usesGlobal":false,"gameDirType":1})") << QString("fcl");
+    QTest::newRow("pcl-ce") << QString(".minecraft/versions/pack/PCL/config.v1.yml")
+        << QByteArray("VersionRamType: 1\n") << QString("pcl-ce");
+    QTest::newRow("zalith-v2") << QString(".minecraft/versions/pack/ZalithLauncher/version.config")
+        << QByteArray(R"({"isolationType":"ENABLE"})") << QString("zalith");
+    QTest::newRow("zalith-v1") << QString(".minecraft/versions/pack/ZalithLauncher/VersionConfig.json")
+        << QByteArray(R"({"isolation":true})") << QString("zalith");
+    QTest::newRow("generic-version-config") << QString(".minecraft/versions/pack/VersionConfig.json")
+        << QByteArray(R"({"isolation":true})") << QString("mojang");
+    QTest::newRow("hmcl-pe") << QString(".minecraft/versions/pack/hmclpe.cfg")
+        << QByteArray(R"({"gameDirSetting":{"type":1},"ramSetting":{},"pojavLauncherSetting":{}})") << QString("hmcl-pe");
+    QTest::newRow("hmcl-pe-other-version") << QString(".minecraft/versions/other/hmclpe.cfg")
+        << QByteArray(R"({"gameDirSetting":{"type":1},"ramSetting":{},"pojavLauncherSetting":{}})") << QString("mojang");
+    QTest::newRow("colormc") << QString("game.json")
+        << QByteArray(R"({"UUID":"9f386749-62fc-4e35-ba9b-6aae9ca3d0d4","Name":"Pack","Version":"1.20.1","Loader":0,"Modpack":false})") << QString("colormc");
+    QTest::newRow("generic-game-json") << QString("game.json")
+        << QByteArray(R"({"Name":"Pack","Version":"1.20.1","Loader":0})") << QString("mojang");
+    QTest::newRow("b-launcher") << QString(".minecraft/versions/pack/blb-instance.json")
+        << QByteArray(R"({"isolated":true,"maxMemory":4096})") << QString("b-launcher");
+    QTest::newRow("b-launcher-default-settings") << QString(".minecraft/versions/pack/blb-instance.json")
+        << QByteArray("{}") << QString("b-launcher");
+    QTest::newRow("b-launcher-invalid-settings") << QString(".minecraft/versions/pack/blb-instance.json")
+        << QByteArray("[]") << QString("mojang");
+    QTest::newRow("amlauncher") << QString(".minecraft/versions/pack/aml_version.json")
+        << QByteArray(R"({"game_version":"1.20.1","loader":"forge","loader_version":"47.4.0","pack_name":""})") << QString("amlauncher");
+    QTest::newRow("amlauncher-unrelated-json") << QString(".minecraft/versions/pack/aml_version.json")
+        << QByteArray(R"({"game_version":"1.20.1","loader":"forge"})") << QString("mojang");
+    QTest::newRow("blockhelm") << QString(".minecraft/versions/pack/BHL/instance-settings.json")
+        << QByteArray(R"({"VersionName":"pack","MinecraftVersion":"1.20.1","MemoryMb":4096})") << QString("blockhelm");
+    QTest::newRow("blockhelm-generic-path") << QString(".minecraft/versions/pack/instance-settings.json")
+        << QByteArray(R"({"VersionName":"pack","MinecraftVersion":"1.20.1","MemoryMb":4096})") << QString("mojang");
+    QTest::newRow("bakaxl") << QString("package.info")
+        << QByteArray(R"({"uuid":"9f386749-62fc-4e35-ba9b-6aae9ca3d0d4","components":[{"uid":"net.minecraft","version":"1.20.1"}]})") << QString("bakaxl");
+    QTest::newRow("generic-package") << QString("package.info")
+        << QByteArray(R"({"components":[{"uid":"net.minecraft","version":"1.20.1"}]})") << QString("mojang");
+    QTest::newRow("curseforge") << QString("minecraftinstance.json") << QByteArray(R"({"gameVersion":"1.20.1","installedAddons":[]})") << QString("curseforge");
+    QTest::newRow("ftb") << QString("instance.json") << QByteArray(R"({"id":1,"uuid":"demo","versionId":2,"mcVersion":"1.20.1","modLoader":"forge"})") << QString("ftb");
+    QTest::newRow("atlauncher") << QString("instance.json") << QByteArray(R"({"launcher":{"name":"Demo","version":"1.0"}})") << QString("atlauncher");
+    QTest::newRow("xmcl") << QString("instance.json") << QByteArray(R"({"name":"Demo","runtime":{"minecraft":"1.20.1"},"assignMemory":"auto"})") << QString("xmcl");
+    QTest::newRow("generic-instance") << QString("instance.json") << QByteArray(R"({"name":"Demo","version":"1.0"})") << QString("mojang");
+    QTest::newRow("malformed") << QString(".minecraft/versions/pack/fclversion.cfg") << QByteArray("{broken") << QString("mojang");
+}
+
+void VanillaProviderSyncTest::recognizesLauncherMetadata()
+{
+    QFETCH(QString, marker);
+    QFETCH(QByteArray, contents);
+    QFETCH(QString, provider);
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto root = temp.filePath(".minecraft");
+    QVERIFY(QDir().mkpath(root + "/versions/pack"));
+    QFile version(root + "/versions/pack/pack.json");
+    QVERIFY(version.open(QIODevice::WriteOnly));
+    QVERIFY(version.write(R"({"id":"pack","type":"release"})") > 0);
+    version.close();
+    QFile metadata(temp.filePath(marker));
+    QVERIFY(QDir().mkpath(QFileInfo(metadata).absolutePath()));
+    QVERIFY(metadata.open(QIODevice::WriteOnly));
+    QCOMPARE(metadata.write(contents), contents.size());
+    metadata.close();
+    const auto result = VanillaCompatibleProvider::scan("test", root);
+    QCOMPARE(result.size(), 1);
+    QCOMPARE(result.first().provenance.primaryProvider, provider);
+    QVERIFY(!result.first().provenance.mixed);
+    if (provider != "mojang") {
+        const auto& descriptor = result.first();
+        QCOMPARE(descriptor.provenance.providers.first().matchedPaths,
+                 QStringList{ QDir(descriptor.root).relativeFilePath(metadata.fileName()) });
+    }
+}
 
 void VanillaProviderSyncTest::scansAndRoundTripsSidecar()
 {

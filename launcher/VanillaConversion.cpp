@@ -1093,6 +1093,9 @@ VanillaConversionReport VanillaConverter::importToVanilla(const QString& sourceR
     } else if (raw.value("jar").toString() == layout.versionId) raw.insert("jar",targetId);
     if (!writeJson(QDir(staging).filePath(targetId + ".json"),raw,error)
         || !writeJson(QDir(staging).filePath("luna-imported/source-profile.json"),originalProfile,error)) return fail();
+    const auto sourceProvenance = VanillaCompatibleProvider::detectProvenance(resolved, layout.sourceRoot, layout);
+    if (!writeJson(QDir(staging).filePath("luna-imported/source-provenance.json"), sourceProvenance.toJson(), error))
+        return fail();
     if (!report.clientArtifact.isEmpty()
         && !writeJson(QDir(staging).filePath("luna-imported/client-artifact.json"),report.clientArtifact,error)) return fail();
     auto hmcl = readObject(QDir(QFileInfo(layout.versionJson).absolutePath()).filePath("hmclversion.cfg"));

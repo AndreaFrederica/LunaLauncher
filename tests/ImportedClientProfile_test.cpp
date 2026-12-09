@@ -317,6 +317,10 @@ private slots:
         QTemporaryDir temp;
         const auto source = temp.filePath("source");
         QVERIFY(seed(source));
+        QVERIFY(put(QDir(source).filePath("instance.json"),
+                    R"({"name":"Example","runtime":{"minecraft":"1.20.1"},"assignMemory":"auto"})"));
+        QVERIFY(put(QDir(source).filePath("versions/AnotherCore/aml_version.json"),
+                    R"({"game_version":"1.20.1","loader":"forge","loader_version":"47.4.0","pack_name":""})"));
         const auto target = temp.filePath("store/.minecraft/versions/Renamed");
         const auto library = QStringLiteral("libraries/com/example/core/1.0/core-1.0.jar");
         QVERIFY(put(QDir(source).filePath(library), "bundled-library"));
@@ -336,6 +340,10 @@ private slots:
         const auto descriptors = VanillaCompatibleProvider::scan("test",temp.filePath("store"));
         QCOMPARE(descriptors.size(),1);
         QVERIFY(descriptors.first().layout.isolated);
+        QVERIFY(descriptors.first().provenance.hasProvider("xmcl"));
+        QVERIFY(descriptors.first().provenance.hasProvider("amlauncher"));
+        QVERIFY(descriptors.first().provenance.mixed);
+        QVERIFY(!descriptors.first().provenance.hasProvider("hmcl"));
         auto global = std::make_unique<JSONSettingsObject>(temp.filePath("global.json"));
         for (const auto& key : { "ShowGameTime", "RecordGameTime", "PreLaunchCommand", "WrapperCommand", "PostExitCommand",
                                  "ShowConsole", "AutoCloseConsole", "ShowConsoleOnError", "LogPrePostOutput", "ConsoleMaxLines", "ConsoleOverflowStop" })

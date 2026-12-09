@@ -6,7 +6,6 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonArray>
-#include <QJsonParseError>
 
 #include <algorithm>
 
@@ -37,17 +36,39 @@ void findMarkers(const QString& root, const QStringList& markers, QStringList& m
     }
 }
 
-bool hasLunaMmcMarker(const QString& root, QStringList* matchedFields = nullptr)
+ExternalLauncherRecognizer makeProfileRecognizer(const QString& id, const QString& name, const QString& marker,
+                                                 std::function<QStringList(const QJsonObject&)> signature = {},
+                                                 bool allowEmptyObject = false, bool versionOnly = false)
 {
-    const auto path = QDir(root).filePath(QStringLiteral("mmc-pack.json"));
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
+    ExternalLauncherRecognizer result{ id, name, id, 0, true };
+    result.detect = [result, marker, signature, allowEmptyObject, versionOnly](const ExternalLauncherProbeContext& context) {
+        auto found = evidence(result);
+        const auto roots = versionOnly ? QStringList{ context.versionRoot } : context.profileRoots;
+        for (const auto& root : roots) {
+            if (root.isEmpty()) continue;
+            const auto path = QDir(root).filePath(marker);
+            const auto profile = context.readProfile(path);
+            if (!profile || (profile->isEmpty() && !allowEmptyObject)) continue;
+            if (signature) {
+                found.matchedFields = signature(*profile);
+                if (found.matchedFields.isEmpty()) continue;
+            }
+            found.matchedPaths.append(QDir(context.root).relativeFilePath(path));
+            found.confidence = 90;
+            break;
+        }
+        return found;
+    };
+    return result;
+}
+
+bool hasLunaMmcMarker(const ExternalLauncherProbeContext& context, QStringList* matchedFields = nullptr)
+{
+    const auto& root = context.root;
+    const auto profile = context.readProfile(QDir(root).filePath(QStringLiteral("mmc-pack.json")));
+    if (!profile)
         return false;
-    QJsonParseError parseError;
-    const auto document = QJsonDocument::fromJson(file.readAll(), &parseError);
-    if (parseError.error != QJsonParseError::NoError || !document.isObject())
-        return false;
-    const auto marker = document.object().value(QStringLiteral("luna")).toObject();
+    const auto marker = profile->value(QStringLiteral("luna")).toObject();
     const bool generatedByLuna = marker.value(QStringLiteral("generatedBy")).toString().compare(QStringLiteral("LunaLauncher"), Qt::CaseInsensitive) == 0;
     const bool vanillaCompatibility = marker.value(QStringLiteral("format")).toString() == QStringLiteral("vanilla-compatible-mmc");
     if (generatedByLuna && vanillaCompatibility && matchedFields) {
@@ -84,12 +105,14 @@ ExternalLauncherRecognizer makeHmcl()
         // signature: Luna may preserve such extension fields when exporting.
         findMarkers(context.root, { QStringLiteral("hmclversion.json"), QStringLiteral("hmclversion.cfg"), QStringLiteral(".hmcl"), QStringLiteral("hmcl") }, found.matchedPaths);
         found.confidence = found.matchedPaths.isEmpty() ? 0 : 75;
-        bool bootstrapLibrary = false;
-        for (const auto& item : context.version.value("libraries").toArray())
-            bootstrapLibrary = bootstrapLibrary || item.toObject().value("name").toString().startsWith("org.jackhuang.hmcl:mmc-bootstrap:");
-        if (bootstrapLibrary && context.version.value("mainClass").toString() == "org.jackhuang.hmcl.HMCLMultiMCBootstrap") {
-            found.matchedFields.append("mainClass+org.jackhuang.hmcl:mmc-bootstrap");
-            found.confidence = 95;
+        if (context.version.value("mainClass").toString() == "org.jackhuang.hmcl.HMCLMultiMCBootstrap") {
+            const auto libraries = context.version.value("libraries").toArray();
+            if (std::any_of(libraries.begin(), libraries.end(), [](const auto& item) {
+                return item.toObject().value("name").toString().startsWith("org.jackhuang.hmcl:mmc-bootstrap:");
+            })) {
+                found.matchedFields.append("mainClass+org.jackhuang.hmcl:mmc-bootstrap");
+                found.confidence = 95;
+            }
         }
         found.canReadInstanceSettings = !found.matchedPaths.isEmpty();
         found.canEditCanonicalMetadata = !found.matchedPaths.isEmpty();
@@ -114,6 +137,43 @@ ExternalLauncherRecognizer makePcl()
     return result;
 }
 
+ExternalLauncherRecognizer makePclCe()
+{
+    ExternalLauncherRecognizer result{ "pcl-ce", "PCL Community Edition", "pcl", 0, true };
+    result.detect = [result](const ExternalLauncherProbeContext& context) {
+        auto found = evidence(result);
+        if (context.versionRoot.isEmpty()) return found;
+        const auto path = QDir(context.versionRoot).filePath("PCL/config.v1.yml");
+        if (QFileInfo(path).isFile()) {
+            found.matchedPaths.append(QDir(context.root).relativeFilePath(path));
+            found.confidence = 95;
+        }
+        return found;
+    };
+    return result;
+}
+
+ExternalLauncherRecognizer makeZalith()
+{
+    ExternalLauncherRecognizer result{ "zalith", "Zalith Launcher", "zalith", 0, true };
+    result.detect = [result](const ExternalLauncherProbeContext& context) {
+        auto found = evidence(result);
+        if (context.versionRoot.isEmpty()) return found;
+        const QDir directory(QDir(context.versionRoot).filePath("ZalithLauncher"));
+        if (!directory.exists()) return found;
+        for (const auto& marker : { "version.config", "VersionConfig.json", "ZalithVersion.cfg", "VersionInfo.json" }) {
+            const auto path = directory.filePath(marker);
+            const auto profile = context.readProfile(path);
+            if (profile && !profile->isEmpty())
+                found.matchedPaths.append(QDir(context.root).relativeFilePath(path));
+        }
+        if (!found.matchedPaths.isEmpty())
+            found.confidence = 90;
+        return found;
+    };
+    return result;
+}
+
 ExternalLauncherRecognizer makeMmc()
 {
     ExternalLauncherRecognizer result{ QStringLiteral("mmc"), QStringLiteral("MultiMC / Prism"), QStringLiteral("mmc"), 0, true };
@@ -121,7 +181,7 @@ ExternalLauncherRecognizer makeMmc()
         auto found = evidence(result);
         // Luna's compatibility profile is a distinct producer. Do not also
         // report it as an ambiguous generic MMC/Prism profile.
-        if (hasLunaMmcMarker(context.root))
+        if (hasLunaMmcMarker(context))
             return found;
         findMarkers(context.root, { QStringLiteral("instance.cfg"), QStringLiteral("mmc-pack.json"), QStringLiteral("patches") }, found.matchedPaths);
         found.confidence = found.matchedPaths.isEmpty() ? 0 : 85;
@@ -137,7 +197,7 @@ ExternalLauncherRecognizer makeLunaMmc()
     ExternalLauncherRecognizer result{ QStringLiteral("luna"), QStringLiteral("Luna Launcher (MMC compatibility)"), QStringLiteral("luna"), 100, true };
     result.detect = [result](const ExternalLauncherProbeContext& context) {
         auto found = evidence(result);
-        if (!hasLunaMmcMarker(context.root, &found.matchedFields))
+        if (!hasLunaMmcMarker(context, &found.matchedFields))
             return found;
         found.matchedPaths.append(QStringLiteral("mmc-pack.json"));
         found.version = QStringLiteral("vanilla-compatible");
@@ -162,6 +222,46 @@ ExternalLauncherRecognizer makeMojang()
 }
 
 } // namespace
+
+ExternalLauncherProbeContext::ExternalLauncherProbeContext(QString root, VanillaInstanceLayout layout, QJsonObject version)
+    : root(std::move(root)), layout(std::move(layout)), version(std::move(version))
+{
+    profileRoots = { this->root, this->layout.gameRoot };
+    if (!this->layout.versionJson.isEmpty()) {
+        versionRoot = QFileInfo(this->layout.versionJson).absolutePath();
+        profileRoots.append(versionRoot);
+    }
+    if (!this->layout.versionsRoot.isEmpty()) {
+        const QFileInfo gameDirectory(QFileInfo(this->layout.versionsRoot).absolutePath());
+        profileRoots.append(gameDirectory.filePath());
+        if (gameDirectory.fileName().compare(".minecraft", Qt::CaseInsensitive) == 0)
+            profileRoots.append(gameDirectory.absolutePath());
+    }
+    profileRoots.removeAll(QString());
+    profileRoots.removeDuplicates();
+}
+
+std::optional<QJsonObject> ExternalLauncherProbeContext::readProfile(const QString& path) const
+{
+    const auto cached = m_profiles.constFind(path);
+    if (cached != m_profiles.cend())
+        return *cached;
+
+    std::optional<QJsonObject> profile;
+    constexpr qint64 maxMetadataBytes = 4 * 1024 * 1024;
+    const QFileInfo metadata(path);
+    QFile file(path);
+    if (metadata.isFile() && metadata.size() <= maxMetadataBytes && file.open(QIODevice::ReadOnly)) {
+        const auto bytes = file.read(maxMetadataBytes + 1);
+        if (bytes.size() <= maxMetadataBytes) {
+            const auto document = QJsonDocument::fromJson(bytes);
+            if (document.isObject())
+                profile = document.object();
+        }
+    }
+    m_profiles.insert(path, profile);
+    return profile;
+}
 
 QJsonObject ExternalLauncherEvidence::toJson() const
 {
@@ -197,6 +297,68 @@ ExternalLauncherRecognizerRegistry::ExternalLauncherRecognizerRegistry()
 {
     registerRecognizer(makeHmcl());
     registerRecognizer(makePcl());
+    registerRecognizer(makePclCe());
+    registerRecognizer(makeZalith());
+    registerRecognizer(makeProfileRecognizer("hmcl-pe", "HMCL-PE", "hmclpe.cfg", [](const QJsonObject& profile) -> QStringList {
+        if (profile.value("gameDirSetting").isObject() && profile.value("ramSetting").isObject() &&
+            (profile.value("boatLauncherSetting").isObject() || profile.value("pojavLauncherSetting").isObject()))
+            return { "gameDirSetting", "ramSetting", profile.value("boatLauncherSetting").isObject() ? "boatLauncherSetting" : "pojavLauncherSetting" };
+        return {};
+    }, false, true));
+    registerRecognizer(makeProfileRecognizer("colormc", "ColorMC", "game.json", [](const QJsonObject& profile) -> QStringList {
+        if (!profile.value("UUID").toString().isEmpty() && !profile.value("Name").toString().isEmpty() &&
+            !profile.value("Version").toString().isEmpty() && profile.value("Loader").isDouble() && profile.value("Modpack").isBool())
+            return { "UUID", "Name", "Version", "Loader", "Modpack" };
+        return {};
+    }));
+    registerRecognizer(makeProfileRecognizer("fcl", "Fold Craft Launcher", "fclversion.cfg"));
+    // b-launcher omits default settings from the serialized object.
+    registerRecognizer(makeProfileRecognizer("b-launcher", "b-launcher", "blb-instance.json", {}, true));
+    registerRecognizer(makeProfileRecognizer("amlauncher", "AMLauncher", "aml_version.json", [](const QJsonObject& profile) -> QStringList {
+        if (profile.value("game_version").isString() && !profile.value("loader").toString().isEmpty() &&
+            profile.value("loader_version").isString() && profile.value("pack_name").isString())
+            return { "game_version", "loader", "loader_version", "pack_name" };
+        return {};
+    }));
+    registerRecognizer(makeProfileRecognizer("blockhelm", "BlockHelm Launcher", "BHL/instance-settings.json", [](const QJsonObject& profile) -> QStringList {
+        if (!profile.value("VersionName").toString().isEmpty() && profile.value("MinecraftVersion").isString() &&
+            profile.value("MemoryMb").isDouble())
+            return { "VersionName", "MinecraftVersion", "MemoryMb" };
+        return {};
+    }));
+    registerRecognizer(makeProfileRecognizer("bakaxl", "BakaXL", "package.info", [](const QJsonObject& profile) -> QStringList {
+        if (profile.value("uuid").toString().isEmpty())
+            return {};
+        for (const auto& item : profile.value("components").toArray()) {
+            const auto component = item.toObject();
+            if (component.value("uid").toString() == "net.minecraft" && !component.value("version").toString().isEmpty())
+                return { "uuid", "components.net.minecraft" };
+        }
+        return {};
+    }));
+    registerRecognizer(makeProfileRecognizer("curseforge", "CurseForge App", "minecraftinstance.json", [](const QJsonObject& profile) -> QStringList {
+        if (profile.value("gameVersion").isString() && (profile.value("baseModLoader").isObject() || profile.value("installedAddons").isArray()))
+            return { "gameVersion", profile.value("baseModLoader").isObject() ? "baseModLoader" : "installedAddons" };
+        return {};
+    }));
+    registerRecognizer(makeProfileRecognizer("ftb", "FTB App", "instance.json", [](const QJsonObject& profile) -> QStringList {
+        if (profile.value("uuid").isString() && profile.value("id").isDouble() && profile.value("versionId").isDouble() &&
+            profile.value("mcVersion").isString() && profile.value("modLoader").isString())
+            return { "uuid", "id", "versionId", "mcVersion", "modLoader" };
+        return {};
+    }));
+    registerRecognizer(makeProfileRecognizer("atlauncher", "ATLauncher", "instance.json", [](const QJsonObject& profile) -> QStringList {
+        const auto launcher = profile.value("launcher").toObject();
+        if (launcher.value("name").isString() && (launcher.value("version").isString() || launcher.value("enableEditingMods").isBool()))
+            return { "launcher.name", launcher.value("version").isString() ? "launcher.version" : "launcher.enableEditingMods" };
+        return {};
+    }));
+    registerRecognizer(makeProfileRecognizer("xmcl", "X Minecraft Launcher", "instance.json", [](const QJsonObject& profile) -> QStringList {
+        const auto runtime = profile.value("runtime").toObject();
+        if (runtime.value("minecraft").isString() && profile.value("name").isString() && profile.contains("assignMemory"))
+            return { "runtime.minecraft", "name", "assignMemory" };
+        return {};
+    }));
     registerRecognizer(makeLunaMmc());
     registerRecognizer(makeMmc());
     registerRecognizer(makeMojang());
@@ -228,11 +390,44 @@ QList<ExternalLauncherRecognizer> ExternalLauncherRecognizerRegistry::recognizer
 ExternalInstanceProvenance ExternalLauncherRecognizerRegistry::detect(const ExternalLauncherProbeContext& context) const
 {
     ExternalInstanceProvenance result;
-    for (const auto& recognizer : m_recognizers) {
-        const auto found = recognizer.detect(context);
-        if (found.confidence > 0)
-            result.providers.append(found);
+    // Vanilla imports generate a compatibility config for HMCL. Display the
+    // evidence taken before conversion so that file cannot become a source.
+    QFile source(QDir(context.root).filePath("luna-imported/source-provenance.json"));
+    if (source.open(QIODevice::ReadOnly) && source.size() <= 64 * 1024) {
+        const auto saved = QJsonDocument::fromJson(source.readAll()).object().value("providers").toArray();
+        for (const auto& item : saved) {
+            const auto entry = item.toObject();
+            const auto id = entry.value("providerId").toString();
+            const auto recognizer = std::find_if(m_recognizers.cbegin(), m_recognizers.cend(), [&id](const auto& candidate) {
+                return candidate.id == id;
+            });
+            if (recognizer == m_recognizers.cend() || result.hasProvider(id)) continue;
+            auto found = evidence(*recognizer);
+            found.confidence = std::clamp(entry.value("confidence").toInt(), 0, 100);
+            if (!found.confidence) continue;
+            found.version = entry.value("version").toString();
+            for (const auto& path : entry.value("matchedPaths").toArray())
+                if (path.isString()) found.matchedPaths.append(path.toString());
+            for (const auto& field : entry.value("matchedFields").toArray())
+                if (field.isString()) found.matchedFields.append(field.toString());
+            result.providers.append(std::move(found));
+        }
     }
+    const bool imported = !result.providers.isEmpty();
+    for (const auto& recognizer : m_recognizers) {
+        auto found = recognizer.detect(context);
+        auto saved = std::find_if(result.providers.begin(), result.providers.end(), [&found](const auto& provider) {
+            return provider.providerId == found.providerId;
+        });
+        if (saved != result.providers.end()) {
+            saved->canReadInstanceSettings = found.canReadInstanceSettings;
+            saved->canEditCanonicalMetadata = found.canEditCanonicalMetadata;
+        } else if (found.confidence > 0 && !(imported && recognizer.id == "hmcl")) {
+            result.providers.append(std::move(found));
+        }
+    }
+    if (result.hasProvider("pcl-ce"))
+        result.providers.removeIf([](const auto& item) { return item.providerId == "pcl"; });
     const auto hasNonBaseline = std::any_of(result.providers.cbegin(), result.providers.cend(), [](const auto& item) {
         return item.providerId != QStringLiteral("mojang");
     });

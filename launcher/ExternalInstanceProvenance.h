@@ -3,11 +3,13 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
 
 #include <functional>
+#include <optional>
 
 #include "VanillaInstanceLayout.h"
 
@@ -38,9 +40,18 @@ struct ExternalInstanceProvenance {
 };
 
 struct ExternalLauncherProbeContext {
+    ExternalLauncherProbeContext(QString root, VanillaInstanceLayout layout, QJsonObject version);
+
     QString root;
     VanillaInstanceLayout layout;
     QJsonObject version;
+    QString versionRoot;
+    QStringList profileRoots;
+
+    std::optional<QJsonObject> readProfile(const QString& path) const;
+
+   private:
+    mutable QHash<QString, std::optional<QJsonObject>> m_profiles;
 };
 
 struct ExternalLauncherRecognizer {

@@ -12,6 +12,7 @@
 #include "MMCZip.h"
 #include "archive/ExportToZipTask.h"
 #include "minecraft/MinecraftInstance.h"
+#include "minecraft/PackProfile.h"
 #include "modplatform/flame/FlamePackExportTask.h"
 #include "modplatform/modrinth/ModrinthPackExportTask.h"
 
@@ -87,6 +88,15 @@ void InstanceExportTask::executeTask()
             fail("Pack export requires a Minecraft instance.");
             return;
         }
+        const auto profile = mc->getPackProfile();
+        if (const auto result = profile->ensureLoaded(); !result) {
+            fail(result.error);
+            return;
+        }
+        if (profile->getComponentVersion("net.minecraft").isEmpty()) {
+            fail(tr("The instance has no Minecraft version to export."));
+            return;
+        }
         const auto name = m_parameters.value("name").toString(m_instance->name());
         const auto version = m_parameters.value("version").toString();
         if (version.isEmpty()) {
@@ -110,9 +120,12 @@ void InstanceExportTask::executeTask()
     connect(m_child.get(), &Task::status, this, &Task::setStatus);
     connect(m_child.get(), &Task::progress, this, &Task::setProgress);
     connect(m_child.get(), &Task::finished, this, [this] {
-        if (m_aborted) return;
+        if (m_aborted) {
+            m_staging.reset();
+            return;
+        }
         if (!m_child->wasSuccessful()) {
-            emitFailed(m_child->failReason().isEmpty() ? tr("Export failed.") : m_child->failReason());
+            fail(m_child->failReason().isEmpty() ? tr("Export failed.") : m_child->failReason());
             return;
         }
         publish();
@@ -126,26 +139,31 @@ void InstanceExportTask::publish()
     QFile source(m_stagedOutput);
     QSaveFile destination(m_output);
     if (!source.open(QIODevice::ReadOnly) || !destination.open(QIODevice::WriteOnly)) {
+        source.close();
         fail(tr("Could not publish export."));
         return;
     }
     while (!source.atEnd()) {
         const auto bytes = source.read(1024 * 1024);
         if (bytes.isEmpty() || destination.write(bytes) != bytes.size()) {
+            source.close();
             fail(tr("Export write failed."));
             return;
         }
     }
+    source.close();
     if (!destination.commit()) {
         fail(destination.errorString());
         return;
     }
+    m_staging.reset();
     setStatus(tr("导出完成"));
     emitSucceeded();
 }
 
 void InstanceExportTask::fail(const QString& message)
 {
+    m_staging.reset();
     if (!m_aborted) emitFailed(message);
 }
 

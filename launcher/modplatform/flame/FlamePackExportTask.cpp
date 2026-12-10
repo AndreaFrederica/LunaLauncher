@@ -31,6 +31,7 @@
 #include <iterator>
 #include <memory>
 #include "Application.h"
+#include "FileOperationPool.h"
 #include "FileSystem.h"
 #include "Json.h"
 #include "minecraft/PackProfile.h"
@@ -44,6 +45,16 @@
 
 const QString FlamePackExportTask::TEMPLATE = "<li><a href=\"{url}\">{name}{authors}</a></li>\n";
 const QStringList FlamePackExportTask::FILE_EXTENSIONS({ "jar", "zip", "litemod", "nilmod" });
+
+static QString availableSha1(const QJsonObject& file)
+{
+    if (!file["isAvailable"].toBool()) return {};
+    for (const auto& hash : file["hashes"].toArray()) {
+        const auto entry = hash.toObject();
+        if (entry["algo"].toInt() == 1) return entry["value"].toString();
+    }
+    return {};
+}
 
 FlamePackExportTask::FlamePackExportTask(FlamePackExportOptions&& options)
     : m_options(std::move(options)), m_gameRoot(m_options.instance->gameRoot())
@@ -78,6 +89,7 @@ void FlamePackExportTask::collectFiles()
     collectLunaUiFiles();
 
     pendingHashes.clear();
+    knownFiles.clear();
     resolvedFiles.clear();
 
     m_options.instance->loaderModList()->update();
@@ -148,6 +160,13 @@ void FlamePackExportTask::collectHashes()
             if (!mod || mod->type() == ResourceType::FOLDER) {
                 continue;
             }
+            const auto metadata = mod->metadata();
+            if (metadata && metadata->provider == ModPlatform::ResourceProvider::FLAME) {
+                const auto addonId = metadata->project_id.toInt();
+                const auto fileId = metadata->file_id.toInt();
+                if (addonId > 0 && fileId > 0)
+                    knownFiles.insert(fileId, { mod->name(), mod->fileinfo().absoluteFilePath(), mod->enabled(), true, addonId });
+            }
             auto hashTask = Hashing::createHasher(mod->fileinfo().absoluteFilePath(), ModPlatform::ResourceProvider::FLAME);
             connect(hashTask.get(), &Hashing::Hasher::resultsReady, [this, mod](QString hash) {
                 if (m_state == Task::State::Running) {
@@ -164,7 +183,7 @@ void FlamePackExportTask::collectHashes()
         propagateStepProgress(*progressStep);
     });
 
-    connect(hashingTask.get(), &Task::succeeded, this, &FlamePackExportTask::makeApiRequest);
+    connect(hashingTask.get(), &Task::succeeded, this, &FlamePackExportTask::resolveKnownFiles);
     connect(hashingTask.get(), &Task::failed, this, [this, progressStep](QString reason) {
         progressStep->state = TaskStepState::Failed;
         propagateStepProgress(*progressStep);
@@ -184,10 +203,62 @@ void FlamePackExportTask::collectHashes()
     hashingTask->start();
 }
 
+void FlamePackExportTask::resolveKnownFiles()
+{
+    if (knownFiles.isEmpty()) {
+        makeApiRequest();
+        return;
+    }
+
+    setStatus(tr("Looking up saved CurseForge file IDs..."));
+    QStringList fileIds;
+    for (const auto id : knownFiles.uniqueKeys()) fileIds.append(QString::number(id));
+    auto [filesTask, response] = api.getFiles(fileIds);
+    task = filesTask;
+    connect(filesTask.get(), &Task::succeeded, this, [this, response] {
+        QList<Candidate> candidates;
+        for (const auto& entry : QJsonDocument::fromJson(*response).object().value("data").toArray()) {
+            const auto file = entry.toObject();
+            const auto sha1 = availableSha1(file);
+            if (sha1.isEmpty()) continue;
+            const auto fileId = file["id"].toInt();
+            const auto addonId = file["modId"].toInt();
+            for (const auto& local : knownFiles.values(fileId)) {
+                if (local.addonId == addonId)
+                    candidates.append({ local, sha1, addonId, fileId });
+            }
+        }
+        verifyCandidates(candidates);
+        pendingHashes.removeIf([this](auto it) { return resolvedFiles.contains(it.value().path); });
+        makeApiRequest();
+    });
+    connect(filesTask.get(), &Task::failed, this, &FlamePackExportTask::makeApiRequest);
+    connect(filesTask.get(), &Task::aborted, this, &FlamePackExportTask::emitAborted);
+    filesTask->start();
+}
+
+void FlamePackExportTask::verifyCandidates(QList<Candidate>& candidates)
+{
+    setStatus(tr("Verifying CurseForge file matches..."));
+    processFiles(candidates, [](Candidate& candidate) {
+        const auto localSha1 = Hashing::hash(candidate.local.path, Hashing::Algorithm::Sha1);
+        candidate.verified = localSha1.compare(candidate.remoteSha1, Qt::CaseInsensitive) == 0;
+    });
+    for (const auto& candidate : candidates) {
+        if (!candidate.verified) {
+            qWarning() << "Ignoring CurseForge file with a different SHA-1:" << candidate.local.path << candidate.version;
+            continue;
+        }
+        if (!resolvedFiles.contains(candidate.local.path))
+            resolvedFiles.insert(candidate.local.path, { candidate.addonId, candidate.version,
+                                                         candidate.local.enabled, candidate.local.isMod });
+    }
+}
+
 void FlamePackExportTask::makeApiRequest()
 {
     if (pendingHashes.isEmpty()) {
-        buildZip();
+        getProjectsInfo();
         return;
     }
 
@@ -195,7 +266,7 @@ void FlamePackExportTask::makeApiRequest()
     setProgress(2, 5);
 
     QList<uint> fingerprints;
-    for (auto& murmur : pendingHashes.keys()) {
+    for (const auto& murmur : pendingHashes.uniqueKeys()) {
         fingerprints.push_back(murmur.toUInt());
     }
 
@@ -225,6 +296,7 @@ void FlamePackExportTask::makeApiRequest()
                 getProjectsInfo();
                 return;
             }
+            QList<Candidate> candidates;
             for (auto match : dataArr) {
                 auto matchObj = match.toObject();
                 auto fileObj = matchObj["file"].toObject();
@@ -235,18 +307,20 @@ void FlamePackExportTask::makeApiRequest()
                     continue;
                 }
 
-                auto fingerprint = QString::number(fileObj["fileFingerprint"].toInteger());
-                auto mod = pendingHashes.find(fingerprint);
-                if (mod == pendingHashes.end()) {
-                    qWarning() << "Invalid fingerprint from the API response.";
+                const auto sha1 = availableSha1(fileObj);
+                if (sha1.isEmpty())
                     continue;
-                }
 
-                setStatus(tr("Parsing API response from CurseForge for '%1'...").arg(mod->name));
-                if (fileObj["isAvailable"].toBool())
-                    resolvedFiles.insert(mod->path, { Json::requireInteger(fileObj, "modId"), Json::requireInteger(fileObj, "id"),
-                                                      mod->enabled, mod->isMod });
+                const auto fingerprint = QString::number(fileObj["fileFingerprint"].toInteger());
+                const auto addonId = Json::requireInteger(fileObj, "modId");
+                const auto version = Json::requireInteger(fileObj, "id");
+                if (addonId <= 0 || version <= 0)
+                    continue;
+                for (const auto& local : pendingHashes.values(fingerprint))
+                    candidates.append({ local, sha1, addonId, version });
             }
+
+            verifyCandidates(candidates);
 
         } catch (Json::JsonException& e) {
             qDebug() << e.cause();

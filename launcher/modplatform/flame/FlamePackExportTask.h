@@ -20,6 +20,7 @@
 #pragma once
 
 #include <QList>
+#include <QMultiMap>
 #include <QPair>
 #include "MMCZip.h"
 #include "minecraft/MinecraftInstance.h"
@@ -68,6 +69,14 @@ class FlamePackExportTask : public Task {
         QString path;
         bool enabled;
         bool isMod;
+        int addonId = 0;
+    };
+    struct Candidate {
+        HashInfo local;
+        QString remoteSha1;
+        int addonId;
+        int version;
+        bool verified = false;
     };
 
     FlamePackExportOptions m_options;
@@ -77,13 +86,16 @@ class FlamePackExportTask : public Task {
 
     QFileInfoList files;
     QList<QPair<QString, QString>> rootExtraFiles;
-    QMap<QString, HashInfo> pendingHashes{};
+    QMultiMap<QString, HashInfo> pendingHashes{};
+    QMultiMap<int, HashInfo> knownFiles;
     QMap<QString, ResolvedFile> resolvedFiles{};
     Task::Ptr task;
 
     void collectFiles();
     void collectLunaUiFiles();
     void collectHashes();
+    void resolveKnownFiles();
+    void verifyCandidates(QList<Candidate>& candidates);
     void makeApiRequest();
     void getProjectsInfo();
     void buildZip();

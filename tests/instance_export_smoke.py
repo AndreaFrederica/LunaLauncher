@@ -27,7 +27,11 @@ def main(executable):
         game = instance / '.minecraft'
         game.mkdir(parents=True)
         (instance / 'instance.cfg').write_text('[General]\nInstanceType=OneSix\nname=Export fixture\n', encoding='utf-8')
-        (instance / 'mmc-pack.json').write_text('{"formatVersion":1,"components":[]}', encoding='utf-8')
+        minecraft_version = '1.20.1'
+        (instance / 'mmc-pack.json').write_text(json.dumps({
+            'formatVersion': 1,
+            'components': [{'uid': 'net.minecraft', 'version': minecraft_version, 'important': True}],
+        }), encoding='utf-8')
         (instance / 'patches').mkdir()
         (instance / 'patches/local.json').write_text('{}', encoding='utf-8')
         jar = io.BytesIO()
@@ -71,7 +75,8 @@ def main(executable):
                         if state['matches'] else {})
                 elif self.path == '/cf/fingerprints':
                     self.reply({'data': {'exactMatches': [{'file': {'fileFingerprint': int(fingerprint),
-                        'modId': 123, 'id': 456, 'isAvailable': True}} for fingerprint in body['fingerprints']]
+                        'modId': 123, 'id': 456, 'isAvailable': True,
+                        'hashes': [{'algo': 1, 'value': sha1}]}} for fingerprint in body['fingerprints']]
                         if state['matches'] else []}})
                 else:
                     self.reply({})
@@ -130,6 +135,10 @@ def main(executable):
                     assert not any(name.startswith('overrides/') and name != 'overrides/mods/fixture.jar' for name in contents)
                     manifest = json.loads(contents['modrinth.index.json' if fmt == 'modrinth' else 'manifest.json'])
                     assert manifest['files'] == []
+                    if fmt == 'modrinth':
+                        assert manifest['dependencies']['minecraft'] == minecraft_version, manifest
+                    else:
+                        assert manifest['minecraft']['version'] == minecraft_version, manifest
             core = export(items=['game'])
             assert 'patches/local.json' in core and 'instance.cfg' not in core, core.keys()
             print('PASS: content categories work in ZIP/MR/CF through direct and background APIs', flush=True)

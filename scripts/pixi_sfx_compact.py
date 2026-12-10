@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Windows Neo UI Setup with a solid 7z payload and full CJK fonts."""
+"""Build the Windows Setup with a solid 7z payload and full CJK fonts."""
 
 import argparse
 import os
@@ -70,6 +70,8 @@ def prepare_payload(stage: Path, fonts: Path, pixi_bin: Path) -> None:
         if path.exists():
             shutil.rmtree(path)
     (stage / "vc_redist.x64.exe").unlink(missing_ok=True)
+    for marker in (".luna-use-system-data", "portable.txt", "portable.txt.disabled"):
+        (stage / marker).unlink(missing_ok=True)
     for name in (
         "concrt140.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
         "msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll", "vccorlib140.dll",
@@ -82,9 +84,11 @@ def prepare_payload(stage: Path, fonts: Path, pixi_bin: Path) -> None:
         (font_dir / original).unlink(missing_ok=True)
     for name in FONT_FILES:
         shutil.copy2(fonts / name, font_dir / name)
-    shutil.copy2(ROOT / "installer-shell" / "LICENSE-MPL-2.0", stage / "licenses" / "installer-shell-MPL-2.0.txt")
+    licenses = stage / "licenses"
+    licenses.mkdir(exist_ok=True)
+    shutil.copy2(ROOT / "installer-shell" / "LICENSE-MPL-2.0", licenses / "installer-shell-MPL-2.0.txt")
 
-    needed = ("lunalauncher.exe", "lunalauncher-cli.exe", "luna-neo-ui.exe", "Qt6Multimedia.dll",
+    needed = ("lunalauncher.exe", "lunalauncher-cli.exe", "Qt6Multimedia.dll",
               "multimedia/ffmpegmediaplugin.dll", "multimedia/windowsmediaplugin.dll")
     missing = [name for name in needed if not (stage / name).is_file()]
     missing.extend(f"{module}-*.dll" for module in ("avcodec", "avformat", "avutil", "swresample", "swscale")
@@ -93,7 +97,7 @@ def prepare_payload(stage: Path, fonts: Path, pixi_bin: Path) -> None:
         raise RuntimeError(f"Incomplete Windows runtime: {', '.join(missing)}")
 
 
-def package(profile: str) -> None:
+def package(profile: str, installation: Path | None, output: Path, setup_only: bool) -> None:
     pixi_root = Path(sys.executable).parent
     pixi_bin = pixi_root / "Library" / "bin"
     seven_zip = pixi_root / "bin" / "7z.exe"
@@ -104,16 +108,20 @@ def package(profile: str) -> None:
     fonts = cache / "fonts"
     fetch_font_files(fonts)
     tools = ROOT / "installer-shell" / "target" / "release"
-    output = ROOT / "release-assets" / "compact"
     output.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="build-", dir=cache) as temporary:
         scratch = Path(temporary)
         stage = scratch / "install"
-        env = dict(os.environ, LUNA_INSTALL_DIR=str(stage), LUNA_NEO_UI="enabled")
-        for action in ("configure", "build", "install"):
-            subprocess.run([sys.executable, str(ROOT / "scripts" / "pixi_meson.py"), action, profile],
-                           cwd=ROOT, env=env, check=True)
+        if installation is not None:
+            shutil.copytree(installation, stage)
+        else:
+            env = dict(os.environ, LUNA_INSTALL_DIR=str(stage), LUNA_NEO_UI="enabled")
+            for action in ("configure", "build", "install"):
+                subprocess.run([sys.executable, str(ROOT / "scripts" / "pixi_meson.py"), action, profile],
+                               cwd=ROOT, env=env, check=True)
+        if (installation is None or os.environ.get("LUNA_NEO_UI") == "enabled") and not (stage / "luna-neo-ui.exe").is_file():
+            raise RuntimeError("Incomplete Windows runtime: luna-neo-ui.exe")
         prepare_payload(stage, fonts, pixi_bin)
         version = read_launcher_version(stage)
         (stage / STARTUP_ENTRIES[0]).write_text(version + "\n", encoding="ascii")
@@ -130,7 +138,7 @@ def package(profile: str) -> None:
                         "--payload", str(payload), "--output", str(setup)], check=True)
         subprocess.run([str(setup), "--list"], stdout=subprocess.DEVNULL, check=True)
         manifest = write_manifest(setup, stage)
-        for artifact in (payload, setup):
+        for artifact in (setup,) if setup_only else (payload, setup):
             checksum = output / f"{artifact.name}.sha256"
             checksum.write_text(f"{sha256(artifact)}  {artifact.name}\n", encoding="ascii")
             print(f"Packaged {artifact.replace(output / artifact.name)}")
@@ -140,4 +148,8 @@ def package(profile: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", choices=["release"])
-    package(parser.parse_args().profile)
+    parser.add_argument("--installation", type=Path, help="Package an existing deployed Windows installation")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "release-assets" / "compact")
+    parser.add_argument("--setup-only", action="store_true", help="Publish Setup, its checksum and the update manifest")
+    args = parser.parse_args()
+    package(args.profile, args.installation, args.output_dir, args.setup_only)

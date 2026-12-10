@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: Platforms to build
+        description: Platforms to build (all builds Windows and Linux)
         type: choice
         required: true
         default: all
@@ -76,7 +76,7 @@ jobs:
 
           case "$SELECTED_PLATFORM" in
             all)
-              matrix='{"include":[{"target":"windows-x64","runner":"windows-2022"},{"target":"linux-x64","runner":"ubuntu-22.04"},{"target":"macos-arm64","runner":"macos-26"}]}'
+              matrix='{"include":[{"target":"windows-x64","runner":"windows-2022"},{"target":"linux-x64","runner":"ubuntu-22.04"}]}'
               ;;
             windows-x64)
               matrix='{"include":[{"target":"windows-x64","runner":"windows-2022"}]}'
@@ -259,34 +259,10 @@ jobs:
         run: |
           pixi run installer-shell-build
 
-      - name: Package Windows build
+      - name: Package Windows Compact Setup
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          ASSET_VERSION: ${{ needs.prepare.outputs.asset_version }}
-        run: |
-          New-Item -ItemType Directory -Force release-assets | Out-Null
-          $archive = "release-assets/LunaLauncher-Windows-x64-$env:ASSET_VERSION.zip"
-          $setup = "release-assets/LunaLauncher-Windows-x64-$env:ASSET_VERSION-Setup.exe"
-          $stub = "installer-shell/target/release/luna-installer-shell.exe"
-          if (-not (Test-Path $stub)) {
-              throw "Installer shell was not built: $stub"
-          }
-          # These files are per-installation state. A stale marker here would
-          # force every fresh release into the system data directory and make
-          # the portable setting appear broken on first launch.
-          foreach ($marker in @(".luna-use-system-data", "portable.txt", "portable.txt.disabled")) {
-              Remove-Item -LiteralPath (Join-Path "install-release" $marker) -Force -ErrorAction SilentlyContinue
-          }
-          New-Item -ItemType Directory -Force install-release/licenses | Out-Null
-          Copy-Item installer-shell/LICENSE-MPL-2.0 install-release/licenses/installer-shell-MPL-2.0.txt -Force
-          pixi run cargo run --manifest-path installer-shell/Cargo.toml --release --bin create-zip -- --source install-release --output $archive
-          pixi run cargo run --manifest-path installer-shell/Cargo.toml --release --bin assemble-sfx -- --stub $stub --payload $archive --output $setup
-          foreach ($artifact in @($archive, $setup)) {
-              $hash = (Get-FileHash -Algorithm SHA256 $artifact).Hash.ToLowerInvariant()
-              "$hash  $([IO.Path]::GetFileName($artifact))" | Set-Content "$artifact.sha256"
-          }
-          pixi run python scripts/windows_update_manifest.py --setup $setup --installation install-release --architecture x64
+        run: pixi run --locked python scripts/pixi_sfx_compact.py release --installation install-release --output-dir release-assets --setup-only
 
       - name: Package deployed Linux portable directory and update manifest
         if: runner.os == 'Linux'

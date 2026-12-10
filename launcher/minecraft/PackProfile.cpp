@@ -1009,11 +1009,20 @@ std::shared_ptr<LaunchProfile> PackProfile::getProfile() const
     if (!d->m_profile) {
         try {
             auto profile = std::make_shared<LaunchProfile>();
+            QHash<QString, QString> enabledComponents;
+            std::shared_ptr<VersionFile> runtimeProfile;
             for (auto file : d->components) {
                 qCDebug(instanceProfileC) << d->m_instance->name() << "|" << "Applying" << file->getID()
                                           << (file->getProblemSeverity() == ProblemSeverity::Error ? "ERROR" : "GOOD");
                 file->applyTo(profile.get());
+                if (file->isEnabled()) {
+                    enabledComponents.insert(file->getID(), file->getVersion());
+                    // LabyMod supplies a complete runtime for its game version.
+                    if (file->getID() == QStringLiteral("net.labymod"))
+                        runtimeProfile = file->getVersionFile();
+                }
             }
+            profile->applyLoaderJavaDefaults(enabledComponents, runtimeProfile.get());
             d->m_profile = profile;
         } catch (const Exception& error) {
             qCWarning(instanceProfileC) << d->m_instance->name() << "|" << "Couldn't apply profile patches because:" << error.cause();

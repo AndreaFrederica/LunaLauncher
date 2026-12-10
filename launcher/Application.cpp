@@ -650,6 +650,10 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_peerInstance = new LocalPeer(this, appID);
         connect(m_peerInstance, &LocalPeer::messageReceived, this, &Application::messageReceived);
         if (m_peerInstance->isClient()) {
+            if (m_cliOptions.mcp && McpServer::attachToClassic(appID.toString(), this)) {
+                m_status = Application::Initialized;
+                return;
+            }
             if (m_cliOptions.isHeadless()) {
                 std::cerr << "The launcher data directory is already in use by another process.\n";
                 m_status = Application::Failed;
@@ -1539,6 +1543,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         }
         return;
     }
+
+    McpServer::listenForNeoUi(appID.toString(), this);
 
     // check update locks
     {

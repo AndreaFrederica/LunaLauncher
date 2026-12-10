@@ -388,6 +388,10 @@ QString instanceFolderPath(BaseInstance* instance, QString kind, QString& error)
     } else if (kind == "yesstevemodels") {
         if (auto* minecraft = dynamic_cast<MinecraftInstance*>(instance))
             path = QDir(minecraft->instanceConfigFolder()).filePath("yes_steve_model/custom");
+    } else if (kind == "game-logs") {
+        path = QDir(instance->gameRoot()).filePath("logs");
+    } else if (kind == "crash-reports") {
+        path = QDir(instance->gameRoot()).filePath("crash-reports");
     } else if (kind == "logs") {
         const auto paths = instance->getLogFileSearchPaths();
         if (!paths.isEmpty())
@@ -806,11 +810,11 @@ void registerInstanceApiOperations(LauncherApi& api)
                             {}, true },
                            [](const QJsonObject& parameters, UserInteraction&) { return stopInstance(parameters, true); });
     api.registerOperation({ "instance.open-folder", "Open an instance directory.",
-                            objectSchema({ { "instance", instance }, { "kind", stringProperty("root, game, mods, coremods, nilmods, resourcepacks, texturepacks, shaderpacks, datapacks, saves, screenshots, schematics, customplayermodels, yesstevemodels, or logs.") } },
+                            objectSchema({ { "instance", instance }, { "kind", stringProperty("root, game, mods, coremods, nilmods, resourcepacks, texturepacks, shaderpacks, datapacks, saves, screenshots, schematics, customplayermodels, yesstevemodels, logs, game-logs, or crash-reports.") } },
                                           { "instance" }) },
                            [](const QJsonObject& parameters, UserInteraction&) { return openInstanceFolder(parameters); });
     api.registerOperation({ "instance.folder-path", "Resolve an instance subdirectory path and create it when missing.",
-                            objectSchema({ { "instance", instance }, { "kind", stringProperty("root, game, mods, coremods, nilmods, resourcepacks, texturepacks, shaderpacks, datapacks, saves, screenshots, schematics, customplayermodels, yesstevemodels, or logs.") } },
+                            objectSchema({ { "instance", instance }, { "kind", stringProperty("root, game, mods, coremods, nilmods, resourcepacks, texturepacks, shaderpacks, datapacks, saves, screenshots, schematics, customplayermodels, yesstevemodels, logs, game-logs, or crash-reports.") } },
                                           { "instance" }) },
                            [](const QJsonObject& parameters, UserInteraction&) {
                                auto instance = findInstance(parameters.value("instance").toString());

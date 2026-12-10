@@ -31,19 +31,24 @@ function prepareLauncherExe() {
   return executable;
 }
 
-function findLauncherCli(exeDir) {
-  if (process.env.LUNA_LAUNCHER_CLI && existsSync(process.env.LUNA_LAUNCHER_CLI)) {
-    return process.env.LUNA_LAUNCHER_CLI;
-  }
+function prepareLauncherCli() {
   const cli = process.platform === 'win32' ? 'lunalauncher-cli.exe' : 'lunalauncher';
-  const besideExe = path.join(exeDir, cli);
-  if (existsSync(besideExe)) return besideExe;
-  const candidates = [
-    path.join(repoRoot, 'install-webui-release', cli),
-    path.join(repoRoot, 'install-webui-debug', cli),
-    path.join(repoRoot, 'build-meson-debug', 'components-runtime', cli),
-  ];
-  return candidates.find((candidate) => existsSync(candidate)) || null;
+  const buildRoot = path.resolve(repoRoot, process.env.LUNA_BUILD_DIR || 'build-meson-webui-release');
+  const installRoot = path.resolve(repoRoot, process.env.LUNA_INSTALL_DIR || 'install-webui-release');
+  const binDir = process.platform === 'darwin' ? 'LunaLauncher.app/Contents/MacOS' : process.platform === 'win32' ? '' : 'bin';
+  const installed = path.join(installRoot, binDir, cli);
+  const override = process.env.LUNA_LAUNCHER_CLI && path.resolve(process.env.LUNA_LAUNCHER_CLI);
+  const managed = [installed, path.join(buildRoot, 'launcher', cli)];
+  if (override && !managed.some(candidate => path.relative(candidate, override) === '')) {
+    if (!existsSync(override)) throw new Error(`LUNA_LAUNCHER_CLI does not exist: ${override}`);
+    return override;
+  }
+
+  const result = spawnSync('pixi', ['run', '--locked', 'webui-dev-backend'], { cwd: repoRoot, stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error('Could not prepare the native launcher backend.');
+  if (!existsSync(installed)) throw new Error(`Missing deployed launcher backend: ${installed}`);
+  return override || installed;
 }
 
 async function isNeoDevServer(url) {
@@ -65,6 +70,7 @@ async function main() {
   if (devUrl.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(devUrl.hostname)) {
     throw new Error('LUNA_NEO_DEV_URL must be an HTTP URL on localhost, 127.0.0.1, or [::1].');
   }
+  const cli = prepareLauncherCli();
   const exe = prepareLauncherExe();
 
   let devServer = null;
@@ -101,19 +107,14 @@ async function main() {
     console.log(`[dev:launcher] Reusing running dev server at ${devUrl}`);
   }
 
-  const cli = findLauncherCli(path.dirname(exe));
   console.log(`[dev:launcher] Launching ${exe} with LUNA_NEO_DEV_URL=${devUrl}`);
-  if (cli) {
-    console.log(`[dev:launcher] Using backend CLI: ${cli}`);
-  } else {
-    console.warn('[dev:launcher] Warning: lunalauncher-cli not found; set LUNA_LAUNCHER_CLI if backend connection fails.');
-  }
+  console.log(`[dev:launcher] Using backend CLI: ${cli}`);
   app = spawn(exe, process.argv.slice(2), {
-    cwd: cli ? path.dirname(cli) : path.dirname(exe),
+    cwd: path.dirname(cli),
     stdio: 'inherit',
     env: {
       ...process.env,
-      ...(cli ? { LUNA_LAUNCHER_CLI: cli } : {}),
+      LUNA_LAUNCHER_CLI: cli,
       LUNA_NEO_DEV_URL: devUrl.href,
       LUNA_NEO_DEVTOOLS: process.env.LUNA_NEO_DEVTOOLS ?? '1',
     },

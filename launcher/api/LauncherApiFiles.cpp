@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "LauncherApiFiles.h"
+#include "LauncherApiCustomUi.h"
 #include "api/LauncherApiSupport.h"
 #include "Application.h"
 #include "InstanceList.h"
@@ -102,6 +103,14 @@ QJsonObject fileOperation(const QString& action, const QJsonObject& p)
 void registerLauncherApiFiles(LauncherApi& api)
 {
     using namespace ApiSupport;
+    const auto instanceReference = string("Minecraft instance ID, managed name, or display name.");
+    api.registerOperation({ "instance.keybindings.list", "List the instance's saved key bindings.",
+                            schema({ { "instance", instanceReference } }, { "instance" }), "instances" },
+        [](const QJsonObject& p, UserInteraction&) { return runInstanceCustomUiOperation("keybindings", p); });
+    api.registerOperation({ "instance.keybindings.set", "Save one instance key binding.",
+                            schema({ { "instance", instanceReference }, { "id", string("Binding ID from the latest list.") },
+                                     { "value", string("New binding value.") } }, { "instance", "id", "value" }), "instances", true },
+        [](const QJsonObject& p, UserInteraction&) { return runInstanceCustomUiOperation("set-keybinding", p); });
     auto panels = std::make_shared<QHash<QString, std::shared_ptr<CustomUiRuntime>>>();
     api.registerOperation({ "instance.custom-ui.open", "Load JSON and bounded QuickJS panels into a session without creating widgets. Scripts can modify instance files/settings.",
         schema({ { "instance", string("Installed Minecraft instance ID.") } }, { "instance" }), "files", true },
@@ -125,7 +134,12 @@ void registerLauncherApiFiles(LauncherApi& api)
         });
     for (const QString action : { "snapshot", "trigger", "call", "activate-variant", "save", "reload", "close" }) {
         QJsonObject properties{ { "sessionId", string("Session returned by instance.custom-ui.open.") } };
-        QJsonArray required{ "sessionId" };
+        const bool acceptsInstance = action == "snapshot" || action == "trigger" || action == "save" || action == "reload";
+        QJsonArray required;
+        if (acceptsInstance)
+            properties.insert("instance", string("Minecraft instance ID, managed name, or display name."));
+        else
+            required.append("sessionId");
         if (action == "call") {
             properties.insert("method", string("Existing launcher bridge method, such as listMods or fs.readFile."));
             properties.insert("arguments", QJsonObject{ { "type", "array" }, { "maxItems", 16 } });
@@ -133,16 +147,19 @@ void registerLauncherApiFiles(LauncherApi& api)
         }
         if (action == "trigger") {
             properties.insert("tab", QJsonObject{ { "type", "integer" }, { "minimum", 0 } });
-            properties.insert("control", QJsonObject{ { "type", "integer" }, { "minimum", 0 } });
+            properties.insert("control", QJsonObject{ { "description", "Control index in a session, or control object from an instance snapshot." } });
             properties.insert("value", QJsonObject{});
-            required.append("tab"); required.append("control"); required.append("value");
+            required.append("control");
+            required.append("value");
         }
         if (action == "activate-variant") {
             properties.insert("group", string("Variant group name.")); properties.insert("option", string("Variant option name."));
             required.append("group"); required.append("option");
         }
         api.registerOperation({ "instance.custom-ui." + action, "Custom panel session: " + action + ".", schema(properties, required), "files", action != "snapshot" },
-            [panels, action](const QJsonObject& p, UserInteraction&) {
+            [panels, action, acceptsInstance](const QJsonObject& p, UserInteraction&) {
+                if (acceptsInstance && !p.contains("sessionId"))
+                    return runInstanceCustomUiOperation(action, p);
                 const auto id = p.value("sessionId").toString();
                 const auto runtime = panels->value(id);
                 if (!runtime) return OperationService::failure("Custom UI session not found.", 2);

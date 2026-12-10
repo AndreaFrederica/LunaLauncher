@@ -35,9 +35,12 @@
 
 #pragma once
 #include <ProblemProvider.h>
+#include <QHash>
 #include <QString>
 #include "Agent.h"
 #include "Library.h"
+
+class VersionFile;
 
 class LaunchProfile : public ProblemProvider {
    public:
@@ -60,6 +63,8 @@ class LaunchProfile : public ProblemProvider {
     void applyAgent(const Agent& agent, const RuntimeContext& runtimeContext);
     void applyCompatibleJavaMajors(QList<int>& javaMajor);
     void applyCompatibleJavaName(QString javaName);
+    void applyLoaderJavaDefaults(const QHash<QString, QString>& enabledComponents, const VersionFile* runtimeProfile = nullptr);
+    static QPair<int, QString> defaultJavaForMinecraft(const QString& version);
     void applyMainJar(LibraryPtr jar);
     void applyProblemSeverity(ProblemSeverity severity);
     /// clear the profile

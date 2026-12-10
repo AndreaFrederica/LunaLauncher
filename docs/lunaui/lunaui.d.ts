@@ -45,6 +45,12 @@ declare global {
     interface LunaFsApi {
         exists(path: string): boolean;
         readFile(path: string): string | undefined;
+        /** Neo UI. Zero-based lines and a revision of the original bytes. */
+        readTextLines?(path: string): { lines: string[]; revision: string } | undefined;
+        /** Neo UI. Atomically replace an ASCII line suffix if the file revision matches. */
+        replaceLineSuffix?(path: string, revision: string, line: number, expected: string, replacement: string): boolean;
+        /** Neo UI. Read bounded language entries from enabled mods, including en_us. */
+        readModLanguages?(locale: string, keys?: string[]): { language: string; format: "json" | "lang"; namespace: string; text: string }[];
         writeFile(path: string, data: string): boolean;
         readdir(path: string): LunaFsDirEntry[];
         mkdir(path: string, recursive?: boolean): boolean;

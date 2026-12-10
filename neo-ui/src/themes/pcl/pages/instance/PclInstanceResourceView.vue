@@ -1,4 +1,5 @@
 <template>
+  <div ref="dropTarget" class="resource-file-drop" :class="{ 'resource-file-dragging': dragging }">
   <PclCard :title="kindLabel" class="pcl-resource-view">
     <div class="pcl-resource-toolbar">
       <PclInput v-model="query" :placeholder="t('resource.filter')" class="pcl-resource-query" @enter="load" />
@@ -7,7 +8,7 @@
         <PclIconButton icon="layout-list" :label="t('resource.list')" :size="32" :class="{ active: viewMode === 'list' }" @click="setView('list')" />
       </div>
       <PclButton v-if="catalogKind" variant="highlight" icon="download" :disabled="busy" @click="openDownload">{{ t('resource.download', { kind: kindLabel }) }}</PclButton>
-      <PclButton icon="refresh-cw" :disabled="busy || loading" @click="load">{{ t('resource.refresh') }}</PclButton>
+      <PclButton icon="refresh-cw" :disabled="busy || loading || localBusy" @click="update">{{ t('resource.refresh') }}</PclButton>
       <PclButton icon="rotate-ccw" :disabled="busy || loading" @click="update">{{ t('resource.rescan') }}</PclButton>
       <PclButton icon="folder-open" :disabled="busy" @click="openFolder">{{ t('resource.openFolder') }}</PclButton>
     </div>
@@ -16,6 +17,7 @@
       <PclInput v-model="installSource" :placeholder="t('resource.source')" @enter="install" />
       <PclIconButton icon="folder-open" :label="t('resource.chooseFile')" :size="32" :disabled="busy || localBusy" @click="chooseInstallFile" />
       <PclButton variant="highlight" icon="plus" :disabled="busy || localBusy || !installSource.trim()" @click="install">{{ t('resource.install') }}</PclButton>
+      <small>{{ t('resource.dropFiles') }}</small>
     </div>
 
     <ResourceUpdatesPanel
@@ -44,6 +46,7 @@
 
         <PclResourceListView v-show="viewMode === 'list'" />
   </PclCard>
+  </div>
 
   <q-dialog v-model="detailOpen">
     <q-card class="pcl-dialog pcl-resource-detail">
@@ -123,7 +126,7 @@ import PclCatalogBrowser from '../download/PclCatalogBrowser.vue';
 import ResourceUpdatesPanel from '../../../../components/ResourceUpdatesPanel.vue';
 import { launcher } from '../../../../boot/launcher-api';
 import { pickPclFile } from '../../composables/usePclFileDialog';
-import { isTaskItemFinished } from '../../composables/useTaskProgress';
+import { installResourceFile, useResourceFileDrop } from '../../../../common/runtime/resource-file-drop';
 
 import PclResourceGridView from './PclResourceGridView.vue';
 import PclResourceListView from './PclResourceListView.vue';
@@ -133,6 +136,8 @@ const props = defineProps<{ instance: string; kind: string; busy: boolean; execu
 const { t } = useI18n();
 const emit = defineEmits<{ 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any] }>();
 const query = ref<any>(''), installSource = ref<any>(''), resources = ref<any[]>([]), loading = ref(false), localBusy = ref(false), error = ref<any>('');
+const dropTarget = ref<HTMLElement | null>(null);
+const dragging = useResourceFileDrop(dropTarget, paths => { if (themeResourceActive) void installFiles(paths); });
 type ResourceView = 'grid' | 'list';
 const viewMode = ref<ResourceView>((() => { try { return localStorage.getItem('pcl-resource-view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } })());
 const folderKind = computed(() => ({
@@ -374,30 +379,31 @@ async function chooseInstallFile() {
 async function install() {
   const source = installSource.value.trim();
   if (!source) return;
+  await installFiles([source]);
+}
+
+async function installFiles(paths: string[]) {
+  if (props.busy || localBusy.value || !paths.length) return;
   localBusy.value = true;
   error.value = '';
-  const info = { title: t('resource.installing'), name: source.split(/[\\/]/).pop() || source };
+  const { instance, kind, execute } = props;
+  const info = { title: t('resource.installing'), name: paths.map(path => path.split(/[\\/]/).pop() || path).join(', ') };
   emit('install-start', info);
-  let failure = '';
+  const failures: string[] = [];
   try {
-    let task: any = await props.execute('neo.task.start', {
-      operation: 'resource.install',
-      priority: 'high',
-      parameters: { instance: props.instance, kind: props.kind, source },
-    });
-    while (task && !isTaskItemFinished(task)) {
-      emit('install-progress', task);
-      await new Promise(resolve => setTimeout(resolve, 350));
-      task = await props.execute('neo.task.status', { taskId: task.taskId });
+    for (const source of new Set(paths)) {
+      try {
+        await installResourceFile(execute, { instance, kind, source }, task => emit('install-progress', task));
+      } catch (exception) {
+        const fileName = source.split(/[\\/]/).pop() || source;
+        failures.push(`${fileName} · ${exception instanceof Error ? exception.message : String(exception)}`);
+      }
     }
-    emit('install-progress', task);
-    if (!task || task.state !== 'succeeded') throw new Error(task?.error || t('resource.installFailed'));
-    installSource.value = '';
+    if (!failures.length && paths.includes(installSource.value.trim())) installSource.value = '';
     await load();
-  } catch (exception) {
-    failure = exception instanceof Error ? exception.message : String(exception);
-    error.value = failure;
   } finally {
+    const failure = failures.join('\n');
+    if (failure) error.value = failure;
     localBusy.value = false;
     emit('install-done', failure ? { ...info, error: failure } : info);
   }
@@ -567,6 +573,10 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 7px;
   margin-bottom: 10px;
+}
+
+.resource-file-dragging .pcl-resource-view {
+  outline: 2px solid var(--pcl-accent, currentColor);
 }
 
 .pcl-resource-batch {

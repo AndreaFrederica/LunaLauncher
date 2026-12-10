@@ -180,13 +180,19 @@ void MojangVersionFormat::readVersionProperties(const QJsonObject& in, VersionFi
         }
     }
 
+    const auto javaVersion = in.value("javaVersion").toObject();
+    const auto javaMajor = javaVersion.value("majorVersion").toInt();
     if (in.contains("compatibleJavaMajors")) {
         for (auto compatible : requireArray(in.value("compatibleJavaMajors"))) {
             out->compatibleJavaMajors.append(requireInteger(compatible));
         }
+    } else if (javaMajor > 0) {
+        out->compatibleJavaMajors.append(javaMajor);
     }
     if (in.contains("compatibleJavaName")) {
         out->compatibleJavaName = requireString(in.value("compatibleJavaName"));
+    } else if (javaMajor > 0 && out->compatibleJavaMajors.contains(javaMajor)) {
+        out->compatibleJavaName = javaVersion.value("component").toString();
     }
 
     if (in.contains("downloads")) {

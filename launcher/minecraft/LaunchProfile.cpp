@@ -35,6 +35,13 @@
 
 #include "LaunchProfile.h"
 #include <Version.h>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QVersionNumber>
+#include "VersionFile.h"
 
 void LaunchProfile::clear()
 {
@@ -52,6 +59,8 @@ void LaunchProfile::clear()
     m_traits.clear();
     m_jarMods.clear();
     m_mainJar.reset();
+    m_compatibleJavaMajors.clear();
+    m_compatibleJavaName.clear();
     m_problemSeverity = ProblemSeverity::None;
 }
 
@@ -169,6 +178,84 @@ void LaunchProfile::applyCompatibleJavaName(QString javaName)
 {
     if (!javaName.isEmpty())
         m_compatibleJavaName = javaName;
+}
+
+static const QJsonObject& javaRuntimeDefaults()
+{
+    static const auto rules = [] {
+        Q_INIT_RESOURCE(java_runtime_defaults);
+        QFile file(QStringLiteral(":/java/runtime-defaults.json"));
+        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject{};
+    }();
+    return rules;
+}
+
+QPair<int, QString> LaunchProfile::defaultJavaForMinecraft(const QString& version)
+{
+    static const auto rules = [] {
+        QList<QPair<QRegularExpression, QPair<int, QString>>> result;
+        for (const auto& entry : javaRuntimeDefaults().value("minecraft").toArray()) {
+            const auto rule = entry.toObject();
+            const auto pattern = rule.value("versionPattern").toString();
+            const auto major = rule.value("major").toInt();
+            const auto runtime = rule.value("runtime").toString();
+            if (!pattern.isEmpty() && major > 0 && !runtime.isEmpty())
+                result.append({ QRegularExpression(pattern), { major, runtime } });
+        }
+        return result;
+    }();
+    for (const auto& [pattern, requirement] : rules) {
+        if (pattern.match(version).hasMatch())
+            return requirement;
+    }
+    return {};
+}
+
+void LaunchProfile::applyLoaderJavaDefaults(const QHash<QString, QString>& enabledComponents, const VersionFile* runtimeProfile)
+{
+    if (runtimeProfile && !runtimeProfile->compatibleJavaMajors.isEmpty()) {
+        m_compatibleJavaMajors = runtimeProfile->compatibleJavaMajors;
+        m_compatibleJavaName = runtimeProfile->compatibleJavaName;
+        return;
+    }
+
+    const auto rules = javaRuntimeDefaults().value("loaders").toArray();
+    for (const auto& entry : rules) {
+        const auto rule = entry.toObject();
+        auto version = enabledComponents.value(rule.value("component").toString());
+        if (version.isEmpty()) {
+            const auto coordinate = rule.value("library").toString();
+            for (const auto& library : m_libraries) {
+                if (library->artifactPrefix() == coordinate) {
+                    version = library->rawName().version();
+                    break;
+                }
+            }
+        }
+        if (version.isEmpty())
+            continue;
+        const auto minimum = QVersionNumber::fromString(rule.value("minimumLoaderVersion").toString());
+        const auto maximum = QVersionNumber::fromString(rule.value("maximumLoaderVersionExclusive").toString());
+        if (!minimum.isNull() || !maximum.isNull()) {
+            const auto installed = QVersionNumber::fromString(version);
+            if (installed.isNull() || (!minimum.isNull() && installed < minimum) || (!maximum.isNull() && installed >= maximum))
+                continue;
+        }
+        const auto major = rule.value("major").toInt();
+        const auto runtime = rule.value("runtime").toString();
+        if (major > 0 && !runtime.isEmpty()) {
+            m_compatibleJavaMajors = { major };
+            m_compatibleJavaName = runtime;
+            return;
+        }
+    }
+    const auto [major, runtime] = defaultJavaForMinecraft(m_minecraftVersion);
+    if (major > 0) {
+        if (m_compatibleJavaMajors.isEmpty())
+            m_compatibleJavaMajors = { major };
+        if (m_compatibleJavaName.isEmpty() && m_compatibleJavaMajors.contains(major))
+            m_compatibleJavaName = runtime;
+    }
 }
 
 void LaunchProfile::applyLibrary(LibraryPtr library, const RuntimeContext& runtimeContext)

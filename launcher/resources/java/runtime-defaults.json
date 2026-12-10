@@ -1,0 +1,66 @@
+{
+  "loaders": [
+    {
+        "component": "top.outlands.outlands",
+        "library": "top.outlands:outlands",
+        "major": 25,
+        "runtime": "java-runtime-epsilon"
+    },
+    {
+        "component": "com.cleanroommc.cleanroom",
+        "library": "com.cleanroommc:cleanroom",
+        "minimumLoaderVersion": "0.5.0",
+        "major": 25,
+        "runtime": "java-runtime-epsilon"
+    },
+    {
+        "component": "com.cleanroommc.cleanroom",
+        "library": "com.cleanroommc:cleanroom",
+        "maximumLoaderVersionExclusive": "0.5.0",
+        "major": 21,
+        "runtime": "java-runtime-delta"
+    }
+  ],
+  "minecraft": [
+    {
+      "versionPattern": "^(?:26\\.[0-9]+(?:\\.[0-9]+)?(?:-(?:snapshot|pre|rc)-?[0-9]+)?|26w14a)$",
+      "major": 25,
+      "runtime": "java-runtime-epsilon"
+    },
+    {
+      "versionPattern": "^(?:24w14potato)$",
+      "major": 17,
+      "runtime": "java-runtime-gamma"
+    },
+    {
+      "versionPattern": "^(?:1\\.20\\.2-pre[1-4]|23w35a)$",
+      "major": 17,
+      "runtime": "java-runtime-gamma-snapshot"
+    },
+    {
+      "versionPattern": "^(?:1\\.18-pre1|1\\.17(?:\\.\\d+)?(?:-(?:pre|rc)\\d+)?|21w(?:19|2\\d|3\\d|4[0-4])[a-z])$",
+      "major": 16,
+      "runtime": "java-runtime-alpha"
+    },
+    {
+      "versionPattern": "^(?:1\\.(?:20\\.(?:[5-9]|\\d{2,})|2[1-9](?:\\.\\d+)?)(?:-(?:pre|rc)\\d+)?|24w(?:1[4-9]|[2-5]\\d)[a-z]+|25w\\d{2}[a-z]+)$",
+      "major": 21,
+      "runtime": "java-runtime-delta"
+    },
+    {
+      "versionPattern": "^(?:1\\.(?:19|20)(?:\\.\\d+)?(?:-(?:pre|rc)\\d+)?|22w(?:1[89]|[2-5]\\d)[a-z]+|23w\\d{2}[a-z]+(?:_or_b)?|24w(?:0\\d|1[0-3])[a-z]+)$",
+      "major": 17,
+      "runtime": "java-runtime-gamma"
+    },
+    {
+      "versionPattern": "^(?:1\\.18(?:\\.\\d+)?(?:-(?:pre|rc)\\d+)?|22w(?:0\\d|1[0-7])[a-z]+)$",
+      "major": 17,
+      "runtime": "java-runtime-beta"
+    },
+    {
+      "versionPattern": "^(?:1\\.(?:[0-9]|1[0-6])(?:\\.\\d+)?(?:[-_ ].+)?|(?:1\\d|20|21)w\\d{2}[a-z]+|[abc]\\d[\\w.]*|(?:inf|rd)-[\\w-]+|1\\.RV-Pre1|3D Shareware v1\\.34)$",
+      "major": 8,
+      "runtime": "jre-legacy"
+    }
+  ]
+}

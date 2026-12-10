@@ -58,6 +58,136 @@ class ImportedClientProfileTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void loaderJavaDefaults_data()
+    {
+        QTest::addColumn<QString>("component");
+        QTest::addColumn<QString>("version");
+        QTest::addColumn<QString>("library");
+        QTest::addColumn<int>("major");
+        QTest::addColumn<QString>("runtime");
+        QTest::newRow("cleanroom-legacy") << QString("com.cleanroommc.cleanroom") << QString("0.4.4-alpha")
+            << QString() << 21 << QString("java-runtime-delta");
+        QTest::newRow("cleanroom-current") << QString("com.cleanroommc.cleanroom") << QString("0.5.0-alpha")
+            << QString() << 25 << QString("java-runtime-epsilon");
+        QTest::newRow("outlands-current") << QString("top.outlands.outlands") << QString("2026.12.05")
+            << QString() << 25 << QString("java-runtime-epsilon");
+        QTest::newRow("outlands-under-forge-uid") << QString("net.minecraftforge") << QString("Outlands-2026.11.20")
+            << QString("top.outlands:outlands:2026.11.20") << 25 << QString("java-runtime-epsilon");
+        QTest::newRow("normal-forge") << QString("net.minecraftforge") << QString("14.23.5.2860")
+            << QString("net.minecraftforge:forge:1.12.2-14.23.5.2860") << 8 << QString("jre-legacy");
+    }
+
+    void loaderJavaDefaults()
+    {
+        QFETCH(QString, component);
+        QFETCH(QString, version);
+        QFETCH(QString, library);
+        QFETCH(int, major);
+        QFETCH(QString, runtime);
+        LaunchProfile launch;
+        QList<int> baseMajors{ 8 };
+        launch.applyCompatibleJavaMajors(baseMajors);
+        launch.applyCompatibleJavaName("jre-legacy");
+        if (!library.isEmpty())
+            launch.applyLibrary(std::make_shared<Library>(library), RuntimeContext{});
+        launch.applyLoaderJavaDefaults({ { component, version } });
+        QCOMPARE(launch.getCompatibleJavaMajors(), QList<int>{ major });
+        QCOMPARE(launch.getCompatibleJavaName(), runtime);
+    }
+
+    void labyModJavaOverridesMinecraft()
+    {
+        const auto manifest = QJsonDocument::fromJson(R"({
+            "formatVersion": 1,
+            "uid": "net.labymod",
+            "version": "test",
+            "javaVersion": {"majorVersion": 21, "component": "java-runtime-delta"}
+        })");
+        const auto labyMod = OneSixVersionFormat::versionFileFromJson(manifest, "net.labymod.json", false);
+        LaunchProfile launch;
+        launch.applyMinecraftVersion("1.20.1");
+        QList<int> minecraftMajors{ 17 };
+        launch.applyCompatibleJavaMajors(minecraftMajors);
+        launch.applyCompatibleJavaName("java-runtime-gamma");
+        labyMod->applyTo(&launch, RuntimeContext{});
+        launch.applyLoaderJavaDefaults({ { "net.labymod", "test" } }, labyMod.get());
+        QCOMPARE(launch.getCompatibleJavaMajors(), QList<int>{ 21 });
+        QCOMPARE(launch.getCompatibleJavaName(), QString("java-runtime-delta"));
+    }
+
+    void importedNeoForgeVersion()
+    {
+        auto profile = QJsonDocument::fromJson(R"({
+            "inheritsFrom": "1.20.1",
+            "libraries": [{"name": "net.neoforged.fancymodloader:loader:47.2.2"}],
+            "arguments": {"game": ["--launchTarget", "forgeclient", "--fml.forgeVersion", "47.1.106"]}
+        })").object();
+        QCOMPARE(VanillaCompatibleProvider::detectedLoaderType(profile), QString("neoforge"));
+        QCOMPARE(VanillaCompatibleProvider::detectedLoaderVersion(profile), QString("47.1.106"));
+
+        profile = QJsonDocument::fromJson(R"({
+            "inheritsFrom": "1.21.1",
+            "libraries": [
+                {"name": "net.neoforged.fancymodloader:loader:4.0.45"},
+                {"name": "net.neoforged:neoforge:21.1.268"}
+            ]
+        })").object();
+        QCOMPARE(VanillaCompatibleProvider::detectedLoaderVersion(profile), QString("21.1.268"));
+    }
+
+    void minecraftJavaDefaults_data()
+    {
+        QTest::addColumn<QString>("version");
+        QTest::addColumn<int>("major");
+        QTest::addColumn<QString>("runtime");
+        QTest::newRow("classic") << QString("rd-132211") << 8 << QString("jre-legacy");
+        QTest::newRow("last-java8-release") << QString("1.16.5") << 8 << QString("jre-legacy");
+        QTest::newRow("first-java16-snapshot") << QString("21w19a") << 16 << QString("java-runtime-alpha");
+        QTest::newRow("java16-release") << QString("1.17.1") << 16 << QString("java-runtime-alpha");
+        QTest::newRow("last-java16-prerelease") << QString("1.18-pre1") << 16 << QString("java-runtime-alpha");
+        QTest::newRow("first-java17-prerelease") << QString("1.18-pre2") << 17 << QString("java-runtime-beta");
+        QTest::newRow("first-java17-gamma") << QString("22w18a") << 17 << QString("java-runtime-gamma");
+        QTest::newRow("java17-snapshot-runtime") << QString("1.20.2-pre4") << 17 << QString("java-runtime-gamma-snapshot");
+        QTest::newRow("last-java17-release") << QString("1.20.4") << 17 << QString("java-runtime-gamma");
+        QTest::newRow("potato-exception") << QString("24w14potato") << 17 << QString("java-runtime-gamma");
+        QTest::newRow("first-java21-snapshot") << QString("24w14a") << 21 << QString("java-runtime-delta");
+        QTest::newRow("first-java21-release") << QString("1.20.5") << 21 << QString("java-runtime-delta");
+        QTest::newRow("last-java21-release") << QString("1.21.11") << 21 << QString("java-runtime-delta");
+        QTest::newRow("first-java25-snapshot") << QString("26.1-snapshot-1") << 25 << QString("java-runtime-epsilon");
+        QTest::newRow("java25-april-fools") << QString("26w14a") << 25 << QString("java-runtime-epsilon");
+        QTest::newRow("java25-release") << QString("26.4") << 25 << QString("java-runtime-epsilon");
+        QTest::newRow("unknown-profile") << QString("Custom Pack") << 0 << QString();
+    }
+
+    void minecraftJavaDefaults()
+    {
+        QFETCH(QString, version);
+        QFETCH(int, major);
+        QFETCH(QString, runtime);
+
+        LaunchProfile launch;
+        launch.applyMinecraftVersion(version);
+        launch.applyLoaderJavaDefaults({});
+        const auto patch = VanillaCompatibleProvider::prismRuntimePatch({}, "net.minecraft", version, false);
+        const auto expectedMajors = major > 0 ? QList<int>{ major } : QList<int>{};
+        QCOMPARE(launch.getCompatibleJavaMajors(), expectedMajors);
+        QCOMPARE(launch.getCompatibleJavaName(), runtime);
+        QCOMPARE(patch.value("compatibleJavaMajors").toArray(), major > 0 ? QJsonArray{ major } : QJsonArray{});
+        QCOMPARE(patch.value("compatibleJavaName").toString(), runtime);
+    }
+
+    void minecraftJavaFallbackPreservesExplicitMetadata()
+    {
+        LaunchProfile launch;
+        launch.applyMinecraftVersion("1.12.2");
+        QList<int> majors{ 21, 25 };
+        launch.applyCompatibleJavaMajors(majors);
+        launch.applyCompatibleJavaName("java-runtime-epsilon");
+        launch.applyLoaderJavaDefaults({});
+        QCOMPARE(launch.getCompatibleJavaMajors(), majors);
+        QCOMPARE(launch.getCompatibleJavaName(), QString("java-runtime-epsilon"));
+    }
+
     void extractsSameFilesWithSerialAndAutomaticLimits()
     {
         QTemporaryDir temp;

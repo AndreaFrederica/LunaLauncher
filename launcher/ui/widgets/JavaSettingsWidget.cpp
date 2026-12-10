@@ -48,6 +48,7 @@
 #include "java/JavaInstallList.h"
 #include "java/JavaUtils.h"
 #include "settings/Setting.h"
+#include <QTimer>
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui/dialogs/VersionSelectDialog.h"
 #include "ui/java/InstallJavaDialog.h"
@@ -105,6 +106,22 @@ JavaSettingsWidget::JavaSettingsWidget(BaseInstance* instance, QWidget* parent)
     connect(m_ui->maxMemSpinBox, &QSpinBox::valueChanged, this, &JavaSettingsWidget::updateThresholds);
     connect(m_ui->minMemSpinBox, &QSpinBox::valueChanged, this, &JavaSettingsWidget::updateThresholds);
 
+    // Read both limits after the API has finished applying the override gate.
+    auto refreshHeap = new QTimer(this);
+    refreshHeap->setSingleShot(true);
+    connect(refreshHeap, &QTimer::timeout, this, &JavaSettingsWidget::loadHeapSettings);
+    auto observe = [this, refreshHeap](SettingsObject* source, bool inherited) {
+        auto changed = [this, refreshHeap, inherited](const Setting& setting) {
+            if (inherited && m_instance->settings()->get("OverrideMemory").toBool()) return;
+            if (setting.id() == "MinMemAlloc" || setting.id() == "MaxMemAlloc" || setting.id() == "OverrideMemory")
+                refreshHeap->start(0);
+        };
+        connect(source, &SettingsObject::SettingChanged, this, changed);
+        connect(source, &SettingsObject::settingReset, this, changed);
+    };
+    observe(APPLICATION->settings(), m_instance != nullptr);
+    if (m_instance) observe(m_instance->settings(), false);
+
     loadSettings();
     updateThresholds();
 }
@@ -140,6 +157,18 @@ void JavaSettingsWidget::loadSettings()
     }
 
     // Memory
+    loadHeapSettings();
+    m_ui->permGenSpinBox->setValue(settings->get("PermGen").toInt());
+    m_ui->lowMemWarningCheckBox->setChecked(settings->get("LowMemWarning").toBool());
+
+    // Java arguments
+    m_ui->javaArgumentsGroupBox->setChecked(m_instance == nullptr || settings->get("OverrideJavaArgs").toBool());
+    m_ui->jvmArgsTextBox->setPlainText(settings->get("JvmArgs").toString());
+}
+
+void JavaSettingsWidget::loadHeapSettings()
+{
+    auto settings = m_instance ? m_instance->settings() : APPLICATION->settings();
     m_ui->memoryGroupBox->setChecked(m_instance == nullptr || settings->get("OverrideMemory").toBool());
     int min = settings->get("MinMemAlloc").toInt();
     int max = settings->get("MaxMemAlloc").toInt();
@@ -150,12 +179,6 @@ void JavaSettingsWidget::loadSettings()
         m_ui->minMemSpinBox->setValue(max);
         m_ui->maxMemSpinBox->setValue(min);
     }
-    m_ui->permGenSpinBox->setValue(settings->get("PermGen").toInt());
-    m_ui->lowMemWarningCheckBox->setChecked(settings->get("LowMemWarning").toBool());
-
-    // Java arguments
-    m_ui->javaArgumentsGroupBox->setChecked(m_instance == nullptr || settings->get("OverrideJavaArgs").toBool());
-    m_ui->jvmArgsTextBox->setPlainText(settings->get("JvmArgs").toString());
 }
 
 void JavaSettingsWidget::saveSettings()

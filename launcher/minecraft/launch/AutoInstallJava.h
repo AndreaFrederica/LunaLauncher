@@ -53,6 +53,7 @@ class AutoInstallJava : public LaunchStep {
     bool abort() override;
 
    protected:
+    void tryManagedJava();
     void setJavaPath(QString path);
     void setJavaPathFromPartial();
     void downloadJava(Meta::Version::Ptr version, QString javaName);

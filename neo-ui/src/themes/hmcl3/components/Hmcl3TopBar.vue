@@ -198,8 +198,15 @@ function minimize() {
   if (isTauri()) void getCurrentWindow().minimize().catch(() => {});
 }
 
-function toggleMaximize() {
-  if (isTauri()) void getCurrentWindow().toggleMaximize().catch(() => {});
+async function toggleMaximize() {
+  if (!isTauri()) return;
+  try {
+    const window = getCurrentWindow();
+    if (await window.isMaximized()) await window.unmaximize();
+    else await window.maximize();
+  } catch (error) {
+    showPclToast({ type: 'error', message: String(error), timeout: 4000 });
+  }
 }
 
 function closeWindow() {

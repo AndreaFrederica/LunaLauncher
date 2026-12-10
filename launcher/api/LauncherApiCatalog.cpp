@@ -49,6 +49,7 @@
 #include "mcmod/McModIndex.h"
 #include "net/ApiDownload.h"
 #include "net/NetJob.h"
+#include "tasks/SequentialTask.h"
 #include "Json.h"
 
 namespace {
@@ -218,30 +219,35 @@ struct Reply {
     }
 };
 
-bool searchProjects(LauncherApi& api, ResourceAPI& service, ResourceAPI::SearchArgs args, UserInteraction& interaction,
-                    Reply<QList<Pack::Ptr>>& reply)
-{
-    if (!dynamic_cast<LunaPostAPI*>(&service) || (!args.versions && !args.loaders)) {
-        const auto task = service.searchProjects(std::move(args), reply.callbacks());
-        return reply.finish(api, task, interaction);
+// LunaPost exposes compatibility only on individual hits. Fetch successive
+// pages as needed while allowing other providers' searches to run alongside it.
+class LunaPostSearch final : public SequentialTask {
+   public:
+    LunaPostSearch(ResourceAPI& service, ResourceAPI::SearchArgs args, Reply<QList<Pack::Ptr>>& reply)
+        : SequentialTask(QObject::tr("Search LunaPost")), service(service), args(std::move(args)), reply(reply),
+          matchingOffset(this->args.offset), loaders(this->args.loaders ? ModrinthAPI::getModLoaderStrings(*this->args.loaders) : QStringList{})
+    {
+        this->args.offset = 0;
+        enqueuePage();
     }
 
-    const auto matchingOffset = args.offset;
-    const auto loaders = args.loaders ? ModrinthAPI::getModLoaderStrings(*args.loaders) : QStringList{};
-    int matched = 0;
-    constexpr int pageSize = 25;
-    for (args.offset = 0; !api.isCancellationRequested(); args.offset += pageSize) {
+   private:
+    void enqueuePage()
+    {
         auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(service.getSearchURL(args).value()));
-        auto job = makeShared<NetJob>(QObject::tr("Search LunaPost"), APPLICATION->network());
+        auto job = makeShared<NetJob>(objectName(), APPLICATION->network());
         job->setAskRetry(false);
         job->addNetAction(action);
-        if (!wait(api, job, interaction, reply.error))
-            return false;
+        connect(job.get(), &Task::succeeded, this, [this, bytes = response] { readPage(*bytes); });
+        addTask(job);
+    }
 
-        const auto hits = QJsonDocument::fromJson(*response).object().value("hits");
+    void readPage(const QByteArray& bytes)
+    {
+        const auto hits = QJsonDocument::fromJson(bytes).object().value("hits");
         if (!hits.isArray()) {
             reply.error = QObject::tr("LunaPost returned an invalid search response.");
-            return false;
+            return;
         }
         for (const auto& hit : hits.toArray()) {
             auto project = hit.toObject();
@@ -262,14 +268,30 @@ bool searchProjects(LauncherApi& api, ResourceAPI& service, ResourceAPI::SearchA
             } catch (const JSONValidationError&) {
                 continue;
             }
-            if (reply.data.size() == pageSize)
-                return true;
+            if (reply.data.size() == pageSize) break;
         }
-        if (hits.toArray().size() < pageSize)
-            return true;
+        if (reply.data.size() < pageSize && hits.toArray().size() == pageSize) {
+            args.offset += pageSize;
+            enqueuePage();
+        } else {
+            reply.delivered = true;
+        }
     }
-    reply.error = QObject::tr("The task was cancelled.");
-    return false;
+
+    ResourceAPI& service;
+    ResourceAPI::SearchArgs args;
+    Reply<QList<Pack::Ptr>>& reply;
+    const int matchingOffset;
+    const QStringList loaders;
+    int matched = 0;
+    static constexpr int pageSize = 25;
+};
+
+Task::Ptr projectSearchTask(ResourceAPI& service, ResourceAPI::SearchArgs args, Reply<QList<Pack::Ptr>>& reply)
+{
+    if (dynamic_cast<LunaPostAPI*>(&service) && (args.versions || args.loaders))
+        return Task::Ptr(new LunaPostSearch(service, std::move(args), reply));
+    return service.searchProjects(std::move(args), reply.callbacks());
 }
 
 struct Filters {
@@ -363,6 +385,7 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
             if (!source.isEmpty() && !sources.contains(source)) sources.append(source);
         }
     }
+    if (sources.isEmpty() && !p.value("provider").toString().isEmpty()) sources.append(p.value("provider").toString());
     if (sources.isEmpty()) sources = { QStringLiteral("modrinth"), QStringLiteral("curseforge") };
 
     Filters filters;
@@ -386,9 +409,12 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
         const auto object = packJson(*pack, true, source);
         const auto mcmod = object.value("mcmod").toObject();
         const auto projectId = object.value("projectId").toString();
-        const auto key = mcmod.value("id").toString().isEmpty()
-                       ? source + QLatin1Char(':') + projectId
-                       : QStringLiteral("mcmod:") + mcmod.value("id").toString();
+        const auto mcmodId = mcmod.value("id").toInteger();
+        // Name-only matches need not be the same project (e.g. unofficial forks).
+        const auto platform = object.value("providerMeta").toObject().keys().value(0, source);
+        const auto key = mcmodId && mcmod.value("matchedBy").toString().endsWith("-id")
+                       ? QStringLiteral("mcmod:%1").arg(mcmodId)
+                       : platform + QLatin1Char(':') + projectId;
         if (!projectId.isEmpty() && !seen.contains(key)) {
             seen.insert(key);
             positions.insert(key, projects.size());
@@ -409,12 +435,25 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
         }
     };
 
+    struct ProviderSearch {
+        QString source;
+        std::shared_ptr<ResourceAPI> service;
+        Reply<Pack::Ptr> exact;
+        Reply<QList<Pack::Ptr>> search;
+        Task::Ptr exactTask, searchTask;
+    };
+    std::list<ProviderSearch> searches; // Provider callbacks reference stable reply objects.
+    auto batch = makeShared<ConcurrentTask>(QObject::tr("Search mod providers"));
     for (const auto& source : sources) {
         auto service = provider(source);
         if (!service || !supportedKinds(source).contains(kind)) {
             errors.append(source + QStringLiteral(": unsupported provider"));
             continue;
         }
+
+        auto& pending = searches.emplace_back();
+        pending.source = source;
+        pending.service = service;
 
         // A MCMod binding is authoritative for an exact title. Fetching by
         // provider key avoids relying on provider-specific full-text ranking.
@@ -424,14 +463,8 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
                 auto pack = std::make_shared<Pack>();
                 pack->addonId = source == QStringLiteral("curseforge") ? QVariant(projectId.toLongLong()) : QVariant(projectId);
                 pack->provider = source == QStringLiteral("modrinth") ? ModPlatform::ResourceProvider::MODRINTH : ModPlatform::ResourceProvider::FLAME;
-                Reply<Pack::Ptr> reply;
-                const auto task = service->getProjectInfo({ pack }, reply.callbacks());
-                if (reply.finish(api, task, interaction) && reply.data) {
-                    providerSucceeded = true;
-                    append(reply.data, source);
-                } else if (!reply.error.isEmpty()) {
-                    errors.append(source + QStringLiteral(": ") + reply.error);
-                }
+                pending.exactTask = service->getProjectInfo({ pack }, pending.exact.callbacks());
+                if (pending.exactTask) batch->addTask(pending.exactTask);
             }
         }
 
@@ -449,9 +482,28 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
             for (const auto& method : service->getSortingMethods())
                 if (method.name == sort) { args.sorting = method; break; }
         }
-        Reply<QList<Pack::Ptr>> reply;
-        if (!searchProjects(api, *service, std::move(args), interaction, reply)) {
-            if (!reply.error.isEmpty()) errors.append(source + QStringLiteral(": ") + reply.error);
+        pending.searchTask = projectSearchTask(*service, std::move(args), pending.search);
+        if (pending.searchTask) batch->addTask(pending.searchTask);
+    }
+
+    QString batchError;
+    wait(api, batch, interaction, batchError);
+    if (api.isCancellationRequested() || batch->getState() == Task::State::AbortedByUser)
+        return OperationService::failure(QObject::tr("Search cancelled."));
+    for (auto& pending : searches) {
+        const auto& source = pending.source;
+        if (pending.exact.delivered && pending.exact.data) {
+            append(pending.exact.data, source);
+            providerSucceeded = true;
+        } else if (!pending.exact.error.isEmpty()) {
+            errors.append(source + QStringLiteral(": ") + pending.exact.error);
+        }
+        const auto& reply = pending.search;
+        if (!pending.searchTask || !pending.searchTask->wasSuccessful() || !reply.delivered || !reply.error.isEmpty()) {
+            QString error = reply.error;
+            if (error.isEmpty() && pending.searchTask) error = pending.searchTask->failReason();
+            if (error.isEmpty()) error = QObject::tr("Provider returned an invalid response.");
+            errors.append(source + QStringLiteral(": ") + error);
             continue;
         }
         providerSucceeded = true;
@@ -465,7 +517,7 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
     QJsonObject result{ { "results", projects }, { "providers", QJsonArray::fromStringList(sources) },
                         { "query", originalQuery }, { "translatedQuery", translatedQuery },
                         { "offset", offset }, { "pageSize", 25 },
-                        { "nextOffset", offset + projects.size() }, { "mayHaveMore", mayHaveMore } };
+                        { "nextOffset", offset + 25 }, { "mayHaveMore", mayHaveMore } };
     if (mcmodMatch) {
         const auto& project = mcmodMatch->project;
         result.insert("mcmod", QJsonObject{ { "id", project.id }, { "name", project.mainName },
@@ -509,7 +561,7 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
             if (!args.sorting) return OperationService::failure("Unknown sorting method. See resource.providers.", 2);
         }
         Reply<QList<Pack::Ptr>> reply;
-        if (!searchProjects(api, *service, std::move(args), interaction, reply)) return OperationService::failure(reply.error);
+        if (!reply.finish(api, projectSearchTask(*service, std::move(args), reply), interaction)) return OperationService::failure(reply.error);
         QJsonArray projects;
         for (const auto& pack : reply.data) projects.append(packJson(*pack, kind == "mods", source));
         return OperationService::success(QJsonObject{ { "provider", source }, { "projects", projects },
@@ -689,7 +741,6 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
         if (releases.isEmpty()) return OperationService::failure("Select at least one release type.", 2);
     }
     const auto entries = model->indexDir().entryInfoList({ "*.pw.toml" }, QDir::Files, QDir::Name);
-    if (entries.size() > 256) return OperationService::failure("At most 256 indexed resources can be checked in one plan.", 2);
     UpdatePlan plan;
     plan.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     plan.instance = instance->id();
@@ -1018,6 +1069,7 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
                         const auto& metadata = js->getMetadata();
                         entry.insert("name", metadata.displayName.isEmpty() ? metadata.id : metadata.displayName);
                         entry.insert("description", metadata.description);
+                        entry.insert("platform", metadata.provider.toLower());
                         entry.insert("homepage", metadata.homepage);
                         entry.insert("icon", metadata.icon);
                         entry.insert("dependencyResolution", false);

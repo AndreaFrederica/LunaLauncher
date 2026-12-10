@@ -248,8 +248,9 @@ QJsonObject updateResources(const QJsonObject& parameters, UserInteraction& inte
 
     QEventLoop loop;
     QObject::connect(model.get(), &ResourceFolderModel::updateFinished, &loop, &QEventLoop::quit);
-    if (!model->update())
-        return OperationService::success(QJsonObject{ { "updated", false }, { "reason", "already-updating-or-unavailable" } });
+    model->update();
+    if (!model->isUpdating())
+        return OperationService::success(QJsonObject{ { "updated", false }, { "reason", "unavailable" } });
     loop.exec();
     Q_UNUSED(interaction);
     return OperationService::success(QJsonObject{ { "updated", true },

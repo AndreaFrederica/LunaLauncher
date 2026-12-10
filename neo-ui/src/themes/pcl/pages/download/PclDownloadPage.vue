@@ -323,10 +323,11 @@ useThemeResource('pcl', () => {
         TauriEvent.DRAG_DROP, async ({ payload }) => {
           const path = payload.paths.find(item => /\.(zip|mrpack|rar)$/i.test(item));
           if (disposed || importing.value || !path) return;
+          const { x, y } = payload.position;
+          const target = document.elementFromPoint(x / window.devicePixelRatio, y / window.devicePixelRatio);
+          if (target?.closest('.resource-file-drop')) return;
           if (!preferences.globalModpackDrop) {
             if (!pageActive.value || section.value !== 'import') return;
-            const { x, y } = payload.position;
-            const target = document.elementFromPoint(x / window.devicePixelRatio, y / window.devicePixelRatio);
             if (!target?.closest('.pcl-import-drop')) return;
           }
           if (!pageActive.value) emit('open-import');

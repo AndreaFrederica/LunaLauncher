@@ -10,6 +10,7 @@
 #include <QThreadPool>
 
 class QEventLoop;
+class QLocalSocket;
 
 #include "api/LauncherApi.h"
 
@@ -18,14 +19,19 @@ class McpServer final : public QObject {
 
    public:
     explicit McpServer(QObject* parent = nullptr);
+    static void listenForNeoUi(const QString& instanceId, QObject* owner);
+    static bool attachToClassic(const QString& instanceId, QObject* owner);
 
    public slots:
     void start();
 
    private slots:
-    void readMessage();
+
 
    private:
+    void consumeInput(const QByteArray& bytes);
+    void finishSession();
+    QLocalSocket* m_socket = nullptr;
     void handleMessage(const QJsonObject& request);
     void writeMessage(const QJsonObject& message);
     void writeResult(const QJsonValue& id, const QJsonValue& result);

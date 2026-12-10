@@ -698,7 +698,7 @@
            </widget>
           </item>
           <item row="5" column="0" colspan="2"><widget class="QCheckBox" name="keepClientFilename"><property name="text"><string>Keep the original client JAR filename when importing</string></property></widget></item>
-          <item row="4" column="0"><widget class="QLabel" name="fileThreadsLabel"><property name="text"><string>Import file worker limit:</string></property></widget></item>
+          <item row="4" column="0"><widget class="QLabel" name="fileThreadsLabel"><property name="text"><string>File processing thread limit:</string></property><property name="toolTip"><string>Applies to imports, extraction, copying, and scanning mod translations for key bindings.</string></property></widget></item>
           <item row="4" column="1"><widget class="QSpinBox" name="fileThreads"><property name="maximum"><number>2147483647</number></property><property name="specialValueText"><string>Automatic (all cores)</string></property></widget></item>
           <item row="0" column="1">
            <widget class="QSpinBox" name="numberOfConcurrentTasksSpinBox">

@@ -1455,6 +1455,8 @@ QJsonObject OperationService::setSetting(const QJsonObject& parameters, UserInte
     }
     if (!settings->set(key, converted))
         return failure(tr("Could not set %1.").arg(key));
+    if (instance && (key == "MinMemAlloc" || key == "MaxMemAlloc") && settings->contains("OverrideMemory"))
+        settings->set("OverrideMemory", true);
     applyRuntimeDownloadSettings(key);
     if (instance)
         instance->saveNow();

@@ -5,6 +5,11 @@
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QFutureWatcher>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QPointer>
+#include <QDir>
+#include <QStandardPaths>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -142,19 +147,114 @@ McpServer::McpServer(QObject* parent) : QObject(parent), m_service()
     });
 }
 
-void McpServer::start()
+namespace {
+QString classicEndpoint(const QString& instanceId)
 {
+    const auto name = instanceId + QStringLiteral("-neo-v1");
 #ifdef Q_OS_WIN
-    // Anonymous pipes are not waitable console handles. Poll available bytes so
-    // a fragmented request never blocks Qt's task and network event loop.
-    auto notifier = new QTimer(this);
-    connect(notifier, &QTimer::timeout, this, &McpServer::readMessage);
+    return name;
+#else
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)).filePath(name);
+#endif
+}
+
+QObject* watchStdin(QObject* owner, std::function<void(const QByteArray&)> receive, std::function<void()> closed)
+{
+    auto read = [receive, closed] {
+        char buffer[65536];
+#ifdef Q_OS_WIN
+        DWORD available = 0, count = 0;
+        const auto input = GetStdHandle(STD_INPUT_HANDLE);
+        if (!PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr)) {
+            closed();
+            return;
+        }
+        if (!available)
+            return;
+        if (!ReadFile(input, buffer, qMin<DWORD>(available, sizeof(buffer)), &count, nullptr) || !count) {
+            closed();
+            return;
+        }
+#else
+        const auto count = ::read(STDIN_FILENO, buffer, sizeof(buffer));
+        if (count < 0 && (errno == EINTR || errno == EAGAIN))
+            return;
+        if (count <= 0) {
+            closed();
+            return;
+        }
+#endif
+        receive(QByteArray(buffer, static_cast<int>(count)));
+    };
+#ifdef Q_OS_WIN
+    auto notifier = new QTimer(owner);
+    QObject::connect(notifier, &QTimer::timeout, owner, read);
     notifier->start(20);
 #else
-    auto notifier = new QSocketNotifier(STDIN_FILENO, QSocketNotifier::Read, this);
-    connect(notifier, &QSocketNotifier::activated, this, &McpServer::readMessage);
+    auto notifier = new QSocketNotifier(STDIN_FILENO, QSocketNotifier::Read, owner);
+    QObject::connect(notifier, &QSocketNotifier::activated, owner, read);
 #endif
-    m_notifier = notifier;
+    return notifier;
+}
+} // namespace
+
+bool McpServer::attachToClassic(const QString& instanceId, QObject* owner)
+{
+    auto socket = new QLocalSocket(owner);
+    socket->connectToServer(classicEndpoint(instanceId));
+    if (!socket->waitForConnected(1000)) {
+        delete socket;
+        return false;
+    }
+    connect(socket, &QLocalSocket::readyRead, socket, [socket] {
+        const auto data = socket->readAll();
+        fwrite(data.constData(), 1, data.size(), stdout);
+        fflush(stdout);
+    });
+    connect(socket, &QLocalSocket::disconnected, owner, &QCoreApplication::quit);
+    watchStdin(socket, [socket](const QByteArray& data) { socket->write(data); }, [socket] { socket->disconnectFromServer(); });
+    return true;
+}
+
+void McpServer::listenForNeoUi(const QString& instanceId, QObject* owner)
+{
+    auto listener = new QLocalServer(owner);
+    listener->setSocketOptions(QLocalServer::UserAccessOption);
+    const auto endpoint = classicEndpoint(instanceId);
+#ifdef Q_OS_UNIX
+    // Only the Classic process holding the profile's LocalPeer lock calls this.
+    QLocalServer::removeServer(endpoint);
+#endif
+    if (!listener->listen(endpoint)) {
+        qWarning() << "Could not listen for Neo UI:" << listener->errorString();
+        delete listener;
+        return;
+    }
+    connect(listener, &QLocalServer::newConnection, listener, [listener, session = QPointer<McpServer>()]() mutable {
+        while (auto socket = listener->nextPendingConnection()) {
+            if (session) {
+                socket->disconnectFromServer();
+                socket->deleteLater();
+                continue;
+            }
+            session = new McpServer(listener);
+            socket->setParent(session);
+            session->m_socket = socket;
+            session->start();
+        }
+    });
+}
+
+void McpServer::start()
+{
+    if (m_socket) {
+        auto read = [this] { consumeInput(m_socket->readAll()); };
+        connect(m_socket, &QLocalSocket::readyRead, this, read);
+        connect(m_socket, &QLocalSocket::disconnected, this, &McpServer::disconnectInput);
+        read();
+    } else {
+        m_notifier = watchStdin(this, [this](const QByteArray& bytes) { consumeInput(bytes); }, [this] { disconnectInput(); });
+    }
     auto streams = new QTimer(this);
     connect(streams, &QTimer::timeout, this, [this] {
         if (m_disconnected) return;
@@ -164,34 +264,10 @@ void McpServer::start()
     streams->start(50);
 }
 
-void McpServer::readMessage()
+void McpServer::consumeInput(const QByteArray& bytes)
 {
-    if (m_disconnected)
-        return;
-    char buffer[65536];
-#ifdef Q_OS_WIN
-    DWORD available = 0, count = 0;
-    const auto input = GetStdHandle(STD_INPUT_HANDLE);
-    if (!PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr)) {
-        disconnectInput();
-        return;
-    }
-    if (!available)
-        return;
-    if (!ReadFile(input, buffer, qMin<DWORD>(available, sizeof(buffer)), &count, nullptr) || !count) {
-        disconnectInput();
-        return;
-    }
-#else
-    const auto count = ::read(STDIN_FILENO, buffer, sizeof(buffer));
-    if (count < 0 && (errno == EINTR || errno == EAGAIN))
-        return;
-    if (count <= 0) {
-        disconnectInput();
-        return;
-    }
-#endif
-    m_input.append(buffer, static_cast<int>(count));
+    if (m_disconnected) return;
+    m_input.append(bytes);
     constexpr qsizetype maxMessageSize = 4 * 1024 * 1024;
     qsizetype newline;
     while ((newline = m_input.indexOf('\n')) >= 0) {
@@ -239,7 +315,13 @@ void McpServer::disconnectInput()
     if (m_activeService)
         m_activeService->cancelCurrent();
     else
-        QCoreApplication::quit();
+        finishSession();
+}
+
+void McpServer::finishSession()
+{
+    if (m_socket) deleteLater();
+    else QCoreApplication::quit();
 }
 
 void McpServer::handleMessage(const QJsonObject& request)
@@ -461,7 +543,7 @@ void McpServer::runWrite(const QJsonValue& id, const QString& operation, const Q
     }
     writeOperationResult(id, result, native);
     if (m_disconnected && ownsRequest)
-        QCoreApplication::quit();
+        finishSession();
     if (!control) {
         m_writeActive = false;
         m_activeWriteKey.clear();
@@ -536,6 +618,11 @@ QJsonValue McpServer::requestInteraction(const QString& prompt, bool secret, con
 
 void McpServer::writeMessage(const QJsonObject& message)
 {
+    if (m_disconnected) return;
+    if (m_socket) {
+        m_socket->write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+        return;
+    }
     QTextStream(stdout) << QJsonDocument(message).toJson(QJsonDocument::Compact) << Qt::endl;
 }
 

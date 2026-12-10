@@ -22,7 +22,18 @@
               </label>
               <DiagnosticExportButton v-if="props.execute" :instance="consoleMonitorId || selected?.id || ''" :console="logLines.join('\n')" :execute="props.execute" pcl />
               <PclCheckbox v-model="preferences.pclLaunchLogAutoScroll" :label="t('launch.autoScroll')" />
-              <PclIconButton v-if="props.execute" icon="folder-open" :label="t('interactionSettings.openLogFolder')" :size="24" @click="openLogFolder" />
+              <span v-if="props.execute" class="pcl-log-folder-menu">
+                <PclIconButton icon="folder-open" :label="t('interactionSettings.openLogFolder')" :size="24"
+                  aria-haspopup="menu" :aria-expanded="logFolderMenuOpen" @click="logFolderMenuOpen = !logFolderMenuOpen" />
+                <q-menu v-model="logFolderMenuOpen" no-parent-event anchor="bottom end" self="top end" :offset="[0, 4]">
+                  <q-list dense>
+                    <q-item v-for="folder in logFolders" :key="folder" clickable v-close-popup
+                      :disable="folder !== 'launcher' && !logInstanceId" @click="openLogFolder(folder)">
+                      <q-item-section>{{ t(`interactionSettings.logFolders.${folder}`) }}</q-item-section>
+                    </q-item>
+                  </q-list>
+                </q-menu>
+              </span>
               <PclIconButton icon="copy" :label="t('common.copyLog')" :size="24" :disabled="!logLines.length" @click="copyLog" />
               <PclIconButton icon="trash-2" :label="t('common.clearLog')" :size="24" :disabled="!logLines.length" @click="emit('clear-log')" />
               <PclIconButton icon="refresh-cw" :label="t('common.refresh')" :size="24" :disabled="busy" @click="emit('refresh')" />
@@ -129,7 +140,7 @@
         </div>
 </template>
 <script setup lang="ts">
-import { computed, inject } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { formatPlayTime, totalPlayTimeSeconds } from '../../../../common/playtime';
 import { formatError } from '../../../../common/formatError';
 import { PclLaunchContextKey } from './PclLaunchContext';
@@ -154,12 +165,16 @@ const totalPlayTimeText = computed(() => formatPlayTime(
   totalPlayTimeSeconds(instances.value),
   { withoutDays: preferences.showPlaytimeWithoutDays, zeroText: '0 分钟' },
 ));
-async function openLogFolder() {
+const logFolders = ['game-logs', 'crash-reports', 'game', 'launcher'] as const;
+const logFolderMenuOpen = ref(false);
+const logInstanceId = computed(() => consoleMonitorId?.value || selected.value?.id);
+
+async function openLogFolder(kind: typeof logFolders[number]) {
   if (!props.execute) return;
   try {
-    const instance = consoleMonitorId?.value || selected.value?.id;
-    if (instance) {
-      await props.execute('instance.open-folder', { instance, kind: 'logs' });
+    if (kind !== 'launcher') {
+      if (!logInstanceId.value) return;
+      await props.execute('instance.open-folder', { instance: logInstanceId.value, kind });
     } else {
       const info = await props.execute('runtime.info');
       const root = info?.dataRoot || info?.root;
@@ -172,6 +187,7 @@ async function openLogFolder() {
 }
 </script>
 <style scoped>
+.pcl-log-folder-menu { display: inline-flex; }
 .pcl-home-instance__icon-wrap { position: relative; display: inline-flex; width: 38px; height: 38px; flex: 0 0 38px; align-items: center; justify-content: center; }
 .pcl-home-instance__icon-wrap > img, .pcl-home-instance__icon-wrap > .pcl-home-instance__fallback { width: 38px; height: 38px; }
 .pcl-home-instance__icon-wrap > img { object-fit: contain; }

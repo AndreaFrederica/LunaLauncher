@@ -20,7 +20,6 @@
 #include "api/LauncherApiServer.h"
 #include "api/LauncherApiMultiplayer.h"
 #include "api/LauncherApiServers.h"
-#include "api/LauncherApiCustomUi.h"
 #include "api/LauncherApiNeo.h"
 #include "api/LauncherApiExports.h"
 #include "api/LauncherApiComponents.h"
@@ -225,7 +224,6 @@ LauncherApi::LauncherApi(QObject* parent) : QObject(parent), m_legacyService(new
     registerLauncherApiServerOperations(*this);
     registerLauncherApiMultiplayerOperations(*this);
     registerLauncherApiServerListOperations(*this);
-    registerLauncherApiCustomUiOperations(*this);
     registerLauncherApiNeoOperations(*this);
     registerLauncherApiExportOperations(*this);
     registerLauncherApiComponentOperations(*this);

@@ -76,12 +76,12 @@
           />
 
           <PclMemoryPanel
+            :instance="instance.id"
             v-else-if="section === 'memory'"
             :active="section === 'memory'"
             :settings="settings || []"
             :busy="busy"
             :execute="execute"
-            @save="emit('save-setting', $event.key, $event.value)"
           />
 
           <PclServerPanel
@@ -144,7 +144,8 @@
 
           <InstanceLogViewer v-else-if="section === 'logs'" :instance="instance.id" :log-files="logFiles" :execute="execute" pcl />
 
-          <PclInstanceCustomUi v-else-if="section === 'customui'" :instance="instance" :busy="busy" :execute="execute" />
+          <PclInstanceCustomUi v-else-if="section === 'keybindings'" key="keybindings" keybindings :instance="instance" :busy="busy" :execute="execute" />
+          <PclInstanceCustomUi v-else-if="section === 'customui'" key="customui" :instance="instance" :busy="busy" :execute="execute" />
 
           <PclCard v-else :title="current.label">
             <div class="pcl-empty">
@@ -208,6 +209,7 @@ const navGroups = [
     label: t('pcl.auto2.k1836ba7e88'),
     items: [
       { id: 'launch', label: t('pcl.auto2.k6c4942326d'), icon: 'rocket', description: t('pcl.auto2.k6af73797d2') },
+      { id: 'keybindings', label: t('keybindings.title'), icon: 'keyboard', description: t('keybindings.description') },
       { id: 'java', label: 'Java', icon: 'coffee', description: t('pcl.auto2.k518618f138') },
       { id: 'network', label: t('pcl.auto2.kb046fe277d'), icon: 'server', description: t('pcl.auto2.ke6f0d7118c') },
       { id: 'advanced', label: t('pcl.auto2.kc009d0ab82'), icon: 'tool-case', description: t('pcl.auto2.k32d383188b') },
@@ -246,7 +248,7 @@ const allItems = navGroups.flatMap(group => group.items);
 const isServer = computed(() => /server/i.test(String(props.instance?.type || props.details?.type || '')));
 const isExternal = computed(() => props.instance?.format === 'vanilla-compatible' || props.instance?.vanillaCompatible === true);
 const visibleGroups = computed(() => navGroups
-  .map(group => ({ ...group, items: group.items.filter(item => (item.id !== 'server' || isServer.value) && (item.id !== 'servers' || !isServer.value) && (item.id !== 'provenance' || isExternal.value)) }))
+  .map(group => ({ ...group, items: group.items.filter(item => (item.id !== 'server' || isServer.value) && (!['servers', 'keybindings'].includes(item.id) || !isServer.value) && (item.id !== 'provenance' || isExternal.value)) }))
   .filter(group => group.items.length));
 const section = ref<any>('overall');
 const current = computed(() => allItems.find(item => item.id === section.value) || allItems[0]);

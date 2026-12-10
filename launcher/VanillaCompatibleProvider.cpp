@@ -14,6 +14,8 @@
 #include <QRegularExpression>
 #include <QSysInfo>
 #include "minecraft/ImportedClientProfile.h"
+#include "minecraft/LaunchProfile.h"
+#include "meta/CleanroomMeta.h"
 #include <algorithm>
 #include <functional>
 
@@ -230,6 +232,10 @@ QList<QString> rootsToInspect(const QString& root)
 QString VanillaCompatibleProvider::detectedLoaderType(const QJsonObject& version)
 {
     const auto resolved = resolveForeignPatches(version);
+    if (!libraryVersion(resolved, { "top.outlands:outlands:" }).isEmpty())
+        return QStringLiteral("outlands");
+    if (!libraryVersion(resolved, { "com.cleanroommc:cleanroom:" }).isEmpty())
+        return QStringLiteral("cleanroom");
     if (resolved.value("mainClass").toString() == "net.xiaoyu233.fml.relaunch.client.Main"
         && !libraryVersion(resolved,{"net.xiaoyu233.fishmodloader:fishmodloader:"}).isEmpty()) return "fishmodloader";
     const auto gameArgs = resolved.value(QStringLiteral("arguments")).toObject().value(QStringLiteral("game")).toArray();
@@ -237,7 +243,8 @@ QString VanillaCompatibleProvider::detectedLoaderType(const QJsonObject& version
     for (const auto& value : gameArgs) {
         if (value.isString()) args.append(value.toString());
     }
-    if (!libraryVersion(resolved, { QStringLiteral("net.neoforged:neoforge:"), QStringLiteral("net.neoforged.fancymodloader:") }).isEmpty()
+    if (!libraryVersion(resolved, { QStringLiteral("net.neoforged:neoforge:"), QStringLiteral("net.neoforged:forge:"),
+                                    QStringLiteral("net.neoforged.fancymodloader:") }).isEmpty()
         || args.contains(QStringLiteral("neoforgeclient"))
         || !argumentValue(resolved, { QStringLiteral("--fml.neoFormVersion"), QStringLiteral("--fml.neoforgeVersion") }).isEmpty())
         return QStringLiteral("neoforge");
@@ -256,6 +263,8 @@ QString VanillaCompatibleProvider::detectedLoaderVersion(const QJsonObject& vers
 {
     const auto resolved = resolveForeignPatches(version);
     const auto type = detectedLoaderType(resolved);
+    if (type == "outlands") return libraryVersion(resolved, { "top.outlands:outlands:" });
+    if (type == "cleanroom") return libraryVersion(resolved, { "com.cleanroommc:cleanroom:" });
     const auto minecraft = detectedMinecraftVersion(resolved);
     // Forge and NeoForge Maven coordinates include the Minecraft version
     // (`1.18.2-40.3.12`), while MMC component metadata stores only the loader
@@ -275,8 +284,9 @@ QString VanillaCompatibleProvider::detectedLoaderVersion(const QJsonObject& vers
         return normalize(value);
     }
     if (type == QStringLiteral("neoforge")) {
-        auto value = libraryVersion(resolved, { QStringLiteral("net.neoforged:neoforge:"), QStringLiteral("net.neoforged.fancymodloader:") });
-        if (value.isEmpty()) value = argumentValue(resolved, { QStringLiteral("--fml.neoforgeVersion"), QStringLiteral("--fml.neoFormVersion") });
+        auto value = libraryVersion(resolved, { QStringLiteral("net.neoforged:neoforge:"), QStringLiteral("net.neoforged:forge:") });
+        if (value.isEmpty())
+            value = argumentValue(resolved, { QStringLiteral("--fml.neoforgeVersion"), QStringLiteral("--fml.forgeVersion") });
         return normalize(value);
     }
     if (type == "fishmodloader") return libraryVersion(resolved,{"net.xiaoyu233.fishmodloader:fishmodloader:"});
@@ -311,6 +321,8 @@ QString VanillaCompatibleProvider::detectedMinecraftVersion(const QJsonObject& v
     const auto clientUrl = resolved.value("downloads").toObject().value("client").toObject().value("url").toString();
     const auto official = QRegularExpression(QStringLiteral("/versions/([^/]+)/[^/]+$")).match(clientUrl);
     if (official.hasMatch()) return official.captured(1);
+    if (!libraryVersion(resolved, { "top.outlands:outlands:", "com.cleanroommc:cleanroom:" }).isEmpty())
+        return QStringLiteral("1.12.2");
     return resolved.value("id").toString(profileId);
 }
 
@@ -433,14 +445,18 @@ QJsonObject VanillaCompatibleProvider::prismRuntimePatch(QJsonObject source, con
     const auto java = source.value("javaVersion").toObject();
     if (java.value("majorVersion").toInt() > 0) {
         source.insert("compatibleJavaMajors", QJsonArray{java.value("majorVersion")});
-        source.insert("compatibleJavaName", java.value("component"));
-    } else if (!loader && source.value("compatibleJavaMajors").toArray().isEmpty()) {
-        // Legacy version JSONs predate javaVersion. A custom local client
-        // still needs the legacy default rather than the global Java 21/25.
-        // Explicit requirements and inferred modern entry points take priority.
-        const auto legacy = QRegularExpression("^1\\.(\\d+)(?:\\.\\d+)?$").match(version);
-        if (legacy.hasMatch() && legacy.captured(1).toInt() <= 16)
-            source.insert("compatibleJavaMajors", QJsonArray{8});
+        if (!java.value("component").toString().isEmpty())
+            source.insert("compatibleJavaName", java.value("component"));
+    }
+    if (!loader) {
+        const auto [major, runtime] = LaunchProfile::defaultJavaForMinecraft(version);
+        auto compatible = source.value("compatibleJavaMajors").toArray();
+        if (major > 0 && compatible.isEmpty()) {
+            compatible = { major };
+            source.insert("compatibleJavaMajors", compatible);
+        }
+        if (source.value("compatibleJavaName").toString().isEmpty() && compatible.contains(major))
+            source.insert("compatibleJavaName", runtime);
     }
     source.insert("uid", uid);
     source.insert("version", version);
@@ -454,6 +470,8 @@ QJsonObject VanillaCompatibleProvider::prismRuntimePatch(QJsonObject source, con
 QString VanillaCompatibleProvider::loaderUidForType(const QString& loaderType)
 {
     const auto type = loaderType.trimmed().toLower();
+    if (type == "cleanroom" || type == QLatin1String(Meta::Cleanroom::uid)) return QLatin1String(Meta::Cleanroom::uid);
+    if (type == "outlands" || type == QLatin1String(Meta::Cleanroom::outlandsUid)) return QLatin1String(Meta::Cleanroom::outlandsUid);
     if (type == "fishmodloader" || type == "net.xiaoyu233.fishmodloader") return "net.xiaoyu233.fishmodloader";
     if (type == QStringLiteral("forge")) return QStringLiteral("net.minecraftforge");
     if (type == QStringLiteral("neoforge")) return QStringLiteral("net.neoforged");
@@ -469,6 +487,8 @@ QString VanillaCompatibleProvider::loaderUidForType(const QString& loaderType)
 QString VanillaCompatibleProvider::loaderTypeForUid(const QString& loaderUid)
 {
     const auto uid = loaderUid.trimmed().toLower();
+    if (uid == "cleanroom" || uid == QLatin1String(Meta::Cleanroom::uid)) return QStringLiteral("cleanroom");
+    if (uid == "outlands" || uid == QLatin1String(Meta::Cleanroom::outlandsUid)) return QStringLiteral("outlands");
     if (uid == "fishmodloader" || uid == "net.xiaoyu233.fishmodloader") return "fishmodloader";
     if (uid == QStringLiteral("forge") || uid == QStringLiteral("net.minecraftforge")) return QStringLiteral("forge");
     if (uid == QStringLiteral("neoforge") || uid == QStringLiteral("net.neoforged")) return QStringLiteral("neoforge");

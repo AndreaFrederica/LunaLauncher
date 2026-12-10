@@ -2,32 +2,17 @@
 
 #include "LauncherApiCustomUi.h"
 
-#include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
-
-#include <utility>
 
 #include "Application.h"
 #include "BaseInstance.h"
 #include "InstanceList.h"
-#include "LauncherApi.h"
-#include "LauncherApiSupport.h"
 #include "CustomUiRuntime.h"
 #include "cli/OperationService.h"
 #include "minecraft/MinecraftInstance.h"
 
 namespace {
-
-QJsonObject stringProperty(const QString& description)
-{
-    return ApiSupport::string(description);
-}
-
-QJsonObject objectSchema(QJsonObject properties, QJsonArray required = {})
-{
-    return ApiSupport::schema(std::move(properties), std::move(required));
-}
 
 MinecraftInstance* findMinecraftInstance(const QString& reference)
 {
@@ -47,64 +32,47 @@ MinecraftInstance* findMinecraftInstance(const QString& reference)
 
 }  // namespace
 
-void registerLauncherApiCustomUiOperations(LauncherApi& api)
+QJsonObject runInstanceCustomUiOperation(const QString& action, const QJsonObject& parameters)
 {
-    const auto instance = stringProperty("Minecraft instance id, managed name, or display name.");
-    const auto control = QJsonObject{ { "type", "object" }, { "description", "Control object from snapshot.tabs[].controls[]." } };
-    const auto value = QJsonObject{ { "description", "New control value (string, number, boolean, or array)." } };
+    const auto reference = parameters.value("instance").toString();
+    if (reference.isEmpty()) return OperationService::failure("parameters.instance is required.", 2);
+    auto* target = findMinecraftInstance(reference);
+    if (!target) return OperationService::failure("The Minecraft instance does not exist.", 2);
+    if (action == "trigger" && !parameters.value("control").isObject())
+        return OperationService::failure("control must be an object.", 2);
 
-    api.registerOperation({ "instance.custom-ui.snapshot",
-        "Load the instance custom UI JSON/JS panel and return tabs, controls, state and errors.",
-        objectSchema({ { "instance", instance } }, { "instance" }), "instances" },
-        [](const QJsonObject& p, UserInteraction&) {
-            auto target = findMinecraftInstance(p.value("instance").toString());
-            if (!target) return OperationService::failure("The Minecraft instance does not exist.", 2);
-            CustomUiRuntime runtime(target);
-            const bool loaded = runtime.load();
-            auto result = runtime.snapshot();
-            result["loaded"] = loaded;
-            return OperationService::success(result);
-        });
-
-    api.registerOperation({ "instance.custom-ui.trigger",
-        "Apply one custom UI control value; actions and handlers run inside the instance JS runtime.",
-        objectSchema({ { "instance", instance }, { "control", control }, { "value", value } }, { "instance", "control" }), "instances", true },
-        [](const QJsonObject& p, UserInteraction&) {
-            auto target = findMinecraftInstance(p.value("instance").toString());
-            if (!target) return OperationService::failure("The Minecraft instance does not exist.", 2);
-            if (!p.value("control").isObject()) return OperationService::failure("control must be an object.", 2);
-            CustomUiRuntime runtime(target);
-            runtime.load();
-            const auto triggered = runtime.trigger(p.value("control").toObject(), p.value("value"));
-            auto result = runtime.snapshot();
-            result["triggered"] = triggered;
-            return OperationService::success(result);
-        });
-
-    api.registerOperation({ "instance.custom-ui.save",
-        "Persist the current custom UI state file.",
-        objectSchema({ { "instance", instance } }, { "instance" }), "instances", true },
-        [](const QJsonObject& p, UserInteraction&) {
-            auto target = findMinecraftInstance(p.value("instance").toString());
-            if (!target) return OperationService::failure("The Minecraft instance does not exist.", 2);
-            CustomUiRuntime runtime(target);
-            runtime.load();
-            const auto saved = runtime.persist();
-            auto result = runtime.snapshot();
-            result["saved"] = saved;
-            return OperationService::success(result);
-        });
-
-    api.registerOperation({ "instance.custom-ui.reload",
-        "Reload custom UI tabs from disk.",
-        objectSchema({ { "instance", instance } }, { "instance" }), "instances" },
-        [](const QJsonObject& p, UserInteraction&) {
-            auto target = findMinecraftInstance(p.value("instance").toString());
-            if (!target) return OperationService::failure("The Minecraft instance does not exist.", 2);
-            CustomUiRuntime runtime(target);
-            const bool loaded = runtime.load();
-            auto result = runtime.snapshot();
-            result["loaded"] = loaded;
-            return OperationService::success(result);
-        });
+    const bool keybindings = action == "keybindings" || action == "set-keybinding";
+    CustomUiRuntime runtime(target, keybindings);
+    const bool loaded = runtime.load();
+    if (action == "set-keybinding") {
+        const auto id = parameters.value("id").toString();
+        const auto tabs = runtime.snapshot().value("tabs").toArray();
+        for (const auto& tab : tabs) {
+            const auto controls = tab.toObject().value("controls").toArray();
+            for (const auto& item : controls) {
+                const auto control = item.toObject();
+                if (id.isEmpty() || control.value("id").toString() != id) continue;
+                const bool triggered = runtime.trigger(control, parameters.value("value"));
+                auto result = runtime.snapshot();
+                result["triggered"] = triggered;
+                return OperationService::success(result);
+            }
+        }
+        return OperationService::failure(QObject::tr("Key bindings changed. Refresh the list and try again."), 2);
+    }
+    if (action == "trigger") {
+        const bool triggered = runtime.trigger(parameters.value("control").toObject(), parameters.value("value"));
+        auto result = runtime.snapshot();
+        result["triggered"] = triggered;
+        return OperationService::success(result);
+    }
+    if (action == "save") {
+        const bool saved = runtime.persist();
+        auto result = runtime.snapshot();
+        result["saved"] = saved;
+        return OperationService::success(result);
+    }
+    auto result = runtime.snapshot();
+    result["loaded"] = loaded;
+    return OperationService::success(result);
 }

@@ -155,8 +155,8 @@ validation; an existing same-name file requires `replace: true`. The existing do
 updates index metadata before the file download finishes, so interrupted replacements
 may require a metadata refresh. `resource.install` remains the local/direct-URL path.
 
-For batch upgrades, `resource.updates.check` creates an immutable session plan from up
-to 256 indexed Modrinth/CurseForge resources. It defaults to releases and the instance's
+For batch upgrades, `resource.updates.check` scans the resource index and creates
+an immutable session plan. It defaults to releases and the instance's
 Minecraft and applicable loader filters; explicit filters and releaseTypes override
 these defaults. Only strictly newer dated versions are selected. Missing current
 versions, unindexed files and unsupported metadata are reported as skipped. Plans expire

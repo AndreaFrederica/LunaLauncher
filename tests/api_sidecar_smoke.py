@@ -190,7 +190,7 @@ class ApiSmoke(unittest.TestCase):
         ids = {p["id"] for p in providers}
         self.assertTrue({"modrinth", "curseforge", "hangar"}.issubset(ids))
         self.assertEqual(len(ids), len(providers))
-        self.assertTrue(all(p in {"modrinth", "curseforge", "hangar"} or p.startswith("js:") for p in ids))
+        self.assertTrue(all(p in {"modrinth", "curseforge", "hangar", "lunapost"} or p.startswith("js:") for p in ids))
         self.assertFalse(s.execute("operation.does-not-exist")["ok"])
         print(f"\nCatalog: {len(names)} operations", flush=True)
 
@@ -334,6 +334,103 @@ class ApiSmoke(unittest.TestCase):
         self.assertIsInstance(s.ok("aria2.downloads"), list)
         self.assertFalse(s.execute("integration.start", integration="unknown")["ok"])
         self.assertFalse(s.execute("aria2.remove", confirm=False)["ok"])
+
+    def test_resource_search_provider_scope_and_parallelism(self):
+        arrivals = []
+        barrier = threading.Barrier(2)
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+            def do_GET(self):
+                arrivals.append(self.path)
+                if self.path.endswith("/parallel"):
+                    try:
+                        barrier.wait(timeout=5)
+                    except threading.BrokenBarrierError:
+                        self.send_error(503)
+                        return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"hits":[{"project_id":"testmod1","title":"Fixture","slug":"fixture"}]}')
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        directory = self.root / "jsapi"
+        directory.mkdir(exist_ok=True)
+        template = (Path(__file__).resolve().parents[1] / "launcher/exresources/jsapi/mcim_modrinth_api.js").read_text(encoding="utf-8")
+        sources = ["fixture-a", "fixture-b"]
+        for source in sources:
+            script = template.replace("mcim-modrinth", source).replace(
+                'getSearchURL(args) {', f'getSearchURL(args) {{ return "http://127.0.0.1:{server.server_port}/{source}/" + args.search;')
+            (directory / f"{source}.js").write_text(script, encoding="utf-8")
+        self.sidecar.ok("resource.providers.reload")
+        providers = ["js:" + source for source in sources]
+        single = self.sidecar.ok("resource.search.v2", kind="mods", query="single", providers=providers[:1])
+        self.assertEqual(arrivals, ["/fixture-a/single"])
+        self.assertEqual([p["provider"] for p in single["results"]], providers[:1])
+        arrivals.clear()
+        both = self.sidecar.ok("resource.search.v2", kind="mods", query="parallel", providers=providers)
+        self.assertCountEqual(arrivals, ["/fixture-a/parallel", "/fixture-b/parallel"])
+        self.assertEqual([p["provider"] for p in both["results"]], providers[:1])
+
+    def test_attach_to_running_classic(self):
+        classic = ARGS.exe.with_name("lunalauncher.exe") if os.name == "nt" else ARGS.exe
+        with tempfile.TemporaryDirectory(prefix="luna-classic-attach-") as profile:
+            root = Path(profile)
+            for name in ("PrismLauncher", "PolyMC", "multimc"):
+                (root / f"{name}_nomigrate.txt").touch()
+            host = subprocess.Popen([str(classic), "--dir", profile], cwd=classic.parent,
+                                    env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                deadline = time.monotonic() + 30
+                while not (root / "logs").is_dir():
+                    self.assertIsNone(host.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.05)
+                while True:
+                    client = Sidecar(ARGS.exe, root)
+                    try:
+                        self.assertEqual(client.call("ping"), {})
+                        break
+                    except AssertionError:
+                        if client.process.poll() is None:
+                            client.process.kill()
+                        client.process.wait()
+                        client.process.stdin.close()
+                        client.process.stdout.close()
+                        client.process.stderr.close()
+                        if time.monotonic() >= deadline or host.poll() is not None:
+                            raise
+                        time.sleep(.1)
+                try:
+                    self.assertFalse(client.ok("startup.status")["headless"])
+                    client.ok("settings.set", scope="launcher", key="MaxMemAlloc", value=12288)
+                finally:
+                    client.close()
+                self.assertIsNone(host.poll())
+                second = Sidecar(ARGS.exe, root)
+                try:
+                    values = second.ok("settings.list", scope="launcher")
+                    self.assertEqual(int(next(v["value"] for v in values if v["key"] == "MaxMemAlloc")), 12288)
+                finally:
+                    second.close()
+            finally:
+                host.terminate()
+                host.wait(timeout=10)
+
+    def test_large_resource_update_index(self):
+        index = self.root / "instances/neo-second/.minecraft/mods/.index"
+        index.mkdir(parents=True, exist_ok=True)
+        names = [f"fixture-{i:03}.pw.toml" for i in range(257)]
+        for name in names:
+            (index / name).write_text("# Missing metadata\n", encoding="utf-8")
+        plan = self.sidecar.ok("resource.updates.check", instance="neo-second", kind="mods",
+                               minecraftVersion="1.21.1", loaders=["fabric"])
+        self.assertCountEqual([item["index"] for item in plan["skipped"] if "index" in item], names)
+        self.assertTrue(self.sidecar.ok("resource.updates.discard", planId=plan["planId"])["removed"])
 
     def test_08_public_resource_catalog(self):
         if not ARGS.online:

@@ -6,6 +6,7 @@
 #include "minecraft/VersionFile.h"
 #include "minecraft/PackProfile.h"
 #include "minecraft/ImportedClientProfile.h"
+#include "meta/CleanroomMeta.h"
 #include "Exception.h"
 #include "modplatform/pcl/PCLPack.h"
 #include "settings/Setting.h"
@@ -33,6 +34,7 @@ void writeJson(const QString& path, const QJsonObject& object)
 
 QString standardComponentName(const QString& uid)
 {
+    if (Meta::Cleanroom::isUid(uid)) return Meta::Cleanroom::name(uid);
     if (uid == QStringLiteral("net.minecraft")) return QStringLiteral("Minecraft");
     if (uid == QStringLiteral("net.minecraftforge")) return QStringLiteral("Minecraft Forge");
     if (uid == QStringLiteral("net.neoforged")) return QStringLiteral("NeoForge");

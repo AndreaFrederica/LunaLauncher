@@ -66,33 +66,48 @@ void AutoInstallJava::executeTask()
 {
     auto settings = m_instance->settings();
     if (!APPLICATION->settings()->get("AutomaticJavaSwitch").toBool() ||
-        (settings->get("OverrideJavaLocation").toBool() && QFileInfo::exists(settings->get("JavaPath").toString()))) {
+        (settings->get("OverrideJavaLocation").toBool() && !settings->get("AutomaticJava").toBool() &&
+         QFileInfo::exists(settings->get("JavaPath").toString()))) {
         emitSucceeded();
         return;
     }
-    auto packProfile = m_instance->getPackProfile();
+    const auto profile = m_instance->getPackProfile()->getProfile();
+    const auto compatibleMajors = profile->getCompatibleJavaMajors();
+    if (compatibleMajors.isEmpty()) {
+        emitSucceeded();
+        return;
+    }
+    auto javas = APPLICATION->javalist();
+    m_current_task = javas->getLoadTask();
+    const auto selectLocal = [this, javas, compatibleMajors] {
+        if (!isRunning()) return;
+        for (int i = 0; i < javas->count(); ++i) {
+            const auto java = std::dynamic_pointer_cast<JavaInstall>(javas->at(i));
+            if (!java || !compatibleMajors.contains(java->id.major())) continue;
+            if (!java->is_64bit)
+                emit logLine(tr("The automatic Java mechanism detected a 32-bit installation of Java."), MessageLevel::Launcher);
+            setJavaPath(java->path);
+            return;
+        }
+        tryManagedJava();
+    };
+    if (!m_current_task) {
+        selectLocal();
+        return;
+    }
+    connect(m_current_task.get(), &Task::finished, this, selectLocal);
+    connect(m_current_task.get(), &Task::progress, this, &AutoInstallJava::setProgress);
+    connect(m_current_task.get(), &Task::stepProgress, this, &AutoInstallJava::propagateStepProgress);
+    connect(m_current_task.get(), &Task::status, this, &AutoInstallJava::setStatus);
+    connect(m_current_task.get(), &Task::details, this, &AutoInstallJava::setDetails);
+    emit progressReportingRequest();
+}
+
+void AutoInstallJava::tryManagedJava()
+{
     if (!APPLICATION->settings()->get("AutomaticJavaDownload").toBool()) {
-        auto javas = APPLICATION->javalist();
-        m_current_task = javas->getLoadTask();
-        connect(m_current_task.get(), &Task::finished, this, [this, javas, packProfile] {
-            for (auto i = 0; i < javas->count(); i++) {
-                auto java = std::dynamic_pointer_cast<JavaInstall>(javas->at(i));
-                if (java && packProfile->getProfile()->getCompatibleJavaMajors().contains(java->id.major())) {
-                    if (!java->is_64bit) {
-                        emit logLine(tr("The automatic Java mechanism detected a 32-bit installation of Java."), MessageLevel::Launcher);
-                    }
-                    setJavaPath(java->path);
-                    return;
-                }
-            }
-            emit logLine(tr("No compatible Java version was found. Using the default one."), MessageLevel::Warning);
-            emitSucceeded();
-        });
-        connect(m_current_task.get(), &Task::progress, this, &AutoInstallJava::setProgress);
-        connect(m_current_task.get(), &Task::stepProgress, this, &AutoInstallJava::propagateStepProgress);
-        connect(m_current_task.get(), &Task::status, this, &AutoInstallJava::setStatus);
-        connect(m_current_task.get(), &Task::details, this, &AutoInstallJava::setDetails);
-        emit progressReportingRequest();
+        emit logLine(tr("No compatible Java version was found. Using the configured Java path."), MessageLevel::Warning);
+        emitSucceeded();
         return;
     }
     if (m_supported_arch.isEmpty()) {
@@ -102,7 +117,7 @@ void AutoInstallJava::executeTask()
         emitSucceeded();
         return;
     }
-    auto wantedJavaName = packProfile->getProfile()->getCompatibleJavaName();
+    auto wantedJavaName = m_instance->getPackProfile()->getProfile()->getCompatibleJavaName();
     if (wantedJavaName.isEmpty()) {
         emit logLine(tr("Your meta information is out of date or doesn't have the information necessary to determine what installation of "
                         "Java should be used. "
@@ -188,13 +203,13 @@ void AutoInstallJava::downloadJava(Meta::Version::Ptr version, QString javaName)
             seq->addTask(makeShared<Java::SymlinkTask>(final_path));
             m_current_task = seq;
 #endif
-            connect(m_current_task.get(), &Task::failed, this, [this, deletePath](QString reason) {
+            connect(m_current_task.get(), &Task::failed, this, [this, deletePath](const QString& reason) {
                 deletePath();
-                emitFailed(reason);
+                emit logLine(reason, MessageLevel::Warning);
+                tryNextMajorJava();
             });
             connect(m_current_task.get(), &Task::aborted, this, deletePath);
             connect(m_current_task.get(), &Task::succeeded, this, &AutoInstallJava::setJavaPathFromPartial);
-            connect(m_current_task.get(), &Task::failed, this, &AutoInstallJava::tryNextMajorJava);
             connect(m_current_task.get(), &Task::progress, this, &AutoInstallJava::setProgress);
             connect(m_current_task.get(), &Task::stepProgress, this, &AutoInstallJava::propagateStepProgress);
             connect(m_current_task.get(), &Task::status, this, &AutoInstallJava::setStatus);

@@ -11,7 +11,8 @@ extern "C" {
 }
 class CustomUiRuntime : public QObject {
 public:
-    explicit CustomUiRuntime(MinecraftInstance* instance) : m_instance(instance) {}
+    explicit CustomUiRuntime(MinecraftInstance* instance, bool keybindings = false)
+        : m_instance(instance), m_keybindings(keybindings) {}
     bool valid() const { return !m_instance.isNull(); }
     MinecraftInstance* instance() const { return m_instance; }
     ~CustomUiRuntime() override { cleanupJsRuntime(); }
@@ -57,6 +58,9 @@ private:
     static JSValue jsOpenFolder(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv);
     static JSValue jsFsExists(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv);
     static JSValue jsFsReadFile(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv);
+    static JSValue jsFsReadTextLines(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv);
+    static JSValue jsFsReplaceLineSuffix(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv);
+    static JSValue jsFsReadModLanguages(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv);
     static JSValue jsFsWriteFile(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv);
     static JSValue jsFsReaddir(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv);
     static JSValue jsFsMkdir(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv);
@@ -84,6 +88,7 @@ private:
 
     struct JsDeadline { qint64 deadlineMs = 0; };
     QPointer<MinecraftInstance> m_instance;
+    bool m_keybindings;
     QString m_panelDisplayName;
     QString m_languageId;
     QJsonObject m_state;
@@ -93,6 +98,7 @@ private:
     mutable QByteArray m_stateRevision;
     int m_actionDepth = 0;
     int m_jsDepth = 0;
+    bool m_reloadRequested = false;
     JSRuntime* m_jsRuntime = nullptr;
     JSContext* m_jsContext = nullptr;
     mutable JsDeadline m_jsDeadline;

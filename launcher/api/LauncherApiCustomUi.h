@@ -2,7 +2,8 @@
 
 #pragma once
 
-class LauncherApi;
+class QJsonObject;
+class QString;
 
 /** Expose the per-instance Custom UI JSON/JS panel runtime through the headless API. */
-void registerLauncherApiCustomUiOperations(LauncherApi& api);
+QJsonObject runInstanceCustomUiOperation(const QString& action, const QJsonObject& parameters);

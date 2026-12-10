@@ -18,6 +18,8 @@ class VanillaProviderSyncTest : public QObject {
     void recognizesLauncherMetadata_data();
     void recognizesLauncherMetadata();
     void detectsModernForgeProfile();
+    void scansHmclLoaderWithExternalGameDirectory_data();
+    void scansHmclLoaderWithExternalGameDirectory();
     void installsLoaderIntoDirectIsolatedRoot();
     void rejectsConflictingSyncPlan();
     void usesBaseHashForOneSidedChanges();
@@ -154,6 +156,61 @@ void VanillaProviderSyncTest::detectsModernForgeProfile()
     QCOMPARE(list.first().loaderType, QStringLiteral("forge"));
     QCOMPARE(list.first().loaderVersion, QStringLiteral("40.2.9"));
     QCOMPARE(list.first().minecraftVersion, QStringLiteral("1.18.2"));
+}
+
+void VanillaProviderSyncTest::scansHmclLoaderWithExternalGameDirectory_data()
+{
+    QTest::addColumn<QString>("loader");
+    QTest::addColumn<QString>("coordinate");
+    QTest::addColumn<QString>("revision");
+    QTest::addColumn<bool>("modernSettings");
+    QTest::newRow("cleanroom-current") << QString("cleanroom") << QString("com.cleanroommc:cleanroom:0.3.0") << QString("0.3.0") << true;
+    QTest::newRow("outlands-current") << QString("outlands") << QString("top.outlands:outlands:2026.12.05") << QString("2026.12.05") << true;
+    QTest::newRow("outlands-legacy") << QString("outlands") << QString("top.outlands:outlands:2026.12.05") << QString("2026.12.05") << false;
+}
+
+void VanillaProviderSyncTest::scansHmclLoaderWithExternalGameDirectory()
+{
+    QFETCH(QString, loader);
+    QFETCH(QString, coordinate);
+    QFETCH(QString, revision);
+    QFETCH(bool, modernSettings);
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto root = temp.filePath(".minecraft");
+    const QDir versionRoot(temp.filePath(".minecraft/versions/pack"));
+    const auto gameRoot = temp.filePath("external/game");
+    QVERIFY(QDir().mkpath(gameRoot));
+    QVERIFY(QDir().mkpath(versionRoot.path()));
+    const auto write = [](const QString& path, const QJsonObject& data) {
+        QFile file(path);
+        const auto bytes = QJsonDocument(data).toJson();
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    const QJsonArray patches{
+        QJsonObject{ { "id", "game" }, { "version", "1.12.2" } },
+        QJsonObject{ { "id", loader == "outlands" ? "forge" : "cleanroom" },
+                     { "libraries", QJsonArray{ QJsonObject{ { "name", "net.minecraftforge:forge:1.12.2-14.23.5.2860" } },
+                                               QJsonObject{ { "name", coordinate } } } } },
+    };
+    QVERIFY(write(versionRoot.filePath("pack.json"), { { "id", "pack" }, { "patches", patches } }));
+    if (modernSettings) {
+        QVERIFY(versionRoot.mkpath(".hmcl/config"));
+        QVERIFY(write(versionRoot.filePath(".hmcl/config/instance-game-settings.json"),
+                      { { "overrideProperties", QJsonArray{ "runningDirectory" } }, { "runningDirectory", gameRoot } }));
+    } else {
+        QVERIFY(write(versionRoot.filePath("hmclversion.cfg"), { { "gameDirType", "CUSTOM" }, { "gameDir", gameRoot } }));
+    }
+    const auto list = VanillaCompatibleProvider::scan("hmcl", root);
+    QCOMPARE(list.size(), 1);
+    const auto& instance = list.first();
+    QCOMPARE(instance.provenance.primaryProvider, QStringLiteral("hmcl"));
+    QCOMPARE(instance.layout.mode, VanillaGameLayout::ExplicitGameDir);
+    QCOMPARE(instance.layout.gameRoot, gameRoot);
+    QCOMPARE(instance.layout.librariesRoot, root + "/libraries");
+    QCOMPARE(instance.loaderType, loader);
+    QCOMPARE(instance.loaderVersion, revision);
+    QCOMPARE(instance.minecraftVersion, QStringLiteral("1.12.2"));
 }
 
 void VanillaProviderSyncTest::installsLoaderIntoDirectIsolatedRoot()

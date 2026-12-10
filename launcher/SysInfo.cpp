@@ -87,11 +87,9 @@ QString useQTForArch()
 
 int defaultMaxJvmMem()
 {
-    // If totalRAM < 6GB, use (totalRAM / 1.5), else 4GB
-    if (const uint64_t totalRAM = HardwareInfo::totalRamMiB(); totalRAM < (4096 * 1.5))
-        return totalRAM / 1.5;
-    else
-        return 4096;
+    const auto total = HardwareInfo::totalRamMiB();
+    if (!total) return 4096;
+    return qBound(1024, int(qMin<uint64_t>(total / 1024, 16)) * 512, 8192);
 }
 
 QString getSupportedJavaArchitecture()

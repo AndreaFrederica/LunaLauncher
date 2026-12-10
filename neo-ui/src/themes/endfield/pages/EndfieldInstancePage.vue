@@ -80,7 +80,9 @@
       <div class="ef-section-bar">
         <EfSelect v-model="resourceKind" :options="resourceKinds" />
         <EfButton size="sm" icon="download" :disabled="busy" @click="openResourceDownload(resourceKind)">下载</EfButton>
+        <EfButton size="sm" icon="refresh" :disabled="busy" @click="refreshResources">刷新</EfButton>
       </div>
+      <ResourceFileDrop :instance="instance.id" :kind="resourceKind" :busy="busy" :execute="execute" @installed="loadResources">
       <div v-if="resources.length" class="ef-rows">
         <article v-for="resource in resources" :key="resource.id || resource.fileName || resource.name" class="ef-row">
           <div class="ef-row__main">
@@ -92,6 +94,7 @@
         </article>
       </div>
       <EfEmpty v-else title="没有资源" description="当前类型下没有已安装文件。" icon="folder_open" />
+      </ResourceFileDrop>
     </section>
 
     <section v-else-if="section === 'logs'">
@@ -157,6 +160,7 @@ import EfStat from '../components/data/EfStat.vue';
 import EfSettingsList from '../components/data/EfSettingsList.vue';
 import { launcher } from '../../../boot/launcher-api';
 import { onResourceChanged } from '../../../common/runtime/resource-events';
+import ResourceFileDrop from '../../../components/ResourceFileDrop.vue';
 
 const props = defineProps<{
   instance: any;
@@ -237,6 +241,15 @@ async function loadComponents() {
     components.value = Array.isArray(result) ? result : (result?.components || []);
   } catch { components.value = []; }
 }
+async function refreshResources() {
+  try {
+    await props.execute('resource.update', { instance: props.instance.id, kind: resourceKind.value });
+    await loadResources();
+  } catch (error) {
+    emit('toast', 'error', String(error));
+  }
+}
+
 async function loadResources() {
   if (!props.instance?.id) return;
   try {

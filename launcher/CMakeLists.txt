@@ -1564,6 +1564,7 @@ endif()
 
 qt_add_resources(LAUNCHER_RESOURCES
     resources/backgrounds/backgrounds.qrc
+    resources/keybindings/keybindings.qrc
     resources/multimc/multimc.qrc
     resources/pcl/lucide/lucide.qrc
     resources/pe_dark/pe_dark.qrc
@@ -1577,6 +1578,7 @@ qt_add_resources(LAUNCHER_RESOURCES
     resources/flat/flat.qrc
     resources/flat_white/flat_white.qrc
     resources/documents/documents.qrc
+    resources/java/java_runtime_defaults.qrc
     resources/shaders/shaders.qrc
     "${CMAKE_CURRENT_BINARY_DIR}/../${Launcher_Branding_LogoQRC}"
 )

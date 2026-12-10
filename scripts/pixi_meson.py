@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import filecmp
 import os
 import platform
 import re
@@ -368,6 +369,28 @@ def build(root: Path, profile: str, targets: list[str] | None = None) -> None:
     run(["meson", "compile", "-C", str(build_dir(root, profile)), "-j", jobs, *(targets or [])], cwd=root, env=task_env(root, profile))
 
 
+def prepare_dev_backend(root: Path, profile: str) -> None:
+    bdir = build_dir(root, profile)
+    if not (bdir / "build.ninja").is_file():
+        configure(root, profile)
+    windows = profile_system(profile) == "windows"
+    target = "lunalauncher-cli" if windows else "lunalauncher"
+    binary = target + ".exe" if windows else target
+    build(root, profile, [target])
+    built = bdir / "launcher" / binary
+    installed = installed_binary_dir(root, profile) / binary
+    # An interrupted deployment can leave the CLI in place before its runtime.
+    pending = bdir / ".dev-backend-deploy-pending"
+    if not pending.exists() and installed.is_file() and filecmp.cmp(built, installed, shallow=False):
+        print(f"Backend is current: {installed}", flush=True)
+        return
+    pending.touch()
+    build(root, profile)
+    install(root, profile)
+    pending.unlink()
+    print(f"Updated development backend: {installed}", flush=True)
+
+
 def test_build(root: Path, profile: str) -> None:
     validate_profile(profile)
     system = profile_system(profile)
@@ -535,6 +558,8 @@ def main() -> None:
         install(root, profile)
     elif command == "deploy":
         deploy(root, profile)
+    elif command == "dev-backend":
+        prepare_dev_backend(root, profile)
     elif command == "test":
         test_build(root, profile)
     elif command == "test-install":

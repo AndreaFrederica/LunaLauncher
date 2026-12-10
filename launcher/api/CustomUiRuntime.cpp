@@ -3,19 +3,68 @@
 #include "CustomUiRuntime.h"
 #include "Application.h"
 #include "DesktopServices.h"
+#include "FileOperationPool.h"
 #include "FileSystem.h"
+#include "archive/ArchiveReader.h"
 #include "translations/TranslationsModel.h"
 #include "minecraft/auth/AccountList.h"
 #include "minecraft/auth/MinecraftAccount.h"
+#include <algorithm>
+#include <atomic>
+#include <QBuffer>
+#include <QCache>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QSaveFile>
 #include <QJsonDocument>
 #include <QLocale>
+#include <QMutex>
+#include <QRegularExpression>
 #include <QScopedValueRollback>
+#include <QStringDecoder>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 namespace {
+constexpr qsizetype MaxPanelFileBytes = 4 * 1024 * 1024;
+constexpr int KeybindingTranslationCacheVersion = 1;
+constexpr int KeybindingTranslationScanTimeoutMs = 10000;
+
+QByteArray readPanelFile(const QString& path)
+{
+    QFile file(path);
+    if (!QFileInfo(file).isFile() || !file.open(QIODevice::ReadOnly) || file.size() > MaxPanelFileBytes)
+        return {};
+    const auto data = file.read(MaxPanelFileBytes + 1);
+    return file.error() == QFileDevice::NoError && data.size() <= MaxPanelFileBytes ? data : QByteArray{};
+}
+
+QString panelFileRevision(const QByteArray& data)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+}
+
+QString decodePanelText(const QByteArray& data)
+{
+    QStringDecoder decoder(QStringDecoder::Utf8);
+    const QString text = decoder(data);
+#ifdef Q_OS_WIN
+    if (decoder.hasError()) {
+        constexpr UINT Gb18030 = 54936;
+        const auto size = MultiByteToWideChar(Gb18030, MB_ERR_INVALID_CHARS, data.constData(), int(data.size()), nullptr, 0);
+        if (size > 0) {
+            std::wstring decoded(size, L'\0');
+            if (MultiByteToWideChar(Gb18030, MB_ERR_INVALID_CHARS, data.constData(), int(data.size()), decoded.data(), size) == size)
+                return QString::fromStdWString(decoded);
+        }
+    }
+#endif
+    return text;
+}
+
 QJsonValue jsonFromVariant(const QVariant& value)
 {
     return QJsonValue::fromVariant(value);
@@ -169,6 +218,9 @@ bool CustomUiRuntime::initJsRuntime()
     JSValue fs = JS_NewObject(m_jsContext);
     JS_SetPropertyStr(m_jsContext, fs, "exists", JS_NewCFunction(m_jsContext, jsFsExists, "exists", 1));
     JS_SetPropertyStr(m_jsContext, fs, "readFile", JS_NewCFunction(m_jsContext, jsFsReadFile, "readFile", 1));
+    JS_SetPropertyStr(m_jsContext, fs, "readTextLines", JS_NewCFunction(m_jsContext, jsFsReadTextLines, "readTextLines", 1));
+    JS_SetPropertyStr(m_jsContext, fs, "replaceLineSuffix", JS_NewCFunction(m_jsContext, jsFsReplaceLineSuffix, "replaceLineSuffix", 5));
+    JS_SetPropertyStr(m_jsContext, fs, "readModLanguages", JS_NewCFunction(m_jsContext, jsFsReadModLanguages, "readModLanguages", 2));
     JS_SetPropertyStr(m_jsContext, fs, "writeFile", JS_NewCFunction(m_jsContext, jsFsWriteFile, "writeFile", 2));
     JS_SetPropertyStr(m_jsContext, fs, "readdir", JS_NewCFunction(m_jsContext, jsFsReaddir, "readdir", 1));
     JS_SetPropertyStr(m_jsContext, fs, "mkdir", JS_NewCFunction(m_jsContext, jsFsMkdir, "mkdir", 2));
@@ -284,6 +336,7 @@ bool CustomUiRuntime::loadTabsFromJsFile(const QString& filePath)
 
     JSValue global = JS_GetGlobalObject(m_jsContext);
     JS_SetPropertyStr(m_jsContext, global, "tabs", JS_UNDEFINED);
+    JS_SetPropertyStr(m_jsContext, global, "getTabs", JS_UNDEFINED);
 
     JSValue evalResult = JS_UNDEFINED;
     auto jsCode = file.readAll();
@@ -303,7 +356,7 @@ bool CustomUiRuntime::loadTabsFromJsFile(const QString& filePath)
         JSValue context = jsonValueToJs(contextObj);
         JSValue argv[] = { state, context };
         JSValue result = JS_UNDEFINED;
-        if (callJsWithTimeout(result, getTabs, global, 2, argv, 800)) {
+        if (callJsWithTimeout(result, getTabs, global, 2, argv, m_keybindings ? KeybindingTranslationScanTimeoutMs + 1500 : 800)) {
             auto tabsJson = jsValueToJson(result);
             if (!tabsJson.isUndefined() && !tabsJson.isNull()) {
                 appendTabsFromValue(tabsJson, filePath);
@@ -431,7 +484,7 @@ bool CustomUiRuntime::executeActionObject(const QJsonObject& action, const QStri
     }
 
     if (name == "reloadTabs" || name == "refreshTabs") {
-        QMetaObject::invokeMethod(this, [this]() { rebuildTabs(); }, Qt::QueuedConnection);
+        m_reloadRequested = true;
         return true;
     }
 
@@ -1188,6 +1241,217 @@ JSValue CustomUiRuntime::jsFsReadFile(JSContext* ctx, JSValueConst thisVal, int 
     return JS_NewStringLen(ctx, data.constData(), static_cast<size_t>(data.size()));
 }
 
+JSValue CustomUiRuntime::jsFsReadTextLines(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
+{
+    auto* self = static_cast<CustomUiRuntime*>(JS_GetContextOpaque(ctx));
+    if (argc != 1 || !JS_IsString(argv[0])) return JS_UNDEFINED;
+    QString path;
+    if (!self->resolveFsPath(self->jsValueToJson(argv[0]).toString(), path)) return JS_UNDEFINED;
+    const auto data = readPanelFile(path);
+    if (data.isNull()) return JS_UNDEFINED;
+    QJsonArray lines;
+    for (auto line : decodePanelText(data).split(QLatin1Char('\n'))) {
+        if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
+        lines.append(line);
+    }
+    return self->jsonValueToJs(QJsonObject{ { "lines", lines }, { "revision", panelFileRevision(data) } });
+}
+
+JSValue CustomUiRuntime::jsFsReplaceLineSuffix(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
+{
+    auto* self = static_cast<CustomUiRuntime*>(JS_GetContextOpaque(ctx));
+    if (argc != 5 || self->m_instance->isRunning() || !JS_IsNumber(argv[2]))
+        return JS_FALSE;
+    for (const int i : {0, 1, 3, 4}) {
+        if (!JS_IsString(argv[i])) return JS_FALSE;
+    }
+    QString path;
+    if (!self->resolveFsPath(self->jsValueToJson(argv[0]).toString(), path)) return JS_FALSE;
+    auto data = readPanelFile(path);
+    if (data.isNull() || self->jsValueToJson(argv[1]).toString() != panelFileRevision(data)) return JS_FALSE;
+    const auto line = self->jsValueToJson(argv[2]).toInt(-1);
+    if (line < 0 || line > data.size()) return JS_FALSE;
+
+    const auto expected = self->jsValueToJson(argv[3]).toString().toUtf8();
+    const auto replacement = self->jsValueToJson(argv[4]).toString().toUtf8();
+    const auto isAsciiSuffix = [](const QByteArray& suffix) {
+        return !suffix.isEmpty() && suffix.size() <= 256 &&
+               std::all_of(suffix.cbegin(), suffix.cend(), [](char c) { return c >= ' ' && c <= '~'; });
+    };
+    if (!isAsciiSuffix(expected) || !isAsciiSuffix(replacement)) return JS_FALSE;
+
+    qsizetype start = 0;
+    for (int i = 0; i < line; ++i) {
+        const auto newline = data.indexOf('\n', start);
+        if (newline < 0) return JS_FALSE;
+        start = newline + 1;
+    }
+    auto end = data.indexOf('\n', start);
+    if (end < 0) end = data.size();
+    if (end > start && data.at(end - 1) == '\r') --end;
+    const auto offset = end - expected.size();
+    if (offset < start || QByteArrayView(data).sliced(offset, expected.size()) != expected) return JS_FALSE;
+    data.replace(offset, expected.size(), replacement);
+    QSaveFile file(path);
+    return JS_NewBool(ctx, data.size() <= MaxPanelFileBytes && file.open(QIODevice::WriteOnly) &&
+                          file.write(data) == data.size() && file.commit());
+}
+
+JSValue CustomUiRuntime::jsFsReadModLanguages(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
+{
+    auto* self = static_cast<CustomUiRuntime*>(JS_GetContextOpaque(ctx));
+    if (argc < 1 || !JS_IsString(argv[0])) return JS_UNDEFINED;
+    const auto locale = self->jsValueToJson(argv[0]).toString().toLower();
+    static const QRegularExpression localePattern(QStringLiteral("^[a-z]{2,3}_[a-z]{2}$"));
+    if (!localePattern.match(locale).hasMatch()) return JS_UNDEFINED;
+
+    QSet<QString> wanted;
+    if (argc >= 2) {
+        const auto keys = self->jsValueToJson(argv[1]).toArray();
+        if (keys.isEmpty() || keys.size() > 8192) return JS_UNDEFINED;
+        for (const auto& key : keys) wanted.insert(key.toString());
+    }
+    const bool scanInParallel = self->m_keybindings && !wanted.isEmpty();
+    QStringList archives;
+    for (const auto& item : self->listManagedMods({})) {
+        const auto mod = item.toObject();
+        QString path;
+        if (mod.value("enabled").toBool() && self->resolveFsPath(mod.value("path").toString(), path))
+            archives.append(path);
+    }
+
+    static QMutex cacheMutex;
+    static QCache<QByteArray, QJsonArray> translationCache(8 * 1024 * 1024);
+    QByteArray cacheKey;
+    QString cachePath;
+    QString signature;
+    if (scanInParallel) {
+        const QDir instanceRoot(self->m_instance->instanceRoot());
+        QJsonArray files;
+        for (const auto& path : archives) {
+            const QFileInfo info(path);
+            files.append(QJsonArray{ instanceRoot.relativeFilePath(path), info.size(), info.lastModified().toMSecsSinceEpoch() });
+        }
+        auto keys = wanted.values();
+        keys.sort();
+        const QJsonArray inputs{ KeybindingTranslationCacheVersion, locale, QJsonArray::fromStringList(keys), files };
+        signature = panelFileRevision(QJsonDocument(inputs).toJson(QJsonDocument::Compact));
+        cacheKey = instanceRoot.absolutePath().toUtf8() + '\0' + signature.toLatin1();
+        {
+            QMutexLocker guard(&cacheMutex);
+            if (const auto* entry = translationCache.object(cacheKey)) return self->jsonValueToJs(*entry);
+        }
+        const auto path = QDir(self->m_instance->gameRoot()).filePath(".cache/luna/keybinding-translations.json");
+        if (self->resolveFsPath(path, cachePath)) {
+            const auto data = readPanelFile(cachePath);
+            const auto cached = QJsonDocument::fromJson(data).object();
+            const auto translations = cached.value("translations").toArray();
+            const bool valid = std::all_of(translations.cbegin(), translations.cend(), [](const QJsonValue& value) {
+                const auto entry = value.toObject();
+                return entry.value("language").isString() && entry.value("namespace").isString() &&
+                       entry.value("format").toString() == "json" && entry.value("text").isString();
+            });
+            if (cached.value("signature").toString() == signature && cached.value("translations").isArray() && valid) {
+                {
+                    QMutexLocker guard(&cacheMutex);
+                    translationCache.insert(cacheKey, new QJsonArray(translations), data.size());
+                }
+                return self->jsonValueToJs(translations);
+            }
+        }
+    }
+
+    qsizetype bytesRead = 0;
+    std::atomic_bool timedOut = false;
+    QElapsedTimer timer;
+    timer.start();
+    const auto atLimit = [&] {
+        if (timer.elapsed() >= (scanInParallel ? KeybindingTranslationScanTimeoutMs : 500)) {
+            timedOut.store(true, std::memory_order_relaxed);
+            return true;
+        }
+        return !scanInParallel && wanted.isEmpty() && bytesRead >= MaxPanelFileBytes;
+    };
+    static const QRegularExpression languagePath(QStringLiteral("^assets/([^/]+)/lang/([a-z_]+)\\.(json|lang)$"),
+                                                 QRegularExpression::CaseInsensitiveOption);
+    const auto scan = [&](const QString& path) {
+        QJsonArray texts;
+        if (atLimit()) return texts;
+        MMCZip::ArchiveReader(path).parse([&](MMCZip::ArchiveReader::File* entry, bool& stop) {
+            if (atLimit()) {
+                stop = true;
+                return true;
+            }
+            if (!entry->isFile() || entry->size() <= 0 || entry->size() > 256 * 1024) return true;
+            const auto filename = entry->filename();
+            if (!filename.startsWith("assets/") || !filename.contains("/lang/")) return true;
+            const auto match = languagePath.match(filename);
+            if (!match.hasMatch()) return true;
+            const auto language = match.captured(2).toLower();
+            const auto format = match.captured(3).toLower();
+            if (language != locale && language != QStringLiteral("en_us")) return true;
+            QByteArray data;
+            QBuffer buffer(&data);
+            buffer.open(QIODevice::WriteOnly);
+            if (!entry->copyTo(buffer, 256 * 1024)) return true;
+            if (!scanInParallel && wanted.isEmpty()) bytesRead += data.size();
+            auto text = decodePanelText(data);
+            if (!wanted.isEmpty()) {
+                QJsonObject filtered;
+                if (format == "json") {
+                    const auto translations = QJsonDocument::fromJson(text.toUtf8()).object();
+                    for (auto it = translations.begin(); it != translations.end(); ++it)
+                        if (it.value().isString() && wanted.contains(it.key())) filtered.insert(it.key(), it.value());
+                } else {
+                    for (const auto& line : text.split(QLatin1Char('\n'))) {
+                        const auto separator = line.indexOf(QLatin1Char('='));
+                        if (separator <= 0 || line.startsWith('#')) continue;
+                        const auto key = line.left(separator);
+                        if (wanted.contains(key)) filtered.insert(key, line.mid(separator + 1).remove(QLatin1Char('\r')));
+                    }
+                }
+                if (filtered.isEmpty()) return true;
+                text = QString::fromUtf8(QJsonDocument(filtered).toJson(QJsonDocument::Compact));
+            }
+            texts.append(QJsonObject{ { "language", language }, { "format", wanted.isEmpty() ? format : QStringLiteral("json") },
+                                      { "namespace", match.captured(1) }, { "text", text } });
+            return true;
+        });
+        return texts;
+    };
+    QJsonArray texts;
+    if (scanInParallel) {
+        struct ArchiveScan {
+            QString path;
+            QJsonArray translations;
+        };
+        QList<ArchiveScan> results;
+        results.reserve(archives.size());
+        for (const auto& path : archives) results.append({ path, {} });
+        processFiles(results, [&](ArchiveScan& result) { result.translations = scan(result.path); });
+        for (const auto& result : results)
+            for (const auto& entry : result.translations) texts.append(entry);
+        if (!timedOut.load(std::memory_order_relaxed)) {
+            const auto data = QJsonDocument(QJsonObject{ { "signature", signature }, { "translations", texts } }).toJson(QJsonDocument::Compact);
+            {
+                QMutexLocker guard(&cacheMutex);
+                translationCache.insert(cacheKey, new QJsonArray(texts), data.size());
+            }
+            if (!cachePath.isEmpty() && data.size() <= MaxPanelFileBytes && QDir().mkpath(QFileInfo(cachePath).absolutePath())) {
+                QSaveFile file(cachePath);
+                if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size()) file.commit();
+            }
+        }
+    } else {
+        for (const auto& path : archives) {
+            if (atLimit()) break;
+            const auto result = scan(path);
+            for (const auto& entry : result) texts.append(entry);
+        }
+    }
+    return self->jsonValueToJs(texts);
+}
+
 JSValue CustomUiRuntime::jsFsWriteFile(JSContext* ctx, JSValueConst thisVal, int argc, JSValueConst* argv)
 {
     Q_UNUSED(thisVal);
@@ -1341,6 +1605,16 @@ bool CustomUiRuntime::load()
     m_tabs = {}; m_errors = {}; m_variantGroups = {};
     m_panelDisplayName = tr("Custom UI");
     m_languageId = currentLanguageId();
+    if (m_keybindings) {
+        static const bool resourceInitialized = [] { Q_INIT_RESOURCE(keybindings); return true; }();
+        Q_UNUSED(resourceInitialized);
+        m_state = {};
+        if (!initJsRuntime() || !loadTabsFromJsFile(QStringLiteral(":/lunaui/keybindings.js"))) {
+            m_errors.append(tr("Could not load the instance key bindings editor."));
+            return false;
+        }
+        return m_errors.isEmpty();
+    }
     loadState();
     QStringList files;
     QDirIterator it(customUiDir(), { "*.json", "*.js" }, QDir::Files, QDirIterator::Subdirectories);
@@ -1445,6 +1719,7 @@ QJsonValue CustomUiRuntime::bridge(const QString& name, const QJsonArray& argume
 }
 bool CustomUiRuntime::trigger(const QJsonObject& control, const QJsonValue& value)
 {
+    m_reloadRequested = false;
     const auto id = control.value("id").toString();
     if (!m_instance || m_instance->isRunning()) return false;
     const auto type = control.value("type").toString().trimmed().toLower();
@@ -1470,7 +1745,9 @@ bool CustomUiRuntime::trigger(const QJsonObject& control, const QJsonValue& valu
         if (!found) return false;
     }
     if (!QStringList{ "toggle", "checkbox", "button", "input", "lineedit", "textarea", "number", "spinbox", "select", "combo" }.contains(type)) return false;
-    if (type != "button" && !id.isEmpty() && control.value("sourceSetting").toString().isEmpty()) m_state.insert(id, value);
+    const auto previous = m_state.value(id);
+    const bool updateState = type != "button" && !id.isEmpty() && control.value("sourceSetting").toString().isEmpty();
+    if (updateState) m_state.insert(id, value);
     bool ok = true;
     const auto action = control.value("action");
     if (!action.isUndefined() && !action.isNull()) ok = executeActionValue(action, id, value);
@@ -1481,6 +1758,8 @@ bool CustomUiRuntime::trigger(const QJsonObject& control, const QJsonValue& valu
     auto handler = control.value("onChange").toString();
     if (handler.isEmpty()) handler = control.value("onClick").toString();
     if (!handler.isEmpty()) ok = invokeHandler(handler, id, value) && ok;
+    if (!ok && updateState) m_state.insert(id, previous);
     if (control.value("saveOnChange").toBool()) ok = saveState() && ok;
+    if (m_reloadRequested) rebuildTabs();
     return ok;
 }

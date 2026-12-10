@@ -1185,6 +1185,8 @@ launcher_qrc_sources = [
   'resources/breeze_light/breeze_light.qrc',
   'resources/kde/kde.qrc',
   'resources/documents/documents.qrc',
+  'resources/java/java_runtime_defaults.qrc',
+  'resources/keybindings/keybindings.qrc',
   'resources/flat/flat.qrc',
   'resources/flat_white/flat_white.qrc',
   'resources/iOS/iOS.qrc',

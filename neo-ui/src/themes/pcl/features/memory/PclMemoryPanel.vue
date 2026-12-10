@@ -8,9 +8,9 @@
     </template>
 
     <div class="pcl-memory-mode">
-      <PclRadio v-model="mode" value="auto" :label="t('pcl.memory.auto')" name="pcl-memory-mode" />
-      <PclRadio v-model="mode" value="custom" :label="t('pcl.memory.custom')" name="pcl-memory-mode" />
-      <span class="pcl-memory-mode__hint">{{ mode === 'auto' ? t('pcl.memory.autoHint', { value: autoLabel }) : t('pcl.memory.manualHint') }}</span>
+      <PclRadio :model-value="mode" :disabled="busy || saving" @update:model-value="setMode" value="auto" :label="t('pcl.memory.auto')" name="pcl-memory-mode" />
+      <PclRadio :model-value="mode" :disabled="busy || saving" @update:model-value="setMode" value="custom" :label="t('pcl.memory.custom')" name="pcl-memory-mode" />
+      <span class="pcl-memory-mode__hint">{{ mode === 'auto' ? t('pcl.memory.autoHint', { value: formatMiB(maxMemory) }) : t('pcl.memory.manualHint') }}</span>
     </div>
 
     <div class="pcl-memory-usage">
@@ -37,6 +37,7 @@
           :min="512"
           :max="8192"
           :step="256"
+          :disabled="busy || saving"
           :format="formatMiB"
           @update:model-value="minMemory = $event"
           @change="save('MinMemAlloc', $event)"
@@ -49,6 +50,7 @@
           :min="1024"
           :max="32768"
           :step="512"
+          :disabled="busy || saving"
           :format="formatMiB"
           @update:model-value="maxMemory = $event"
           @change="save('MaxMemAlloc', $event)"
@@ -56,6 +58,7 @@
       </label>
     </div>
 
+    <p v-if="error" role="alert">{{ error }}</p>
     <PclHint theme="blue">
       {{ t('pcl.memory.hint') }}
     </PclHint>
@@ -73,8 +76,7 @@ import { launcher } from '../../../../boot/launcher-api';
 import { useThemeResource } from '../../../../common/runtime/theme-runtime';
 
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
-const props = defineProps<{ settings: any[]; busy: boolean; execute: Execute; active?: boolean }>();
-const emit = defineEmits<{ save: [payload: { key: string; value: any }] }>();
+const props = defineProps<{ instance: string; settings: any[]; busy: boolean; execute: Execute; active?: boolean }>();
 const { t } = useI18n();
 
 const mode = ref<'auto' | 'custom'>('auto');
@@ -93,32 +95,30 @@ const allocationGiB = computed(() => formatGiB(maxMemory.value));
 const usedPercent = computed(() => totalMiB.value > 0 ? Math.max(0, Math.min(100, usedMiB.value * 100 / totalMiB.value)) : 0);
 const allocationPercent = computed(() => totalMiB.value > 0 ? Math.max(0, Math.min(100, maxMemory.value * 100 / totalMiB.value)) : 0);
 const allocationAfterPercent = computed(() => Math.max(0, Math.min(100 - usedPercent.value, allocationPercent.value)));
-const autoLabel = computed(() => {
-  const total = totalMiB.value || 8192;
-  const recommended = Math.max(1024, Math.min(8192, Math.floor(total * 0.5 / 512) * 512));
-  return formatMiB(recommended);
-});
-
-function val(key: string): unknown {
-  return props.settings?.find(item => item.key === key)?.value;
-}
-function numberValue(key: string, fallback: number): number {
-  const value = val(key);
-  const number = typeof value === 'string' ? Number(value) : Number(value ?? fallback);
-  return Number.isFinite(number) ? number : fallback;
-}
+const saving = ref(false);
+const error = ref('');
+let revision = 0;
 function formatGiB(value: number): string {
   return (Number(value || 0) / 1024).toFixed(1);
 }
 function formatMiB(value: number): string {
   return `${Number(value || 0)} MiB`;
 }
-function syncSettings() {
-  minMemory.value = numberValue('MinMemAlloc', 512);
-  maxMemory.value = numberValue('MaxMemAlloc', 4096);
+function syncSettings(settings: any[]) {
+  const value = (key: string) => settings.find(item => item.key === key)?.value;
+  minMemory.value = Number(value('MinMemAlloc') ?? 512);
+  maxMemory.value = Number(value('MaxMemAlloc') ?? 4096);
+  mode.value = String(value('OverrideMemory')) === 'true' ? 'custom' : 'auto';
 }
-watch(() => props.settings, syncSettings, { immediate: true, deep: true });
-
+async function readSettings() {
+  const request = ++revision;
+  const settings = await props.execute('settings.list', { scope: 'instance', instance: props.instance });
+  if (request === revision && Array.isArray(settings)) syncSettings(settings);
+}
+watch(() => props.instance, () => {
+  syncSettings(props.settings);
+  void readSettings().catch(exception => { error.value = String(exception); });
+}, { immediate: true });
 async function refreshMemory() {
   try {
     const result = await props.execute('runtime.memory');
@@ -162,21 +162,24 @@ async function subscribeMemory() {
   }
 }
 
-function save(key: string, value: number) {
-  if (key === 'MinMemAlloc') minMemory.value = value;
-  if (key === 'MaxMemAlloc') maxMemory.value = value;
-  mode.value = 'custom';
-  emit('save', { key, value });
-}
-
-watch(mode, value => {
-  if (value !== 'auto' || !totalMiB.value) return;
-  const recommended = Math.max(1024, Math.min(8192, Math.floor(totalMiB.value * 0.5 / 512) * 512));
-  if (maxMemory.value !== recommended) {
-    maxMemory.value = recommended;
-    emit('save', { key: 'MaxMemAlloc', value: recommended });
+async function save(key: string, value: number | boolean) {
+  if (saving.value) return;
+  ++revision;
+  saving.value = true;
+  error.value = '';
+  try {
+    await props.execute('settings.set', { scope: 'instance', instance: props.instance, key, value });
+  } catch (exception) {
+    error.value = String(exception);
+  } finally {
+    try { await readSettings(); }
+    catch (exception) { error.value = String(exception); }
+    saving.value = false;
   }
-});
+}
+function setMode(value: unknown) {
+  if (value !== mode.value) void save('OverrideMemory', value === 'custom');
+}
 
 function stopMemory() {
   unlistenMemory?.();

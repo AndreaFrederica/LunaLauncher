@@ -62,6 +62,7 @@ class JavaSettingsWidget : public QWidget {
     void updateThresholds();
 
    private:
+    void loadHeapSettings();
     BaseInstance* m_instance;
     Ui::JavaSettingsWidget* m_ui;
     unique_qobject_ptr<JavaCommon::TestCheck> m_checker;

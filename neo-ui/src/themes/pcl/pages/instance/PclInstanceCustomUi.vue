@@ -2,19 +2,20 @@
   <div class="pcl-custom-ui">
     <PclHint v-if="error" theme="red" closable @close="error = ''">{{ error }}</PclHint>
 
-    <PclCard :title="t('pcl.customUi.title')">
+    <PclCard :title="keybindings ? undefined : t('pcl.customUi.title')">
       <template #actions>
         <PclButton size="sm" icon="refresh-cw" :disabled="busy || loading" @click="reload">{{ t('common.refresh') }}</PclButton>
-        <PclButton size="sm" variant="ghost" icon="save" :disabled="busy || loading" @click="save">{{ t('pcl.customUi.saveState') }}</PclButton>
+        <PclButton v-if="!keybindings" size="sm" variant="ghost" icon="save" :disabled="busy || loading" @click="save">{{ t('pcl.customUi.saveState') }}</PclButton>
       </template>
 
-      <div v-if="tabs.length" class="pcl-custom-tabs">
+      <div v-if="!keybindings && tabs.length" class="pcl-custom-tabs">
         <button v-for="(tab, index) in tabs" :key="tab.source || index" type="button" :class="{ active: activeTab === index }" @click="activeTab = index">
           {{ tab.resolvedTitle || tab.title || tab.name || t('pcl.customUi.panel', { index: index + 1 }) }}
         </button>
       </div>
 
-      <div v-if="currentTab" class="pcl-custom-controls">
+      <PclKeybindingEditor v-if="keybindingControls?.length" :controls="keybindingControls" :busy="busy || loading || !!instance?.running" :save="trigger" />
+      <div v-else-if="currentTab" class="pcl-custom-controls">
         <div v-for="control in currentTab.controls || []" :key="control.id || control.label" class="pcl-custom-control">
           <div class="pcl-custom-control__copy">
             <strong>{{ control.resolvedLabel || control.label || control.text || control.id }}</strong>
@@ -64,7 +65,7 @@
       <PclHint v-if="errors.length" theme="yellow">
         <span v-for="item in errors" :key="item">{{ item }}</span>
       </PclHint>
-      <PclHint theme="blue">{{ t('pcl.customUi.hint') }}</PclHint>
+      <PclHint v-if="!keybindings" theme="blue">{{ t('pcl.customUi.hint') }}</PclHint>
     </PclCard>
   </div>
 </template>
@@ -80,9 +81,10 @@ import PclHint from '../../components/PclHint.vue';
 import PclIcon from '../../components/PclIcon.vue';
 import PclInput from '../../components/PclInput.vue';
 import PclSelect from '../../components/PclSelect.vue';
+import PclKeybindingEditor from './PclKeybindingEditor.vue';
 
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
-const props = defineProps<{ instance: any; busy: boolean; execute: Execute }>();
+const props = defineProps<{ instance: any; busy: boolean; execute: Execute; keybindings?: boolean }>();
 
 const tabs = ref<any[]>([]);
 const activeTab = ref(0);
@@ -91,6 +93,9 @@ const loading = ref(false);
 const error = ref<any>('');
 const drafts = reactive<Record<string, string>>({});
 const currentTab = computed(() => tabs.value[activeTab.value] || null);
+const keybindingControls = computed(() => currentTab.value?.view === 'keybindings'
+  ? currentTab.value.controls.filter((control: any) => control.type === 'input' && typeof control.bindingId === 'string')
+  : null);
 
 function message(value: unknown) {
   return value instanceof Error ? value.message : String(value);
@@ -134,7 +139,7 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    applySnapshot(await props.execute('instance.custom-ui.snapshot', { instance: props.instance.id }));
+    applySnapshot(await props.execute(props.keybindings ? 'instance.keybindings.list' : 'instance.custom-ui.snapshot', { instance: props.instance.id }));
   } catch (exception) {
     error.value = message(exception);
   } finally {
@@ -146,9 +151,15 @@ async function trigger(control: any, value: any) {
   loading.value = true;
   error.value = '';
   try {
-    applySnapshot(await props.execute('instance.custom-ui.trigger', { instance: props.instance.id, control, value }));
+    const result = await (props.keybindings
+      ? props.execute('instance.keybindings.set', { instance: props.instance.id, id: control.id, value })
+      : props.execute('instance.custom-ui.trigger', { instance: props.instance.id, control, value }));
+    applySnapshot(result);
+    if (result?.triggered === false && !errors.value.length) error.value = t('app.operationFailed');
+    return result?.triggered !== false;
   } catch (exception) {
     error.value = message(exception);
+    return false;
   } finally {
     loading.value = false;
   }
@@ -167,6 +178,7 @@ async function save() {
 }
 
 async function reload() {
+  if (props.keybindings) return load();
   loading.value = true;
   try { applySnapshot(await props.execute('instance.custom-ui.reload', { instance: props.instance.id })); }
   catch (exception) { error.value = message(exception); }

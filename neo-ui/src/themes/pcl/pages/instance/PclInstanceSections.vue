@@ -8,7 +8,6 @@
 
         <PclInstanceJavaSection v-show="section === 'java'" />
 
-    <PclMemoryPanel v-show="section === 'memory'" :settings="settings || []" :busy="busy" :execute="execute || (async () => ({}))" @save="emit('save', $event)" />
 
         <PclInstanceAdvancedSection v-show="section === 'advanced'" />
 
@@ -33,7 +32,6 @@ import PclInstanceInstallSection from './PclInstanceInstallSection.vue';
 import PclInstanceJavaSection from './PclInstanceJavaSection.vue';
 import PclInstanceServerSection from './PclInstanceServerSection.vue';
 import PclInstanceSettingsSection from './PclInstanceSettingsSection.vue';
-import PclMemoryPanel from '../../features/memory/PclMemoryPanel.vue';
 import { usePclExportFiles } from '../../composables/usePclExportFiles';
 import { isTaskItemFinished } from '../../composables/useTaskProgress';
 

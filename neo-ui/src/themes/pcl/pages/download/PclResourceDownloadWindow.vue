@@ -154,6 +154,7 @@ const providerOptions = computed(() => providerCatalog.value
   .map((entry: any) => ({ label: providerLabel(entry.id), value: String(entry.id) })));
 const query = ref<any>('');
 const searching = ref(false);
+let searchGeneration = 0;
 const downloading = ref(false);
 const downloadOpen = ref(false);
 const includeOptional = ref(true);
@@ -219,7 +220,8 @@ async function changeProvider() {
   // Project and version IDs are provider-scoped. Carrying selections across a
   // provider switch would send the old IDs to the new provider and install a
   // different resource or fail with a misleading version error.
-  clearSelected();
+  projects.value = [];
+  hasNext.value = false;
   await search(true);
 }
 
@@ -285,7 +287,8 @@ function providerLoaderFilters(source = provider.value) {
   // Cleanroom is a Forge 1.12 fork. Modrinth and CurseForge expose Forge
   // filters only, while the UI should continue showing the real Cleanroom
   // instance label to the user.
-  if ((source === 'modrinth' || source === 'curseforge') && loaders.some(loader => loader === 'cleanroom' || loader === 'outlands')) {
+  const platform = providerMeta(source)?.platform || source;
+  if ((platform === 'modrinth' || platform === 'curseforge') && loaders.some(loader => loader === 'cleanroom' || loader === 'outlands')) {
     if (!loaders.includes('forge')) loaders.push('forge');
     return loaders.filter(loader => loader !== 'cleanroom' && loader !== 'outlands');
   }
@@ -369,6 +372,7 @@ async function execute(operation: string, parameters: Record<string, unknown> = 
 }
 
 async function search(reset = true) {
+  const generation = ++searchGeneration;
   if (reset) {
     offset.value = 0;
     clearSelected();
@@ -376,17 +380,12 @@ async function search(reset = true) {
   searching.value = true;
   error.value = '';
   try {
-    const aggregateMods = props.kind === 'mods';
-    const aggregateProviders = providerCatalog.value.filter((entry: any) => entry?.kinds?.includes('mods')).map((entry: any) => String(entry.id));
-    const searchParams: Record<string, unknown> = aggregateMods
-      ? { kind: props.kind, providers: aggregateProviders.length ? aggregateProviders : ['modrinth', 'curseforge'], query: query.value.trim(), offset: offset.value }
-      : { ...requestParams(), query: query.value.trim(), offset: offset.value };
-    if (aggregateMods && instanceVersion.value) searchParams.minecraftVersion = instanceVersion.value;
-    if (aggregateMods) {
-      const loaders = providerLoaderFilters('modrinth');
-      if (loaders.length) searchParams.loaders = loaders;
-    }
-    const result: any = await execute(aggregateMods ? 'resource.search.v2' : 'resource.search', searchParams);
+    const source = provider.value;
+    const params = { ...requestParams(source), query: query.value.trim(), offset: offset.value };
+    const result: any = props.kind === 'mods'
+      ? await execute('resource.search.v2', { ...params, providers: [source] })
+      : await execute('resource.search', params);
+    if (generation !== searchGeneration) return;
     const list = Array.isArray(result) ? result : result?.results || result?.projects || [];
     projects.value = list.map((project: any) => ({
       projectId: String(project.projectId || project.id || project.slug || ''),
@@ -408,9 +407,9 @@ async function search(reset = true) {
     hasNext.value = Boolean(result?.mayHaveMore ?? (projects.value.length >= 25 && nextOffset.value > offset.value));
     scrollResultsToTop();
   } catch (exception) {
-    error.value = exception instanceof Error ? exception.message : String(exception);
+    if (generation === searchGeneration) error.value = exception instanceof Error ? exception.message : String(exception);
   } finally {
-    searching.value = false;
+    if (generation === searchGeneration) searching.value = false;
   }
 }
 

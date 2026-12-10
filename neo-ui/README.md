@@ -14,9 +14,9 @@ pixi run webui-assets   # Export frontend only to neo-ui/dist/spa
 pnpm dev:launcher       # Live HMR debugging inside the real Tauri launcher
 ```
 
-For live frontend HMR debugging, install the launcher backend with
-`pixi run --locked install-webui release`. Run `pnpm dev:launcher` inside
+For live frontend HMR debugging, run `pnpm dev:launcher` inside
 `neo-ui/` or use `start-dev-launcher.cmd` on Windows. The script builds the
+native release backend incrementally, deploys changed binaries, then builds the
 Tauri development host with Pixi and starts or reuses Quasar on
 `http://localhost:9000`.
 
@@ -33,9 +33,9 @@ The frontend talks to the installed `lunalauncher-cli --mcp` sidecar through a
 Rust bridge. The default Meson build does not configure or compile this
 directory. Enable it explicitly with `-Dneo_ui=enabled`.
 
-For development, set `LUNA_LAUNCHER_CLI` to the installed CLI executable and
-`LUNA_LAUNCHER_DATA` to a disposable launcher data directory before starting
-Tauri. Installed builds discover `lunalauncher-cli.exe` on Windows and
+The dev script uses the deployed backend by default. Set `LUNA_LAUNCHER_CLI`
+to use a separately managed CLI, or `LUNA_LAUNCHER_DATA` to use a disposable
+launcher data directory. Installed builds discover `lunalauncher-cli.exe` on Windows and
 `lunalauncher` on other platforms beside the Neo UI binary.
 
 Without `LUNA_LAUNCHER_DATA`, Neo UI uses the CLI's normal data-directory
@@ -43,6 +43,10 @@ selection, including portable installations and the launcher's environment
 override. It does not create a separate empty `data` profile. To open a profile
 created by an older Neo UI build, explicitly point `LUNA_LAUNCHER_DATA` to that
 installation's `data` directory; no profiles are moved or deleted automatically.
+
+When Classic UI already owns the same data directory and launcher version,
+the CLI forwards the Neo UI session to that process over a user-local socket.
+Closing Neo UI disconnects the session and leaves Classic running.
 
 Opening Neo UI again for the same data directory and native launcher version
 restores and focuses its existing window, then exits the second process. The

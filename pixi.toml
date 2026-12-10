@@ -79,9 +79,10 @@ cmd = "cargo check --manifest-path installer-shell/Cargo.toml"
 description = "Run installer shell archive and SFX unit tests"
 cmd = "cargo test --manifest-path installer-shell/Cargo.toml"
 
-[tasks.installer-shell-build]
+[target.win-64.tasks.installer-shell-build]
 description = "Build the standalone installer shell and SFX tools"
-cmd = "cargo build --manifest-path installer-shell/Cargo.toml --release --bin luna-installer-shell --bin create-zip --bin assemble-sfx"
+# Setup must start on Windows before its payload can deploy the VC++ runtime.
+cmd = "cargo build --manifest-path installer-shell/Cargo.toml --release --bin create-zip --bin assemble-sfx && cargo rustc --manifest-path installer-shell/Cargo.toml --release --bin luna-installer-shell -- -C target-feature=+crt-static"
 
 [tasks.package-sfx]
 description = "Build the Windows release tree and package a ZIP plus SFX installer"
@@ -200,6 +201,11 @@ env = { LUNA_NEO_UI = "enabled" }
 description = "Run Quasar browser preview (no native launcher bridge)"
 depends-on = ["webui-deps"]
 cmd = "pnpm --dir neo-ui dev"
+
+[tasks.webui-dev-backend]
+description = "Incrementally build and deploy the native backend for the HMR launcher"
+cmd = "python scripts/pixi_meson.py dev-backend release"
+env = { LUNA_NEO_UI = "enabled" }
 
 [tasks.webui-dev-host]
 description = "Build the Tauri development host for the Quasar HMR server"

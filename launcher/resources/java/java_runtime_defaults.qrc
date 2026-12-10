@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/java">
+        <file>runtime-defaults.json</file>
+    </qresource>
+</RCC>

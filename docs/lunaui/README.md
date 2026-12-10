@@ -128,6 +128,19 @@ Controls can use `sourceSetting` to initialize from a registered instance settin
 
 ## Minimal Example
 
+### Key bindings in Neo UI
+
+Open **Instance Settings → Key Bindings** in Neo UI. Luna bundles the
+[keybindings.js](../../launcher/resources/keybindings/keybindings.js) JSRT module.
+The panel reads the instance's saved `options.txt` bindings and checks
+enabled mod archives for translations and grouping. Click a keyboard or mouse
+button to see its assignments. Search by name, action ID, mod group, or key.
+To change an assignment, click the action's current key and pick a new one
+from the layout or enter it directly, then save. The launcher updates a
+single line and checks the file revision before saving.
+
+### Client Settings
+
 ```js
 /// <reference path="../../docs/lunaui/lunaui.d.ts" />
 

@@ -394,7 +394,8 @@ watch(() => props.settings, (items, previous = []) => {
       drafts[setting.key] = setting.value;
   }
   mirrorType.value = num('DownloadMirrorType', 0);
-  memoryMode.value = num('MinMemAlloc', 512) === 512 && num('MaxMemAlloc', 4096) === 4096 ? 'auto' : 'custom';
+  const automatic = isInstance.value ? !bool('OverrideMemory') : ['MinMemAlloc', 'MaxMemAlloc'].every(key => settingsMap.value.get(key)?.isDefault);
+  memoryMode.value = automatic ? 'auto' : 'custom';
   windowMode.value = bool('LaunchMaximized') ? 'maximized'
     : (num('MinecraftWinWidth', 854) !== 854 || num('MinecraftWinHeight', 480) !== 480) ? 'custom' : 'default';
 }, { immediate: true, deep: false });
@@ -523,11 +524,21 @@ function secretConfigured(key: string): boolean {
   const setting = settingsMap.value.get(key);
   return setting?.redacted ? !setting.isDefault : Boolean(setting?.value);
 }
-function onMemoryMode(value: string | number | boolean) {
+async function onMemoryMode(value: string | number | boolean) {
   memoryMode.value = value === 'auto' ? 'auto' : 'custom';
-  if (memoryMode.value === 'auto') {
-    void save('MinMemAlloc', 512);
-    void save('MaxMemAlloc', 4096);
+  if (isInstance.value) {
+    await save('OverrideMemory', value === 'custom');
+  } else if (value === 'auto') {
+    try {
+      await saveQueue;
+      for (const key of ['MinMemAlloc', 'MaxMemAlloc']) {
+        const result = await props.execute('settings.reset', { ...props.scope, key });
+        drafts[key] = result.value;
+      }
+      emit('changed');
+    } catch (exception) {
+      error.value = message(exception);
+    }
   }
 }
 function refreshSection(id: string) {

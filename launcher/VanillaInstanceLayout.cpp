@@ -77,6 +77,13 @@ void resolveGameDirectory(VanillaInstanceLayout& result, const QString& sharedRo
     if (mode == "shared") gameRoot = shared;
     if (mode == "isolated") gameRoot = versionRoot;
     if (gameRoot.isEmpty()) {
+        const auto hmclSettings = readObject(QDir(versionRoot).filePath(".hmcl/config/instance-game-settings.json"));
+        if (hmclSettings.value("overrideProperties").toArray().contains("runningDirectory")) {
+            const auto directory = hmclSettings.value("runningDirectory").toString().trimmed();
+            gameRoot = directory.isEmpty() ? versionRoot : QDir(shared).absoluteFilePath(directory);
+        }
+    }
+    if (gameRoot.isEmpty()) {
         auto hmcl = readObject(QDir(versionRoot).filePath("hmclversion.cfg"));
         if (hmcl.isEmpty() || hmcl.value("usesGlobal").toBool()) {
             for (const auto& folder : { shared, QDir(shared).absoluteFilePath("..") }) {
@@ -92,10 +99,10 @@ void resolveGameDirectory(VanillaInstanceLayout& result, const QString& sharedRo
             }
         }
         if (hmcl.contains("gameDirType") && !hmcl.value("usesGlobal").toBool(false)) {
-            const auto type = hmcl.value("gameDirType").toInt(-1);
-            if (type == 0) gameRoot = shared;
-            if (type == 1) gameRoot = versionRoot;
-            if (type == 2 && !hmcl.value("gameDir").toString().isEmpty())
+            const auto type = hmcl.value("gameDirType");
+            if (type == QJsonValue(0) || type == QJsonValue("ROOT_FOLDER")) gameRoot = shared;
+            if (type == QJsonValue(1) || type == QJsonValue("VERSION_FOLDER")) gameRoot = versionRoot;
+            if ((type == QJsonValue(2) || type == QJsonValue("CUSTOM")) && !hmcl.value("gameDir").toString().isEmpty())
                 gameRoot = QDir(shared).absoluteFilePath(hmcl.value("gameDir").toString());
         }
         if (gameRoot.isEmpty()) {

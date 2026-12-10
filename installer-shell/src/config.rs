@@ -45,6 +45,8 @@ pub struct InstallConfig {
     pub desktop_shortcuts: bool,
     #[serde(default)]
     pub start_menu_shortcuts: bool,
+    #[serde(default)]
+    pub add_to_path: bool,
     #[serde(default = "default_true")]
     pub keep_user_data: bool,
     #[serde(default)]

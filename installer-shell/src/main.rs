@@ -32,6 +32,12 @@ struct Args {
     /// Install using the saved configuration or the platform default and exit.
     #[arg(long)]
     install: bool,
+    /// Add this installation to the current user's PATH.
+    #[arg(long, requires = "install", conflicts_with = "no_add_to_path")]
+    add_to_path: bool,
+    /// Remove this installer's PATH entry.
+    #[arg(long, requires = "install")]
+    no_add_to_path: bool,
     /// Update only the specified existing installation, without running setup/migration.
     #[arg(long, requires = "install_dir", conflicts_with_all = ["install", "extract", "list", "uninstall"])]
     update: bool,
@@ -161,7 +167,8 @@ fn main() -> Result<()> {
             adjacent_setup: None,
             entry_point: config::EntryPoint::Classic,
             desktop_shortcuts: false,
-            start_menu_shortcuts: false,
+            start_menu_shortcuts: true,
+            add_to_path: false,
             keep_user_data: true,
             instance_layout: config::InstanceLayoutMode::Mmc,
             portable_mode: false,
@@ -181,6 +188,7 @@ fn main() -> Result<()> {
             migration: None,
             instance_layout: existing.instance_layout,
             portable_mode: existing.portable_mode,
+            add_to_path: args.add_to_path || (!args.no_add_to_path && existing.add_to_path),
             data_dir: existing.data_dir,
             register_instance_store: existing.register_instance_store,
             instance_store_path: if existing.instance_layout == config::InstanceLayoutMode::Vanilla

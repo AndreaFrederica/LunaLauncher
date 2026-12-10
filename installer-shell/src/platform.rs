@@ -267,6 +267,84 @@ pub fn remove_windows_installation(install_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+pub fn configure_user_path(install_dir: &Path, enabled: bool) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+        if configure_user_path_at(install_dir, enabled, &RegKey::predef(HKEY_CURRENT_USER))? {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+            };
+            let environment: Vec<u16> = "Environment\0".encode_utf16().collect();
+            unsafe {
+                SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0,
+                    environment.as_ptr() as isize, SMTO_ABORTIFHUNG, 1000, std::ptr::null_mut());
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (install_dir, enabled);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn configure_user_path_at(install_dir: &Path, enabled: bool, hkcu: &winreg::RegKey) -> Result<bool> {
+    use winreg::{enums::{KEY_READ, KEY_WRITE}, types::ToRegValue};
+
+    let product_path = "Software\\LunaLauncher";
+    let marker = "InstallerPathEntry";
+    let target = windows_script_path(&install_dir.canonicalize().unwrap_or_else(|_| install_dir.to_owned()));
+    if enabled && target.contains(';') {
+        bail!("the installation path contains a semicolon and cannot be added to PATH");
+    }
+    let normalize = |entry: &str| normalized_path_string(entry.trim().trim_matches('"'));
+    let target_norm = normalize(&target);
+    let owned = hkcu.open_subkey(product_path).ok()
+        .and_then(|key| key.get_value::<String, _>(marker).ok());
+    if !enabled && owned.as_deref().is_none_or(|value| normalize(value) != target_norm) {
+        return Ok(false);
+    }
+
+    let (environment, _) = hkcu.create_subkey("Environment")?;
+    let current = match environment.get_value::<String, _>("Path") {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let mut entries: Vec<&str> = current.split(';').collect();
+    let mut next_owned = owned.as_deref();
+    if let Some(previous) = owned.as_deref()
+        && (!enabled || normalize(previous) != target_norm)
+    {
+        if let Some(index) = entries.iter().position(|entry| normalize(entry) == normalize(previous)) {
+            entries.remove(index);
+        }
+        next_owned = None;
+    }
+    if enabled && !entries.iter().any(|entry| normalize(entry) == target_norm) {
+        while entries.last() == Some(&"") { entries.pop(); }
+        entries.push(&target);
+        next_owned = Some(&target);
+    }
+    let updated = entries.join(";");
+    if updated != current {
+        let mut value = updated.to_reg_value();
+        if let Ok(original) = environment.get_raw_value("Path") {
+            value.vtype = original.vtype;
+        }
+        environment.set_raw_value("Path", &value)?;
+    }
+    if next_owned != owned.as_deref() {
+        let product = hkcu.open_subkey_with_flags(product_path, KEY_READ | KEY_WRITE)?;
+        if let Some(entry) = next_owned {
+            product.set_value(marker, &entry)?;
+        } else {
+            product.delete_value(marker)?;
+        }
+    }
+    Ok(updated != current)
+}
+
 #[cfg(windows)]
 fn register_windows_installation(install_dir: &Path) -> Result<()> {
     use winreg::RegKey;
@@ -424,7 +502,8 @@ fn unregister_windows_installation_at(install_dir: &Path, hkcu: &winreg::RegKey)
 
 #[cfg(windows)]
 fn normalized_path_string(path: &str) -> String {
-    path.replace('/', "\\")
+    let path = path.replace('/', "\\");
+    windows_script_path(Path::new(&path))
         .trim_end_matches('\\')
         .to_ascii_lowercase()
 }
@@ -850,46 +929,50 @@ pub fn create_shortcuts(
     Ok(created)
 }
 
-pub fn create_uninstall_shortcut(
-    install_dir: &Path,
-    desktop: bool,
-    start_menu: bool,
-) -> Result<Vec<PathBuf>> {
+pub fn configure_uninstall_shortcut(install_dir: &Path, start_menu: bool) -> Result<()> {
+    configure_uninstall_shortcut_at(install_dir, &desktop_dir()?, &start_menu_dir()?, start_menu)
+}
+
+fn configure_uninstall_shortcut_at(install_dir: &Path, desktop_dir: &Path, start_menu_dir: &Path, start_menu: bool) -> Result<()> {
     let target = launcher_path(install_dir, "luna-installer-shell");
+    remove_owned_uninstall_shortcut(&desktop_dir.join("Uninstall LunaLauncher.lnk"), &target)?;
+    let path = start_menu_dir.join("Uninstall LunaLauncher.lnk");
+    if !start_menu {
+        return remove_owned_uninstall_shortcut(&path, &target);
+    }
     if !target.is_file() {
-        bail!(
-            "cannot create uninstall shortcut; installer shell does not exist: {}",
-            target.display()
-        );
+        bail!("cannot create uninstall shortcut; installer shell does not exist: {}", target.display());
     }
     let arguments = format!("--uninstall \"{}\"", install_dir.display());
-    let mut created = Vec::new();
-    if desktop {
-        let path = desktop_dir()?.join("Uninstall LunaLauncher.lnk");
-        create_shortcut_with_args(
-            &target,
-            &path,
-            install_dir,
-            "Uninstall LunaLauncher",
-            &arguments,
-        )?;
-        created.push(path);
+    create_shortcut_with_args(&target, &path, install_dir, "Uninstall LunaLauncher", &arguments)
+}
+
+fn remove_owned_uninstall_shortcut(path: &Path, target: &Path) -> Result<()> {
+    if !path.is_file() {
+        return Ok(());
     }
-    if start_menu {
-        let path = start_menu_dir()?.join("Uninstall LunaLauncher.lnk");
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+    #[cfg(windows)]
+    {
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'; $path = '{}'; $ws = New-Object -ComObject WScript.Shell; $link = $ws.CreateShortcut($path); if ($link.TargetPath -ieq '{}' -and $link.Arguments -match '^--uninstall(?: |$)') {{ Remove-Item -LiteralPath $path }}",
+            powershell_quote(&windows_script_path(path)),
+            powershell_quote(&windows_script_path(target)),
+        );
+        let status = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .status()
+            .context("check legacy uninstall shortcut")?;
+        if !status.success() {
+            bail!("could not clean up uninstall shortcut: {}", path.display());
         }
-        create_shortcut_with_args(
-            &target,
-            &path,
-            install_dir,
-            "Uninstall LunaLauncher",
-            &arguments,
-        )?;
-        created.push(path);
     }
-    Ok(created)
+    #[cfg(not(windows))]
+    {
+        if std::fs::read_to_string(path)?.contains(&target.display().to_string()) {
+            remove_if_exists(path.to_path_buf())?;
+        }
+    }
+    Ok(())
 }
 
 pub fn remove_shortcuts(
@@ -906,13 +989,7 @@ pub fn remove_shortcuts(
             remove_if_exists(start_menu_dir()?.join(format!("{name}.lnk")))?;
         }
     }
-    if desktop {
-        remove_if_exists(desktop_dir()?.join("Uninstall LunaLauncher.lnk"))?;
-    }
-    if start_menu {
-        remove_if_exists(start_menu_dir()?.join("Uninstall LunaLauncher.lnk"))?;
-    }
-    Ok(())
+    configure_uninstall_shortcut(install_dir, false)
 }
 
 pub fn schedule_delete(path: &Path) -> Result<()> {
@@ -1093,8 +1170,8 @@ fn create_shortcut_with_args(
     let script = format!(
         "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('{}'); $s.TargetPath = '{}'; $s.WorkingDirectory = '{}'; $s.Description = '{}'; $s.Arguments = '{}'; $s.Save()",
         powershell_quote(&shortcut.display().to_string()),
-        powershell_quote(&target.display().to_string()),
-        powershell_quote(&working_dir.display().to_string()),
+        powershell_quote(&windows_script_path(target)),
+        powershell_quote(&windows_script_path(working_dir)),
         powershell_quote(description),
         powershell_quote(arguments),
     );
@@ -1202,6 +1279,24 @@ mod tests {
                 .set_value("", &"Previous.Handler").unwrap();
         }
         register_windows_installation_at(&install, &root).unwrap();
+        let environment = root.create_subkey("Environment").unwrap().0;
+        let original_path = r"C:\Tools;%USERPROFILE%\bin";
+        let mut original = winreg::types::ToRegValue::to_reg_value(&original_path);
+        original.vtype = winreg::enums::REG_EXPAND_SZ;
+        environment.set_raw_value("Path", &original).unwrap();
+        let added = windows_script_path(&install.canonicalize().unwrap());
+        assert!(configure_user_path_at(&install, true, &root).unwrap());
+        assert!(!configure_user_path_at(&install, true, &root).unwrap());
+        assert!(!configure_user_path_at(&directory.path().join("another"), false, &root).unwrap());
+        assert_eq!(environment.get_value::<String, _>("Path").unwrap(), format!("{original_path};{added}"));
+        assert_eq!(environment.get_raw_value("Path").unwrap().vtype, winreg::enums::REG_EXPAND_SZ);
+        assert!(configure_user_path_at(&install, false, &root).unwrap());
+        assert_eq!(environment.get_value::<String, _>("Path").unwrap(), original_path);
+        let preexisting = format!("{original_path};{added}");
+        environment.set_value("Path", &preexisting).unwrap();
+        assert!(!configure_user_path_at(&install, true, &root).unwrap());
+        assert!(!configure_user_path_at(&install, false, &root).unwrap());
+        assert_eq!(environment.get_value::<String, _>("Path").unwrap(), preexisting);
         let value = |path: &str, name: &str| -> String { root.open_subkey(path).unwrap().get_value(name).unwrap() };
         let uninstall = value("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LunaLauncher", "UninstallString");
         assert_eq!(uninstall, format!("\"{}\" --uninstall \"{}\"", launcher_path(&install, "luna-installer-shell").display(), install.display()));
@@ -1213,13 +1308,36 @@ mod tests {
         assert_eq!(value("Software\\Classes\\.mrpack", ""), "LunaLauncher.App");
         unregister_windows_installation_at(&directory.path().join("another"), &root).unwrap();
         assert!(root.open_subkey("Software\\LunaLauncher").is_ok());
-        unregister_windows_installation_at(&install, &root).unwrap();
+        unregister_windows_installation_at(&install.canonicalize().unwrap(), &root).unwrap();
         assert!(root.open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LunaLauncher").is_err());
         assert!(root.open_subkey("Software\\Classes\\lunalauncher").is_err());
         assert_eq!(value("Software\\Classes\\.mrpack", ""), "Previous.Handler");
         assert_eq!(value("Software\\Classes\\.zip", ""), "Previous.Handler");
         drop(root);
         drop(cleanup);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn uninstall_shortcut_is_only_created_in_start_menu() {
+        let directory = tempdir().unwrap();
+        let install = directory.path().join("Program with spaces");
+        let desktop = directory.path().join("Desktop");
+        let start = directory.path().join("Programs").join("LunaLauncher");
+        let target = launcher_path(&install, "luna-installer-shell");
+        fs::create_dir_all(&install).unwrap();
+        fs::write(&target, b"fixture").unwrap();
+        let desktop_link = desktop.join("Uninstall LunaLauncher.lnk");
+        let start_link = start.join("Uninstall LunaLauncher.lnk");
+        let launcher_link = desktop.join("LunaLauncher (NeoUI).lnk");
+        create_shortcut_with_args(&target, &desktop_link, &install, "old link", "--uninstall").unwrap();
+        create_shortcut(&target, &launcher_link, &install, "launcher").unwrap();
+        configure_uninstall_shortcut_at(&install, &desktop, &start, true).unwrap();
+        assert!(!desktop_link.exists());
+        assert!(start_link.is_file());
+        assert!(launcher_link.is_file());
+        configure_uninstall_shortcut_at(&install, &desktop, &start, false).unwrap();
+        assert!(!start_link.exists());
     }
 
     #[test]

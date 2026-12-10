@@ -29,6 +29,7 @@ fn existing_config(target: &Path) -> Result<InstallConfig> {
         entry_point: EntryPoint::Classic,
         desktop_shortcuts: false,
         start_menu_shortcuts: false,
+        add_to_path: false,
         keep_user_data: true,
         instance_layout: InstanceLayoutMode::Custom,
         portable_mode: false,
@@ -482,6 +483,8 @@ pub fn apply_with_progress(
                     }
                 }
                 platform::configure_windows_installation(new, saved.portable_mode)?;
+                platform::configure_user_path(new, saved.add_to_path && !saved.portable_mode)?;
+                platform::configure_uninstall_shortcut(new, saved.start_menu_shortcuts)?;
                 fs::write(
                     new.join(".luna-update.json"),
                     serde_json::to_vec_pretty(&serde_json::json!({

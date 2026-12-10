@@ -26,6 +26,7 @@ pub(crate) struct LauncherSetup {
     pub(crate) migration: Option<luna_installer_shell::migration::Plan>,
     pub(crate) instance_layout: config::InstanceLayoutMode,
     pub(crate) portable_mode: bool,
+    pub(crate) add_to_path: bool,
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) register_instance_store: bool,
     pub(crate) instance_store_path: Option<PathBuf>,
@@ -67,11 +68,7 @@ impl InstallBackend for LunaInstallBackend {
             self.desktop_shortcuts,
             self.start_menu_shortcuts,
         )?;
-        platform::create_uninstall_shortcut(
-            destination,
-            self.desktop_shortcuts,
-            self.start_menu_shortcuts,
-        )?;
+        platform::configure_uninstall_shortcut(destination, self.start_menu_shortcuts)?;
         if let Some(plan) = &self.setup.migration { plan.apply()?; }
         platform::configure_launcher(
             destination,
@@ -82,6 +79,8 @@ impl InstallBackend for LunaInstallBackend {
             self.setup.data_dir.as_deref(),
         )?;
         platform::configure_windows_installation(destination, self.setup.portable_mode)?;
+        let add_to_path = self.setup.add_to_path && !self.setup.portable_mode;
+        platform::configure_user_path(destination, add_to_path)?;
         if self.launch_after && self.entry_point != config::EntryPoint::Both {
             platform::launch_with_monitor(destination, self.entry_point, self.launch_monitor)?;
         }
@@ -96,6 +95,7 @@ impl InstallBackend for LunaInstallBackend {
             entry_point: self.entry_point,
             desktop_shortcuts: self.desktop_shortcuts,
             start_menu_shortcuts: self.start_menu_shortcuts,
+            add_to_path,
             keep_user_data: true,
             instance_layout: self.setup.instance_layout,
             portable_mode: self.setup.portable_mode,
@@ -282,6 +282,7 @@ pub(crate) fn uninstall(install_dir: &Path, purge: bool) -> Result<()> {
             config.start_menu_shortcuts,
         )?;
     }
+    platform::configure_user_path(&install_dir, false)?;
     platform::remove_windows_installation(&install_dir)?;
     if legacy.is_some() { config::reset()?; }
     platform::schedule_remove_installation(&install_dir, !purge)?;

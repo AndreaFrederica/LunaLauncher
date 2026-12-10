@@ -218,6 +218,7 @@ struct InstallerApp {
     entry_point: config::EntryPoint,
     desktop_shortcuts: bool,
     start_menu_shortcuts: bool,
+    add_to_path: bool,
     instance_layout: config::InstanceLayoutMode,
     portable_mode: bool,
     data_directory: String,
@@ -345,7 +346,8 @@ impl InstallerApp {
                 .is_some_and(|config| config.desktop_shortcuts),
             start_menu_shortcuts: existing
                 .as_ref()
-                .is_some_and(|config| config.start_menu_shortcuts),
+                .is_none_or(|config| config.start_menu_shortcuts),
+            add_to_path: existing.as_ref().is_some_and(|config| config.add_to_path),
             instance_layout: existing
                 .as_ref()
                 .map(|config| config.instance_layout)
@@ -1015,7 +1017,16 @@ impl InstallerApp {
             &mut self.start_menu_shortcuts,
             i18n::text(self.language, "shortcuts.start"),
         );
+        if cfg!(windows) && self.supports_user_path() {
+            ui.checkbox(&mut self.add_to_path, i18n::text(self.language, "shortcuts.path"));
+        }
         ui.label(i18n::text(self.language, "wizard.shortcuts_help"));
+    }
+
+    fn supports_user_path(&self) -> bool {
+        self.install_method != InstallMethod::ExtractOnly
+            && self.instance_layout != config::InstanceLayoutMode::Vanilla
+            && (self.instance_layout == config::InstanceLayoutMode::Mmc || !self.portable_mode)
     }
 
     fn effective_data_directory(&self) -> PathBuf {
@@ -1092,6 +1103,9 @@ impl InstallerApp {
             self.desktop_shortcuts,
             self.start_menu_shortcuts
         ));
+        if cfg!(windows) && self.supports_user_path() {
+            ui.label(format!("{} {}", i18n::text(self.language, "shortcuts.path"), self.add_to_path));
+        }
         let migrating = self.instance_layout == config::InstanceLayoutMode::Vanilla;
         if migrating {
             if self.migration_source != self.instance_store_path || self.migration.is_none() {
@@ -1282,6 +1296,7 @@ impl InstallerApp {
                 migration: None,
                 instance_layout: config::InstanceLayoutMode::Mmc,
                 portable_mode: false,
+                add_to_path: self.add_to_path,
                 data_dir: self.custom_data_directory(),
                 register_instance_store: self.register_instance_store,
                 instance_store_path: if self.register_instance_store {
@@ -1295,6 +1310,7 @@ impl InstallerApp {
                 migration: self.migration.clone(),
                 instance_layout: config::InstanceLayoutMode::Vanilla,
                 portable_mode: true,
+                add_to_path: false,
                 data_dir: None,
                 register_instance_store: true,
                 instance_store_path: Some(
@@ -1306,6 +1322,7 @@ impl InstallerApp {
                 migration: None,
                 instance_layout: config::InstanceLayoutMode::Custom,
                 portable_mode: self.portable_mode,
+                add_to_path: self.add_to_path && !self.portable_mode,
                 data_dir: self.custom_data_directory(),
                 register_instance_store: self.register_instance_store,
                 instance_store_path: if self.register_instance_store {

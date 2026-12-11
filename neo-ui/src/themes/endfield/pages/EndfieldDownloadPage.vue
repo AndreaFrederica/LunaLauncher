@@ -375,6 +375,7 @@ async function installProject() {
   } else {
     parameters.instance = props.selected.id;
     parameters.kind = kind.value;
+    parameters.replace = true;
   }
   await runTask(operation, parameters, project.value.name, mode.value === 'modpacks' ? '整合包已安装' : '资源已安装');
 }

@@ -570,6 +570,7 @@ async function confirmDownload() {
           provider: entry.provider || provider.value,
           projectId: entry.projectId,
           versionId: entry.versionId,
+          replace: true,
           minecraftVersion: instanceVersion.value,
           loaders: props.kind === 'mods' ? providerLoaderFilters(String(entry.provider || provider.value)) : [],
         },

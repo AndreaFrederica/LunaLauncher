@@ -428,7 +428,7 @@ async function installSelected() {
   try {
     for (const request of requests) {
       const recursive = props.kind !== 'worlds' && providerMetaFor(request.provider)?.dependencyResolution === true;
-      let task: any = await props.execute('neo.task.start', { operation: recursive ? 'resource.install-with-dependencies' : 'resource.install-version', priority: 'high', parameters: { ...request, instance: targetId, ...(recursive ? { includeOptional: optional.value } : {}) } });
+      let task: any = await props.execute('neo.task.start', { operation: recursive ? 'resource.install-with-dependencies' : 'resource.install-version', priority: 'high', parameters: { ...request, instance: targetId, replace: true, ...(recursive ? { includeOptional: optional.value } : {}) } });
       while (task && !isTaskItemFinished(task)) { emit('install-progress', task); await new Promise(resolve => setTimeout(resolve, 400)); task = await props.execute('neo.task.status', { taskId: task.taskId }); }
       emit('install-progress', task);
       if (!task || task.state !== 'succeeded') throw new Error(task?.error || t('pcl.auto2.k6c24c6cb06'));
@@ -469,7 +469,7 @@ async function install(){
       let task:any=await props.execute('neo.task.start',{
         operation:recursive ? 'resource.install-with-dependencies' : 'resource.install-version',
         priority:'high',
-        parameters:{...versionParams(projectProvider),instance:props.instance,projectId:project.value.projectId,versionId:version.value,...(recursive ? { includeOptional: optional.value } : {})},
+        parameters:{...versionParams(projectProvider),instance:props.instance,projectId:project.value.projectId,versionId:version.value,replace:true,...(recursive ? { includeOptional: optional.value } : {})},
       });
       while(task && !isTaskItemFinished(task)){
         emit('install-progress',task);

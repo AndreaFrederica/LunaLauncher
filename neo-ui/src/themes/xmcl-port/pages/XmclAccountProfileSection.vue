@@ -8,8 +8,8 @@
     <div class="row q-gutter-sm">
       <q-btn color="primary" :label="t('xmcl.account.addMicrosoft')" :disable="busy" @click="openLogin('microsoft')" />
       <q-btn v-if="offlineAccountAllowed" flat :label="t('xmcl.account.addOffline')" :disable="busy" @click="openLogin('offline')" />
-      <q-btn flat :label="t('xmcl.account.addYggdrasil')" :disable="busy" @click="openLogin('yggdrasil')" />
-      <q-btn flat :label="t('xmcl.account.addUnifiedPass')" :disable="busy" @click="openLogin('unified-pass')" />
+      <q-btn v-if="thirdPartyAccountAllowed" flat :label="t('xmcl.account.addYggdrasil')" :disable="busy" @click="openLogin('yggdrasil')" />
+      <q-btn v-if="thirdPartyAccountAllowed" flat :label="t('xmcl.account.addUnifiedPass')" :disable="busy" @click="openLogin('unified-pass')" />
     </div>
   </div>
   <AccountPanel :accounts="props.accounts" :busy="busy" :execute="execute" @changed="onChanged" />
@@ -22,6 +22,6 @@ import { XmclAccountContextKey } from './XmclAccountContext';
 
 const context = inject(XmclAccountContextKey);
 if (!context) throw new Error('XmclAccountContext is missing');
-const { t, props, busy, execute, offlineAccountAllowed, openLogin, onChanged } = context;
+const { t, props, busy, execute, offlineAccountAllowed, thirdPartyAccountAllowed, openLogin, onChanged } = context;
 </script>
 

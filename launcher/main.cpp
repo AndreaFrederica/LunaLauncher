@@ -126,7 +126,7 @@ int main(int argc, char* argv[])
                 for (auto* window : QApplication::topLevelWidgets())
                     if (window->windowIcon().isNull())
                         window->setWindowIcon(app.windowIcon());
-            if (DeveloperMode::isEnabled() && !DeveloperMode::hasDebugMarker(DeveloperMode::Marker0)) {
+            if (!headless && DeveloperMode::isEnabled() && !DeveloperMode::hasFullAccess(app.dataRoot())) {
                 // Show developer warning dialog before allowing to proceed
                 auto result = QMessageBox::warning(
                     nullptr,

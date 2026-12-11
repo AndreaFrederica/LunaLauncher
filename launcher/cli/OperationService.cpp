@@ -1643,8 +1643,12 @@ QJsonObject OperationService::loginAccount(const QJsonObject& parameters, UserIn
 {
     auto type = parameters.value("type").toString().trimmed().toLower();
     if (type == "msa" || type == "microsoft-account") type = "microsoft";
+    auto* accounts = APPLICATION->accounts();
+    if ((type == "yggdrasil" || type == "unified-pass") && !accounts->canAddThirdPartyAccount())
+        return failure(tr("Third-party account creation is unavailable in this developer configuration."), 2);
     auto username = parameters.value("username").toString();
-    if (username.isEmpty() && type != "microsoft") {
+    const bool restrictedOffline = type == "offline" && !accounts->restrictedOfflineName().isEmpty();
+    if (username.isEmpty() && type != "microsoft" && !restrictedOffline) {
         const auto value = interaction.input(tr("Username"), false);
         if (!value || value->trimmed().isEmpty())
             return failure(tr("A username is required."), 2);
@@ -1653,19 +1657,11 @@ QJsonObject OperationService::loginAccount(const QJsonObject& parameters, UserIn
 
     MinecraftAccountPtr account;
     if (type == "offline") {
-        if (!APPLICATION->accounts()->canAddOfflineAccount())
-            return failure(tr("You must add a Microsoft account that owns Minecraft before adding an offline account."), 2);
-        account = MinecraftAccount::createOffline(username);
+        QString error;
         const auto uuidMode = parameters.value("offlineUuidMode").toString("default").trimmed().toLower();
-        if (uuidMode == "random") {
-            account->accountData()->minecraftProfile.id = QUuid::createUuid().toString(QUuid::Id128);
-        } else if (uuidMode == "custom") {
-            const auto custom = QUuid::fromString(parameters.value("offlineUuid").toString());
-            if (custom.isNull()) return failure(tr("A valid custom offline UUID is required."), 2);
-            account->accountData()->minecraftProfile.id = custom.toString(QUuid::Id128);
-        } else if (uuidMode != "default" && !uuidMode.isEmpty()) {
-            return failure(tr("Unsupported offline UUID mode: %1").arg(uuidMode), 2);
-        }
+        account = accounts->createOfflineAccount(username, uuidMode, parameters.value("offlineUuid").toString(), error);
+        if (!account)
+            return failure(error, 2);
     } else if (type == "microsoft") {
         account = MinecraftAccount::createBlankMSA();
     } else if (type == "yggdrasil" || type == "unified-pass") {
@@ -1753,7 +1749,6 @@ QJsonObject OperationService::loginAccount(const QJsonObject& parameters, UserIn
         }
     }
 
-    auto accounts = APPLICATION->accounts();
     accounts->addAccount(account);
     if (!accounts->defaultAccount())
         accounts->setDefaultAccount(account);

@@ -35,6 +35,7 @@
  */
 
 #include "AccountListPage.h"
+#include "DeveloperMode.h"
 #include "qmessagebox.h"
 #include "ui/dialogs/skins/SkinManageDialog.h"
 #include "ui_AccountListPage.h"
@@ -190,9 +191,9 @@ void AccountListPage::on_actionAddOffline_triggered()
             return;
         }
 
-        if (!DeveloperMode::hasDebugMarker(DeveloperMode::Marker0)) {
+        if (!m_accounts->hasFullDeveloperAccess()) {
             // Can't add normal offline account if not has DebugMarker0
-            if (const MinecraftAccountPtr account = MinecraftAccount::createOffline("DeveloperOnly")) {
+            if (const MinecraftAccountPtr account = MinecraftAccount::createOffline(DeveloperMode::restrictedAccountName)) {
                 account->login()->start();  // The task will complete here.
                 m_accounts->addAccount(account);
                 if (m_accounts->count() == 1) {
@@ -230,7 +231,7 @@ void AccountListPage::on_actionAddYggdrasil_triggered()
 {
     if (DeveloperMode::isEnabled()) {
         // Can't add Yggdrasil account if not has DebugMarker0
-        if (!DeveloperMode::hasDebugMarker(DeveloperMode::Marker0)) {
+        if (!m_accounts->hasFullDeveloperAccess()) {
             QMessageBox::warning(this, tr("Error"), tr("Cannot add Yggdrasil account in developer mode."));
             return;
         }
@@ -284,7 +285,7 @@ void AccountListPage::on_actionAddEnhancedOffline_triggered()
 {
     if (DeveloperMode::isEnabled()) {
         // Can't add enhanced offline account if not has DebugMarker0
-        if (!DeveloperMode::hasDebugMarker(DeveloperMode::Marker0)) {
+        if (!m_accounts->hasFullDeveloperAccess()) {
             QMessageBox::warning(this, tr("Error"), tr("Cannot add enhanced offline account in developer mode."));
             return;
         }
@@ -336,7 +337,7 @@ void AccountListPage::on_actionAddUnifiedPass_triggered()
 {
     if (DeveloperMode::isEnabled()) {
         // Can't add UnifiedPass account if not has DebugMarker0
-        if (!DeveloperMode::hasDebugMarker(DeveloperMode::Marker0)) {
+        if (!m_accounts->hasFullDeveloperAccess()) {
             QMessageBox::warning(this, tr("Error"), tr("Cannot add UnifiedPass account in developer mode."));
             return;
         }

@@ -52,7 +52,7 @@ pub fn wait_for_installation_exit(target: &Path) -> Result<()> {
                         let mut buffer = vec![0u16; 32768]; let mut length = buffer.len() as u32;
                         if QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut length) != 0 {
                             let image = PathBuf::from(String::from_utf16_lossy(&buffer[..length as usize]));
-                            if image.parent().and_then(|p| p.canonicalize().ok()).as_deref() == Some(target) { running = true; }
+                            if image.parent().and_then(|p| p.canonicalize().ok()).is_some_and(|p| p.starts_with(target)) { running = true; }
                         }
                         CloseHandle(process);
                     }

@@ -36,6 +36,7 @@
  */
 
 #include "MinecraftAccount.h"
+#include "DeveloperMode.h"
 
 #include <QColor>
 #include <QCryptographicHash>

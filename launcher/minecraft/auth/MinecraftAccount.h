@@ -45,7 +45,6 @@
 
 #include "AccountData.h"
 #include "AuthSession.h"
-#include "DeveloperMode.h"
 #include "QObjectPtr.h"
 #include "Usable.h"
 #include "minecraft/auth/AuthFlow.h"
@@ -134,17 +133,9 @@ class MinecraftAccount : public QObject, public Usable {
 
     AccountType accountType() const noexcept { return data.type; }
 
-    // MSA accounts always check their actual entitlement
-    // Third-party accounts (Offline, Yggdrasil, UnifiedPass) depend on DebugMarker0 setting
     bool ownsMinecraft() const
     {
-        if (DeveloperMode::isEnabled()) {
-            return true;
-        }
-
-        if (data.type == AccountType::MSA) {
-            return data.minecraftEntitlement.ownsMinecraft;
-        }
+        return data.type == AccountType::MSA && data.minecraftEntitlement.ownsMinecraft;
     }
 
     bool hasProfile() const { return data.profileId().size() != 0; }

@@ -26,49 +26,157 @@ pub(crate) fn run_installer(source: PayloadSource) -> Result<()> {
     .map_err(|error| anyhow::anyhow!("run installer UI: {error}"))
 }
 
-pub(crate) fn run_update(
-    source: PayloadSource, target: PathBuf, data: Option<PathBuf>, entry: Option<config::EntryPoint>,
-    launch: bool, local_update: Option<luna_installer_shell::update::LocalUpdate>,
-) -> Result<()> {
-    let fonts = load_shell_fonts(&source)?;
-    let (sender, receiver) = mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        let result = luna_installer_shell::update::apply_with_progress(&source, &target, data.as_deref(), entry, launch, local_update,
-            &mut |fraction, text| { let _ = sender.send((fraction, text.to_owned())); });
-        let _ = sender.send((1.0, if result.is_ok() { "更新完成" } else { "更新失败，请查看详细原因" }.into()));
-        result
-    });
-    struct UpdateWindow { receiver: mpsc::Receiver<(f32, String)>, worker: Option<std::thread::JoinHandle<Result<()>>>, fraction: f32, text: String, result: Arc<std::sync::Mutex<Option<Result<(), String>>>> }
+#[derive(Debug)]
+pub(crate) struct UpdateFailureShown;
+
+impl std::fmt::Display for UpdateFailureShown {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("update failed")
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn run_update(job: crate::update_job::UpdateJob, elevated_retry: bool) -> Result<()> {
+    use luna_installer_shell::update;
+
+    struct UpdateWindow {
+        job: crate::update_job::UpdateJob,
+        receiver: mpsc::Receiver<(f32, String)>,
+        worker: Option<std::thread::JoinHandle<Result<()>>>,
+        retry: Option<std::thread::JoinHandle<Result<Option<u32>>>>,
+        fraction: f32,
+        text: String,
+        outcome: Arc<std::sync::Mutex<Option<Result<()>>>>,
+        may_elevate: bool,
+        retry_notice: String,
+        chinese: bool,
+    }
+
     impl eframe::App for UpdateWindow {
-        fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-            while let Ok((fraction, text)) = self.receiver.try_recv() { self.fraction = fraction; self.text = text; }
-            if self.worker.as_ref().is_some_and(|worker| worker.is_finished()) {
-                let result = self.worker.take().unwrap().join().unwrap_or_else(|_| Err(anyhow::anyhow!("update worker panicked")));
-                let successful = result.is_ok();
-                *self.result.lock().unwrap() = Some(result.map_err(|error| format!("{error:#}")));
-                if successful { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+        fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+            let label = |zh, en| if self.chinese { zh } else { en };
+            while let Ok((fraction, text)) = self.receiver.try_recv() {
+                self.fraction = fraction;
+                self.text = text;
             }
-            if self.worker.is_some() && ctx.input(|input| input.viewport().close_requested()) {
+            if self.worker.as_ref().is_some_and(|worker| worker.is_finished()) {
+                let result = self.worker.take().unwrap().join()
+                    .unwrap_or_else(|_| Err(anyhow::anyhow!("update worker panicked")));
+                if result.is_ok() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                *self.outcome.lock().unwrap() = Some(result);
+            }
+            if self.retry.as_ref().is_some_and(|worker| worker.is_finished()) {
+                let result = self.retry.take().unwrap().join()
+                    .unwrap_or_else(|_| Err(anyhow::anyhow!("administrator retry worker panicked")));
+                match result {
+                    Ok(Some(0)) => {
+                        self.may_elevate = false;
+                        let result = (|| {
+                            update::refresh_user_integration(&self.job.target)
+                                .context("files updated; refresh current-user setup integration")?;
+                            if self.job.launch {
+                                update::restart_launcher(&self.job.target, self.job.entry, self.job.data.as_deref())?;
+                            }
+                            Ok(())
+                        })();
+                        if result.is_ok() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        } else if let Err(error) = &result {
+                            self.job.record_failure(error);
+                        }
+                        *self.outcome.lock().unwrap() = Some(result);
+                    }
+                    Ok(Some(code)) => {
+                        self.retry_notice = format!("{} ({code})", label("管理员重试失败", "Administrator retry failed"));
+                    }
+                    Ok(None) => {
+                        self.retry_notice = label("已取消管理员授权，可以再次重试。", "Administrator approval was cancelled. You can retry again.").into();
+                    }
+                    Err(error) => {
+                        self.retry_notice = format!("{}: {error:#}", label("无法启动管理员重试", "Could not start administrator retry"));
+                    }
+                }
+            }
+            let busy = self.worker.is_some() || self.retry.is_some();
+            if busy && ctx.input(|input| input.viewport().close_requested()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
+            let mut retry_requested = false;
             egui::CentralPanel::default().show(ctx, |ui| {
-                ui.heading("LunaLauncher 更新"); ui.add_space(16.0);
-                ui.label(&self.text);
-                ui.add(egui::ProgressBar::new(self.fraction).show_percentage());
-                if let Some(Err(error)) = self.result.lock().unwrap().as_ref() {
-                    egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| { ui.colored_label(egui::Color32::LIGHT_RED, error); });
-                    if ui.button("关闭").clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+                ui.heading(label("LunaLauncher 更新", "LunaLauncher Update"));
+                ui.add_space(16.0);
+                let outcome = self.outcome.lock().unwrap();
+                if let Some(Err(error)) = outcome.as_ref() {
+                    ui.label(label("更新失败，请查看详细原因", "Update failed"));
+                    // Keep the last completed phase visible when the updater stops.
+                    ui.add(egui::ProgressBar::new(self.fraction).show_percentage());
+                    egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                        ui.colored_label(egui::Color32::LIGHT_RED, format!("{error:#}"));
+                    });
+                    if self.may_elevate && update::can_retry_as_administrator(error) {
+                        ui.label(label("请先关闭此安装的启动器及其游戏。", "Close this launcher and its games before retrying."));
+                        retry_requested = ui.add_enabled(!busy, egui::Button::new(
+                            label("使用管理员权限重试", "Retry as administrator"),
+                        )).clicked();
+                    }
+                    if self.retry.is_some() {
+                        ui.label(label("正在等待管理员更新完成…", "Waiting for the administrator update…"));
+                    } else if !self.retry_notice.is_empty() {
+                        ui.label(&self.retry_notice);
+                    }
+                    if ui.add_enabled(!busy, egui::Button::new(label("关闭", "Close"))).clicked() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                } else {
+                    ui.label(&self.text);
+                    ui.add(egui::ProgressBar::new(self.fraction).show_percentage());
                 }
             });
-            ctx.request_repaint_after(Duration::from_millis(100));
+            if retry_requested {
+                let job = self.job.clone();
+                let owner = frame.window_handle().ok().and_then(|handle| match handle.as_raw() {
+                    raw_window_handle::RawWindowHandle::Win32(window) => Some(window.hwnd.get()),
+                    _ => None,
+                }).unwrap_or_default();
+                self.retry_notice.clear();
+                self.retry = Some(std::thread::spawn(move || {
+                    let executable = std::env::current_exe()?;
+                    let mut args = job.worker_args(&executable)?;
+                    args.push("--elevated-retry".into());
+                    Ok(crate::elevation::run_and_wait(&executable, &args, owner)?)
+                }));
+            }
+            if self.worker.is_some() || self.retry.is_some() {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
         }
     }
-    let outcome = Arc::new(std::sync::Mutex::new(None)); let outcome_ui = outcome.clone();
+
+    let fonts = load_shell_fonts(&job.source)?;
+    let outcome = Arc::new(std::sync::Mutex::new(None));
+    let outcome_ui = outcome.clone();
     eframe::run_native("LunaLauncher Update", shell_native_options(), Box::new(move |cc| {
         install_shell_fonts(&cc.egui_ctx, fonts);
-        Ok(Box::new(UpdateWindow { receiver, worker: Some(worker), fraction: 0.0, text: "准备更新…".into(), result: outcome_ui }))
+        let chinese = i18n::Language::detect() == i18n::Language::SimplifiedChinese;
+        let may_elevate = !elevated_retry && crate::elevation::is_elevated().is_ok_and(|value| !value);
+        let (sender, receiver) = mpsc::channel();
+        let worker_job = job.clone();
+        let worker = std::thread::spawn(move || {
+            worker_job.execute(elevated_retry, &mut |fraction, text| {
+                let _ = sender.send((fraction, text.to_owned()));
+            })
+        });
+        Ok(Box::new(UpdateWindow {
+            job, receiver, worker: Some(worker), retry: None, fraction: 0.0, outcome: outcome_ui,
+            may_elevate, retry_notice: String::new(), chinese,
+            text: if chinese { "准备更新…" } else { "Preparing update…" }.into(),
+        }))
     })).map_err(|error| anyhow::anyhow!("update progress window: {error}"))?;
-    outcome.lock().unwrap().take().unwrap_or_else(|| Err("update did not finish".into())).map_err(anyhow::Error::msg)
+    outcome.lock().unwrap().take()
+        .unwrap_or_else(|| Err(anyhow::anyhow!("update did not finish")))
+        .context(UpdateFailureShown)
 }
 
 fn shell_native_options() -> eframe::NativeOptions {
@@ -793,7 +901,7 @@ impl InstallerApp {
                     let executable = std::env::current_exe()?;
                     let source = self.source.path.canonicalize()?;
                     let mut command = std::process::Command::new(&executable);
-                    command.arg("--install-dir").arg(target);
+                    command.arg("--update").arg("--install-dir").arg(target);
                     if executable.canonicalize()? != source {
                         command.arg("--payload").arg(source);
                     }

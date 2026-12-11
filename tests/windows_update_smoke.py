@@ -124,8 +124,9 @@ def main() -> None:
             update(numbered, False, "--upgrade-to", version)
             assert digest(target / "lunalauncher.exe") == old_digest
             (target / "luna-neo-ui.exe").unlink()
-            run([str(numbered), "--update", "--update-headless", "--install-dir", str(target),
-                 "--no-launch", "--repair-version", version])
+            autodiscovery = target.parent / "独立更新.exe"
+            shutil.copy2(numbered, autodiscovery)
+            run([str(autodiscovery), "--update", "--update-headless", "--no-launch"])
             assert digest(target / "luna-neo-ui.exe") == digest(payload / "luna-neo-ui.exe")
             assert world.read_text() == "keep my world"
             assert not (data / ".prism_launcher_update.fail").exists()
@@ -140,13 +141,16 @@ def main() -> None:
             assert "expected" in (data / ".prism_launcher_update.fail").read_text(encoding="utf-8")
             assert digest(target / "lunalauncher.exe") == older_digest
             assert world.read_text() == "keep my world"
-            update(numbered, True, "--upgrade-to", version)
+            run([str(numbered), "--update", "--update-headless", "--install-dir", str(target), "--no-launch"])
             assert digest(target / "lunalauncher.exe") == old_digest
             assert digest(outer) == digest(numbered)
             assert digest(unrelated) == unrelated_digest
             assert world.read_text() == "keep my world"
             old_record = (target / ".luna-install.json").read_bytes()
-            print("PASS: same-version upgrade rejected, repair restores missing files and clears failure, version mismatch rejected, older launcher upgraded")
+            downgrade = package("standalone-downgrade", "0.0.1")
+            result = run([str(downgrade), "--update", "--update-headless", "--install-dir", str(target), "--no-launch"], False)
+            assert b"newer than package version" in result.stderr
+            print("PASS: standalone auto-discovery and repair, explicit upgrade, downgrade rejection, and version validation")
 
         damaged = root / "damaged.exe"
         shutil.copy2(setup, damaged)

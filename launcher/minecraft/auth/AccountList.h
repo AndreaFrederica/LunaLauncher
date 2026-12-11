@@ -110,6 +110,11 @@ class AccountList : public QAbstractListModel {
     // Offline accounts are only available when ownership checks are disabled
     // for developer builds, or after a valid Minecraft-owning account exists.
     bool canAddOfflineAccount() const;
+    bool canAddThirdPartyAccount() const;
+    bool hasFullDeveloperAccess() const;
+    QString restrictedOfflineName() const;
+    bool isDeveloperAccountAllowed(const MinecraftAccount& account) const;
+    MinecraftAccountPtr createOfflineAccount(const QString& username, const QString& uuidMode, const QString& uuid, QString& error) const;
     bool anyMSAAccountOwnsMinecraft();
 
     bool isActive() const;

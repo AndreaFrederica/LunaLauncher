@@ -3,11 +3,17 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use clap::Parser;
 use luna_installer_shell::{archive, config, platform, sfx::PayloadSource};
-use luna_installer_shell::version::LauncherVersion;
-use luna_installer_shell::update::LocalUpdate;
+#[cfg(windows)]
+use luna_installer_shell::{update::LocalUpdate, version::LauncherVersion};
+#[cfg(windows)]
+use update_job::UpdateJob;
 
 mod app;
 mod ui;
+#[cfg(windows)]
+mod elevation;
+#[cfg(windows)]
+mod update_job;
 #[cfg(windows)]
 mod upgrade_prompt;
 
@@ -38,8 +44,8 @@ struct Args {
     /// Remove this installer's PATH entry.
     #[arg(long, requires = "install")]
     no_add_to_path: bool,
-    /// Update only the specified existing installation, without running setup/migration.
-    #[arg(long, requires = "install_dir", conflicts_with_all = ["install", "extract", "list", "uninstall"])]
+    /// Update or repair an existing installation using this Setup's payload.
+    #[arg(long, conflicts_with_all = ["install", "extract", "list", "uninstall", "reset_config"])]
     update: bool,
     /// Run the update worker without a progress window (automation/testing).
     #[arg(long, requires = "update")]
@@ -54,8 +60,10 @@ struct Args {
     #[arg(long, requires = "update")]
     data_root: Option<PathBuf>,
     /// Restart the UI that requested the update.
-    #[arg(long, requires = "update", value_parser = ["classic", "neo"])]
+    #[arg(long, requires = "update", value_parser = ["classic", "neo", "both"])]
     restart_entry: Option<String>,
+    #[arg(long, requires_all = ["update", "install_dir"], conflicts_with = "update_headless", hide = true)]
+    elevated_retry: bool,
     /// Override the installation directory or select an existing copy to update.
     #[arg(long, value_name = "DIR")]
     install_dir: Option<PathBuf>,
@@ -76,38 +84,10 @@ struct Args {
 fn main() -> Result<()> {
     let args = Args::parse();
     if args.update {
-        let result = (|| {
-            let source = payload_source(args.payload)?;
-            let parse_version = |text| {
-                LauncherVersion::parse(text).context("invalid confirmed package version")
-            };
-            let local_update = if let Some(text) = args.upgrade_to.as_deref() {
-                Some(LocalUpdate::UpgradeTo(parse_version(text)?))
-            } else if let Some(text) = args.repair_version.as_deref() {
-                Some(LocalUpdate::Repair(parse_version(text)?))
-            } else {
-                None
-            };
-            let entry = args.restart_entry.as_deref().map(|value| if value == "neo" {
-                config::EntryPoint::Neo
-            } else { config::EntryPoint::Classic });
-            if !args.update_headless {
-                return ui::run_update(source, args.install_dir.clone().unwrap(), args.data_root.clone(), entry, !args.no_launch, local_update);
-            }
-            luna_installer_shell::update::apply(
-                &source, args.install_dir.as_deref().unwrap(), args.data_root.as_deref(),
-                entry, !args.no_launch, local_update,
-            )
-        })();
-        if let Err(error) = &result {
-            if let Some(data) = args.data_root.as_deref() {
-                use std::io::Write;
-                let _ = std::fs::write(data.join(".prism_launcher_update.fail"), format!("{error:#}"));
-                if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(data.join("logs/prism_launcher_update.log")) {
-                    let _ = writeln!(log, "Update failed: {error:#}");
-                }
-            }
-            if !args.update_headless { platform::show_update_error(&format!("{error:#}")); }
+        let headless = args.update_headless;
+        let result = run_requested_update(args);
+        if !headless {
+            show_unreported_update_error(&result);
         }
         return result;
     }
@@ -134,10 +114,12 @@ fn main() -> Result<()> {
         #[cfg(windows)]
         {
             let source = PayloadSource::from_path(std::env::current_exe()?)?;
-            if source.footer.is_some()
-                && upgrade_prompt::offer(&source, &saved.install_dir, true, true)?
-            {
-                return Ok(());
+            if source.footer.is_some() {
+                let result = upgrade_prompt::offer(&source, &saved.install_dir, true, true, None);
+                show_unreported_update_error(&result);
+                if result? {
+                    return Ok(());
+                }
             }
         }
         let monitor = platform::current_cursor_monitor();
@@ -221,11 +203,85 @@ fn main() -> Result<()> {
 
     #[cfg(windows)]
     if let Some(target) = upgrade_prompt::find_installation(args.install_dir.as_deref())? {
-        if upgrade_prompt::offer(&source, &target, false, !args.no_launch)? {
+        let result = upgrade_prompt::offer(&source, &target, false, !args.no_launch, None);
+        show_unreported_update_error(&result);
+        if result? {
             return Ok(());
         }
     }
     ui::run_installer(source)
+}
+
+#[cfg(windows)]
+fn run_requested_update(args: Args) -> Result<()> {
+    let source = payload_source(args.payload)?;
+    if args.elevated_retry && !elevation::is_elevated()? {
+        anyhow::bail!("the administrator retry must run elevated");
+    }
+    let standalone = !args.elevated_retry
+        && args.restart_entry.is_none()
+        && args.upgrade_to.is_none()
+        && args.repair_version.is_none();
+    let target = if standalone {
+        match upgrade_prompt::find_installation(args.install_dir.as_deref())? {
+            Some(target) => target,
+            None if args.update_headless => anyhow::bail!("no existing installation found; pass --install-dir"),
+            None => match upgrade_prompt::choose_installation()? {
+                Some(target) => target,
+                None => return Ok(()),
+            },
+        }
+    } else {
+        std::path::absolute(args.install_dir.context("an update worker requires --install-dir")?)?
+    };
+    let data = if args.elevated_retry {
+        args.data_root
+    } else {
+        args.data_root.or_else(|| luna_installer_shell::update::update_data_root(&target))
+    };
+    if standalone && !args.update_headless {
+        if !upgrade_prompt::offer(&source, &target, false, !args.no_launch, data)? {
+            anyhow::bail!("Setup does not contain a launcher package version");
+        }
+        return Ok(());
+    }
+
+    let parse_version = |text| {
+        LauncherVersion::parse(text).context("invalid confirmed package version")
+    };
+    let action = if let Some(text) = args.upgrade_to.as_deref() {
+        Some(LocalUpdate::UpgradeTo(parse_version(text)?))
+    } else if let Some(text) = args.repair_version.as_deref() {
+        Some(LocalUpdate::Repair(parse_version(text)?))
+    } else if standalone {
+        Some(upgrade_prompt::standalone_action(&source, &target)?)
+    } else {
+        None
+    };
+    let entry = args.restart_entry.as_deref().map(|value| match value {
+        "neo" => config::EntryPoint::Neo,
+        "both" => config::EntryPoint::Both,
+        _ => config::EntryPoint::Classic,
+    });
+    let job = UpdateJob { source, target, data, entry, launch: !args.no_launch, action };
+    if args.update_headless {
+        job.execute(false, &mut |_, _| {})
+    } else {
+        ui::run_update(job, args.elevated_retry)
+    }
+}
+
+#[cfg(not(windows))]
+fn run_requested_update(_: Args) -> Result<()> {
+    anyhow::bail!("Setup updates are supported only on Windows")
+}
+
+fn show_unreported_update_error<T>(result: &Result<T>) {
+    if let Err(error) = result
+        && error.downcast_ref::<ui::UpdateFailureShown>().is_none()
+    {
+        platform::show_update_error(&format!("{error:#}"));
+    }
 }
 
 fn shell_install_config() -> Result<Option<config::InstallConfig>> {

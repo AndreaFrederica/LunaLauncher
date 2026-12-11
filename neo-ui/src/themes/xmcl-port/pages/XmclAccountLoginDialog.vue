@@ -8,7 +8,8 @@
       </q-card-section>
       <q-card-section>
         <q-input v-if="loginType === 'yggdrasil' || loginType === 'unified-pass'" v-model="loginForm.username" dark outlined :label="t('xmcl.account.username')" autofocus class="q-mb-md" />
-        <q-input v-if="loginType === 'offline'" v-model="loginForm.username" dark outlined :label="t('xmcl.account.offlinePlayer')" />
+        <q-input v-if="loginType === 'offline' && restrictedOfflineName" :model-value="restrictedOfflineName" readonly dark outlined :label="t('xmcl.account.offlinePlayer')" />
+        <q-input v-else-if="loginType === 'offline'" v-model="loginForm.username" dark outlined :label="t('xmcl.account.offlinePlayer')" />
         <template v-if="loginType === 'yggdrasil'">
           <q-select v-model="loginForm.presetName" dark outlined :options="presets" option-label="name" option-value="name" emit-value map-options :label="t('xmcl.account.authService')" class="q-mb-md" @update:model-value="applyPreset" />
           <q-input v-model="loginForm.password" dark outlined type="password" :label="t('xmcl.account.password')" class="q-mb-md" />
@@ -36,6 +37,6 @@ import { XmclAccountContextKey } from './XmclAccountContext';
 
 const context = inject(XmclAccountContextKey);
 if (!context) throw new Error('XmclAccountContext is missing');
-const { t, busy, presets, loginShown, loginType, loginForm, loginTitle, applyPreset, submitLogin } = context;
+const { t, busy, presets, loginShown, loginType, loginForm, loginTitle, restrictedOfflineName, applyPreset, submitLogin } = context;
 </script>
 

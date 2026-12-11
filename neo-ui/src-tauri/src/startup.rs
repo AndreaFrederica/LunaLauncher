@@ -1,18 +1,34 @@
 // SPDX-License-Identifier: MPL-2.0
 use serde::Deserialize;
-use std::{path::PathBuf, process::Command};
+use std::{
+    path::PathBuf,
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+};
 use tauri::{Emitter, Manager};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherContext {
     pub data_root: PathBuf,
     pub instance_id: String,
+    #[serde(default)]
+    pub developer_build: bool,
+    #[serde(default)]
+    pub system_locale: String,
 }
 
 pub struct Startup {
     pub launcher: Result<LauncherContext, String>,
     pub webview_data_dir: Option<PathBuf>,
+    developer_warning_pending: AtomicBool,
+}
+
+impl Startup {
+    pub fn requires_developer_warning(&self) -> bool {
+        self.developer_warning_pending.load(Ordering::Relaxed)
+    }
 }
 
 pub fn command() -> Result<Command, String> {
@@ -57,6 +73,8 @@ fn launcher_context() -> Result<LauncherContext, String> {
             return Ok(LauncherContext {
                 data_root,
                 instance_id: "luna-launcher".into(),
+                developer_build: false,
+                system_locale: String::new(),
             });
         }
         return Err(format!(
@@ -96,15 +114,65 @@ pub fn prepare(context: &mut tauri::Context<tauri::Wry>) -> Startup {
     }
     // Changing the IPC namespace must not reset existing Web UI localStorage,
     // themes or login cookies. Keep Tauri's original WebView storage location.
+    let developer_warning_pending = launcher.as_ref().is_ok_and(|native| native.developer_build);
     for window in &mut config.app.windows {
         if window.data_directory.is_none() {
             window.data_directory = webview_data_dir.clone();
+        }
+        if developer_warning_pending && window.label == "main" {
+            window.visible = false;
         }
     }
     Startup {
         launcher,
         webview_data_dir,
+        developer_warning_pending: AtomicBool::new(developer_warning_pending),
     }
+}
+
+pub fn show_developer_warning(app: &tauri::AppHandle) {
+    let startup = app.state::<Startup>();
+    if !startup.requires_developer_warning() {
+        return;
+    }
+
+    let chinese = startup.launcher.as_ref().is_ok_and(|native| native.system_locale.starts_with("zh"));
+    let (title, message, accept, decline) = if chinese {
+        (
+            "LunaLauncher 开发版",
+            "此版本仅供测试。请确认你已购买 Minecraft，再继续。",
+            "继续",
+            "退出",
+        )
+    } else {
+        (
+            "LunaLauncher Developer Build",
+            "This build is for testing. Continue only if you own Minecraft.",
+            "Continue",
+            "Exit",
+        )
+    };
+    let handle = app.clone();
+    app.dialog()
+        .message(message)
+        .title(title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(accept.into(), decline.into()))
+        .show(move |accepted| {
+            if !accepted {
+                handle.exit(0);
+                return;
+            }
+            let app = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                app.state::<Startup>().developer_warning_pending.store(false, Ordering::Relaxed);
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.navigate(crate::webui::app_url("webui-bootstrap.html"));
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            });
+        });
 }
 
 pub fn activate(app: &tauri::AppHandle) {
@@ -112,6 +180,9 @@ pub fn activate(app: &tauri::AppHandle) {
     // Plugins can receive activation on different threads across platforms.
     // Perform window operations on Tauri's main thread.
     let _ = app.run_on_main_thread(move || {
+        if handle.state::<Startup>().requires_developer_warning() {
+            return;
+        }
         if let Some(window) = handle.get_webview_window("main") {
             let _ = window.show();
             let _ = window.unminimize();

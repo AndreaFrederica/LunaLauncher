@@ -23,9 +23,9 @@
 namespace {
 constexpr const char* toString(DeveloperMode::DebugMarker marker) {
     switch (marker) {
-        case DeveloperMode::Marker0: return "/debug/__debug_type_0__";
+        case DeveloperMode::Marker0: return "debug/__debug_type_0__";
     }
-    return "unknown";
+    return nullptr;
 }
 }
 
@@ -38,7 +38,13 @@ bool DeveloperMode::isEnabled()
 #endif
 }
 
-bool DeveloperMode::hasDebugMarker(DebugMarker marker)
+bool DeveloperMode::hasDebugMarker(DebugMarker marker, const QString& dataRoot)
 {
-    return QFileInfo::exists(QDir::currentPath() + toString(marker));
+    const auto* relativePath = toString(marker);
+    return relativePath && !dataRoot.isEmpty() && QFileInfo(QDir(dataRoot).filePath(relativePath)).isFile();
+}
+
+bool DeveloperMode::hasFullAccess(const QString& dataRoot)
+{
+    return isEnabled() && hasDebugMarker(Marker0, dataRoot);
 }

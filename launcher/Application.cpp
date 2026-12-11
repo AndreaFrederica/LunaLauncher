@@ -43,6 +43,7 @@
  */
 
 #include "Application.h"
+#include "DeveloperMode.h"
 #include "FileOperationPool.h"
 #include <QThread>
 #include "LauncherDataPath.h"
@@ -137,6 +138,7 @@ unsigned char qResourceFeatureZstd()
 #include <QJsonArray>
 #include <QLibraryInfo>
 #include <QList>
+#include <QLocale>
 #include <QNetworkAccessManager>
 #include <QStringList>
 #include <QStringLiteral>
@@ -640,7 +642,10 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         // Native and Web UIs must agree on portable/environment/--dir resolution.
         // This query is safe while another backend owns the directory: it returns
         // before acquiring LocalPeer or opening logs, settings and accounts.
-        const QJsonObject context{ { "dataRoot", QDir::currentPath() }, { "instanceId", appID.toString() } };
+        const QJsonObject context{ { "dataRoot", m_dataPath },
+                                   { "instanceId", appID.toString() },
+                                   { "developerBuild", DeveloperMode::isEnabled() },
+                                   { "systemLocale", QLocale::system().uiLanguages().value(0) } };
         std::cout << QJsonDocument(context).toJson(QJsonDocument::Compact).constData() << std::endl;
         m_status = Application::Succeeded;
         return;

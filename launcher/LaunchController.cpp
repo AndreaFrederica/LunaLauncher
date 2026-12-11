@@ -37,7 +37,6 @@
 #include "LaunchController.h"
 #include <QRegularExpression>
 #include <QTimer>
-#include "DeveloperMode.h"
 #include "cli/ScopedUserInteraction.h"
 #include "Application.h"
 #include "launch/steps/PrintServers.h"
@@ -166,7 +165,7 @@ LaunchDecision LaunchController::decideLaunchMode()
     const auto* accounts = APPLICATION->accounts();
 
     MinecraftAccountPtr accountToCheck;
-    if (DeveloperMode::isEnabled()) {
+    if (accounts->isDeveloperAccountAllowed(*m_accountToUse)) {
         accountToCheck = m_accountToUse;
     } else {
         if (m_accountToUse->ownsMinecraft()) {

@@ -19,11 +19,15 @@
 
 #include <cstdint>
 
+class QString;
+
 class DeveloperMode {
   public:
     enum DebugMarker : std::uint8_t {
         Marker0,
     };
     static bool isEnabled();
-    static bool hasDebugMarker(DebugMarker marker);
+    static bool hasDebugMarker(DebugMarker marker, const QString& dataRoot);
+    static bool hasFullAccess(const QString& dataRoot);
+    static constexpr const char* restrictedAccountName = "DeveloperOnly";
 };

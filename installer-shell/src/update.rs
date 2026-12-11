@@ -51,9 +51,10 @@ fn existing_config(target: &Path) -> Result<InstallConfig> {
     Ok(saved)
 }
 
-fn repair_data_root(target: &Path, saved: &InstallConfig) -> Option<PathBuf> {
+fn installed_data_root(target: &Path, saved: &InstallConfig) -> Option<PathBuf> {
     let user_data = target.join("UserData");
-    std::env::var_os("LUNALAUNCHER_DATA_DIR")
+    std::env::var_os("LUNA_LAUNCHER_DATA")
+        .or_else(|| std::env::var_os("LUNALAUNCHER_DATA_DIR"))
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .or_else(|| saved.data_dir.clone())
@@ -66,6 +67,11 @@ fn repair_data_root(target: &Path, saved: &InstallConfig) -> Option<PathBuf> {
             directories::BaseDirs::new().map(|dirs| dirs.data_dir().join("LunaLauncher"))
         })
         .filter(|path| path.is_absolute() && path.is_dir())
+}
+
+pub fn update_data_root(target: &Path) -> Option<PathBuf> {
+    let target = target.canonicalize().ok()?;
+    installed_data_root(&target, &existing_config(&target).ok()?)
 }
 
 fn protected(name: &str) -> bool {
@@ -207,7 +213,7 @@ where
         .keep();
     fs::remove_dir(&backup)?;
     fs::rename(target, &backup)
-        .context("close all windows belonging to this installation before updating")?;
+        .with_context(|| format!("move the existing installation at {}", target.display()))?;
     let owned: HashSet<PathBuf> = old_entries
         .iter()
         .chain(entries.iter())
@@ -235,16 +241,21 @@ where
     if let Err(error) = result {
         progress(0.9, "更新失败，正在恢复原来的程序…");
         let current = if activated { target } else { staging.path() };
-        restore_preserved(current, &backup, &moved).with_context(|| {
-            format!(
-                "update failed ({error:#}); recover backup at {}",
-                backup.display()
-            )
-        })?;
-        if activated {
-            fs::remove_dir_all(target)?;
+        let rollback = (|| -> Result<()> {
+            restore_preserved(current, &backup, &moved)?;
+            if activated {
+                fs::remove_dir_all(target)?;
+            }
+            fs::rename(&backup, target)?;
+            Ok(())
+        })();
+        if let Err(rollback_error) = rollback {
+            let staging = staging.keep();
+            return Err(rollback_error.context(UnsafeToRetry(format!(
+                "update failed ({error:#}); recover the installation from {} and {}",
+                backup.display(), staging.display()
+            ))));
         }
-        fs::rename(&backup, target).context("restore previous installation")?;
         return Err(error.context("update failed; previous installation restored"));
     }
     Ok(backup)
@@ -313,10 +324,78 @@ fn find_adjacent_setup(target: &Path, recorded: Option<&Path>) -> Option<Payload
     (matches.next().is_none() && matched.verify_hash().is_ok()).then_some(matched)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocalUpdate {
     UpgradeTo(LauncherVersion),
     Repair(LauncherVersion),
+}
+
+impl LocalUpdate {
+    pub fn for_versions(installed: LauncherVersion, available: LauncherVersion) -> Result<Self> {
+        match installed.cmp(&available) {
+            std::cmp::Ordering::Less => Ok(Self::UpgradeTo(available)),
+            std::cmp::Ordering::Equal => Ok(Self::Repair(available)),
+            std::cmp::Ordering::Greater => {
+                bail!("installed version {installed} is newer than package version {available}")
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct UnsafeToRetry(String);
+
+impl std::fmt::Display for UnsafeToRetry {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+pub fn can_retry_as_administrator(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<UnsafeToRetry>().is_none()
+        && error.chain().any(|cause| {
+            cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
+                io.kind() == std::io::ErrorKind::PermissionDenied
+                    || (cfg!(windows) && io.raw_os_error() == Some(1314))
+            })
+        })
+}
+
+pub fn refresh_user_integration(target: &Path) -> Result<()> {
+    configure_user_integration(target, &existing_config(target)?)
+}
+
+fn configure_user_integration(target: &Path, saved: &InstallConfig) -> Result<()> {
+    platform::configure_windows_installation(target, saved.portable_mode)?;
+    platform::configure_user_path(target, saved.add_to_path && !saved.portable_mode)?;
+    platform::configure_uninstall_shortcut(target, saved.start_menu_shortcuts)
+}
+
+pub fn restart_launcher(
+    target: &Path,
+    entry: Option<EntryPoint>,
+    data_root: Option<&Path>,
+) -> Result<()> {
+    let entry = match entry {
+        Some(entry) => entry,
+        None => existing_config(target)?.entry_point,
+    };
+    let executable = if entry == EntryPoint::Both {
+        target.join("luna-installer-shell.exe")
+    } else {
+        platform::entry_targets(target, entry)[0].1.clone()
+    };
+    let mut command = Command::new(executable);
+    command.current_dir(target);
+    if let Some(data) = data_root {
+        if entry == EntryPoint::Classic {
+            command.arg("--dir").arg(data);
+        } else {
+            command.env("LUNA_LAUNCHER_DATA", data);
+        }
+    }
+    command.spawn().context("restart updated launcher; installation backup was retained")?;
+    Ok(())
 }
 
 impl LocalUpdate {
@@ -342,6 +421,7 @@ pub fn apply(
         restart,
         launch,
         local_update,
+        true,
         &mut |_, _| {},
     )
 }
@@ -353,6 +433,7 @@ pub fn apply_with_progress(
     restart: Option<EntryPoint>,
     launch: bool,
     local_update: Option<LocalUpdate>,
+    configure_user: bool,
     progress: &mut dyn FnMut(f32, &str),
 ) -> Result<()> {
     use std::io::Write;
@@ -385,11 +466,7 @@ pub fn apply_with_progress(
     if !target.join("lunalauncher.exe").is_file() {
         bail!("target is not a Windows Luna installation");
     }
-    if std::env::current_exe()?
-        .parent()
-        .and_then(|p| p.canonicalize().ok())
-        .as_deref()
-        == Some(&target)
+    if std::env::current_exe()?.canonicalize()?.starts_with(&target)
     {
         bail!("run the update package from outside the installation directory");
     }
@@ -430,7 +507,7 @@ pub fn apply_with_progress(
         .write(true)
         .create_new(true)
         .open(&lock_path)
-        .context("an update is already active; inspect .luna-update.lock before retrying")?;
+        .with_context(|| format!("acquire update lock at {}", lock_path.display()))?;
     let result = (|| {
         if let Some(confirmed) = local_update {
             let installed = probe_launcher(&target.join("lunalauncher.exe"))?;
@@ -482,9 +559,10 @@ pub fn apply_with_progress(
                         bail!("updated launcher reports {installed}, expected {expected}");
                     }
                 }
-                platform::configure_windows_installation(new, saved.portable_mode)?;
-                platform::configure_user_path(new, saved.add_to_path && !saved.portable_mode)?;
-                platform::configure_uninstall_shortcut(new, saved.start_menu_shortcuts)?;
+                if configure_user {
+                    configure_user_integration(new, &saved)
+                        .context(UnsafeToRetry("refresh current-user setup integration".into()))?;
+                }
                 fs::write(
                     new.join(".luna-update.json"),
                     serde_json::to_vec_pretty(&serde_json::json!({
@@ -525,8 +603,8 @@ pub fn apply_with_progress(
                 );
             }
         }
-        let manual_data = if data_root.is_none() && matches!(local_update, Some(LocalUpdate::Repair(_))) {
-            repair_data_root(&target, &saved)
+        let manual_data = if data_root.is_none() && local_update.is_some() {
+            installed_data_root(&target, &saved)
         } else {
             None
         };
@@ -539,23 +617,8 @@ pub fn apply_with_progress(
         }
         if launch {
             progress(0.98, "更新完成，正在重新启动…");
-            let executable = if entry == EntryPoint::Both {
-                target.join("luna-installer-shell.exe")
-            } else {
-                platform::entry_targets(&target, entry)[0].1.clone()
-            };
-            let mut command = Command::new(executable);
-            command.current_dir(&target);
-            if let Some(data) = data_root {
-                if entry != EntryPoint::Classic {
-                    command.env("LUNA_LAUNCHER_DATA", data);
-                } else {
-                    command.arg("--dir").arg(data);
-                }
-            }
-            command
-                .spawn()
-                .context("restart updated launcher; installation backup was retained")?;
+            restart_launcher(&target, Some(entry), data_root)
+                .context(UnsafeToRetry("the update was installed".into()))?;
         }
         Ok(())
     })();
@@ -718,5 +781,18 @@ mod tests {
             existing_config(&target).unwrap().data_dir,
             Some(PathBuf::from("D:/external data"))
         );
+    }
+
+    #[test]
+    fn permission_retry_requires_a_recoverable_update_failure() {
+        let denied = || anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        assert!(can_retry_as_administrator(&denied().context("move installation")));
+        assert!(!can_retry_as_administrator(&denied().context(UnsafeToRetry("backup must be recovered".into()))));
+        assert!(!can_retry_as_administrator(&anyhow::anyhow!("corrupt payload")));
+        #[cfg(windows)]
+        {
+            assert!(can_retry_as_administrator(&std::io::Error::from_raw_os_error(5).into()));
+            assert!(!can_retry_as_administrator(&std::io::Error::from_raw_os_error(32).into()));
+        }
     }
 }

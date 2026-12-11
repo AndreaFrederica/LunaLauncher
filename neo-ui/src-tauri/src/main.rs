@@ -365,7 +365,11 @@ fn main() {
         .register_uri_scheme_protocol("webui", |context, request| {
             webui::serve(context.app_handle(), request)
         })
-        .setup(webui::setup)
+        .setup(|app| {
+            webui::setup(app)?;
+            startup::show_developer_warning(app.handle());
+            Ok(())
+        })
         .on_page_load(|webview, payload| {
             if webview.label() == "main" {
                 match payload.event() {
@@ -377,7 +381,9 @@ fn main() {
                         }
                     }
                     tauri::webview::PageLoadEvent::Finished => {
-                        standalone_pool::schedule_initial_prewarm(webview.app_handle().clone());
+                        if !webview.state::<startup::Startup>().requires_developer_warning() {
+                            standalone_pool::schedule_initial_prewarm(webview.app_handle().clone());
+                        }
                     }
                 }
             }
@@ -385,7 +391,9 @@ fn main() {
         .on_window_event(|window, event| {
             standalone_pool::handle_window_event(window, event);
             if window.label() == "main" {
-                if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                if matches!(event, tauri::WindowEvent::CloseRequested { .. })
+                    && !window.state::<startup::Startup>().requires_developer_warning()
+                {
                     // CloseRequested is the last reliable point at which the
                     // native client size is available. Saving again from
                     // Destroyed can observe a different transient client

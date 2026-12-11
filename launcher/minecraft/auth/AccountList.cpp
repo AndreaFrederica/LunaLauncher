@@ -34,6 +34,7 @@
  */
 
 #include "AccountList.h"
+#include "Application.h"
 #include "DeveloperMode.h"
 #include "LocalYggdrasil.h"
 #include "AccountData.h"
@@ -49,6 +50,7 @@
 #include <QJsonParseError>
 #include <QTextStream>
 #include <QTimer>
+#include <QUuid>
 
 #include <QDebug>
 
@@ -659,7 +661,7 @@ void AccountList::setListFilePath(QString path, bool autosave)
 bool AccountList::anyAccountIsValid()
 {
     for (auto account : m_accounts) {
-        if (account->ownsMinecraft()) {
+        if (account->ownsMinecraft() || isDeveloperAccountAllowed(*account)) {
             return true;
         }
     }
@@ -668,15 +670,75 @@ bool AccountList::anyAccountIsValid()
 
 bool AccountList::canAddOfflineAccount() const
 {
-    if (DeveloperMode::isEnabled() && DeveloperMode::hasDebugMarker(DeveloperMode::Marker0)) {
+    if (DeveloperMode::isEnabled()) {
         return true;
-    } 
+    }
 
     for (const auto& account : m_accounts) {
         if (account->ownsMinecraft())
             return true;
     }
     return false;
+}
+
+bool AccountList::hasFullDeveloperAccess() const
+{
+    return DeveloperMode::hasFullAccess(APPLICATION->dataRoot());
+}
+
+bool AccountList::canAddThirdPartyAccount() const
+{
+    return !DeveloperMode::isEnabled() || hasFullDeveloperAccess();
+}
+
+QString AccountList::restrictedOfflineName() const
+{
+    return DeveloperMode::isEnabled() && !hasFullDeveloperAccess()
+               ? QString::fromLatin1(DeveloperMode::restrictedAccountName) : QString();
+}
+
+bool AccountList::isDeveloperAccountAllowed(const MinecraftAccount& account) const
+{
+    return DeveloperMode::isEnabled()
+           && (hasFullDeveloperAccess() || (account.accountType() == AccountType::Offline
+                                            && account.profileName() == DeveloperMode::restrictedAccountName
+                                            && account.profileId() == MinecraftAccount::uuidFromUsername(account.profileName()).toString(QUuid::Id128)));
+}
+
+MinecraftAccountPtr AccountList::createOfflineAccount(const QString& username, const QString& uuidMode, const QString& uuid, QString& error) const
+{
+    const auto name = username.trimmed();
+    if (const auto restrictedName = restrictedOfflineName(); !restrictedName.isEmpty()) {
+        if ((!name.isEmpty() && name != restrictedName) || (!uuidMode.isEmpty() && uuidMode != "default")) {
+            error = tr("This developer configuration only allows the DeveloperOnly profile with its default UUID.");
+            return nullptr;
+        }
+        return MinecraftAccount::createOffline(restrictedName);
+    }
+    if (!canAddOfflineAccount()) {
+        error = tr("You must add a Microsoft account that owns Minecraft before adding an offline account.");
+        return nullptr;
+    }
+    if (name.isEmpty()) {
+        error = tr("A username is required.");
+        return nullptr;
+    }
+
+    auto account = MinecraftAccount::createOffline(name);
+    if (uuidMode == "random") {
+        account->accountData()->minecraftProfile.id = QUuid::createUuid().toString(QUuid::Id128);
+    } else if (uuidMode == "custom") {
+        const auto custom = QUuid::fromString(uuid);
+        if (custom.isNull()) {
+            error = tr("A valid custom offline UUID is required.");
+            return nullptr;
+        }
+        account->accountData()->minecraftProfile.id = custom.toString(QUuid::Id128);
+    } else if (uuidMode != "default" && !uuidMode.isEmpty()) {
+        error = tr("Unsupported offline UUID mode.");
+        return nullptr;
+    }
+    return account;
 }
 
 bool AccountList::anyMSAAccountOwnsMinecraft()

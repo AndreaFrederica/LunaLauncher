@@ -55,12 +55,10 @@ class LauncherObject {
         if (caps & Application::SupportsGameMode) capabilities.append("game-mode");
         if (caps & Application::SupportsMangoHud) capabilities.append("mangohud");
 
-        bool developerBuild = false;
-        if (DeveloperMode::isEnabled() && DeveloperMode::hasDebugMarker(DeveloperMode::Marker0)) {
-            developerBuild = true;
-        }
-
-        const bool offlineAccountAllowed = developerBuild || m_application->accounts()->anyAccountIsValid();
+        const auto* accounts = m_application->accounts();
+        const bool developerBuild = DeveloperMode::isEnabled();
+        const bool fullDeveloperMode = accounts->hasFullDeveloperAccess();
+        const bool offlineAccountAllowed = accounts->canAddOfflineAccount();
         if (offlineAccountAllowed) capabilities.append("offline-account");
         return QJsonObject{ { "applicationVersion", QCoreApplication::applicationVersion() },
                             { "root", m_application->root() },
@@ -69,6 +67,9 @@ class LauncherObject {
                             { "portable", m_application->isPortable() },
                             { "headless", m_application->isHeadless() },
                             { "developerBuild", developerBuild },
+                            { "fullDeveloperMode", fullDeveloperMode },
+                            { "restrictedOfflineName", accounts->restrictedOfflineName() },
+                            { "thirdPartyAccountAllowed", accounts->canAddThirdPartyAccount() },
                             { "offlineAccountAllowed", offlineAccountAllowed },
                             { "capabilities", capabilities } };
     }

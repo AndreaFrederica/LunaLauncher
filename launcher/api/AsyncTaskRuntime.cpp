@@ -1050,21 +1050,15 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         auto type = parameters.value("type").toString().trimmed().toLower();
         if (type == "msa" || type == "microsoft-account") type = "microsoft";
         const auto username = parameters.value("username").toString().trimmed();
+        auto* accounts = APPLICATION->accounts();
         if (type == "offline") {
-            if (!APPLICATION->accounts()->canAddOfflineAccount()) {
-                finish(id, false, "You must add a Microsoft account that owns Minecraft before adding an offline account.");
+            QString error;
+            const auto uuidMode = parameters.value("offlineUuidMode").toString("default").trimmed().toLower();
+            auto account = accounts->createOfflineAccount(username, uuidMode, parameters.value("offlineUuid").toString(), error);
+            if (!account) {
+                finish(id, false, error);
                 return;
             }
-            if (username.isEmpty()) { finish(id, false, "A username is required."); return; }
-            auto account = MinecraftAccount::createOffline(username);
-            const auto uuidMode = parameters.value("offlineUuidMode").toString("default").trimmed().toLower();
-            if (uuidMode == "random") account->accountData()->minecraftProfile.id = QUuid::createUuid().toString(QUuid::Id128);
-            else if (uuidMode == "custom") {
-                const auto custom = QUuid::fromString(parameters.value("offlineUuid").toString());
-                if (custom.isNull()) { finish(id, false, "A valid custom offline UUID is required."); return; }
-                account->accountData()->minecraftProfile.id = custom.toString(QUuid::Id128);
-            } else if (uuidMode != "default" && !uuidMode.isEmpty()) { finish(id, false, "Unsupported offline UUID mode."); return; }
-            auto accounts = APPLICATION->accounts();
             accounts->addAccount(account);
             if (!accounts->defaultAccount()) accounts->setDefaultAccount(account);
             accounts->saveList();
@@ -1076,6 +1070,10 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         if (type == "microsoft") {
             account = MinecraftAccount::createBlankMSA();
         } else if (type == "yggdrasil" || type == "unified-pass") {
+            if (!accounts->canAddThirdPartyAccount()) {
+                finish(id, false, tr("Third-party account creation is unavailable in this developer configuration."));
+                return;
+            }
             const auto password = parameters.value("password").toString();
             if (password.isEmpty()) { finish(id, false, "A password is required."); return; }
             if (type == "yggdrasil") {

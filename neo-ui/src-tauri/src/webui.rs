@@ -447,6 +447,9 @@ pub fn webui_select(
     state: State<'_, WebUiState>,
     id: String,
 ) -> Result<(), String> {
+    if app.state::<crate::startup::Startup>().requires_developer_warning() {
+        return Err("webui.error.busy".into());
+    }
     let mut s = state.0.lock().map_err(|e| e.to_string())?;
     if s.requests != 0 || s.switching {
         return Err("webui.error.busy".into());
@@ -509,6 +512,9 @@ pub fn webui_select(
 
 #[tauri::command]
 pub async fn webui_initialize(app: tauri::AppHandle) -> Result<(), String> {
+    if app.state::<crate::startup::Startup>().requires_developer_warning() {
+        return Ok(());
+    }
     // Ask the same backend used for all operations, so portable profiles and
     // LUNA_LAUNCHER_DATA resolve exactly as they do in the Qt launcher.
     let runtime = crate::launcher_request(

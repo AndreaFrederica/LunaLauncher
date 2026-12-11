@@ -12,9 +12,10 @@
           </label>
           <label class="pcl-login-field">
             <span>{{ loginType === 'microsoft' ? t('account.playerNameOptional') : t('account.playerName') }}</span>
-            <PclInput v-model="loginForm.username" :placeholder="loginType === 'microsoft' ? t('account.optional') : t('account.enterPlayerName')" />
+            <code v-if="loginType === 'offline' && runtimeInfo.restrictedOfflineName">{{ runtimeInfo.restrictedOfflineName }}</code>
+            <PclInput v-else v-model="loginForm.username" :placeholder="loginType === 'microsoft' ? t('account.optional') : t('account.enterPlayerName')" />
           </label>
-          <template v-if="loginType === 'offline'">
+          <template v-if="loginType === 'offline' && !runtimeInfo.restrictedOfflineName">
             <label class="pcl-login-field">
               <span>{{ t('account.offlineUuidMode') }}</span>
               <PclSelect v-model="loginForm.offlineUuidMode" :options="offlineUuidModes" />
@@ -85,7 +86,7 @@
         <PclHint v-if="loginError" theme="red" closable @close="loginError = ''">{{ loginError }}</PclHint>
         <q-card-actions align="right">
           <PclButton variant="ghost" @click="cancelLogin">{{ t('account.cancel') }}</PclButton>
-          <PclButton variant="highlight" :disabled="busy || loginBusy || (!loginForm.username && loginType !== 'microsoft')" @click="submitLogin">
+          <PclButton variant="highlight" :disabled="busy || loginBusy || (!loginForm.username && loginType !== 'microsoft' && !(loginType === 'offline' && runtimeInfo.restrictedOfflineName))" @click="submitLogin">
             {{ loginBusy ? t('account.waitLogin') : t('account.continue') }}
           </PclButton>
         </q-card-actions>

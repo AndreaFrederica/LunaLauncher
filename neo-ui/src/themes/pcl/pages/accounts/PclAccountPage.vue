@@ -65,12 +65,14 @@ const localExternal = ref(false), localPort = ref('25585'), localPublicUrl = ref
 const localUserShown = ref(false), localUserForm = reactive({ username: '', password: '' });
 const refreshing = ref(false);
 const microsoftModes = computed(() => [{ label: t('account.browserMode'), value: 'oauth' }, { label: t('account.deviceMode'), value: 'device' }]);
-const offlineAccountAllowed = computed(() => Boolean(runtimeInfo.value?.offlineAccountAllowed) || props.accounts.some((account: any) => account?.ownsMinecraft));
+const offlineAccountAllowed = computed(() => runtimeInfo.value?.offlineAccountAllowed ?? props.accounts.some((account: any) => account?.ownsMinecraft));
 const loginTypes = computed(() => [
   ...(offlineAccountAllowed.value ? [{ label: t('account.addOffline'), value: 'offline' }] : []),
   { label: t('account.microsoftLogin'), value: 'microsoft' },
-  { label: 'Yggdrasil / Authlib Injector', value: 'yggdrasil' },
-  { label: 'UnifiedPass', value: 'unified-pass' },
+  ...(runtimeInfo.value?.thirdPartyAccountAllowed === false ? [] : [
+    { label: 'Yggdrasil / Authlib Injector', value: 'yggdrasil' },
+    { label: 'UnifiedPass', value: 'unified-pass' },
+  ]),
 ]);
 const offlineUuidModes = computed(() => [{label:t('account.offlineDefault'),value:'default'},{label:t('account.offlineRandom'),value:'random'},{label:t('account.offlineCustom'),value:'custom'}]);
 const loginPreset = ref('custom');
@@ -85,7 +87,7 @@ async function loadPresets() { try { const result = await props.execute('account
 async function loadRuntime() { try { runtimeInfo.value = await props.execute('runtime.info', {}); } catch { runtimeInfo.value = {}; } }
 onMounted(() => { void loadPresets(); void loadRuntime(); });
 async function openLogin(type: string, managedLocal = false) {
-  if (type === 'offline' && !offlineAccountAllowed.value) type = 'microsoft';
+  if (!loginTypes.value.some(option => option.value === type)) type = 'microsoft';
   loginType.value = type;
   loginError.value = '';
   loginPreset.value = managedLocal ? '__local__' : 'custom';
@@ -232,6 +234,11 @@ async function submitLogin() {
   const generation = ++loginGeneration;
   const payload: any = { type: loginType.value, ...loginForm };
   if (loginType.value === 'microsoft') payload.useDeviceCode = loginForm.microsoftMode !== 'oauth';
+  if (loginType.value === 'offline' && runtimeInfo.value?.restrictedOfflineName) {
+    payload.username = runtimeInfo.value.restrictedOfflineName;
+    payload.offlineUuidMode = 'default';
+    delete payload.offlineUuid;
+  }
   if (loginType.value !== 'offline') { delete payload.offlineUuidMode; delete payload.offlineUuid; }
   if (!payload.username && loginType.value !== 'microsoft') return;
   loginBusy.value = true;

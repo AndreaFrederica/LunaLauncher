@@ -13,7 +13,9 @@ use luna_installer_shell::{
     update::LocalUpdate,
     version::{package_version, probe_launcher},
 };
-use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+
+use crate::update_job::UpdateJob;
 
 pub(crate) fn find_installation(explicit: Option<&Path>) -> Result<Option<PathBuf>> {
     if let Some(target) = explicit {
@@ -54,6 +56,24 @@ fn installation_at(path: &Path) -> Option<PathBuf> {
     (path.parent().is_some() && path.join("lunalauncher.exe").is_file()).then_some(path)
 }
 
+pub(crate) fn choose_installation() -> Result<Option<PathBuf>> {
+    let title = if Language::detect() == Language::SimplifiedChinese {
+        "选择要更新的 LunaLauncher 安装目录"
+    } else {
+        "Choose the LunaLauncher installation to update"
+    };
+    match FileDialog::new().set_title(title).pick_folder() {
+        Some(path) => find_installation(Some(&path)),
+        None => Ok(None),
+    }
+}
+
+pub(crate) fn standalone_action(source: &PayloadSource, target: &Path) -> Result<LocalUpdate> {
+    let available = package_version(source)?.context("Setup does not contain a launcher package version")?;
+    let installed = probe_launcher(&target.join("lunalauncher.exe"))?;
+    LocalUpdate::for_versions(installed, available)
+}
+
 /// Return true if the interaction consumed this invocation. The installed
 /// launcher entry may keep launching normally when its own copy is current.
 pub(crate) fn offer(
@@ -61,6 +81,7 @@ pub(crate) fn offer(
     target: &Path,
     installed_shell: bool,
     launch: bool,
+    data: Option<PathBuf>,
 ) -> Result<bool> {
     let Some(available) = package_version(source)? else {
         return Ok(false);
@@ -102,7 +123,7 @@ pub(crate) fn offer(
     if installed_shell && installed >= available {
         return Ok(false);
     }
-    if installed > available {
+    let Ok(action) = LocalUpdate::for_versions(installed, available) else {
         let description = if chinese {
             format!(
                 "当前版本 {installed} 高于安装包版本 {available}。\n{}",
@@ -116,9 +137,9 @@ pub(crate) fn offer(
         };
         dialog().set_description(description).show();
         return Ok(true);
-    }
+    };
 
-    let repair = installed == available;
+    let repair = matches!(action, LocalUpdate::Repair(_));
     let description = if repair && chinese {
         format!(
             "修复安装 LunaLauncher {available}？\n{}\n\n请先退出该启动器及其游戏。修复会重新安装程序文件，保留实例和设置。",
@@ -147,37 +168,19 @@ pub(crate) fn offer(
         == MessageDialogResult::Yes
     {
         let target = target.canonicalize()?;
-        let action = if repair {
-            LocalUpdate::Repair(available)
-        } else {
-            LocalUpdate::UpgradeTo(available)
-        };
-        let result = start_update(source, &target, action, launch);
-        if let Err(error) = &result {
-            platform::show_update_error(&format!("{error:#}"));
-        }
-        result?;
+        let data = data.or_else(|| luna_installer_shell::update::update_data_root(&target));
+        start_update(UpdateJob {
+            source: source.clone(), target, data, entry: None, launch, action: Some(action),
+        })?;
     }
     Ok(true)
 }
 
-fn start_update(
-    source: &PayloadSource,
-    target: &Path,
-    action: LocalUpdate,
-    launch: bool,
-) -> Result<()> {
+fn start_update(mut job: UpdateJob) -> Result<()> {
     let executable = std::env::current_exe()?.canonicalize()?;
-    let source_path = source.path.canonicalize()?;
-    if !executable.starts_with(target) && !source_path.starts_with(target) {
-        return crate::ui::run_update(
-            source.clone(),
-            target.to_path_buf(),
-            None,
-            None,
-            launch,
-            Some(action),
-        );
+    let source_path = job.source.path.canonicalize()?;
+    if !executable.starts_with(&job.target) && !source_path.starts_with(&job.target) {
+        return crate::ui::run_update(job, false);
     }
 
     // A running Setup inside the tree would lock the very directory being
@@ -187,27 +190,19 @@ fn start_update(
         .tempdir()?;
     let worker = work.path().join("luna-installer-shell.exe");
     fs::copy(&executable, &worker)?;
-    let mut command = Command::new(worker);
-    let (flag, version) = match action {
-        LocalUpdate::UpgradeTo(version) => ("--upgrade-to", version),
-        LocalUpdate::Repair(version) => ("--repair-version", version),
+    let payload = if source_path == executable {
+        worker.clone()
+    } else {
+        let file = work.path().join(source_path.file_name().context("payload has no file name")?);
+        fs::copy(source_path, &file)?;
+        file
     };
-    command
+    job.source = PayloadSource::from_path(payload)?;
+    Command::new(&worker)
         .current_dir(work.path())
-        .arg("--update")
-        .arg("--install-dir")
-        .arg(target)
-        .arg(flag)
-        .arg(version.to_string());
-    if !launch {
-        command.arg("--no-launch");
-    }
-    if source_path != executable {
-        let payload = work.path().join("payload.zip");
-        fs::copy(source_path, &payload)?;
-        command.arg("--payload").arg(payload);
-    }
-    command.spawn().context("open update progress window")?;
+        .args(job.worker_args(&worker)?)
+        .spawn()
+        .context("open update progress window")?;
     let _ = work.keep();
     Ok(())
 }

@@ -22,6 +22,16 @@ Windows、Linux AppImage 与 Linux 便携目录包使用各自的更新协议 1�
 
 用户手动打开新版 Windows Setup 时，安装器会离线比较包内记录的版本和已安装的 `lunalauncher.exe --version`。发现新版会显示新旧版本和安装路径，确认后进入更新进度窗口。安装器可识别登记过的安装、默认安装目录和位于 Setup 旁边且有安装记录的便携目录，也可在向导里选择现有安装。手动打开 Setup 不需要 GitHub 更新清单。
 
+也可以将 Setup 作为独立更新器运行。同版本会修复程序文件，较新的安装版本会拒绝降级。省略安装路径时，Setup 会自动查找安装，找不到时可手动选择文件夹。
+
+```powershell
+.\LunaLauncher-Setup.exe --update
+.\LunaLauncher-Setup.exe --update --install-dir "D:\Games\LunaLauncher"
+.\LunaLauncher-Setup.exe --update --install-dir "D:\Games\LunaLauncher" --update-headless --no-launch
+```
+
+更新遇到拒绝访问时，进度窗口会提供「使用管理员权限重试」。Windows 会请求 UAC 授权，重试沿用原来的安装包和目录。授权取消后可再次重试。若文件仍被占用，请先关闭此安装的启动器和游戏。
+
 本地 `scripts/pixi_sfx.py` 与 GitHub Windows 打包任务都调用 `scripts/windows_update_manifest.py`，从实际发货的 `lunalauncher.exe --version` 读取版本，并计算最终 Setup EXE 的 SHA-256。清单必须与对应 EXE 一同上传 Release。
 
 `pixi run package-sfx-webui-compact release` 生成 Windows x64 精简 Setup，产物和更新清单位于 `release-assets/compact/`。包内使用固实 7z，包含思源黑体 SC、遍黑体 P1/P2 和 Qt FFmpeg。首次构建会下载并校验字体，随后可复用 `.cache/compact-windows/fonts/` 中的缓存。Setup 支持 ZIP 和 7z 载荷。

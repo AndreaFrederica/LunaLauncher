@@ -81,7 +81,7 @@
           {{ t('account.serviceHint') }}
         </PclHint>
         <div class="pcl-actions">
-          <PclButton variant="highlight" icon="user-plus" :disabled="busy || refreshing || loginBusy" @click="openLogin('yggdrasil', true)">{{ t('account.addLocal') }}</PclButton>
+          <PclButton v-if="runtimeInfo.thirdPartyAccountAllowed !== false" variant="highlight" icon="user-plus" :disabled="busy || refreshing || loginBusy" @click="openLogin('yggdrasil', true)">{{ t('account.addLocal') }}</PclButton>
           <PclButton icon="shield-check" :disabled="busy || refreshing || loginBusy" @click="checkAuthlib">{{ t('account.checkAuth') }}</PclButton>
         </div>
       </PclCard>

@@ -4,20 +4,22 @@
 
 #include <QDir>
 #include <QBuffer>
-#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QPointer>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <QUrlQuery>
 
 #include <optional>
 
 #include "Application.h"
 #include "BaseInstance.h"
 #include "FileSystem.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "cli/HeadlessBlockedMods.h"
 #include "DesktopServices.h"
 #include "InstanceImportTask.h"
@@ -44,6 +46,9 @@
 #include "meta/CleanroomMeta.h"
 #include "meta/Index.h"
 #include "meta/Version.h"
+#include "modplatform/ModApiMirror.h"
+#include "net/ApiRequest.h"
+#include "net/NetJob.h"
 #include "server/ServerInstance.h"
 #include "server/ServerInstanceCreationTask.h"
 #include "tasks/Task.h"
@@ -95,31 +100,6 @@ QString loaderUid(QString loader)
     return aliases.value(loader, loader);
 }
 
-bool waitForTask(Task* task, UserInteraction& interaction, QString* error, LauncherApi* api = nullptr)
-{
-    if (!task) {
-        if (error)
-            *error = QObject::tr("The operation did not create a task.");
-        return false;
-    }
-    QEventLoop loop;
-    if (api)
-        api->trackTask(task);
-    QObject::connect(task, &Task::status, &loop, [&interaction](const QString& status) { interaction.status(status); });
-    QObject::connect(task, &Task::finished, &loop, &QEventLoop::quit);
-    if (!task->isFinished()) {
-        if (!task->isRunning())
-            task->start();
-        if (!task->isFinished())
-            loop.exec();
-    }
-    if (api)
-        api->clearTrackedTask(task);
-    if (!task->wasSuccessful() && error)
-        *error = task->failReason().isEmpty() ? QObject::tr("The operation was aborted.") : task->failReason();
-    return task->wasSuccessful();
-}
-
 bool resolveVanillaExport(LauncherApi& api, const QString& root, VanillaExportOptions& options,
                           UserInteraction& interaction, QString& error)
 {
@@ -129,7 +109,7 @@ bool resolveVanillaExport(LauncherApi& api, const QString& root, VanillaExportOp
     MinecraftInstance instance(APPLICATION->settings(), std::move(settings), root);
     instance.loadSpecificSettings();
     MinecraftLoadAndCheck load(&instance, Net::Mode::Online);
-    if (!waitForTask(&load, interaction, &error, &api)) return false;
+    if (!ApiSupport::wait(api, &load, interaction, error)) return false;
     const auto components = instance.getPackProfile();
     for (int i = 0; i < components->rowCount(); ++i) {
         const auto component = components->getComponent(static_cast<size_t>(i));
@@ -253,6 +233,151 @@ QString versionIdFromPrismRoot(const QString& prismRoot, const QString& requeste
     return {};
 }
 
+// InstanceImportTask uses the decoded URL path as a cache key. Never turn a
+// provider response into a local file, a credential-bearing URL or a traversal.
+bool isPackHttpUrl(const QUrl& url)
+{
+    if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http") || url.host().isEmpty() || !url.userInfo().isEmpty())
+        return false;
+    const auto path = url.path();
+    return !path.contains('\\') && !path.contains(QChar::Null) && !path.split('/').contains("..");
+}
+
+bool fetchPackMetadata(LauncherApi& api, UserInteraction& interaction, const QUrl& url, QJsonDocument& document, QString& error)
+{
+    if (!isPackHttpUrl(url)) {
+        error = QObject::tr("Invalid pack API endpoint.");
+        return false;
+    }
+    auto job = makeShared<NetJob>(QObject::tr("Resolve modpack link"), APPLICATION->network());
+    auto [action, response] = Net::ApiRequest::makeByteArray(url);
+    job->addNetAction(action);
+    if (!ApiSupport::wait(api, job.get(), interaction, error))
+        return false;
+    QJsonParseError parseError;
+    document = QJsonDocument::fromJson(*response, &parseError);
+    if (parseError.error != QJsonParseError::NoError) {
+        error = QObject::tr("The platform returned invalid JSON: %1").arg(parseError.errorString());
+        return false;
+    }
+    return true;
+}
+
+bool resolveRestrictedPack(const QJsonObject& file, const QString& slug, const QString& fileId,
+                           UserInteraction& interaction, QUrl& url, QString& error)
+{
+    const auto name = file.value("fileName").toString();
+    if (name.trimmed().isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') ||
+        name.contains(':') || name.contains(QChar::Null)) {
+        error = QObject::tr("Invalid restricted pack file name.");
+        return false;
+    }
+    // CurseForge hash identifiers: prefer SHA-1 over MD5, never guess an unknown algorithm.
+    static const QRegularExpression hex("\\A[0-9a-fA-F]+\\z");
+    for (int algorithm : { 1, 2 }) {
+        for (const auto& entry : file.value("hashes").toArray()) {
+            const auto hash = entry.toObject();
+            const auto digest = hash.value("value").toString();
+            if (hash.value("algo").toInt() != algorithm || digest.size() != (algorithm == 1 ? 40 : 32) || !hex.match(digest).hasMatch())
+                continue;
+            const auto page = QStringLiteral("https://www.curseforge.com/minecraft/modpacks/%1/download/%2").arg(slug, fileId);
+            QList<BlockedMod> files{ { name, page, digest, false, {} } };
+            ScopedUserInteraction scope(interaction);
+            if (!resolveHeadlessBlockedMods(files, algorithm == 1 ? "sha1" : "md5", error))
+                return false;
+            url = QUrl::fromLocalFile(files.first().localPath);
+            return true;
+        }
+    }
+    error = QObject::tr("The restricted CurseForge file has no supported checksum.");
+    return false;
+}
+
+// Resolve only website links, not arbitrary CDN links. Keep the same staged
+// writer, Store choice and import options as an ordinary archive import.
+bool resolvePackLink(LauncherApi& api, UserInteraction& interaction, QUrl& url, QString& error)
+{
+    const auto host = url.host();
+    const auto parts = url.path(QUrl::FullyEncoded).split('/', Qt::SkipEmptyParts);
+    QJsonDocument document;
+    QString download;
+    if ((host == "modrinth.com" || host == "www.modrinth.com") && parts.value(0) == "modpack") {
+        const bool pinned = parts.size() == 4 && parts.at(2) == "version";
+        if (!ApiSupport::identifier(parts.value(1)) || (!pinned && parts.size() != 2) || (pinned && !ApiSupport::identifier(parts.at(3)))) {
+            error = QObject::tr("Invalid Modrinth pack link.");
+            return false;
+        }
+        const auto endpoint = pinned ? "/version/" + parts.at(3) : "/project/" + parts.at(1) + "/version";
+        if (!fetchPackMetadata(api, interaction, QUrl(ModApiMirror::modrinthBaseUrl() + endpoint), document, error))
+            return false;
+        const auto versions = document.array();
+        const auto version = pinned ? document.object() : (versions.isEmpty() ? QJsonObject{} : versions.first().toObject());
+        const auto files = version.value("files").toArray();
+        if (files.isEmpty()) {
+            error = QObject::tr("The Modrinth version has no downloadable files.");
+            return false;
+        }
+        auto selected = files.first().toObject();
+        for (const auto& file : files) {
+            if (file.toObject().value("primary").toBool()) {
+                selected = file.toObject();
+                break;
+            }
+        }
+        download = selected.value("url").toString();
+    } else if ((host == "curseforge.com" || host == "www.curseforge.com") && parts.value(0) == "minecraft" && parts.value(1) == "modpacks") {
+        const auto slug = parts.value(2);
+        const auto fileId = parts.value(4);
+        static const QRegularExpression positiveId("\\A[1-9][0-9]{0,18}\\z");
+        if (parts.size() != 5 || (parts.at(3) != "files" && parts.at(3) != "download") || !ApiSupport::identifier(slug) ||
+            !positiveId.match(fileId).hasMatch()) {
+            error = QObject::tr("Invalid CurseForge pack file link.");
+            return false;
+        }
+        const auto base = ModApiMirror::curseForgeBaseUrl();
+        QUrl search(base + "/mods/search");
+        QUrlQuery query;
+        query.addQueryItem("gameId", "432");
+        query.addQueryItem("classId", "4471");
+        query.addQueryItem("slug", slug);
+        search.setQuery(query);
+        if (!fetchPackMetadata(api, interaction, search, document, error))
+            return false;
+        QString projectId;
+        for (const auto& item : document.object().value("data").toArray()) {
+            const auto project = item.toObject();
+            if (project.value("slug").toString().compare(slug, Qt::CaseInsensitive) == 0) {
+                projectId = project.value("id").toVariant().toString();
+                break;
+            }
+        }
+        if (!positiveId.match(projectId).hasMatch()) {
+            error = QObject::tr("CurseForge project not found: %1").arg(slug);
+            return false;
+        }
+        const QUrl endpoint(base + QStringLiteral("/mods/%1/files/%2").arg(projectId, fileId));
+        if (!fetchPackMetadata(api, interaction, endpoint, document, error))
+            return false;
+        const auto file = document.object().value("data").toObject();
+        if ((file.contains("id") && file.value("id").toVariant().toString() != fileId) ||
+            (file.contains("modId") && file.value("modId").toVariant().toString() != projectId)) {
+            error = QObject::tr("The CurseForge file does not match the requested pack.");
+            return false;
+        }
+        download = file.value("downloadUrl").toString();
+        if (download.isEmpty())
+            return resolveRestrictedPack(file, slug, fileId, interaction, url, error);
+    } else {
+        return true;
+    }
+    url = QUrl(download, QUrl::StrictMode);
+    if (!isPackHttpUrl(url)) {
+        error = QObject::tr("The platform returned an invalid pack download URL.");
+        return false;
+    }
+    return true;
+}
+
 QJsonObject createInstance(const QJsonObject& parameters, UserInteraction& interaction, LauncherApi& api)
 {
     const auto source = parameters.value("source").toString().trimmed();
@@ -264,10 +389,17 @@ QJsonObject createInstance(const QJsonObject& parameters, UserInteraction& inter
     InstanceTask* rawTask = nullptr;
     if (!source.isEmpty()) {
         const QFileInfo localFile(source);
-        QUrl url = localFile.exists() && localFile.isFile() ? QUrl::fromLocalFile(localFile.absoluteFilePath())
-                                                             : QUrl(source, QUrl::TolerantMode);
-        if (!url.isValid() || (url.scheme().isEmpty() && !url.isLocalFile()))
-            return OperationService::failure(QObject::tr("The instance source is not a valid path or URL."), 2);
+        auto url = localFile.isFile() ? QUrl::fromLocalFile(localFile.absoluteFilePath()) : QUrl(source, QUrl::TolerantMode);
+        if (url.isLocalFile()) {
+            if (!QFileInfo(url.toLocalFile()).isFile())
+                return ApiResult::failure(QObject::tr("The instance source is not a valid file."), 2);
+        } else {
+            if (!isPackHttpUrl(url))
+                return ApiResult::failure(QObject::tr("The instance source is not a valid path or URL."), 2);
+            QString error;
+            if (!resolvePackLink(api, interaction, url, error))
+                return ApiResult::failure(error);
+        }
         rawTask = new InstanceImportTask(url);
     } else if (type == "server") {
         const auto executable = parameters.value("executable").toString();
@@ -282,18 +414,18 @@ QJsonObject createInstance(const QJsonObject& parameters, UserInteraction& inter
     } else {
         const auto versionName = parameters.value("version").toString().trimmed();
         if (versionName.isEmpty())
-            return OperationService::failure(QObject::tr("A Minecraft version is required."), 2);
+            return ApiResult::failure(QObject::tr("A Minecraft version is required."), 2);
         if (!ApiSupport::identifier(versionName))
-            return OperationService::failure(QObject::tr("Invalid Minecraft version."), 2);
+            return ApiResult::failure(QObject::tr("Invalid Minecraft version."), 2);
 
         interaction.status(QObject::tr("Loading Minecraft version %1...").arg(versionName));
         QString metadataError;
         const auto index = APPLICATION->metadataIndex();
         if (!ApiSupport::wait(api, index->loadVersion("net.minecraft", versionName), interaction, metadataError))
-            return OperationService::failure(metadataError);
+            return ApiResult::failure(metadataError);
         const auto version = index->get("net.minecraft", versionName);
         if (!version || !version->isLoaded())
-            return OperationService::failure(QObject::tr("Minecraft version not found: %1").arg(versionName), 2);
+            return ApiResult::failure(QObject::tr("Minecraft version not found: %1").arg(versionName), 2);
 
         const auto requestedLoader = parameters.value("loader").toString();
         if (requestedLoader.isEmpty()) {
@@ -302,17 +434,17 @@ QJsonObject createInstance(const QJsonObject& parameters, UserInteraction& inter
             const auto loader = loaderUid(requestedLoader);
             auto loaderVersionName = parameters.value("loaderVersion").toString().trimmed();
             if (loaderVersionName.isEmpty())
-                return OperationService::failure(QObject::tr("loaderVersion is required when loader is specified."), 2);
+                return ApiResult::failure(QObject::tr("loaderVersion is required when loader is specified."), 2);
             if (!ApiSupport::identifier(loader) || !ApiSupport::identifier(loaderVersionName))
-                return OperationService::failure(QObject::tr("Invalid loader or loader version."), 2);
+                return ApiResult::failure(QObject::tr("Invalid loader or loader version."), 2);
             if (Meta::Cleanroom::isUid(loader) && versionName != QLatin1String("1.12.2"))
-                return OperationService::failure(QObject::tr("%1 requires Minecraft 1.12.2.").arg(Meta::Cleanroom::name(loader)), 2);
+                return ApiResult::failure(QObject::tr("%1 requires Minecraft 1.12.2.").arg(Meta::Cleanroom::name(loader)), 2);
             interaction.status(QObject::tr("Loading %1 version %2...").arg(loader, loaderVersionName));
             if (!ApiSupport::wait(api, index->loadVersion(loader, loaderVersionName), interaction, metadataError))
-                return OperationService::failure(metadataError);
+                return ApiResult::failure(metadataError);
             const auto loaderVersion = index->get(loader, loaderVersionName);
             if (!loaderVersion || !loaderVersion->isLoaded())
-                return OperationService::failure(QObject::tr("Loader version not found: %1:%2").arg(loader, loaderVersionName), 2);
+                return ApiResult::failure(QObject::tr("Loader version not found: %1:%2").arg(loader, loaderVersionName), 2);
             if (Meta::Cleanroom::isUid(loader)) {
                 // Cleanroom is distributed as a complete instance package;
                 // creating a vanilla profile with only the loader component
@@ -325,7 +457,7 @@ QJsonObject createInstance(const QJsonObject& parameters, UserInteraction& inter
     }
 
     if (!rawTask)
-        return OperationService::failure(QObject::tr("Could not create an instance task."));
+        return ApiResult::failure(QObject::tr("Could not create an instance task."));
     if (!name.isEmpty())
         rawTask->setName(name);
     rawTask->setGroup(group);
@@ -340,9 +472,9 @@ QJsonObject stopInstance(const QJsonObject& parameters, bool force)
     const auto reference = parameters.value("instance").toString();
     auto instance = findInstance(reference);
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found: %1").arg(reference), 2);
+        return ApiResult::failure(QObject::tr("Instance not found: %1").arg(reference), 2);
     if (!instance->isRunning())
-        return OperationService::success(QJsonObject{ { "id", instance->id() }, { "running", false }, { "stopped", false } });
+        return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "running", false }, { "stopped", false } });
 
     bool stopped = false;
     if (auto server = dynamic_cast<ServerInstance*>(instance)) {
@@ -355,9 +487,9 @@ QJsonObject stopInstance(const QJsonObject& parameters, bool force)
         stopped = APPLICATION->kill(instance);
     }
     if (!stopped)
-        return OperationService::failure(force ? QObject::tr("The instance could not be killed.")
+        return ApiResult::failure(force ? QObject::tr("The instance could not be killed.")
                                                : QObject::tr("The instance could not be stopped."));
-    return OperationService::success(QJsonObject{ { "id", instance->id() }, { "running", instance->isRunning() }, { "stopped", true } });
+    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "running", instance->isRunning() }, { "stopped", true } });
 }
 
 QString instanceFolderPath(BaseInstance* instance, QString kind, QString& error)
@@ -408,58 +540,58 @@ QJsonObject openInstanceFolder(const QJsonObject& parameters)
 {
     auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
+        return ApiResult::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
     QString error;
     const auto path = instanceFolderPath(instance, parameters.value("kind").toString("root"), error);
     if (!error.isEmpty())
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     const bool opened = DesktopServices::openPath(path, true);
-    return opened ? OperationService::success(QJsonObject{ { "path", path } })
-                  : OperationService::failure(QObject::tr("Could not open instance folder: %1").arg(path));
+    return opened ? ApiResult::success(QJsonObject{ { "path", path } })
+                  : ApiResult::failure(QObject::tr("Could not open instance folder: %1").arg(path));
 }
 
 QJsonObject setInstanceIcon(const QJsonObject& parameters)
 {
     auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
+        return ApiResult::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
     auto key = parameters.value("icon").toString().trimmed();
     const auto source = parameters.value("path").toString().trimmed();
     bool imported = false;
     if (!source.isEmpty()) {
         if (!QFileInfo(source).isFile())
-            return OperationService::failure(QObject::tr("Icon file not found: %1").arg(source), 2);
+            return ApiResult::failure(QObject::tr("Icon file not found: %1").arg(source), 2);
         auto name = parameters.value("name").toString().trimmed();
         if (name.isEmpty())
             name = QFileInfo(source).fileName();
         if (!IconUtils::isIconSuffix(QFileInfo(name).suffix().toLower()))
-            return OperationService::failure(QObject::tr("Unsupported icon file type: %1").arg(name), 2);
+            return ApiResult::failure(QObject::tr("Unsupported icon file type: %1").arg(name), 2);
         APPLICATION->icons()->installIcon(source, name);
         key = QFileInfo(name).completeBaseName();
         imported = QFileInfo(QDir(APPLICATION->icons()->getDirectory()).filePath(name)).exists();
     }
     if (key.isEmpty() || (!imported && APPLICATION->icons()->getIcon(key).isNull()))
-        return OperationService::failure(QObject::tr("Unknown or invalid icon: %1").arg(key), 2);
+        return ApiResult::failure(QObject::tr("Unknown or invalid icon: %1").arg(key), 2);
     instance->setIconKey(key);
     instance->saveNow();
-    return OperationService::success(QJsonObject{ { "id", instance->id() }, { "icon", key } });
+    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "icon", key } });
 }
 
 QJsonObject setInstanceNotes(const QJsonObject& parameters)
 {
     auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
+        return ApiResult::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
     instance->setNotes(parameters.value("notes").toString());
     instance->saveNow();
-    return OperationService::success(QJsonObject{ { "id", instance->id() }, { "notes", instance->notes() } });
+    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "notes", instance->notes() } });
 }
 
 QJsonObject verifyInstance(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
 {
     auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
     if (!instance)
-        return OperationService::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
+        return ApiResult::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
 
     auto* settings = instance->settings();
     const bool hadOverride = settings->get("OverrideAssetVerification").toBool();
@@ -469,7 +601,7 @@ QJsonObject verifyInstance(LauncherApi& api, const QJsonObject& parameters, User
 
     auto task = new AssetUpdateTask(instance, true);
     QString error;
-    const bool successful = waitForTask(task, interaction, &error, &api);
+    const bool successful = ApiSupport::wait(api, task, interaction, error);
 
     settings->set("OverrideAssetVerification", hadOverride);
     if (hadOverride)
@@ -478,12 +610,12 @@ QJsonObject verifyInstance(LauncherApi& api, const QJsonObject& parameters, User
         settings->reset("AssetVerificationMode");
 
     if (!successful)
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
     if (parameters.value("trust").toBool()) {
         settings->set("AssetIntegrityTrusted", true);
         instance->saveNow();
     }
-    return OperationService::success(QJsonObject{ { "id", instance->id() }, { "verified", true },
+    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "verified", true },
         { "trusted", parameters.value("trust").toBool() } });
 }
 
@@ -491,7 +623,7 @@ QJsonObject createInstanceShortcut(const QJsonObject& parameters)
 {
     auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
+        return ApiResult::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
     ShortcutUtils::Shortcut shortcut;
     shortcut.instance = instance;
     shortcut.name = parameters.value("name").toString(instance->name()).trimmed();
@@ -512,11 +644,11 @@ QJsonObject createInstanceShortcut(const QJsonObject& parameters)
     } else {
         const auto path = parameters.value("path").toString().trimmed();
         if (path.isEmpty())
-            return OperationService::failure(QObject::tr("A shortcut path or target is required."), 2);
+            return ApiResult::failure(QObject::tr("A shortcut path or target is required."), 2);
         created = ShortcutUtils::createInstanceShortcut(shortcut, path);
     }
-    return created ? OperationService::success(QJsonObject{ { "name", shortcut.name }, { "target", target } })
-                   : OperationService::failure(QObject::tr("Could not create instance shortcut."));
+    return created ? ApiResult::success(QJsonObject{ { "name", shortcut.name }, { "target", target } })
+                   : ApiResult::failure(QObject::tr("Could not create instance shortcut."));
 }
 
 QJsonObject iconPayload(BaseInstance* inst)
@@ -534,8 +666,8 @@ QJsonObject iconPayload(BaseInstance* inst)
     QBuffer buffer(&bytes);
     buffer.open(QIODevice::WriteOnly);
     if (pixmap.isNull() || !pixmap.save(&buffer, "PNG"))
-        return OperationService::failure("Instance icon could not be rendered.");
-    return OperationService::success(QJsonObject{ { "id", inst->id() }, { "icon", inst->iconKey() },
+        return ApiResult::failure("Instance icon could not be rendered.");
+    return ApiResult::success(QJsonObject{ { "id", inst->id() }, { "icon", inst->iconKey() },
         { "dataUrl", "data:image/png;base64," + QString::fromLatin1(bytes.toBase64()) } });
 }
 
@@ -563,7 +695,7 @@ QJsonObject iconLibraryPayload()
             { "dataUrl", "data:image/png;base64," + QString::fromLatin1(bytes.toBase64()) },
         });
     }
-    return OperationService::success(QJsonObject{ { "icons", icons } });
+    return ApiResult::success(QJsonObject{ { "icons", icons } });
 }
 
 }  // namespace
@@ -577,12 +709,12 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
     ScopedUserInteraction interactionScope(interaction);
     std::unique_ptr<InstanceTask> pending(task);
     if (!pending)
-        return OperationService::failure(QObject::tr("Could not create an instance task."));
+        return ApiResult::failure(QObject::tr("Could not create an instance task."));
 
     // Desktop imports enter here with the dialog's choices already on the task.
     for (const auto key : { "copyTemplateDir", "downloadGameFiles" }) {
         if (parameters.contains(key) && !parameters.value(key).isBool())
-            return OperationService::failure(QObject::tr("%1 must be a boolean.").arg(QString::fromLatin1(key)), 2);
+            return ApiResult::failure(QObject::tr("%1 must be a boolean.").arg(QString::fromLatin1(key)), 2);
     }
     if (parameters.contains("copyTemplateDir") && !dynamic_cast<ServerInstanceCreationTask*>(pending.get()))
         pending->setCopyTemplateDir(parameters.value("copyTemplateDir").toBool());
@@ -592,9 +724,9 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
     QString targetError;
     const auto target = chooseInstanceStoreTarget(parameters, interaction, &targetError);
     if (!target)
-        return OperationService::failure(targetError, 2);
+        return ApiResult::failure(targetError, 2);
     if (parameters.value(QStringLiteral("type")).toString().trimmed().compare(QStringLiteral("server"), Qt::CaseInsensitive) == 0 && target->isVanilla())
-        return OperationService::failure(QObject::tr("Server instances can only be installed into a Prism / MMC store."), 2);
+        return ApiResult::failure(QObject::tr("Server instances can only be installed into a Prism / MMC store."), 2);
 
     const auto requestedName = pending->name();
     const auto requestedGroup = pending->group();
@@ -606,7 +738,7 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
         const auto install = [&]() -> QJsonObject {
             QTemporaryDir staging;
             if (!staging.isValid())
-                return OperationService::failure(QObject::tr("Could not create a temporary instance directory."));
+                return ApiResult::failure(QObject::tr("Could not create a temporary instance directory."));
             // Run the ordinary installer privately. Only the converted vanilla
             // profile is committed to the user's selected store.
             std::unique_ptr<InstanceTask> stagedTask(pending.release());
@@ -616,8 +748,8 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
             auto* directoryImport = dynamic_cast<InstanceImportTask*>(stagedTask.get());
             if (directoryImport) directoryImport->preserveVanillaSource(true);
             QString error;
-            if (!waitForTask(stagedTask.get(), interaction, &error, &api))
-                return OperationService::failure(error);
+            if (!ApiSupport::wait(api, stagedTask.get(), interaction, error))
+                return ApiResult::failure(error);
             // This path bypasses InstanceStaging. Apply the template to the
             // private MMC tree before export, never to a preserved source profile.
             const bool preserved = directoryImport && !directoryImport->vanillaSource().isEmpty();
@@ -630,7 +762,7 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
                 const auto source = directoryImport->vanillaSource();
                 const auto name = requestedName.isEmpty() ? QFileInfo(source).fileName() : requestedName;
                 const auto versions = QDir(VanillaConverter::gameRootForStore(target->store.path)).filePath("versions");
-                if (!QDir().mkpath(versions)) return OperationService::failure(QObject::tr("Could not create the selected versions directory."));
+                if (!QDir().mkpath(versions)) return ApiResult::failure(QObject::tr("Could not create the selected versions directory."));
                 const auto destination = QDir(versions).filePath(FS::DirNameFromString(name, versions));
                 VanillaImportOptions options; options.name = name; options.group = parameters.value("group").toString(requestedGroup);
                 VanillaConversionTask conversion([source, destination, options, temporary = staging.path()](const VanillaConversionFeedback& feedback) mutable {
@@ -640,22 +772,22 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
                     FS::deletePath(temporary);
                     return report;
                 });
-                if (!waitForTask(&conversion, interaction, &error, &api)) return OperationService::failure(error);
+                if (!ApiSupport::wait(api, &conversion, interaction, error)) return ApiResult::failure(error);
                 const auto& report = conversion.report();
                 for (const auto& warning : report.warnings) warnings.append(warning);
-                return OperationService::success(QJsonObject{{"name",name},{"root",destination},{"format","vanilla-compatible"},{"warnings",warnings}});
+                return ApiResult::success(QJsonObject{{"name",name},{"root",destination},{"format","vanilla-compatible"},{"warnings",warnings}});
             }
             const auto prismRoot = staging.path();
             if (!QFileInfo::exists(QDir(prismRoot).filePath("instance.cfg")))
-                return OperationService::failure(QObject::tr("The temporary Minecraft instance was not created."));
+                return ApiResult::failure(QObject::tr("The temporary Minecraft instance was not created."));
             const auto versionId = versionIdFromPrismRoot(prismRoot, parameters.value("version").toString());
             if (versionId.isEmpty())
-                return OperationService::failure(QObject::tr("The created instance does not contain a Minecraft version profile."));
+                return ApiResult::failure(QObject::tr("The created instance does not contain a Minecraft version profile."));
             const auto instanceName = requestedName.isEmpty() ? stagedTask->name() : requestedName;
             const auto name = instanceName.isEmpty() ? versionId : instanceName;
             const auto versionsRoot = QDir(VanillaConverter::gameRootForStore(target->store.path)).filePath("versions");
             if (!QDir().mkpath(versionsRoot))
-                return OperationService::failure(QObject::tr("Could not create the selected instance store."));
+                return ApiResult::failure(QObject::tr("Could not create the selected instance store."));
             const auto instanceId = FS::DirNameFromString(name, versionsRoot);
             const auto destination = QDir(versionsRoot).filePath(instanceId);
             VanillaExportOptions options;
@@ -664,7 +796,7 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
             options.name = name;
             options.group = parameters.value("group").toString(requestedGroup);
             if (!resolveVanillaExport(api, prismRoot, options, interaction, error))
-                return OperationService::failure(error);
+                return ApiResult::failure(error);
             VanillaConversionTask conversion([prismRoot, destination, options](const VanillaConversionFeedback& feedback) mutable {
                 options.feedback = feedback;
                 auto report = VanillaConverter::exportToVanilla(prismRoot, destination, options);
@@ -672,10 +804,10 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
                 FS::deletePath(prismRoot);
                 return report;
             });
-            if (!waitForTask(&conversion, interaction, &error, &api)) return OperationService::failure(error);
+            if (!ApiSupport::wait(api, &conversion, interaction, error)) return ApiResult::failure(error);
             const auto& report = conversion.report();
             for (const auto& warning : report.warnings) warnings.append(warning);
-            return OperationService::success(QJsonObject{ { "name", name }, { "root", destination },
+            return ApiResult::success(QJsonObject{ { "name", name }, { "root", destination },
                                                            { "format", "vanilla-compatible" }, { "warnings", warnings } });
         };
         auto result = install();
@@ -693,7 +825,7 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
                 auto updated = data;
                 updated.insert("id", instance->id());
                 updated.insert("name", instance->name());
-                return OperationService::success(updated);
+                return ApiResult::success(updated);
             }
         }
         return result;
@@ -702,17 +834,17 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
     auto* installation = pending.get();  // Owned by wrapped until the result is read.
     Task::Ptr wrapped(APPLICATION->instances()->wrapInstanceTask(pending.release(), target->store.path));
     QString error;
-    if (!waitForTask(wrapped.get(), interaction, &error, &api))
-        return OperationService::failure(error);
+    if (!ApiSupport::wait(api, wrapped.get(), interaction, error))
+        return ApiResult::failure(error);
     for (const auto& warning : wrapped->warnings()) warnings.append(warning);
     APPLICATION->instances()->saveNow();
     if (auto* instance = APPLICATION->instances()->getInstanceById(installation->committedInstanceId()))
-        return OperationService::success(QJsonObject{ { "id", instance->id() },
+        return ApiResult::success(QJsonObject{ { "id", instance->id() },
                                                        { "name", instance->name() },
                                                        { "root", instance->instanceRoot() },
                                                        { "format", "prism" },
                                                        { "warnings", warnings } });
-    return OperationService::success(QJsonObject{ { "name", parameters.value(QStringLiteral("name")).toString() },
+    return ApiResult::success(QJsonObject{ { "name", parameters.value(QStringLiteral("name")).toString() },
                                                    { "format", "prism" },
                                                    { "warnings", warnings } });
 }
@@ -723,16 +855,16 @@ void registerInstanceApiOperations(LauncherApi& api)
                             ApiSupport::schema({ { "instance", ApiSupport::string("Installed instance ID, managed name, or display name.") } }, { "instance" }), "instances" },
                            [](const QJsonObject& p, UserInteraction&) {
                                const auto instance = LauncherApiModel::InstanceObject::resolve(p.value("instance").toString());
-                               if (!instance) return OperationService::failure("Instance not found.", 2);
-                               return OperationService::success(instance.snapshot());
+                               if (!instance) return ApiResult::failure("Instance not found.", 2);
+                               return ApiResult::success(instance.snapshot());
                            });
 
     api.registerOperation({ "instance.managed-pack.info", "Read managed pack identity and update source.",
         ApiSupport::schema({ { "instance", ApiSupport::string("Installed instance ID.") } }, { "instance" }), "instances" },
         [](const QJsonObject& p, UserInteraction&) {
             auto inst = findInstance(p.value("instance").toString());
-            if (!inst) return OperationService::failure("Instance not found.", 2);
-            return OperationService::success(QJsonObject{ { "managed", inst->isManagedPack() }, { "type", inst->getManagedPackType() },
+            if (!inst) return ApiResult::failure("Instance not found.", 2);
+            return ApiResult::success(QJsonObject{ { "managed", inst->isManagedPack() }, { "type", inst->getManagedPackType() },
                 { "projectId", inst->getManagedPackID() }, { "versionId", inst->getManagedPackVersionID() },
                 { "name", inst->getManagedPackName() }, { "versionName", inst->getManagedPackVersionName() },
                 { "url", inst->settings()->get("ManagedPackURL").toString() } });
@@ -741,13 +873,13 @@ void registerInstanceApiOperations(LauncherApi& api)
         ApiSupport::schema({ { "instance", ApiSupport::string("Installed instance ID.") }, { "offline", ApiSupport::boolean() } }, { "instance" }), "instances" },
         [&api](const QJsonObject& p, UserInteraction& i) {
             auto inst = findInstance(p.value("instance").toString());
-            if (!inst || !inst->isManagedPack()) return OperationService::failure("Managed instance not found.", 2);
+            if (!inst || !inst->isManagedPack()) return ApiResult::failure("Managed instance not found.", 2);
             const auto type = inst->getManagedPackType();
             if (type == "ftb" || type == "atlauncher")
                 return api.execute("modpack.versions", { { "provider", type }, { "projectId", inst->getManagedPackID() },
                     { "offline", p.value("offline").toBool() } }, i);
-            if (type != "flame" && type != "modrinth") return OperationService::failure("This managed pack uses a local file or update URL.", 2);
-            if (p.value("offline").toBool()) return OperationService::failure("This provider does not expose a cached offline catalog.", 2);
+            if (type != "flame" && type != "modrinth") return ApiResult::failure("This managed pack uses a local file or update URL.", 2);
+            if (p.value("offline").toBool()) return ApiResult::failure("This provider does not expose a cached offline catalog.", 2);
             return api.execute("resource.versions", { { "provider", type == "flame" ? "curseforge" : "modrinth" }, { "kind", "modpacks" },
                 { "projectId", inst->getManagedPackID() }, { "includeChangelog", true } }, i);
         });
@@ -756,23 +888,23 @@ void registerInstanceApiOperations(LauncherApi& api)
             { "versionId", ApiSupport::string("Selected provider version ID; resolves the archive when source is omitted.") }, { "confirm", ApiSupport::boolean() } }, { "instance", "confirm" }), "instances", true },
         [&api](const QJsonObject& p, UserInteraction& interaction) {
             QPointer<BaseInstance> inst = findInstance(p.value("instance").toString());
-            if (!inst || !inst->isManagedPack()) return OperationService::failure("Managed instance not found.", 2);
-            if (inst->isRunning() || !p.value("confirm").toBool()) return OperationService::failure("Stop the instance and confirm the pack update.", 2);
+            if (!inst || !inst->isManagedPack()) return ApiResult::failure("Managed instance not found.", 2);
+            if (inst->isRunning() || !p.value("confirm").toBool()) return ApiResult::failure("Stop the instance and confirm the pack update.", 2);
             auto source = p.value("source").toString();
             if (source.isEmpty()) {
                 const auto versionId = p.value("versionId").toString();
-                if (versionId.isEmpty()) return OperationService::failure("Provide source or versionId for the pack update.", 2);
+                if (versionId.isEmpty()) return ApiResult::failure("Provide source or versionId for the pack update.", 2);
                 const auto type = inst->getManagedPackType();
-                if (type != "flame" && type != "modrinth") return OperationService::failure("This pack update requires an archive source.", 2);
+                if (type != "flame" && type != "modrinth") return ApiResult::failure("This pack update requires an archive source.", 2);
                 const auto versions = api.execute("instance.managed-pack.versions", { { "instance", inst->id() } }, interaction);
                 if (!versions.value("ok").toBool()) return versions;
                 QJsonObject selected;
                 for (const auto& value : versions.value("data").toArray())
                     if (value.toObject().value("versionId").toString() == versionId) { selected = value.toObject(); break; }
-                if (selected.isEmpty()) return OperationService::failure("Pack version not found.", 2);
+                if (selected.isEmpty()) return ApiResult::failure("Pack version not found.", 2);
                 source = selected.value("downloadUrl").toString();
                 if (source.isEmpty() && type == "flame") {
-                    if (!inst) return OperationService::failure("Managed instance was removed.", 2);
+                    if (!inst) return ApiResult::failure("Managed instance was removed.", 2);
                     const auto project = api.execute("resource.project", { { "provider", "curseforge" }, { "kind", "modpacks" },
                         { "projectId", inst->getManagedPackID() } }, interaction);
                     if (!project.value("ok").toBool()) return project;
@@ -780,14 +912,14 @@ void registerInstanceApiOperations(LauncherApi& api)
                         project.value("data").toObject().value("websiteUrl").toString() + "/download/" + versionId,
                         selected.value("hash").toString(), false, {} } };
                     QString error;
-                    if (!resolveHeadlessBlockedMods(files, selected.value("hashType").toString(), error)) return OperationService::failure(error);
+                    if (!resolveHeadlessBlockedMods(files, selected.value("hashType").toString(), error)) return ApiResult::failure(error);
                     source = files.first().localPath;
                 }
-                if (source.isEmpty()) return OperationService::failure("Provider did not supply a downloadable pack.", 2);
+                if (source.isEmpty()) return ApiResult::failure("Provider did not supply a downloadable pack.", 2);
             }
             const auto url = QFileInfo(source).isFile() ? QUrl::fromLocalFile(QFileInfo(source).absoluteFilePath()) : QUrl(source);
-            if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https" && !url.isLocalFile())) return OperationService::failure("Invalid pack source.", 2);
-            if (!inst || inst->isRunning()) return OperationService::failure("Managed instance is no longer available for update.", 2);
+            if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https" && !url.isLocalFile())) return ApiResult::failure("Invalid pack source.", 2);
+            if (!inst || inst->isRunning()) return ApiResult::failure("Managed instance is no longer available for update.", 2);
             const auto id = inst->id();
             auto raw = new InstanceImportTask(url, nullptr, { { "pack_id", inst->getManagedPackID() },
                 { "pack_version_id", p.value("versionId").toString() }, { "original_instance_id", id } });
@@ -795,9 +927,9 @@ void registerInstanceApiOperations(LauncherApi& api)
             raw->setConfirmUpdate(false);
             auto task = APPLICATION->instances()->wrapInstanceTask(raw, QFileInfo(inst->instanceRoot()).absolutePath());
             QString error;
-            if (!waitForTask(task, interaction, &error, &api)) return OperationService::failure(error);
+            if (!ApiSupport::wait(api, task, interaction, error)) return ApiResult::failure(error);
             APPLICATION->instances()->saveNow();
-            return OperationService::success(QJsonObject{ { "instance", id }, { "updated", true } });
+            return ApiResult::success(QJsonObject{ { "instance", id }, { "updated", true } });
         });
     const auto instance = stringProperty("Instance ID, managed name, or display name.");
     api.registerOperation({ "instance.create", "Create a vanilla, server, or imported instance.",
@@ -839,17 +971,17 @@ void registerInstanceApiOperations(LauncherApi& api)
                                           { "instance" }) },
                            [](const QJsonObject& parameters, UserInteraction&) {
                                auto instance = findInstance(parameters.value("instance").toString());
-                               if (!instance) return OperationService::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
+                               if (!instance) return ApiResult::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
                                QString error;
                                const auto path = instanceFolderPath(instance, parameters.value("kind").toString("root"), error);
-                               if (!error.isEmpty()) return OperationService::failure(error, 2);
-                               return OperationService::success(QJsonObject{ { "path", path } });
+                               if (!error.isEmpty()) return ApiResult::failure(error, 2);
+                               return ApiResult::success(QJsonObject{ { "path", path } });
                            });
     api.registerOperation({ "instance.icon", "Read the instance icon as a bounded PNG data URL for non-Qt frontends.",
                             objectSchema({ { "instance", instance } }, { "instance" }) },
                            [](const QJsonObject& p, UserInteraction&) {
                                auto inst = findInstance(p.value("instance").toString());
-                               if (!inst) return OperationService::failure("Instance not found.", 2);
+                               if (!inst) return ApiResult::failure("Instance not found.", 2);
                                // Qt refreshes IconList through its file watcher after an
                                // imported pack copies a custom icon. API clients can ask
                                // immediately after the task completes, before that watcher
@@ -867,7 +999,7 @@ void registerInstanceApiOperations(LauncherApi& api)
                                    auto payload = iconPayload(APPLICATION->instances()->at(i));
                                    if (payload.value("ok").toBool()) icons.append(payload.value("data"));
                                }
-                               return OperationService::success(QJsonObject{ { "icons", icons } });
+                               return ApiResult::success(QJsonObject{ { "icons", icons } });
                            });
      api.registerOperation({ "instance.icon-library", "Read the launcher icon library, including bundled and installed icons.",
                              objectSchema({}) },

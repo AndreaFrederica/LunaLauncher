@@ -12,7 +12,7 @@
 
 #include "LauncherApi.h"
 #include "LauncherApiSupport.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "minecraft/online/Terracotta.h"
 #include "minecraft/online/YukariConnect.h"
 
@@ -259,15 +259,15 @@ void registerLauncherApiMultiplayerOperations(LauncherApi& api)
     api.registerOperation({ "multiplayer.backends",
         "List the two bundled P2P multiplayer backends, their installed versions and process state.",
         objectSchema({}), "multiplayer" },
-        [](const QJsonObject&, UserInteraction&) { return OperationService::success(allBackends()); });
+        [](const QJsonObject&, UserInteraction&) { return ApiResult::success(allBackends()); });
 
     api.registerOperation({ "multiplayer.status",
         "Read backend availability, metadata and the current host/guest state.",
         objectSchema({ { "backend", backend }, { "fetchState", fetchState } }, { "backend" }), "multiplayer" },
         [](const QJsonObject& p, UserInteraction&) {
             const auto id = p.value("backend").toString();
-            if (!isTerracotta(id) && !isYukari(id)) return OperationService::failure("Unknown multiplayer backend.", 2);
-            return OperationService::success(backendStatus(id, p.value("fetchState").toBool(true)));
+            if (!isTerracotta(id) && !isYukari(id)) return ApiResult::failure("Unknown multiplayer backend.", 2);
+            return ApiResult::success(backendStatus(id, p.value("fetchState").toBool(true)));
         });
 
     api.registerOperation({ "multiplayer.install",
@@ -275,7 +275,7 @@ void registerLauncherApiMultiplayerOperations(LauncherApi& api)
         objectSchema({ { "backend", backend }, { "mirror", mirror } }, { "backend" }), "multiplayer", true },
         [](const QJsonObject& p, UserInteraction&) {
             const auto id = p.value("backend").toString();
-            if (!isTerracotta(id) && !isYukari(id)) return OperationService::failure("Unknown multiplayer backend.", 2);
+            if (!isTerracotta(id) && !isYukari(id)) return ApiResult::failure("Unknown multiplayer backend.", 2);
             QString path;
             if (isTerracotta(id)) {
                 auto& service = Terracotta::instance();
@@ -285,9 +285,9 @@ void registerLauncherApiMultiplayerOperations(LauncherApi& api)
                 if (!service.checkCache()) path = service.downloadLatest(p.value("mirror").toBool());
             }
             auto result = backendSummary(id);
-            if (!result.value("installed").toBool()) return OperationService::failure("The multiplayer backend download failed.");
+            if (!result.value("installed").toBool()) return ApiResult::failure("The multiplayer backend download failed.");
             if (!path.isEmpty()) result["path"] = path;
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
 
     api.registerOperation({ "multiplayer.start",
@@ -299,13 +299,13 @@ void registerLauncherApiMultiplayerOperations(LauncherApi& api)
             const auto id = p.value("backend").toString();
             const auto selectedMode = p.value("mode").toString();
             const auto playerName = p.value("player").toString().trimmed();
-            if (!isTerracotta(id) && !isYukari(id)) return OperationService::failure("Unknown multiplayer backend.", 2);
-            if (playerName.isEmpty()) return OperationService::failure("player must not be empty.", 2);
-            if (selectedMode != "host" && selectedMode != "guest") return OperationService::failure("mode must be host or guest.", 2);
+            if (!isTerracotta(id) && !isYukari(id)) return ApiResult::failure("Unknown multiplayer backend.", 2);
+            if (playerName.isEmpty()) return ApiResult::failure("player must not be empty.", 2);
+            if (selectedMode != "host" && selectedMode != "guest") return ApiResult::failure("mode must be host or guest.", 2);
             if (selectedMode == "guest" && p.value("room").toString().trimmed().isEmpty())
-                return OperationService::failure("room is required in guest mode.", 2);
+                return ApiResult::failure("room is required in guest mode.", 2);
             const auto processError = ensureProcess(id);
-            if (!processError.isEmpty()) return OperationService::failure(processError);
+            if (!processError.isEmpty()) return ApiResult::failure(processError);
             bool started = false;
             if (isTerracotta(id)) {
                 auto& service = Terracotta::instance();
@@ -325,10 +325,10 @@ void registerLauncherApiMultiplayerOperations(LauncherApi& api)
                     }
                 }
             }
-            if (!started) return OperationService::failure("The backend rejected the host/guest request.");
+            if (!started) return ApiResult::failure("The backend rejected the host/guest request.");
             auto result = backendStatus(id, true);
             result["mode"] = selectedMode;
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
 
     api.registerOperation({ "multiplayer.stop",
@@ -337,7 +337,7 @@ void registerLauncherApiMultiplayerOperations(LauncherApi& api)
         "multiplayer", true },
         [](const QJsonObject& p, UserInteraction&) {
             const auto id = p.value("backend").toString();
-            if (!isTerracotta(id) && !isYukari(id)) return OperationService::failure("Unknown multiplayer backend.", 2);
+            if (!isTerracotta(id) && !isYukari(id)) return ApiResult::failure("Unknown multiplayer backend.", 2);
             if (p.value("force").toBool()) {
                 if (isTerracotta(id)) Terracotta::instance().forceKillProcess();
                 else YukariConnect::instance().forceKillProcess();
@@ -345,11 +345,11 @@ void registerLauncherApiMultiplayerOperations(LauncherApi& api)
                 if (isTerracotta(id)) Terracotta::instance().panic(true);
                 else YukariConnect::instance().panic(true);
             } else if (isTerracotta(id)) {
-                if (!Terracotta::instance().cancelState()) return OperationService::failure("Could not stop the Terracotta room.");
+                if (!Terracotta::instance().cancelState()) return ApiResult::failure("Could not stop the Terracotta room.");
             } else {
-                if (!YukariConnect::instance().httpStopRoom()) return OperationService::failure("Could not stop the YukariConnect room.");
+                if (!YukariConnect::instance().httpStopRoom()) return ApiResult::failure("Could not stop the YukariConnect room.");
             }
-            return OperationService::success(backendStatus(id, true));
+            return ApiResult::success(backendStatus(id, true));
         });
 
     api.registerOperation({ "multiplayer.retry",
@@ -357,9 +357,9 @@ void registerLauncherApiMultiplayerOperations(LauncherApi& api)
         objectSchema({ { "backend", backend } }, { "backend" }), "multiplayer", true },
         [](const QJsonObject& p, UserInteraction&) {
             const auto id = p.value("backend").toString();
-            if (!isYukari(id)) return OperationService::failure("retry is only supported by YukariConnect.", 2);
-            if (!YukariConnect::instance().httpRetryRoom()) return OperationService::failure("The backend rejected the retry request.");
-            return OperationService::success(backendStatus(id, true));
+            if (!isYukari(id)) return ApiResult::failure("retry is only supported by YukariConnect.", 2);
+            if (!YukariConnect::instance().httpRetryRoom()) return ApiResult::failure("The backend rejected the retry request.");
+            return ApiResult::success(backendStatus(id, true));
         });
 
     api.registerOperation({ "multiplayer.log",
@@ -367,8 +367,8 @@ void registerLauncherApiMultiplayerOperations(LauncherApi& api)
         objectSchema({ { "backend", backend } }, { "backend" }), "multiplayer" },
         [](const QJsonObject& p, UserInteraction&) {
             const auto id = p.value("backend").toString();
-            if (isTerracotta(id)) return OperationService::success(QJsonObject{ { "log", QString::fromUtf8(Terracotta::instance().fetchLog()) } });
-            if (isYukari(id)) return OperationService::success(QJsonObject{ { "log", QString::fromUtf8(YukariConnect::instance().fetchLog()) } });
-            return OperationService::failure("Unknown multiplayer backend.", 2);
+            if (isTerracotta(id)) return ApiResult::success(QJsonObject{ { "log", QString::fromUtf8(Terracotta::instance().fetchLog()) } });
+            if (isYukari(id)) return ApiResult::success(QJsonObject{ { "log", QString::fromUtf8(YukariConnect::instance().fetchLog()) } });
+            return ApiResult::failure("Unknown multiplayer backend.", 2);
         });
 }

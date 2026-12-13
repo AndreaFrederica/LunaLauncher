@@ -1,0 +1,228 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Offline migration checks: python -B tests/api_migration_smoke.py --exe install-webui-release/lunalauncher-cli.exe"""
+import argparse
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from api_sidecar_smoke import Sidecar
+
+
+EXE = Path(__file__).resolve().parents[1] / 'install-webui-release/lunalauncher-cli.exe'
+INSTANCE = 'migration-client'
+ACCOUNT = 'OfflineFixture'
+PROFILE_ID = '22345678901234567890123456789012'
+
+
+class ApiMigrationSmoke(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix='luna-api-migration-')
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.client = self.root / 'instances' / INSTANCE
+        (self.client / '.minecraft').mkdir(parents=True)
+        (self.client / 'instance.cfg').write_text('[General]\nInstanceType=OneSix\nname=Migration Fixture\n', encoding='utf-8')
+        (self.client / 'mmc-pack.json').write_text('{"formatVersion":1,"components":[]}', encoding='utf-8')
+        for name in ('PrismLauncher', 'PolyMC', 'MultiMC'):
+            (self.root / f'{name}_nomigrate.txt').touch()
+
+        # Reserve, but never listen on, a loopback port so incidental proxy requests fail locally.
+        guard = socket.socket()
+        self.addCleanup(guard.close)
+        guard.bind(('127.0.0.1', 0))
+        port = guard.getsockname()[1]
+        (self.root / 'lunalauncher.cfg').write_text(
+            f'[General]\nProxyType=HTTP\nProxyAddr=127.0.0.1\nProxyPort={port}\nCacheDownloadArtifacts=false\n', encoding='utf-8')
+        if self._testMethodName == 'test_account':
+            account = {'type': 'Offline', 'active': False, 'profile': {
+                'id': PROFILE_ID, 'name': ACCOUNT, 'skin': {'id': '', 'url': '', 'variant': ''}, 'capes': []}}
+            (self.root / 'accounts.json').write_text(json.dumps({'formatVersion': 3, 'accounts': [account]}), encoding='utf-8')
+        env = {key: str(self.root / key) for key in ('HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
+                                                       'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME')}
+        for folder in env.values():
+            Path(folder).mkdir()
+        proxy = f'http://127.0.0.1:{port}'
+        env.update({k: proxy for k in ('http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY')})
+        with patch.dict(os.environ, env):
+            self.sidecar = Sidecar(EXE, self.root)
+        self.addCleanup(self.sidecar.close)
+        # Verify isolation before attempting any writes through the API.
+        self.assertEqual(Path(self.ok('startup.data-location')['current']).resolve(), self.root)
+
+    def check_result(self, result, operation, success):
+        self.assertEqual(result['operation'], operation)
+        self.assertIs(result['ok'], success, result.get('error'))
+        self.assertEqual(result['exitCode'], 0 if success else 2)
+        if not success:
+            self.assertTrue(result['error'].strip())
+
+    def ok(self, operation, **params):
+        result = self.sidecar.execute(operation, **params)
+        self.check_result(result, operation, True)
+        return result['data']
+
+    def reject(self, operation, **params):
+        self.check_result(self.sidecar.execute(operation, **params), operation, False)
+
+    def test_catalog(self):
+        entries = self.sidecar.call('launcher/catalog')['operations']
+        schemas = {item['name']: item['inputSchema'] for item in entries if 'inputSchema' in item}
+        required = {'list': [], 'get': ['key'], 'set': ['key', 'value'], 'reset': ['key'],
+                    'export': [], 'import': ['values']}
+        for action, keys in required.items():
+            schema = schemas['settings.' + action]
+            self.assertEqual(schema['required'], ['scope', *keys])
+            self.assertIs(schema['additionalProperties'], False)
+            self.assertEqual(schema['properties']['reveal'], {
+                'type': 'boolean', 'description': 'Reveal sensitive values.', 'default': False})
+        for operation, field in [('instance.copy', 'copyMods'), ('account.login', 'offlineUuidMode'),
+                                 ('startup.set-data-location', 'copyData'), ('resource.remove', 'preserveMetadata'),
+                                 ('resource.list', 'world'), ('api.batch', 'stopOnError')]:
+            self.assertIn(field, schemas[operation]['properties'])
+        self.assertIs(schemas['resource.list']['properties']['includeIcons']['default'], True)
+
+    def test_settings(self):
+        toggle = dict(scope='launcher', key='CacheDownloadArtifacts')
+        row, = self.ok('settings.list', scope='launcher', filter='cachedownloadartifacts')
+        self.assertEqual(row, self.ok('settings.get', **toggle))
+        self.assertIs(row['value'], False)
+        self.assertEqual((row['type'], row['category'], row['surface']), ('bool', 'downloads', 'shared'))
+        self.assertIs(self.ok('settings.set', **toggle, value='yes')['value'], True)
+        self.reject('settings.set', **toggle, value='not-a-bool')
+        self.assertIs(self.ok('settings.get', **toggle)['value'], True)
+        self.assertTrue(self.ok('settings.reset', **toggle)['isDefault'])
+        self.reject('settings.get', scope='invalid', key='ProxyPass')
+        self.reject('settings.list', scope='instance')
+        self.reject('settings.get', scope='launcher', key='UnknownFixtureKey')
+        self.reject('settings.set', scope='instance', instance=INSTANCE, key='AssetIntegrityTrusted', value=True)
+        self.ok('settings.set', scope='instance', instance=INSTANCE, key='MinMemAlloc', value=512)
+        self.assertIs(self.ok('settings.get', scope='instance', instance=INSTANCE, key='OverrideMemory')['value'], True)
+
+    def test_settings_transfer(self):
+        secret = dict(scope='launcher', key='ProxyPass')
+        values = {'ProxyPass': 'fixture-only', 'ProxyUser': 'fixture-user', 'UnknownFixtureKey': 17,
+                  'CacheDownloadArtifacts': True}
+        self.reject('settings.import', scope='launcher', values=values)
+        self.assertIs(self.ok('settings.get', scope='launcher', key='CacheDownloadArtifacts')['value'], False)
+        self.assertNotEqual(self.ok('settings.get', **secret, reveal=True)['value'], values['ProxyPass'])
+        imported = self.ok('settings.import', scope='launcher', values=values, allowSensitive=True)
+        self.assertEqual(imported, {'imported': 3, 'skippedUnknown': 1, 'allowSensitive': True})
+        masked = self.ok('settings.get', **secret)
+        self.assertTrue(masked['sensitive'] and masked['redacted'])
+        self.assertEqual((masked['value'], masked['default']), ('***', '***'))
+        for reveal in (False, True):
+            data = self.ok('settings.export', scope='launcher', reveal=reveal)
+            self.assertIs(data['includesSensitive'], reveal)
+            self.assertEqual(data['count'], len(data['values']))
+            self.assertEqual(data['values']['ProxyUser'], 'fixture-user')
+            self.assertEqual(data['values'].get('ProxyPass'), 'fixture-only' if reveal else None)
+        self.assertEqual(self.ok('settings.get', **secret, reveal=True)['value'], 'fixture-only')
+
+    def test_instance(self):
+        entry, = self.ok('instance.list')
+        self.assertEqual(entry['id'], INSTANCE)
+        info = self.ok('instance.info', instance='migration fixture')
+        self.assertEqual(Path(info['gameRoot']).resolve(), self.client / '.minecraft')
+        self.reject('instance.info', instance='missing')
+        self.reject('instance.rename', instance=INSTANCE, name='  ')
+        self.assertEqual(self.ok('instance.rename', instance=INSTANCE, name='  New Fixture  '),
+                         {'id': INSTANCE, 'name': 'New Fixture'})
+        self.assertEqual(self.ok('instance.group', instance='New Fixture', group='  Group   One ')['group'], 'Group One')
+        self.reject('instance.delete', instance=INSTANCE, confirm=False)
+        self.assertEqual(self.ok('instance.info', instance=INSTANCE)['group'], 'Group One')
+        self.assertEqual(self.ok('instance.group', instance=INSTANCE, group='-')['group'], '')
+
+    def test_account(self):
+        entry, = self.ok('account.list')
+        self.assertEqual((entry['id'], entry['type'], entry['profile']['name']), (PROFILE_ID, 'offline', ACCOUNT))
+        self.reject('account.set-default', account='missing')
+        self.assertEqual(self.ok('account.set-default', account=ACCOUNT)['id'], PROFILE_ID)
+        self.reject('account.remove', account=PROFILE_ID, confirm=False)
+        self.assertIs(self.ok('account.list')[0]['default'], True)
+        self.assertIsNone(self.ok('account.set-default', account='-')['default'])
+        self.assertIs(self.ok('account.list')[0]['default'], False)
+        self.assertEqual(self.ok('account.remove', account=PROFILE_ID, confirm=True)['removed'], ACCOUNT)
+        self.assertEqual(self.ok('account.list'), [])
+        self.reject('account.remove', account=PROFILE_ID, confirm=True)
+
+    def test_profile_and_store_adapters(self):
+        self.reject('account.profile.check-name', account='missing', name='Fixture')
+        self.reject('account.profile.create', account='missing', name='Fixture')
+        self.reject('vanilla-instance.provenance', instance=INSTANCE)
+        recognizers = self.ok('external-launchers.list-recognizers')['recognizers']
+        self.assertTrue(any(item['builtIn'] for item in recognizers))
+        self.reject('external-launchers.icon', id='../invalid')
+        self.reject('sync.profile.remove', id='../invalid')
+        profile = {'id': 'roundtrip', 'name': 'Roundtrip', 'client': {'instanceId': INSTANCE},
+                   'server': {'instanceId': 'server'}, 'sync': {'mode': 'bidirectional', 'conflictPolicy': 'ask'}}
+        saved = self.ok('sync.profile.save', profile=profile)['profile']
+        self.assertEqual(self.ok('sync.profile.list')['profiles'], [saved])
+        self.assertTrue(self.ok('sync.profile.remove', id='roundtrip')['removed'])
+        self.assertEqual(self.ok('sync.profile.list')['profiles'], [])
+
+    def test_startup(self):
+        status = self.ok('startup.status')
+        self.assertTrue(status['headless'])
+        self.assertEqual(Path(status['dataRoot']).resolve(), self.root)
+        self.assertEqual(status['migrations'], [])
+        self.assertIs(status['setupComplete'], False)
+        self.reject('startup.migrate')
+        self.reject('startup.migrate', name='fixture', source=str(self.root / 'missing'))
+        self.reject('startup.dismiss-migration', name='  ')
+        self.reject('startup.dismiss-migration', name=27)
+        self.assertEqual(self.ok('startup.status')['dataRoot'], status['dataRoot'])
+
+    def test_resource(self):
+        args = dict(instance=INSTANCE, kind='mods')
+        source = self.root / 'local-fixture.jar'
+        with ZipFile(source, 'w') as jar:
+            jar.writestr('fabric.mod.json', json.dumps({'schemaVersion': 1, 'id': 'local_fixture', 'version': '1.0'}))
+        self.reject('resource.list', instance=INSTANCE, kind='not-a-kind')
+        self.reject('resource.install', **args, source=str(self.root / 'missing.jar'))
+        self.assertEqual(self.ok('resource.list', **args), [])
+        self.assertEqual(self.ok('resource.install', **args, source=str(source))['fileName'], source.name)
+        item, = self.ok('resource.list', **args, includeIcons=False)
+        self.assertEqual(item['fileName'], source.name)
+        self.assertIs(self.ok('resource.disable', **args, resource=source.name)['enabled'], False)
+        disabled = source.name + '.disabled'
+        self.assertIs(self.ok('resource.disable', **args, resource=disabled)['changed'], False)
+        self.assertIs(self.ok('resource.enable', **args, resource=disabled)['enabled'], True)
+        self.reject('resource.remove', **args, resource=source.name, confirm=False)
+        self.assertTrue(self.ok('resource.remove', **args, resource=source.name, confirm=True, preserveMetadata=True)['removed'])
+        self.assertEqual(self.ok('resource.list', **args), [])
+        self.reject('resource.enable', **args, resource=source.name)
+
+    def test_batch(self):
+        read = {'operation': 'instance.info', 'parameters': {'instance': INSTANCE}}
+        write = {'operation': 'instance.rename', 'parameters': {'instance': INSTANCE, 'name': 'Batch Fixture'}}
+        error = {'operation': 'instance.info', 'parameters': {'instance': 'missing'}}
+        for invalid in ([], [read] * 101, [write, {'operation': 'api.batch'}], [write, {'operation': 'unknown.fixture'}]):
+            self.reject('api.batch', operations=invalid)
+        self.assertEqual(self.ok('instance.info', instance=INSTANCE)['name'], 'Migration Fixture')
+        for params, count in (({}, 2), ({'stopOnError': False}, 3)):
+            steps = [write, error, read]
+            batch = self.ok('api.batch', operations=steps, **params)
+            self.assertIs(batch['complete'], False)
+            self.assertEqual(batch['executed'], count)
+            self.assertEqual(len(batch['results']), count)
+            for i, result in enumerate(batch['results']):
+                self.check_result(result, steps[i]['operation'], i != 1)
+            self.assertEqual(self.ok('instance.info', instance=INSTANCE)['name'], 'Batch Fixture')
+        batch = self.ok('api.batch', operations=[read, {'operation': 'account.list'}])
+        self.assertIs(batch['complete'], True)
+        self.assertEqual(batch['results'][0]['data']['name'], 'Batch Fixture')
+        self.assertEqual(batch['results'][1]['data'], [])
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--exe', type=Path, default=EXE)
+    args, remaining = parser.parse_known_args()
+    EXE = args.exe.resolve(strict=True)
+    unittest.main(argv=[sys.argv[0], *remaining], verbosity=2)

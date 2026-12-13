@@ -20,7 +20,7 @@
 #include "api/LauncherApiSupport.h"
 #include "api/LauncherApiDomains.h"
 #include "minecraft/auth/AccountList.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "launch/LaunchTask.h"
 #include "minecraft/online/YukariConnect.h"
 #include "server/ServerLaunchTask.h"
@@ -136,9 +136,9 @@ void LauncherApiStreams::attachConsole(const std::shared_ptr<Subscription>& sub,
 QJsonObject LauncherApiStreams::subscribeConsole(const QJsonObject& p)
 {
     const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
-    if (!instance) return OperationService::failure("Instance ID not found.", 2);
+    if (!instance) return ApiResult::failure("Instance ID not found.", 2);
     auto sub = create("console", instance->id());
-    if (!sub) return OperationService::failure("At most 16 subscriptions may be active.", 2);
+    if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     const auto weak = std::weak_ptr<Subscription>(sub);
     QObject::connect(instance, &BaseInstance::launchTaskChanged, &sub->context, [this, weak](LaunchTask* task) {
         if (const auto sub = weak.lock()) attachConsole(sub, task);
@@ -150,13 +150,13 @@ QJsonObject LauncherApiStreams::subscribeConsole(const QJsonObject& p)
         if (const auto sub = weak.lock()) append(sub, { { "kind", "instance.removed" } });
     });
     attachConsole(sub, instance->getLaunchTask());
-    return OperationService::success(subscriptionJson(sub->id, sub->type, sub->instance));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
 }
 
 QJsonObject LauncherApiStreams::subscribeLifecycle()
 {
     auto sub = create("instance-lifecycle", {});
-    if (!sub) return OperationService::failure("At most 16 subscriptions may be active.", 2);
+    if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     const auto weak = std::weak_ptr<Subscription>(sub);
     auto instances = std::make_shared<QSet<BaseInstance*>>();
     auto tasks = std::make_shared<QSet<LaunchTask*>>();
@@ -206,19 +206,19 @@ QJsonObject LauncherApiStreams::subscribeLifecycle()
     };
     QObject::connect(APPLICATION->instances(), &InstanceList::instancesChanged, &sub->context, scan);
     scan();
-    return OperationService::success(subscriptionJson(sub->id, sub->type, {}));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, {}));
 }
 
 QJsonObject LauncherApiStreams::subscribeMultiplayerLog(const QJsonObject& p)
 {
     const auto requested = p.value("backend").toString().trimmed().toLower();
     if (requested != "yukari" && requested != "yukari-connect" && requested != "yukariconnect") {
-        return OperationService::failure(
+        return ApiResult::failure(
             "Only YukariConnect provides a native pushed log stream; use multiplayer.log for this backend.", 2);
     }
 
     auto sub = create("multiplayer-log", "yukari");
-    if (!sub) return OperationService::failure("At most 16 subscriptions may be active.", 2);
+    if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
 
     const auto weak = std::weak_ptr<Subscription>(sub);
     auto& yukari = YukariConnect::instance();
@@ -237,13 +237,13 @@ QJsonObject LauncherApiStreams::subscribeMultiplayerLog(const QJsonObject& p)
                               { "backend", "yukari" },
                               { "available", available } });
         });
-    return OperationService::success(subscriptionJson(sub->id, sub->type, sub->instance));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
 }
 
 QJsonObject LauncherApiStreams::subscribeTasks(const QJsonObject& p)
 {
     auto sub = create("neo-tasks", QString());
-    if (!sub) return OperationService::failure("At most 16 subscriptions may be active.", 2);
+    if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     const auto wanted = p.value("taskId").toString().trimmed();
     const auto runtime = &AsyncTaskRuntime::instance();
     auto forward = [this, weak = std::weak_ptr<Subscription>(sub), wanted](const QJsonObject& snapshot) {
@@ -256,13 +256,13 @@ QJsonObject LauncherApiStreams::subscribeTasks(const QJsonObject& p)
     const auto tasks = runtime->snapshots();
     for (const auto& task : tasks)
         forward(task.toObject());
-    return OperationService::success(subscriptionJson(sub->id, sub->type, sub->instance));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
 }
 
 QJsonObject LauncherApiStreams::subscribeMemory(const QJsonObject&)
 {
     auto sub = create("memory", QString());
-    if (!sub) return OperationService::failure("At most 16 subscriptions may be active.", 2);
+    if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     auto send = [this, weak = std::weak_ptr<Subscription>(sub)]() {
         const auto sub = weak.lock();
         if (!sub) return;
@@ -279,15 +279,15 @@ QJsonObject LauncherApiStreams::subscribeMemory(const QJsonObject&)
     QObject::connect(timer, &QTimer::timeout, &sub->context, send);
     timer->start(2000);
     send();
-    return OperationService::success(subscriptionJson(sub->id, sub->type, sub->instance));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
 }
 
 QJsonObject LauncherApiStreams::subscribeResources(const QJsonObject& p)
 {
     const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
-    if (!instance) return OperationService::failure("Instance ID not found.", 2);
+    if (!instance) return ApiResult::failure("Instance ID not found.", 2);
     auto sub = create("resources", instance->id());
-    if (!sub) return OperationService::failure("At most 16 subscriptions may be active.", 2);
+    if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     auto* watcher = new QFileSystemWatcher(&sub->context);
     const QStringList roots{ instance->instanceRoot(), instance->gameRoot(), instance->modsRoot() };
     const QDir gameRoot(instance->gameRoot());
@@ -312,17 +312,17 @@ QJsonObject LauncherApiStreams::subscribeResources(const QJsonObject& p)
             append(sub, { { "kind", "resource.changed" } });
         });
     watchDirectories();
-    return OperationService::success(subscriptionJson(sub->id, sub->type, sub->instance));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
 }
 
 QJsonObject LauncherApiStreams::subscribeFile(const QJsonObject& p)
 {
     const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
-    if (!instance) return OperationService::failure("Instance ID not found.", 2);
+    if (!instance) return ApiResult::failure("Instance ID not found.", 2);
     const auto path = boundedLogPath(instance, p.value("file").toString());
-    if (path.isEmpty()) return OperationService::failure("Log file not found in the instance log directories.", 2);
+    if (path.isEmpty()) return ApiResult::failure("Log file not found in the instance log directories.", 2);
     auto sub = create("log-file", instance->id());
-    if (!sub) return OperationService::failure("At most 16 subscriptions may be active.", 2);
+    if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     auto timer = new QTimer(&sub->context);
     const QFileInfo info(path);
     const auto initialOffset = qMax<qint64>(0, info.size() - p.value("tailBytes").toInteger(0));
@@ -354,7 +354,7 @@ QJsonObject LauncherApiStreams::subscribeFile(const QJsonObject& p)
     timer->start(100);
     auto result = subscriptionJson(sub->id, sub->type, sub->instance);
     result.insert("offset", initialOffset);
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 QJsonObject LauncherApiStreams::poll(const std::shared_ptr<Subscription>& sub, qint64 after, int limit) const
@@ -400,7 +400,7 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
             service->initialize();
             auto sub = create("appearance", {});
             if (!sub)
-                return OperationService::failure("At most 16 subscriptions may be active.", 2);
+                return ApiResult::failure("At most 16 subscriptions may be active.", 2);
             const auto weak = std::weak_ptr<Subscription>(sub);
             auto state = [this, weak, service] {
                 if (auto sub = weak.lock())
@@ -443,12 +443,12 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
             catalog();
             for (const auto& task : service->tasks())
                 attach(task.get());
-            return OperationService::success(subscriptionJson(sub->id, sub->type, {}));
+            return ApiResult::success(subscriptionJson(sub->id, sub->type, {}));
         });
     api.registerOperation({ "launcher.update.subscribe", "Observe changes to updater markers and bounded log tail; includes the initial state.", schema({}), "streams" },
         [this](const QJsonObject&, UserInteraction&) {
             auto sub = create("launcher-update", {});
-            if (!sub) return OperationService::failure("At most 16 subscriptions may be active.", 2);
+            if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
             auto timer = new QTimer(&sub->context);
             const auto snapshot = launcherUpdateSnapshot();
             append(sub, { { "kind", "launcher.update.state" }, { "data", snapshot } });
@@ -463,12 +463,12 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
                     }
                 });
             timer->start(500);
-            return OperationService::success(subscriptionJson(sub->id, sub->type, {}));
+            return ApiResult::success(subscriptionJson(sub->id, sub->type, {}));
         });
     api.registerOperation({ "account.subscribe", "Subscribe to account, authentication activity and default selection changes. Includes an initial snapshot.", schema({}), "streams" },
         [this](const QJsonObject&, UserInteraction&) {
             auto sub = create("accounts", {});
-            if (!sub) return OperationService::failure("At most 16 subscriptions may be active.", 2);
+            if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
             const auto changed = [this, weak = std::weak_ptr<Subscription>(sub)] {
                 if (const auto sub = weak.lock()) append(sub, { { "kind", "account.snapshot" }, { "data", launcherAccountSnapshot() } });
             };
@@ -478,7 +478,7 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
             QObject::connect(list, &AccountList::listActivityChanged, &sub->context, changed);
             QObject::connect(list, &QAbstractItemModel::dataChanged, &sub->context, changed);
             changed();
-            return OperationService::success(subscriptionJson(sub->id, sub->type, {}));
+            return ApiResult::success(subscriptionJson(sub->id, sub->type, {}));
         });
     api.registerOperation({ "instance.lifecycle.subscribe", "Observe future launch completions across all instances without replaying old failures.",
         schema({}), "streams" }, [this](const QJsonObject&, UserInteraction&) { return subscribeLifecycle(); });
@@ -507,20 +507,20 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
             { "limit", QJsonObject{ { "type", "integer" }, { "minimum", 1 }, { "maximum", 256 } } } }, { "subscriptionId" }), "streams" },
         [this](const QJsonObject& p, UserInteraction&) {
             const auto sub = m_subscriptions.value(p.value("subscriptionId").toString());
-            if (!sub) return OperationService::failure("Subscription not found.", 2);
+            if (!sub) return ApiResult::failure("Subscription not found.", 2);
             const auto after = p.value("after").toInteger(0);
-            if (after > sub->sequence) return OperationService::failure("Cursor is ahead of the subscription.", 2);
-            return OperationService::success(poll(sub, after, p.value("limit").toInt(64)));
+            if (after > sub->sequence) return ApiResult::failure("Cursor is ahead of the subscription.", 2);
+            return ApiResult::success(poll(sub, after, p.value("limit").toInt(64)));
         });
     api.registerOperation({ "event.subscriptions", "List active subscriptions in this API session.", schema({}), "streams" },
         [this](const QJsonObject&, UserInteraction&) {
             QJsonArray result;
             for (const auto& sub : m_subscriptions) result.append(subscriptionJson(sub->id, sub->type, sub->instance));
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
     api.registerOperation({ "event.unsubscribe", "Close a subscription and discard its buffered events.",
         schema({ { "subscriptionId", subscription } }, { "subscriptionId" }), "streams" },
         [this](const QJsonObject& p, UserInteraction&) {
-            return OperationService::success(QJsonObject{ { "removed", m_subscriptions.remove(p.value("subscriptionId").toString()) } });
+            return ApiResult::success(QJsonObject{ { "removed", m_subscriptions.remove(p.value("subscriptionId").toString()) } });
         });
 }

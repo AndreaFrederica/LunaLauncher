@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <QCoreApplication>
 #include <QEventLoop>
 #include <QMap>
 #include <QRegularExpression>
@@ -18,6 +19,39 @@ inline QJsonObject schema(QJsonObject properties, QJsonArray required = {})
     return { { "type", "object" }, { "properties", properties }, { "required", required }, { "additionalProperties", false } };
 }
 
+// Keep ownership with the caller. Tasks may already be running, finish in
+// start(), or be destroyed by a model while the nested event loop is active.
+inline bool waitForCompletion(LauncherApi* api, Task* task, UserInteraction& interaction, QString* error, const QString& fallback)
+{
+    QPointer<Task> guard(task);
+    QEventLoop loop;
+    QObject::connect(task, &Task::status, &loop, [&interaction](const QString& status) { interaction.status(status); });
+    QObject::connect(task, &Task::finished, &loop, &QEventLoop::quit);
+    QObject::connect(task, &QObject::destroyed, &loop, &QEventLoop::quit);
+    if (api)
+        api->trackTask(task);
+    if (!task->isFinished() && !task->isRunning())
+        task->start();
+    if (guard && !guard->isFinished())
+        loop.exec();
+    if (api)
+        api->clearTrackedTask(guard.data());
+    if (guard && guard->wasSuccessful())
+        return true;
+    if (error)
+        *error = guard && !guard->failReason().isEmpty() ? guard->failReason() : fallback;
+    return false;
+}
+
+inline bool wait(LauncherApi& api, Task* task, UserInteraction& interaction, QString& error)
+{
+    if (!task) {
+        error = QCoreApplication::translate("OperationService", "The operation did not create a task.");
+        return false;
+    }
+    return waitForCompletion(&api, task, interaction, &error, QCoreApplication::translate("OperationService", "The operation was aborted."));
+}
+
 inline bool wait(LauncherApi& api, const Task::Ptr& task, UserInteraction& interaction, QString& error)
 {
     if (!task) {
@@ -29,20 +63,7 @@ inline bool wait(LauncherApi& api, const Task::Ptr& task, UserInteraction& inter
             error = QStringLiteral("The operation did not create a task.");
         return false;
     }
-    QEventLoop loop;
-    QObject::connect(task.get(), &Task::status, &loop, [&interaction](const QString& status) { interaction.status(status); });
-    QObject::connect(task.get(), &Task::finished, &loop, &QEventLoop::quit);
-    api.trackTask(task.get());
-    if (!task->isFinished()) {
-        if (!task->isRunning())
-            task->start();
-        if (!task->isFinished())
-            loop.exec();
-    }
-    api.clearTrackedTask(task.get());
-    if (!task->wasSuccessful())
-        error = task->failReason().isEmpty() ? QStringLiteral("The task was cancelled.") : task->failReason();
-    return task->wasSuccessful();
+    return waitForCompletion(&api, task.get(), interaction, &error, QStringLiteral("The task was cancelled."));
 }
 
 inline bool identifier(const QString& value)

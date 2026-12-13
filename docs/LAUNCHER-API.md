@@ -90,8 +90,7 @@ client example, packaging requirements and lifecycle details.
 ## Operation groups
 
 The catalog is complete only when each GUI action maps to one of these groups. The
-existing `OperationService` operations are the first adapters; missing operations are
-added without moving the existing implementation files. The table below is the target
+domain handlers register their schemas and implementations directly in `LauncherApi`. The table below is the target
 catalog, not a claim that every operation is implemented in this change.
 
 | Group | Required operations |

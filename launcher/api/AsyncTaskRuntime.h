@@ -23,7 +23,7 @@ class UserInteraction;
  * All state transitions happen on the Qt main thread. Background work is
  * represented by ordinary Qt Tasks, while the runtime owns admission control,
  * resource leases, cancellation, deadlines, task snapshots and a small crash
- * journal. It intentionally does not route through OperationService.
+ * journal.
  */
 class AsyncTaskRuntime final : public QObject {
     Q_OBJECT

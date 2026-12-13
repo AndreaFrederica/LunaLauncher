@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#include "api/LauncherApiCore.h"
 #include "LauncherApiExports.h"
 #include "InstanceExportTask.h"
 #include "ExportSelection.h"
 
 #include <QDir>
-#include <QEventLoop>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -15,7 +15,7 @@
 #include "InstanceList.h"
 #include "MMCZip.h"
 #include "api/LauncherApi.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "tasks/Task.h"
 #include "minecraft/MinecraftInstance.h"
 #include "modplatform/helpers/ExportToModList.h"
@@ -23,24 +23,9 @@
 #include "api/LauncherApiSupport.h"
 
 namespace {
-
-QJsonObject stringProperty(const QString& description)
-{
-    return { { "type", "string" }, { "description", description } };
-}
-
-QJsonObject boolProperty(const QString& description, bool defaultValue = false)
-{
-    return { { "type", "boolean" }, { "description", description }, { "default", defaultValue } };
-}
-
-QJsonObject objectSchema(QJsonObject properties, QJsonArray required = {})
-{
-    QJsonObject schema{ { "type", "object" }, { "properties", properties }, { "additionalProperties", false } };
-    if (!required.isEmpty())
-        schema.insert("required", required);
-    return schema;
-}
+using ApiSchema::stringProperty;
+using ApiSchema::boolProperty;
+using ApiSchema::objectSchema;
 
 BaseInstance* findInstance(const QString& reference)
 {
@@ -67,20 +52,7 @@ bool waitForTask(Task* task, UserInteraction& interaction, QString* error, Launc
         return false;
     }
 
-    QEventLoop loop;
-    api.trackTask(task);
-    QObject::connect(task, &Task::status, &loop, [&interaction](const QString& status) { interaction.status(status); });
-    QObject::connect(task, &Task::finished, &loop, &QEventLoop::quit);
-    if (!task->isFinished()) {
-        if (!task->isRunning())
-            task->start();
-        if (!task->isFinished())
-            loop.exec();
-    }
-    api.clearTrackedTask(task);
-    if (!task->wasSuccessful() && error)
-        *error = task->failReason().isEmpty() ? QObject::tr("The operation was aborted.") : task->failReason();
-    return task->wasSuccessful();
+    return ApiSupport::waitForCompletion(&api, task, interaction, error, QObject::tr("The operation was aborted."));
 }
 
 QJsonObject exportInstance(const QJsonObject& parameters, UserInteraction& interaction, LauncherApi& api)
@@ -89,21 +61,21 @@ QJsonObject exportInstance(const QJsonObject& parameters, UserInteraction& inter
     const auto outputPath = parameters.value("output").toString().trimmed();
     const auto format = parameters.value("format").toString("zip").trimmed().toLower();
     if (reference.isEmpty() || outputPath.isEmpty())
-        return OperationService::failure(QObject::tr("instance and output are required."), 2);
+        return ApiResult::failure(QObject::tr("instance and output are required."), 2);
     if (format != "zip" && format != "modrinth" && format != "curseforge")
-        return OperationService::failure("format must be zip, modrinth, or curseforge.", 2);
+        return ApiResult::failure("format must be zip, modrinth, or curseforge.", 2);
 
     auto instance = findInstance(reference);
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found: %1").arg(reference), 2);
+        return ApiResult::failure(QObject::tr("Instance not found: %1").arg(reference), 2);
     if (instance->isRunning())
-        return OperationService::failure(QObject::tr("An instance cannot be exported while it is running."), 2);
+        return ApiResult::failure(QObject::tr("An instance cannot be exported while it is running."), 2);
 
     InstanceExportTask task(instance, parameters);
     QString error;
-    if (!waitForTask(&task, interaction, &error, api)) return OperationService::failure(error);
+    if (!waitForTask(&task, interaction, &error, api)) return ApiResult::failure(error);
 
-    return OperationService::success(QJsonObject{ { "instance", instance->id() },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() },
                                                   { "format", format },
                                                   { "path", QFileInfo(outputPath).absoluteFilePath() },
                                                   { "files", task.fileCount() },
@@ -121,11 +93,11 @@ void registerLauncherApiExportOperations(LauncherApi& api)
             { "authors", ApiSupport::boolean() }, { "url", ApiSupport::boolean() }, { "version", ApiSupport::boolean() }, { "filename", ApiSupport::boolean() } }, { "instance", "format" }), "resources" },
         [](const QJsonObject& p, UserInteraction&) {
             auto instance = dynamic_cast<MinecraftInstance*>(findInstance(p.value("instance").toString()));
-            if (!instance) return OperationService::failure("Minecraft instance not found.", 2);
+            if (!instance) return ApiResult::failure("Minecraft instance not found.", 2);
             const QMap<QString, ExportToModList::Formats> formats{ { "text", ExportToModList::PLAINTXT }, { "html", ExportToModList::HTML },
                 { "markdown", ExportToModList::MARKDOWN }, { "json", ExportToModList::JSON }, { "csv", ExportToModList::CSV }, { "custom", ExportToModList::CUSTOM } };
             const auto format = p.value("format").toString();
-            if (!formats.contains(format)) return OperationService::failure("Unknown mod list format.", 2);
+            if (!formats.contains(format)) return ApiResult::failure("Unknown mod list format.", 2);
             QSet<QString> selected;
             for (const auto& file : p.value("files").toArray()) selected.insert(file.toString());
             auto remaining = selected;
@@ -141,7 +113,7 @@ void registerLauncherApiExportOperations(LauncherApi& api)
                     mods.append(mod.get()); storage.push_back(std::move(mod));
                 }
             }
-            if (!remaining.isEmpty()) return OperationService::failure("Some selected mods no longer exist.", 2);
+            if (!remaining.isEmpty()) return ApiResult::failure("Some selected mods no longer exist.", 2);
             int flags = 0;
             if (p.value("authors").toBool()) flags |= ExportToModList::Authors;
             if (p.value("url").toBool()) flags |= ExportToModList::Url;
@@ -149,35 +121,35 @@ void registerLauncherApiExportOperations(LauncherApi& api)
             if (p.value("filename").toBool()) flags |= ExportToModList::FileName;
             const auto content = format == "custom" ? ExportToModList::exportToModList(mods, p.value("template").toString()) :
                 ExportToModList::exportToModList(mods, formats.value(format), static_cast<ExportToModList::OptionalData>(flags));
-            return OperationService::success(QJsonObject{ { "content", content }, { "format", format }, { "count", mods.size() } });
+            return ApiResult::success(QJsonObject{ { "content", content }, { "format", format }, { "count", mods.size() } });
         });
     api.registerOperation({ "instance.export-files", "Browse selectable export files without following symbolic links.",
         ApiSupport::schema({ { "instance", ApiSupport::string("Instance ID.") }, { "path", ApiSupport::string("Instance-relative directory, default root.") } }, { "instance" }), "files" },
         [](const QJsonObject& p, UserInteraction&) {
             auto instance = findInstance(p.value("instance").toString());
-            if (!instance) return OperationService::failure("Instance not found.", 2);
+            if (!instance) return ApiResult::failure("Instance not found.", 2);
             const QDir root(instance->instanceRoot());
             const auto relative = QDir::cleanPath(QDir::fromNativeSeparators(p.value("path").toString(".")));
             if (QDir::isAbsolutePath(relative) || relative.contains(':') || relative.split('/').contains(".."))
-                return OperationService::failure("Path must stay inside the instance.", 2);
+                return ApiResult::failure("Path must stay inside the instance.", 2);
             auto current = root.absolutePath();
             for (const auto& part : relative.split('/')) {
                 if (part == ".") continue;
                 current = QDir(current).filePath(part);
-                if (QFileInfo(current).isSymLink()) return OperationService::failure("Symbolic links cannot be exported.", 2);
+                if (QFileInfo(current).isSymLink()) return ApiResult::failure("Symbolic links cannot be exported.", 2);
             }
             const QDir directory(current);
-            if (!directory.exists()) return OperationService::failure("Directory not found.", 2);
+            if (!directory.exists()) return ApiResult::failure("Directory not found.", 2);
             const auto prefix = ExportSelection::gamePrefix(root.absolutePath(), instance->gameRoot());
             QJsonArray entries;
             for (const auto& file : directory.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden, QDir::DirsFirst | QDir::Name)) {
-                if (entries.size() >= 4096) return OperationService::failure("Directory exceeds 4096 entries.", 2);
+                if (entries.size() >= 4096) return ApiResult::failure("Directory exceeds 4096 entries.", 2);
                 if (file.isSymLink()) continue;
                 const auto path = QDir::fromNativeSeparators(root.relativeFilePath(file.absoluteFilePath()));
                 entries.append(QJsonObject{ { "path", path }, { "name", file.fileName() }, { "isDir", file.isDir() },
                     { "category", ExportSelection::category(path, prefix) }, { "defaultSelected", ExportSelection::defaultSelected(path, prefix) } });
             }
-            return OperationService::success(QJsonObject{ { "entries", entries }, { "gamePrefix", prefix } });
+            return ApiResult::success(QJsonObject{ { "entries", entries }, { "gamePrefix", prefix } });
         });
     const auto instance = stringProperty("Instance ID, managed name, or display name.");
     api.registerOperation({ "instance.export", "Export a launcher ZIP, Modrinth pack, or CurseForge pack using existing export tasks.",

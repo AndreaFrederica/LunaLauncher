@@ -35,7 +35,7 @@
 #include "api/LauncherApi.h"
 #include "api/AsyncTaskRuntime.h"
 #include "cli/UserInteraction.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 
 namespace {
 

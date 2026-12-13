@@ -9,7 +9,7 @@
 #include "InstanceImportTask.h"
 #include "cli/HeadlessBlockedMods.h"
 #include "Json.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "icons/IconList.h"
 #include "meta/Version.h"
 #include "meta/VersionList.h"
@@ -206,7 +206,7 @@ QJsonObject install(LauncherApi& api, InstanceTask* raw, const QJsonObject& p, c
             ui.status(warning);
         }
     }
-    if (api.isCancellationRequested()) return OperationService::failure("Pack installation cancelled.");
+    if (api.isCancellationRequested()) return ApiResult::failure("Pack installation cancelled.");
     raw->setName(p.value("name").toString(defaultName));
     raw->setGroup(p.value("group").toString()); raw->setIcon(icon);
     auto result = installInstanceTaskToStore(api, pending.release(), p, ui, warnings);
@@ -216,7 +216,7 @@ QJsonObject install(LauncherApi& api, InstanceTask* raw, const QJsonObject& p, c
     QJsonArray added;
     if (data.contains("id")) added.append(data.value("id"));
     data.insert("instances", added);
-    return OperationService::success(data);
+    return ApiResult::success(data);
 }
 
 QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonObject& p, UserInteraction& ui)
@@ -224,12 +224,12 @@ QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonOb
     const auto source = p.value("provider").toString(), id = p.value("projectId").toString(), version = p.value("versionId").toString();
     const auto query = p.value("query").toString();
     const bool search = action == "search", installing = action == "install";
-    if (installing && p.value("offline").toBool()) return OperationService::failure("Offline mode is for cached catalog queries; pack installation requires network access.", 2);
-    if (!search && !identifier(id)) return OperationService::failure("Invalid pack ID.", 2);
+    if (installing && p.value("offline").toBool()) return ApiResult::failure("Offline mode is for cached catalog queries; pack installation requires network access.", 2);
+    if (!search && !identifier(id)) return ApiResult::failure("Invalid pack ID.", 2);
     if (installing && (version.isEmpty() || version.contains('/') || version.contains('\\') || version.contains("..")))
-        return OperationService::failure("A valid versionId is required.", 2);
+        return ApiResult::failure("A valid versionId is required.", 2);
     if (source == "modrinth" || source == "curseforge" || source == "lunapost" || source.startsWith("js:")) {
-        if (p.value("offline").toBool()) return OperationService::failure("This provider does not expose a cached offline catalog.", 2);
+        if (p.value("offline").toBool()) return ApiResult::failure("This provider does not expose a cached offline catalog.", 2);
         QJsonObject request{ { "provider", source }, { "kind", "modpacks" } };
         for (const auto key : { "offset", "sort", "openSource", "minecraftVersion", "loaders", "includeChangelog" })
             if (p.contains(key)) request.insert(key, p.value(key));
@@ -245,11 +245,11 @@ QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonOb
                 const auto project = projectResult.value("data").toObject();
                 auto download = entry.value("downloadUrl").toString();
                 if (download.isEmpty()) {
-                    if (source != "curseforge") return OperationService::failure("Provider did not supply a downloadable pack.", 2);
+                    if (source != "curseforge") return ApiResult::failure("Provider did not supply a downloadable pack.", 2);
                     QList<BlockedMod> blocked{ { entry.value("fileName").toString(), project.value("websiteUrl").toString() + "/download/" + version,
                         entry.value("hash").toString(), false, {} } };
                     QString error;
-                    if (!resolveHeadlessBlockedMods(blocked, entry.value("hashType").toString(), error)) return OperationService::failure(error);
+                    if (!resolveHeadlessBlockedMods(blocked, entry.value("hashType").toString(), error)) return ApiResult::failure(error);
                     download = QUrl::fromLocalFile(blocked.first().localPath).toString();
                 }
                 QMap<QString, QString> packIdentity;
@@ -259,13 +259,13 @@ QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonOb
                                p, project.value("name").toString(id), ui, QUrl(project.value("iconUrl").toString()));
             }
         }
-        return OperationService::failure("Pack version not found.", 2);
+        return ApiResult::failure("Pack version not found.", 2);
     }
     Fetch fetch{ api, ui, p.value("offline").toBool() };
     try {
         if (source == "atlauncher") {
             const auto document = fetch.json(BuildConfig.ATL_DOWNLOAD_SERVER_URL + "launcher/json/packsnew.json");
-            if (!fetch.error.isEmpty()) return OperationService::failure(fetch.error);
+            if (!fetch.error.isEmpty()) return ApiResult::failure(fetch.error);
             QJsonArray result;
             for (const auto& value : document.array()) {
                 auto object = value.toObject();
@@ -278,44 +278,44 @@ QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonOb
                 for (const auto& v : pack.versions) { versions.append(QJsonObject{ { "versionId", v.version }, { "minecraftVersion", v.minecraft } }); found |= v.version == version; }
                 QJsonObject entry{ { "projectId", pack.safeName }, { "name", pack.name }, { "description", pack.description }, { "versions", versions }, { "raw", object } };
                 if (installing) {
-                    if (!found) return OperationService::failure("Pack version not found.", 2);
+                    if (!found) return ApiResult::failure("Pack version not found.", 2);
                     return install(api, new ATLauncher::PackInstallTask(new AtlInteraction(api, ui, p), pack.name, version), p, pack.name, ui,
                                    QUrl(BuildConfig.ATL_DOWNLOAD_SERVER_URL + "launcher/images/" + pack.safeName));
                 }
-                if (!search) return OperationService::success(action == "versions" ? QJsonValue(versions) : QJsonValue(entry));
+                if (!search) return ApiResult::success(action == "versions" ? QJsonValue(versions) : QJsonValue(entry));
                 result.append(entry);
             }
-            return search ? OperationService::success(result) : OperationService::failure("Pack not found.", 2);
+            return search ? ApiResult::success(result) : ApiResult::failure("Pack not found.", 2);
         }
         if (source == "ftb") {
             if (search) {
                 const auto response = fetch.json(BuildConfig.FTB_API_BASE_URL + "/modpack/all");
-                if (!fetch.error.isEmpty()) return OperationService::failure(fetch.error);
+                if (!fetch.error.isEmpty()) return ApiResult::failure(fetch.error);
                 QJsonArray result;
                 for (const auto& packId : response.object().value("packs").toArray()) {
-                    if (api.isCancellationRequested()) return OperationService::failure("Pack search cancelled.");
+                    if (api.isCancellationRequested()) return ApiResult::failure("Pack search cancelled.");
                     const auto pack = fetch.json(BuildConfig.FTB_API_BASE_URL + "/modpack/" + QString::number(packId.toInt())).object();
-                    if (!fetch.error.isEmpty()) return OperationService::failure(fetch.error);
+                    if (!fetch.error.isEmpty()) return ApiResult::failure(fetch.error);
                     if (pack.value("name").toString().contains(query, Qt::CaseInsensitive))
                         result.append(QJsonObject{ { "projectId", QString::number(packId.toInt()) }, { "name", pack.value("name") }, { "description", pack.value("synopsis") }, { "raw", pack } });
                 }
-                return OperationService::success(result);
+                return ApiResult::success(result);
             }
             bool validId;
-            if (id.toInt(&validId) <= 0 || !validId) return OperationService::failure("FTB IDs must be positive integers.", 2);
+            if (id.toInt(&validId) <= 0 || !validId) return ApiResult::failure("FTB IDs must be positive integers.", 2);
             auto object = fetch.json(BuildConfig.FTB_API_BASE_URL + "/modpack/" + id).object();
-            if (!fetch.error.isEmpty()) return OperationService::failure(fetch.error);
+            if (!fetch.error.isEmpty()) return ApiResult::failure(fetch.error);
             FTB::Modpack pack{}; FTB::loadModpack(pack, object);
             QJsonArray versions;
             QString selected;
             for (const auto& v : pack.versions) { versions.append(QJsonObject{ { "versionId", QString::number(v.id) }, { "name", v.name }, { "type", v.type } }); if (QString::number(v.id) == version || v.name == version) selected = v.name; }
             if (installing) {
-                if (selected.isEmpty()) return OperationService::failure("Pack version not found.", 2);
+                if (selected.isEmpty()) return ApiResult::failure("Pack version not found.", 2);
                 QUrl cover;
                 for (const auto& art : pack.art) if (art.type == "square") cover = QUrl(art.url);
                 return install(api, new FTB::PackInstallTask(pack, selected), p, pack.name, ui, cover);
             }
-            return OperationService::success(action == "versions" ? QJsonValue(versions) : QJsonValue(object));
+            return ApiResult::success(action == "versions" ? QJsonValue(versions) : QJsonValue(object));
         }
         if (source == "technic") {
             QUrl url(BuildConfig.TECHNIC_API_BASE_URL + (search ? (query.isEmpty() ? "trending" : "search") : "modpack/" + id));
@@ -325,8 +325,8 @@ QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonOb
             if (!clientId.isEmpty()) params.addQueryItem("cid", clientId);
             url.setQuery(params);
             const auto object = fetch.json(url.toString()).object();
-            if (!fetch.error.isEmpty()) return OperationService::failure(fetch.error);
-            if (search) return OperationService::success(object);
+            if (!fetch.error.isEmpty()) return ApiResult::failure(fetch.error);
+            if (search) return ApiResult::success(object);
             auto download = object.value("url").toString();
             const bool solder = download.isEmpty();
             QJsonArray versions;
@@ -334,15 +334,15 @@ QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonOb
                 download = object.value("solder").toString();
                 while (download.endsWith('/')) download.chop(1);
                 const auto builds = fetch.json(download + "/modpack/" + id).object().value("builds").toArray();
-                if (!fetch.error.isEmpty()) return OperationService::failure(fetch.error);
+                if (!fetch.error.isEmpty()) return ApiResult::failure(fetch.error);
                 for (const auto& build : builds) versions.append(QJsonObject{ { "versionId", build } });
             } else versions.append(QJsonObject{ { "versionId", object.value("version") } });
-            if (action == "versions") return OperationService::success(versions);
-            if (!installing) return OperationService::success(object);
+            if (action == "versions") return ApiResult::success(versions);
+            if (!installing) return ApiResult::success(object);
             bool found = false;
             for (const auto& v : versions) found |= v.toObject().value("versionId").toString() == version;
             const QUrl downloadUrl(download);
-            if (!found || !downloadUrl.isValid() || downloadUrl.host().isEmpty() || (downloadUrl.scheme() != "http" && downloadUrl.scheme() != "https")) return OperationService::failure("Invalid pack version or download URL.", 2);
+            if (!found || !downloadUrl.isValid() || downloadUrl.host().isEmpty() || (downloadUrl.scheme() != "http" && downloadUrl.scheme() != "https")) return ApiResult::failure("Invalid pack version or download URL.", 2);
             InstanceTask* task = solder ? static_cast<InstanceTask*>(new Technic::SolderPackInstallTask(APPLICATION->network().get(), download, id, version, object.value("minecraft").toString())) :
                 static_cast<InstanceTask*>(new Technic::SingleZipPackInstallTask(download, object.value("minecraft").toString()));
             return install(api, task, p, object.value("displayName").toString(id), ui, QUrl(object.value("icon").toObject().value("url").toString()));
@@ -350,13 +350,13 @@ QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonOb
         if (source == "legacy-ftb") {
             LegacyFTB::ModpackList packs;
             const auto code = p.value("privateCode").toString();
-            if (!code.isEmpty() && !identifier(code)) return OperationService::failure("Invalid private pack code.", 2);
+            if (!code.isEmpty() && !identifier(code)) return ApiResult::failure("Invalid private pack code.", 2);
             const QStringList catalogs = code.isEmpty() ? QStringList{ "modpacks", "thirdparty" } : QStringList{ code };
             for (const auto& catalog : catalogs) {
                 auto bytes = fetch.bytes(BuildConfig.LEGACY_FTB_CDN_BASE_URL + "static/" + catalog + ".xml");
-                if (!fetch.error.isEmpty()) return OperationService::failure(fetch.error);
+                if (!fetch.error.isEmpty()) return ApiResult::failure(fetch.error);
                 if (!LegacyFTB::PackFetchTask::parseAndAddPacks(bytes, code.isEmpty() ? (catalog == "modpacks" ? LegacyFTB::PackType::Public : LegacyFTB::PackType::ThirdParty) : LegacyFTB::PackType::Private, packs))
-                    return OperationService::failure("Invalid legacy FTB catalog.");
+                    return ApiResult::failure("Invalid legacy FTB catalog.");
             }
             QJsonArray result;
             for (auto pack : packs) {
@@ -365,19 +365,19 @@ QJsonObject packOperation(LauncherApi& api, const QString& action, const QJsonOb
                 QJsonArray versions;
                 for (const auto& v : pack.oldVersions) versions.append(QJsonObject{ { "versionId", v } });
                 if (installing) {
-                    if (!pack.oldVersions.contains(version)) return OperationService::failure("Pack version not found.", 2);
+                    if (!pack.oldVersions.contains(version)) return ApiResult::failure("Pack version not found.", 2);
                     const auto cover = pack.logo.isEmpty() ? QUrl{} : QUrl(BuildConfig.LEGACY_FTB_CDN_BASE_URL + "static/" + pack.logo);
                     return install(api, new LegacyFTB::PackInstallTask(APPLICATION->network().get(), pack, version), p, pack.name, ui, cover);
                 }
                 QJsonObject entry{ { "projectId", pack.dir }, { "name", pack.name }, { "description", pack.description },
                     { "author", pack.author }, { "minecraftVersion", pack.mcVersion }, { "versions", versions } };
-                if (!search) return OperationService::success(action == "versions" ? QJsonValue(versions) : QJsonValue(entry));
+                if (!search) return ApiResult::success(action == "versions" ? QJsonValue(versions) : QJsonValue(entry));
                 result.append(entry);
             }
-            return search ? OperationService::success(result) : OperationService::failure("Pack not found.", 2);
+            return search ? ApiResult::success(result) : ApiResult::failure("Pack not found.", 2);
         }
-    } catch (const Exception& error) { return OperationService::failure(error.cause()); }
-    return OperationService::failure("Unknown modpack provider.", 2);
+    } catch (const Exception& error) { return ApiResult::failure(error.cause()); }
+    return ApiResult::failure("Unknown modpack provider.", 2);
 }
 }
 
@@ -390,14 +390,14 @@ void registerLauncherApiPackOperations(LauncherApi& api)
             if (p.contains("codes")) {
                 QStringList codes;
                 for (const auto& value : p.value("codes").toArray()) {
-                    if (!identifier(value.toString())) return OperationService::failure("Invalid private pack code.", 2);
+                    if (!identifier(value.toString())) return ApiResult::failure("Invalid private pack code.", 2);
                     codes.append(value.toString());
                 }
                 for (const auto& code : manager.getCurrentPackCodes().values()) manager.remove(code);
                 for (const auto& code : codes) manager.add(code);
                 manager.save();
             }
-            return OperationService::success(QJsonArray::fromStringList(manager.getCurrentPackCodes().values()));
+            return ApiResult::success(QJsonArray::fromStringList(manager.getCurrentPackCodes().values()));
         });
     for (const QString action : { "search", "project", "versions", "install" }) {
         QJsonObject properties{ { "provider", string("atlauncher, ftb, technic, legacy-ftb, modrinth, curseforge, lunapost, or js:<id>.") },
@@ -425,14 +425,14 @@ void registerLauncherApiPackOperations(LauncherApi& api)
     api.registerOperation({ "modpack.ftb-local.list", "List FTB App instances in a selected directory.", schema({ { "path", string("FTB App instances directory; defaults to saved setting.") } }), "modpacks" },
         [](const QJsonObject& p, UserInteraction&) {
             const auto path = p.value("path").toString(APPLICATION->settings()->get("FTBAppInstancesPath").toString());
-            if (path.isEmpty() || !QFileInfo(path).isDir()) return OperationService::failure("Choose an FTB App instances directory.", 2);
+            if (path.isEmpty() || !QFileInfo(path).isDir()) return ApiResult::failure("Choose an FTB App instances directory.", 2);
             QJsonArray result;
             for (const auto& dir : QDir(path).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
                 const auto pack = FTBImportAPP::parseDirectory(dir.absoluteFilePath());
                 if (!pack.path.isEmpty()) result.append(QJsonObject{ { "path", pack.path }, { "uuid", pack.uuid }, { "name", pack.name },
                     { "projectId", pack.id }, { "versionId", pack.versionId }, { "version", pack.version }, { "minecraftVersion", pack.mcVersion }, { "playTime", pack.totalPlayTime } });
             }
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
     api.registerOperation({ "modpack.ftb-local.import", "Copy an FTB App instance using the existing migration task.",
         schema({ { "path", string("FTB App instance directory.") }, { "name", string("New instance name.") }, { "group", string("Instance group.") }, { "icon", string("Instance icon.") },
@@ -440,7 +440,7 @@ void registerLauncherApiPackOperations(LauncherApi& api)
                  { "targetStoreId", string("Optional enabled writable Prism or vanilla-compatible Store ID.") } }, { "path" }), "modpacks", true },
         [&api](const QJsonObject& p, UserInteraction& ui) {
             const auto pack = FTBImportAPP::parseDirectory(p.value("path").toString());
-            if (pack.path.isEmpty()) return OperationService::failure("Invalid FTB App instance.", 2);
+            if (pack.path.isEmpty()) return ApiResult::failure("Invalid FTB App instance.", 2);
             // Local FTB migration is a copy operation. Only fetch game files on explicit request.
             auto options = p;
             if (!options.contains("downloadGameFiles"))
@@ -450,9 +450,9 @@ void registerLauncherApiPackOperations(LauncherApi& api)
     api.registerOperation({ "modpack.atlauncher.share-code", "Resolve an ATLauncher share code, including optional mod choices.",
         schema({ { "code", string("Share code.") }, { "offline", boolean() } }, { "code" }), "modpacks" },
         [&api](const QJsonObject& p, UserInteraction& ui) {
-            if (!identifier(p.value("code").toString())) return OperationService::failure("Invalid share code.", 2);
+            if (!identifier(p.value("code").toString())) return ApiResult::failure("Invalid share code.", 2);
             Fetch fetch{ api, ui, p.value("offline").toBool() };
             const auto result = fetch.json(BuildConfig.ATL_API_BASE_URL + "share-codes/" + p.value("code").toString());
-            return fetch.error.isEmpty() ? OperationService::success(result.object()) : OperationService::failure(fetch.error);
+            return fetch.error.isEmpty() ? ApiResult::success(result.object()) : ApiResult::failure(fetch.error);
         });
 }

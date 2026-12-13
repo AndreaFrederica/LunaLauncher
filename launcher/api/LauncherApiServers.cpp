@@ -33,7 +33,7 @@
 #include "PSaveFile.h"
 #include "LauncherApi.h"
 #include "LauncherApiSupport.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 
 namespace {
 
@@ -238,7 +238,7 @@ void registerLauncherApiServerListOperations(LauncherApi& api)
         [](const QJsonObject& p, UserInteraction& i) {
             QJsonObject result;
             const auto error = readServers(p, i, result);
-            return error.isEmpty() ? OperationService::success(result) : OperationService::failure(error, 2);
+            return error.isEmpty() ? ApiResult::success(result) : ApiResult::failure(error, 2);
         });
 
     api.registerBackgroundOperation({ "server.ping", "Ping a Minecraft server and return its MOTD, version, player counts, and latency.",
@@ -246,7 +246,7 @@ void registerLauncherApiServerListOperations(LauncherApi& api)
         [](const QJsonObject& p) {
             QJsonObject result;
             const auto error = pingServer(p, result);
-            return error.isEmpty() ? OperationService::success(result) : OperationService::failure(error);
+            return error.isEmpty() ? ApiResult::success(result) : ApiResult::failure(error);
         });
 
     api.registerOperation({ "instance.servers.write",
@@ -257,6 +257,6 @@ void registerLauncherApiServerListOperations(LauncherApi& api)
         [](const QJsonObject& p, UserInteraction& i) {
             QJsonObject result;
             const auto error = writeServers(p, i, result);
-            return error.isEmpty() ? OperationService::success(result) : OperationService::failure(error, 2);
+            return error.isEmpty() ? ApiResult::success(result) : ApiResult::failure(error, 2);
         });
 }

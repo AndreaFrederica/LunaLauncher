@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: MPL-2.0
+
+#include "api/LauncherApiCore.h"
+#include "api/LauncherApi.h"
+#include "api/LauncherApiObjects.h"
+#include "api/LauncherApiSupport.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonObject>
+
+#include "Application.h"
+#include "BaseInstance.h"
+#include "InstanceCopyPrefs.h"
+#include "InstanceCopyTask.h"
+#include "InstanceList.h"
+#include "SyncProfile.h"
+#include "VanillaInstance.h"
+#include "minecraft/MinecraftInstance.h"
+#include "minecraft/MinecraftLoadAndCheck.h"
+#include "minecraft/PackProfile.h"
+#include "settings/SettingsObject.h"
+#include "tasks/SequentialTask.h"
+#include "tasks/Task.h"
+
+namespace {
+// list/info have a flat public contract, unlike InstanceObject::snapshot().
+QJsonObject lunaChangesFor(const VanillaInstanceDescriptor& descriptor)
+{
+    QJsonArray actions;
+    if (descriptor.lunaSettingsManaged)
+        actions.append(QStringLiteral("settings"));
+    if (descriptor.lunaLoaderManaged)
+        actions.append(QStringLiteral("loader"));
+    return QJsonObject{
+        { "actions", actions },
+        { "substantial", descriptor.lunaLoaderManaged },
+        { "loaderType", descriptor.loaderType },
+        { "loaderVersion", descriptor.loaderVersionOverride.isEmpty() ? descriptor.loaderVersion : descriptor.loaderVersionOverride },
+        { "loaderEnabled", descriptor.loaderEnabled },
+    };
+}
+
+QPair<QString, QString> nativeLoaderFor(const MinecraftInstance* instance)
+{
+    const auto profile = instance ? instance->getPackProfile() : nullptr;
+    if (!profile || !profile->ensureLoaded())
+        return { QStringLiteral("unknown"), {} };
+    for (const auto& entry : { QPair<QString, QString>{ QStringLiteral("top.outlands.outlands"), QStringLiteral("outlands") },
+                               QPair<QString, QString>{ QStringLiteral("com.cleanroommc.cleanroom"), QStringLiteral("cleanroom") },
+                               QPair<QString, QString>{ QStringLiteral("net.xiaoyu233.fishmodloader"), QStringLiteral("fishmodloader") },
+                               QPair<QString, QString>{ QStringLiteral("net.neoforged"), QStringLiteral("neoforge") },
+                               QPair<QString, QString>{ QStringLiteral("net.minecraftforge"), QStringLiteral("forge") },
+                               QPair<QString, QString>{ QStringLiteral("net.fabricmc.fabric-loader"), QStringLiteral("fabric") },
+                               QPair<QString, QString>{ QStringLiteral("org.quiltmc.quilt-loader"), QStringLiteral("quilt") },
+                               QPair<QString, QString>{ QStringLiteral("net.legacyfabric"), QStringLiteral("legacy-fabric") },
+                               QPair<QString, QString>{ QStringLiteral("com.mumfrey.liteloader"), QStringLiteral("liteloader") } }) {
+        const auto component = profile->getComponent(entry.first);
+        if (component && component->isEnabled())
+            return { entry.second, component->getVersion() };
+    }
+    return { QStringLiteral("vanilla"), {} };
+}
+
+QJsonObject listInstances()
+{
+    QJsonArray instances;
+    auto list = APPLICATION->instances();
+    for (int i = 0; i < list->count(); ++i) {
+        const auto instance = list->at(i);
+        const auto* vanilla = dynamic_cast<const VanillaInstance*>(instance);
+        // Match the Classic UI's read path. Resolving a vanilla-compatible
+        // instance's profile materializes its MMC-compatible component graph
+        // before the instance is exposed to Neo UI.
+        if (vanilla)
+            vanilla->componentRoot();
+        QJsonObject object{ { "id", instance->id() },
+                            { "name", instance->name() },
+                            { "type", instance->typeName() },
+                            { "group", list->getInstanceGroup(instance->id()) },
+                            { "icon", instance->iconKey() },
+                            { "notes", instance->notes() },
+                            { "running", instance->isRunning() },
+                            { "managed", instance->isManagedPack() },
+                            { "lastLaunch", instance->lastLaunch() },
+                            { "playTimeSeconds", static_cast<qint64>(instance->totalTimePlayed()) },
+                            { "format", QStringLiteral("prism") } };
+        if (vanilla) {
+            const auto& descriptor = vanilla->descriptor();
+            object.insert("format", QStringLiteral("vanilla-compatible"));
+            object.insert("dialect", descriptor.dialect);
+            object.insert("provenance", descriptor.provenance.toJson());
+            object.insert("lunaChanges", lunaChangesFor(descriptor));
+            object.insert("loaderType", descriptor.loaderType);
+            object.insert("loaderVersion", descriptor.loaderVersion);
+            object.insert("minecraftVersion", descriptor.minecraftVersion);
+            object.insert("vanillaCompatible", true);
+            object.insert("gameDirectoryMode", instance->settings()->get("VanillaGameDirectoryMode").toString());
+            object.insert("gameRoot", vanilla->gameRoot());
+            object.insert("isolated", vanilla->gameRoot() != QDir::cleanPath(QDir(descriptor.layout.versionsRoot).absoluteFilePath("..")));
+        } else {
+            object.insert("vanillaCompatible", false);
+            if (const auto* minecraft = dynamic_cast<const MinecraftInstance*>(instance)) {
+                const auto loader = nativeLoaderFor(minecraft);
+                object.insert("loaderType", loader.first);
+                object.insert("loaderVersion", loader.second);
+                object.insert("minecraftVersion", minecraft->getPackProfile()->getComponentVersion("net.minecraft"));
+            }
+        }
+        instances.append(object);
+    }
+    return ApiResult::success(instances);
+}
+
+QJsonObject instanceInfo(const QJsonObject& parameters)
+{
+    const auto reference = parameters.value("instance").toString();
+    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    if (!instance)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
+    QJsonObject data{ { "id", instance->id() },
+                      { "name", instance->name() },
+                      { "type", instance->typeName() },
+                      { "group", APPLICATION->instances()->getInstanceGroup(instance->id()) },
+                      { "root", instance->instanceRoot() },
+                      { "gameRoot", instance->gameRoot() },
+                      { "modsRoot", instance->modsRoot() },
+                      { "icon", instance->iconKey() },
+                      { "notes", instance->notes() },
+                      { "running", instance->isRunning() },
+                      { "managed", instance->isManagedPack() },
+                      { "managedType", instance->getManagedPackType() },
+                      { "managedId", instance->getManagedPackID() },
+                      { "managedVersionId", instance->getManagedPackVersionID() },
+                      { "lastLaunch", instance->lastLaunch() },
+                      { "playTimeSeconds", static_cast<qint64>(instance->totalTimePlayed()) } };
+    if (const auto minecraft = dynamic_cast<MinecraftInstance*>(instance)) {
+        minecraft->getPackProfile()->ensureLoaded();
+        data.insert("minecraftVersion", minecraft->getPackProfile()->getComponentVersion("net.minecraft"));
+    }
+    if (const auto vanilla = dynamic_cast<VanillaInstance*>(instance)) {
+        const auto& descriptor = vanilla->descriptor();
+        // Keep the legacy instance.info response in lockstep with
+        // InstanceObject::snapshot()/instance.list.  Neo UI opens the
+        // standalone editor through this operation, so omitting these
+        // discriminator fields makes every external instance look like a
+        // native Prism instance there.
+        data.insert("format", QStringLiteral("vanilla-compatible"));
+        data.insert("vanillaCompatible", true);
+        data.insert("gameDirectoryMode", vanilla->settings()->get("VanillaGameDirectoryMode").toString());
+        data.insert("isolated", vanilla->gameRoot() != QDir::cleanPath(QDir(descriptor.layout.versionsRoot).absoluteFilePath("..")));
+        data.insert("minecraftVersion", descriptor.minecraftVersion);
+        data.insert("profileVersionId", descriptor.profileVersionId);
+        data.insert("loaderType", descriptor.loaderType);
+        data.insert("loaderVersion", descriptor.loaderVersion);
+        data.insert("dialect", descriptor.dialect);
+        data.insert("provenance", descriptor.provenance.toJson());
+        data.insert("lunaChanges", lunaChangesFor(descriptor));
+    } else {
+        data.insert("format", QStringLiteral("prism"));
+        data.insert("vanillaCompatible", false);
+        if (const auto minecraft = dynamic_cast<const MinecraftInstance*>(instance)) {
+            const auto loader = nativeLoaderFor(minecraft);
+            data.insert("loaderType", loader.first);
+            data.insert("loaderVersion", loader.second);
+        }
+    }
+    return ApiResult::success(data);
+}
+
+QJsonObject renameInstance(const QJsonObject& parameters)
+{
+    const auto reference = parameters.value("instance").toString();
+    const auto name = parameters.value("name").toString().trimmed();
+    if (name.isEmpty())
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "A non-empty instance name is required."), 2);
+    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    if (!instance)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
+    instance->setName(name);
+    instance->saveNow();
+    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "name", instance->name() } });
+}
+
+QJsonObject groupInstance(const QJsonObject& parameters)
+{
+    const auto reference = parameters.value("instance").toString();
+    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    if (!instance)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
+    auto group = parameters.value("group").toString().simplified();
+    if (group == "-")
+        group.clear();
+    APPLICATION->instances()->setInstanceGroup(instance->id(), group);
+    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "group", group } });
+}
+
+QJsonObject copyInstance(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
+{
+    const auto reference = parameters.value("instance").toString();
+    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    if (!instance)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
+    const auto name = parameters.value("name").toString().trimmed();
+    if (name.isEmpty())
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "A name for the copied instance is required."), 2);
+
+    InstanceCopyPrefs prefs;
+    if (parameters.contains("copySaves"))
+        prefs.enableCopySaves(parameters.value("copySaves").toBool());
+    if (parameters.contains("keepPlaytime"))
+        prefs.enableKeepPlaytime(parameters.value("keepPlaytime").toBool());
+    if (parameters.contains("copyMods"))
+        prefs.enableCopyMods(parameters.value("copyMods").toBool());
+    if (parameters.contains("copyResourcePacks"))
+        prefs.enableCopyResourcePacks(parameters.value("copyResourcePacks").toBool());
+    if (parameters.contains("copyShaderPacks"))
+        prefs.enableCopyShaderPacks(parameters.value("copyShaderPacks").toBool());
+    if (parameters.contains("copyScreenshots"))
+        prefs.enableCopyScreenshots(parameters.value("copyScreenshots").toBool());
+
+    auto copyTask = new InstanceCopyTask(instance, prefs);
+    copyTask->setName(name);
+    copyTask->setIcon(parameters.value("icon").toString(instance->iconKey()));
+    copyTask->setGroup(parameters.value("group").toString(APPLICATION->instances()->getInstanceGroup(instance->id())));
+    Task::Ptr task(APPLICATION->instances()->wrapInstanceTask(copyTask));
+    QString error;
+    if (!ApiSupport::wait(api, task.get(), interaction, error))
+        return ApiResult::failure(error);
+    if (auto* copied = APPLICATION->instances()->getInstanceById(copyTask->committedInstanceId()))
+        return ApiResult::success(QJsonObject{ { "id", copied->id() }, { "name", copied->name() } });
+    return ApiResult::success(QJsonObject{ { "name", name } });
+}
+
+QJsonObject updateInstance(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
+{
+    const auto reference = parameters.value("instance").toString();
+    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    if (!instance)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
+    if (instance->isRunning())
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "A running instance cannot be updated."), 2);
+    QString error;
+    if (auto* minecraft = dynamic_cast<MinecraftInstance*>(instance)) {
+        minecraft->loadSpecificSettings();
+        MinecraftLoadAndCheck load(minecraft, Net::Mode::Online);
+        if (!ApiSupport::wait(api, &load, interaction, error))
+            return ApiResult::failure(error);
+    }
+    const auto updateTasks = instance->createUpdateTask();
+    if (updateTasks.isEmpty())
+        return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "updated", false } });
+    auto task = makeShared<SequentialTask>(QCoreApplication::translate("OperationService", "Update instance %1").arg(instance->name()));
+    for (const auto& updateTask : updateTasks)
+        task->addTask(updateTask);
+    if (!ApiSupport::wait(api, task.get(), interaction, error))
+        return ApiResult::failure(error);
+    int syncedProfiles = 0;
+    const auto profileDir = QDir(APPLICATION->dataRoot()).filePath(QStringLiteral("sync-profiles"));
+    const auto profileFiles = QDir(profileDir).entryInfoList({ QStringLiteral("*.json") }, QDir::Files | QDir::Readable);
+    for (const auto& profileFile : profileFiles) {
+        QString profileError;
+        auto profile = SyncEngine::loadProfile(APPLICATION->dataRoot(), QFileInfo(profileFile).baseName(), &profileError);
+        const auto serverIds = profile.serverInstanceIds.isEmpty() ? QStringList{ profile.serverInstanceId } : profile.serverInstanceIds;
+        if (!profileError.isEmpty() || !profile.autoAfterUpdate || (profile.clientInstanceId != instance->id() && !serverIds.contains(instance->id())))
+            continue;
+        auto* client = APPLICATION->instances()->getInstanceById(profile.clientInstanceId);
+        if (!client || client->isRunning())
+            continue;
+        for (const auto& serverId : serverIds) {
+            auto* server = APPLICATION->instances()->getInstanceById(serverId);
+            if (!server || server->isRunning()) continue;
+            const auto syncPlan = SyncEngine::plan(profile, client->gameRoot(), server->gameRoot());
+            if (!syncPlan.valid || !syncPlan.conflicts.isEmpty()) continue;
+            if (SyncEngine::apply(profile, syncPlan, client->gameRoot(), server->gameRoot(), &profileError))
+                ++syncedProfiles;
+        }
+        SyncEngine::saveProfile(APPLICATION->dataRoot(), profile, &profileError);
+    }
+    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "updated", true }, { "autoSyncedProfiles", syncedProfiles } });
+}
+
+QJsonObject deleteInstance(const QJsonObject& parameters)
+{
+    if (!parameters.value("confirm").toBool())
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance deletion requires confirm=true."), 2);
+    const auto reference = parameters.value("instance").toString();
+    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    if (!instance)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
+    if (instance->isRunning())
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "A running instance cannot be deleted."), 2);
+    const auto linked = APPLICATION->instances()->getLinkedInstancesById(instance->id());
+    if (!linked.isEmpty() && !parameters.value("force").toBool())
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "The instance is linked by: %1. Use force=true to continue.").arg(linked.join(", ")), 2);
+    const auto id = instance->id();
+    const auto name = instance->name();
+    if (parameters.value("permanent").toBool()) {
+        const auto root = instance->instanceRoot();
+        APPLICATION->instances()->deleteInstance(id);
+        if (QFileInfo::exists(root))
+            return ApiResult::failure(QCoreApplication::translate("OperationService", "The instance could not be completely deleted."));
+        return ApiResult::success(QJsonObject{ { "id", id }, { "name", name }, { "permanent", true } });
+    }
+    if (!APPLICATION->instances()->trashInstance(id))
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "The instance could not be moved to the trash. Use permanent=true to delete it permanently."));
+    return ApiResult::success(QJsonObject{ { "id", id }, { "name", name }, { "permanent", false } });
+}
+
+QJsonObject undoDeleteInstance()
+{
+    if (!APPLICATION->instances()->trashedSomething())
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "There is no trashed instance to restore."), 2);
+    if (!APPLICATION->instances()->undoTrashInstance())
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "The trashed instance or its shortcuts could not be completely restored."));
+    return ApiResult::success(QJsonObject{ { "restored", true } });
+}
+}  // namespace
+
+void registerLauncherApiInstanceManagement(LauncherApi& api)
+{
+    using ApiSupport::schema;
+    using ApiSupport::string;
+    const auto instance = string("Instance ID, managed name, or display name.");
+    const auto byInstance = schema({ { "instance", instance } }, { "instance" });
+    const auto empty = ApiSchema::objectSchema({});
+    api.registerOperation({ "instance.list", "List installed instances.", empty },
+                          [](const QJsonObject&, UserInteraction&) { return listInstances(); });
+    api.registerOperation({ "instance.info", "Read an installed instance.", byInstance },
+                          [](const QJsonObject& p, UserInteraction&) { return instanceInfo(p); });
+    api.registerOperation({ "instance.rename", "Rename an installed instance.",
+                            schema({ { "instance", instance }, { "name", string("New name.") } }, { "instance", "name" }) },
+                          [](const QJsonObject& p, UserInteraction&) { return renameInstance(p); });
+    api.registerOperation({ "instance.group", "Move an instance to a group.",
+                            schema({ { "instance", instance }, { "group", string("Group, or empty to clear.") } }, { "instance", "group" }) },
+                          [](const QJsonObject& p, UserInteraction&) { return groupInstance(p); });
+
+    QJsonObject copyProperties{ { "instance", instance }, { "name", string("Name for the copy.") },
+                                { "group", string("Optional group.") }, { "icon", string("Optional icon key.") } };
+    // No schema defaults: absent flags leave InstanceCopyPrefs unchanged.
+    for (const auto key : { "copySaves", "keepPlaytime", "copyMods", "copyResourcePacks", "copyShaderPacks", "copyScreenshots" })
+        copyProperties.insert(key, ApiSupport::boolean());
+    api.registerOperation({ "instance.copy", "Copy an installed instance.", schema(copyProperties, { "instance", "name" }) },
+                          [&api](const QJsonObject& p, UserInteraction& interaction) { return copyInstance(api, p, interaction); });
+    api.registerOperation({ "instance.update", "Run an instance update.", byInstance },
+                          [&api](const QJsonObject& p, UserInteraction& interaction) { return updateInstance(api, p, interaction); });
+
+    const auto flag = [](const QString& description) {
+        return QJsonObject{ { "type", "boolean" }, { "description", description }, { "default", false } };
+    };
+    api.registerOperation({ "instance.delete", "Trash or permanently delete an instance.",
+                            schema({ { "instance", instance }, { "confirm", flag("Confirm deletion.") },
+                                     { "permanent", flag("Delete permanently.") }, { "force", flag("Ignore linked instances.") } },
+                                   { "instance", "confirm" }),
+                            {}, true },
+                          [](const QJsonObject& p, UserInteraction&) { return deleteInstance(p); });
+    api.registerOperation({ "instance.undo-delete", "Restore the most recently trashed instance.", empty },
+                          [](const QJsonObject&, UserInteraction&) { return undoDeleteInstance(); });
+}

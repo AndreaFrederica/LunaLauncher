@@ -21,3 +21,8 @@ struct ApiOperation {
 
     QJsonObject toJson() const;
 };
+
+namespace ApiResult {
+QJsonObject success(const QJsonValue& data = QJsonObject());
+QJsonObject failure(const QString& message, int exitCode = 1);
+}

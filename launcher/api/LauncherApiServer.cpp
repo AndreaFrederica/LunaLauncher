@@ -6,7 +6,7 @@
 #include "InstanceList.h"
 #include "api/LauncherApi.h"
 #include "api/LauncherApiSupport.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "server/PropertiesFile.h"
 #include "server/ServerInstance.h"
 #include "server/ServerLaunchTask.h"
@@ -70,7 +70,7 @@ ServerInstance* findServer(const QString& reference)
 
 QJsonObject missingServer(const QString& reference)
 {
-    return OperationService::failure(QObject::tr("Server instance not found: %1").arg(reference), 2);
+    return ApiResult::failure(QObject::tr("Server instance not found: %1").arg(reference), 2);
 }
 
 bool writable(ServerInstance* instance, QString* error)
@@ -170,17 +170,17 @@ QJsonObject installDistribution(LauncherApi& api, const QJsonObject& p, UserInte
     auto instance = findServer(p.value("instance").toString());
     if (!instance) return missingServer(p.value("instance").toString());
     QString error;
-    if (!writable(instance, &error)) return OperationService::failure(error, 2);
+    if (!writable(instance, &error)) return ApiResult::failure(error, 2);
     const QUrl url(p.value("url").toString());
     const auto fileName = p.value("fileName").toString().trimmed();
-    if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http")) return OperationService::failure("url must be HTTP(S).", 2);
+    if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http")) return ApiResult::failure("url must be HTTP(S).", 2);
     static const QRegularExpression unsafe(R"([<>:"/\\|?*\x00-\x1f])");
     if (fileName.isEmpty() || fileName == "." || fileName == ".." || unsafe.match(fileName).hasMatch() || fileName.endsWith('.'))
-        return OperationService::failure("fileName is unsafe.", 2);
+        return ApiResult::failure("fileName is unsafe.", 2);
     const auto destination = QDir(instance->instanceRoot()).filePath(fileName);
-    if (QFileInfo::exists(destination) && !p.value("replace").toBool()) return OperationService::failure("The server file exists; set replace=true.", 2);
+    if (QFileInfo::exists(destination) && !p.value("replace").toBool()) return ApiResult::failure("The server file exists; set replace=true.", 2);
     QTemporaryDir staging(QDir(instance->instanceRoot()).filePath(".api-server-XXXXXX"));
-    if (!staging.isValid()) return OperationService::failure("Could not create a staging directory.");
+    if (!staging.isValid()) return ApiResult::failure("Could not create a staging directory.");
     const auto staged = QDir(staging.path()).filePath(fileName);
     auto job = makeShared<NetJob>("Server distribution download", APPLICATION->network());
     const auto mirror = MirrorDownload::resolve(APPLICATION->settings());
@@ -189,10 +189,10 @@ QJsonObject installDistribution(LauncherApi& api, const QJsonObject& p, UserInte
     auto download = Net::ApiRequest::makeFile(QUrl(downloadUrl), staged);
     MirrorDownload::configureFallbacks(download.get(), url.toString(), mirror);
     job->addNetAction(download);
-    if (!ApiSupport::wait(api, job, interaction, error)) return OperationService::failure(error);
-    if (!QFileInfo(staged).isFile() || QFileInfo(staged).size() == 0) return OperationService::failure("The downloaded server file is empty.");
-    if (QFileInfo::exists(destination) && !QFile::remove(destination)) return OperationService::failure("The existing server file could not be replaced.");
-    if (!QFile::rename(staged, destination)) return OperationService::failure("The downloaded server file could not be installed.");
+    if (!ApiSupport::wait(api, job, interaction, error)) return ApiResult::failure(error);
+    if (!QFileInfo(staged).isFile() || QFileInfo(staged).size() == 0) return ApiResult::failure("The downloaded server file is empty.");
+    if (QFileInfo::exists(destination) && !QFile::remove(destination)) return ApiResult::failure("The existing server file could not be replaced.");
+    if (!QFile::rename(staged, destination)) return ApiResult::failure("The downloaded server file could not be installed.");
     const auto args = p.value("arguments").toArray();
     QStringList launchArgs;
     for (const auto& arg : args) launchArgs.append(arg.toString());
@@ -207,7 +207,7 @@ QJsonObject installDistribution(LauncherApi& api, const QJsonObject& p, UserInte
     }
     if (p.contains("minecraftVersion")) instance->setMinecraftVersion(p.value("minecraftVersion").toString());
     instance->saveNow();
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "path", destination },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "path", destination },
         { "fileName", fileName }, { "url", url.toString() }, { "configured", true }, { "changed", true } });
 }
 
@@ -216,13 +216,13 @@ QJsonObject createDistribution(LauncherApi& api, const QJsonObject& p, UserInter
     const QUrl url(p.value("url").toString());
     const auto fileName = p.value("fileName").toString().trimmed();
     if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http"))
-        return OperationService::failure("url must be HTTP(S).", 2);
+        return ApiResult::failure("url must be HTTP(S).", 2);
     static const QRegularExpression unsafe(R"([<>:"/\\|?*\x00-\x1f])");
     if (fileName.isEmpty() || fileName == "." || fileName == ".." || unsafe.match(fileName).hasMatch() || fileName.endsWith('.'))
-        return OperationService::failure("fileName is unsafe.", 2);
+        return ApiResult::failure("fileName is unsafe.", 2);
     QTemporaryDir staging(QDir(QDir::tempPath()).filePath("luna-server-XXXXXX"));
     if (!staging.isValid())
-        return OperationService::failure("Could not create a temporary server download directory.");
+        return ApiResult::failure("Could not create a temporary server download directory.");
     const auto staged = QDir(staging.path()).filePath(fileName);
     auto job = makeShared<NetJob>("Server distribution download", APPLICATION->network());
     const auto mirror = MirrorDownload::resolve(APPLICATION->settings());
@@ -233,15 +233,15 @@ QJsonObject createDistribution(LauncherApi& api, const QJsonObject& p, UserInter
     job->addNetAction(download);
     QString error;
     if (!ApiSupport::wait(api, job, interaction, error))
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
     if (!QFileInfo(staged).isFile() || QFileInfo(staged).size() == 0)
-        return OperationService::failure("The downloaded server file is empty.");
+        return ApiResult::failure("The downloaded server file is empty.");
     const auto expectedSha1 = p.value("sha1").toString().trimmed().toLower();
     if (!expectedSha1.isEmpty()) {
         QFile file(staged);
-        if (!file.open(QIODevice::ReadOnly)) return OperationService::failure("The downloaded server file could not be verified.");
+        if (!file.open(QIODevice::ReadOnly)) return ApiResult::failure("The downloaded server file could not be verified.");
         const auto actual = QString::fromLatin1(QCryptographicHash::hash(file.readAll(), QCryptographicHash::Sha1).toHex()).toLower();
-        if (actual != expectedSha1) return OperationService::failure("The downloaded server file failed its SHA-1 check.");
+        if (actual != expectedSha1) return ApiResult::failure("The downloaded server file failed its SHA-1 check.");
     }
     QJsonObject create{ { "type", "server" }, { "executable", staged }, { "name", p.value("name") },
         { "group", p.value("group") }, { "icon", p.contains("icon") ? p.value("icon") : QJsonValue("server") } };
@@ -263,7 +263,7 @@ QJsonObject createDistribution(LauncherApi& api, const QJsonObject& p, UserInter
     result.insert("url", url.toString());
     result.insert("fileName", fileName);
     result.insert("downloaded", true);
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 QString listFileName(QString kind)
@@ -336,11 +336,11 @@ QJsonObject readProperties(const QJsonObject& parameters)
     PropertiesFile properties;
     const bool exists = QFileInfo::exists(path);
     if (exists && !properties.loadFile(path))
-        return OperationService::failure(QObject::tr("Could not read server.properties."));
+        return ApiResult::failure(QObject::tr("Could not read server.properties."));
     QJsonObject values;
     for (auto it = properties.constBegin(); it != properties.constEnd(); ++it)
         values.insert(it.key(), it.value());
-    return OperationService::success(QJsonObject{ { "instance", instance->id() },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() },
                                                   { "path", path },
                                                   { "exists", exists },
                                                   { "properties", values } });
@@ -354,21 +354,21 @@ QJsonObject writeProperties(const QJsonObject& parameters)
         return missingServer(reference);
     QString error;
     if (!writable(instance, &error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     const auto values = parameters.value("properties");
     if (!values.isObject())
-        return OperationService::failure(QObject::tr("properties must be a JSON object."), 2);
+        return ApiResult::failure(QObject::tr("properties must be a JSON object."), 2);
     PropertiesFile properties;
     const auto valueObject = values.toObject();
     for (auto it = valueObject.constBegin(); it != valueObject.constEnd(); ++it) {
         if (!it.value().isString())
-            return OperationService::failure(QObject::tr("Property values must be strings: %1").arg(it.key()), 2);
+            return ApiResult::failure(QObject::tr("Property values must be strings: %1").arg(it.key()), 2);
         properties.insert(it.key(), it.value().toString());
     }
     const auto path = QDir(instance->instanceRoot()).filePath("server.properties");
     if (!properties.saveFile(path))
-        return OperationService::failure(QObject::tr("Could not write server.properties."));
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "path", path }, { "changed", true } });
+        return ApiResult::failure(QObject::tr("Could not write server.properties."));
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "path", path }, { "changed", true } });
 }
 
 QJsonObject readEula(const QJsonObject& parameters)
@@ -382,7 +382,7 @@ QJsonObject readEula(const QJsonObject& parameters)
     QString content;
     if (file.exists()) {
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
-            return OperationService::failure(QObject::tr("Could not read eula.txt."));
+            return ApiResult::failure(QObject::tr("Could not read eula.txt."));
         content = QString::fromUtf8(file.readAll());
     }
     bool agreed = false;
@@ -391,7 +391,7 @@ QJsonObject readEula(const QJsonObject& parameters)
         if (trimmed.startsWith("eula=", Qt::CaseInsensitive))
             agreed = trimmed.mid(5).trimmed().compare("true", Qt::CaseInsensitive) == 0;
     }
-    return OperationService::success(QJsonObject{ { "instance", instance->id() },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() },
                                                   { "path", path },
                                                   { "exists", file.exists() },
                                                   { "agreed", agreed },
@@ -406,18 +406,18 @@ QJsonObject writeEula(const QJsonObject& parameters)
         return missingServer(reference);
     QString error;
     if (!writable(instance, &error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     if (!parameters.value("agreed").isBool())
-        return OperationService::failure(QObject::tr("agreed must be a boolean."), 2);
+        return ApiResult::failure(QObject::tr("agreed must be a boolean."), 2);
     const auto path = QDir(instance->instanceRoot()).filePath("eula.txt");
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate))
-        return OperationService::failure(QObject::tr("Could not write eula.txt: %1").arg(file.errorString()));
+        return ApiResult::failure(QObject::tr("Could not write eula.txt: %1").arg(file.errorString()));
     QTextStream out(&file);
     out << "#By changing the setting below to TRUE you are indicating your agreement to our EULA (https://aka.ms/MinecraftEULA).\n";
     out << "#Generated by Prism Launcher\n";
     out << "eula=" << (parameters.value("agreed").toBool() ? "true" : "false") << "\n";
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "path", path }, { "agreed", parameters.value("agreed").toBool() }, { "changed", true } });
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "path", path }, { "agreed", parameters.value("agreed").toBool() }, { "changed", true } });
 }
 
 QJsonObject listRead(const QJsonObject& parameters)
@@ -429,14 +429,14 @@ QJsonObject listRead(const QJsonObject& parameters)
     const auto kind = parameters.value("kind").toString().trimmed().toLower();
     const auto fileName = listFileName(kind);
     if (fileName.isEmpty())
-        return OperationService::failure(QObject::tr("Unknown server list: %1").arg(kind), 2);
+        return ApiResult::failure(QObject::tr("Unknown server list: %1").arg(kind), 2);
     const auto path = QDir(instance->instanceRoot()).filePath(fileName);
     bool exists = false;
     QString error;
     const auto entries = loadList(path, &exists, &error);
     if (!error.isEmpty())
-        return OperationService::failure(error);
-    return OperationService::success(QJsonObject{ { "instance", instance->id() },
+        return ApiResult::failure(error);
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() },
                                                   { "kind", kind },
                                                   { "path", path },
                                                   { "exists", exists },
@@ -451,22 +451,22 @@ QJsonObject listWrite(const QJsonObject& parameters)
         return missingServer(reference);
     QString error;
     if (!writable(instance, &error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     const auto kind = parameters.value("kind").toString().trimmed().toLower();
     const auto fileName = listFileName(kind);
     if (fileName.isEmpty())
-        return OperationService::failure(QObject::tr("Unknown server list: %1").arg(kind), 2);
+        return ApiResult::failure(QObject::tr("Unknown server list: %1").arg(kind), 2);
     if (!parameters.value("entries").isArray())
-        return OperationService::failure(QObject::tr("entries must be a JSON array."), 2);
+        return ApiResult::failure(QObject::tr("entries must be a JSON array."), 2);
     const auto entries = parameters.value("entries").toArray();
     for (const auto& value : entries) {
         if (!value.isObject() || listEntryKey(value.toObject(), fileName).trimmed().isEmpty())
-            return OperationService::failure(QObject::tr("Each list entry must be an object with a non-empty name or ip."), 2);
+            return ApiResult::failure(QObject::tr("Each list entry must be an object with a non-empty name or ip."), 2);
     }
     const auto path = QDir(instance->instanceRoot()).filePath(fileName);
     if (!saveList(path, entries, &error))
-        return OperationService::failure(QObject::tr("Could not write %1: %2").arg(fileName, error));
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "kind", kind }, { "path", path }, { "changed", true } });
+        return ApiResult::failure(QObject::tr("Could not write %1: %2").arg(fileName, error));
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "kind", kind }, { "path", path }, { "changed", true } });
 }
 
 QJsonObject listAdd(const QJsonObject& parameters)
@@ -477,22 +477,22 @@ QJsonObject listAdd(const QJsonObject& parameters)
         return missingServer(reference);
     QString error;
     if (!writable(instance, &error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     auto kind = parameters.value("kind").toString().trimmed().toLower();
     const auto fileName = listFileName(kind);
     if (fileName.isEmpty())
-        return OperationService::failure(QObject::tr("Unknown server list: %1").arg(kind), 2);
+        return ApiResult::failure(QObject::tr("Unknown server list: %1").arg(kind), 2);
     const auto entryValue = parameters.value("entry").toString().trimmed();
     if (entryValue.isEmpty())
-        return OperationService::failure(QObject::tr("entry must not be empty."), 2);
+        return ApiResult::failure(QObject::tr("entry must not be empty."), 2);
     const auto path = QDir(instance->instanceRoot()).filePath(fileName);
     bool exists = false;
     auto entries = loadList(path, &exists, &error);
     if (!error.isEmpty())
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
     for (const auto& value : entries) {
         if (value.isObject() && listEntryKey(value.toObject(), fileName).compare(entryValue, Qt::CaseInsensitive) == 0)
-            return OperationService::success(QJsonObject{ { "added", false }, { "alreadyPresent", true }, { "entry", entryValue } });
+            return ApiResult::success(QJsonObject{ { "added", false }, { "alreadyPresent", true }, { "entry", entryValue } });
     }
     QJsonObject object;
     if (kind == "banned-ips" || kind == "bannedips" || kind == "ips") {
@@ -507,31 +507,31 @@ QJsonObject listAdd(const QJsonObject& parameters)
     }
     entries.append(object);
     if (!saveList(path, entries, &error))
-        return OperationService::failure(error);
-    return OperationService::success(QJsonObject{ { "added", true }, { "entry", object } });
+        return ApiResult::failure(error);
+    return ApiResult::success(QJsonObject{ { "added", true }, { "entry", object } });
 }
 
 QJsonObject listRemove(const QJsonObject& parameters)
 {
     if (!parameters.value("confirm").toBool())
-        return OperationService::failure(QObject::tr("Removing a server list entry requires confirm=true."), 2);
+        return ApiResult::failure(QObject::tr("Removing a server list entry requires confirm=true."), 2);
     const auto reference = parameters.value("instance").toString();
     auto instance = findServer(reference);
     if (!instance)
         return missingServer(reference);
     QString error;
     if (!writable(instance, &error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     const auto kind = parameters.value("kind").toString().trimmed().toLower();
     const auto fileName = listFileName(kind);
     if (fileName.isEmpty())
-        return OperationService::failure(QObject::tr("Unknown server list: %1").arg(kind), 2);
+        return ApiResult::failure(QObject::tr("Unknown server list: %1").arg(kind), 2);
     const auto entryValue = parameters.value("entry").toString().trimmed();
     const auto path = QDir(instance->instanceRoot()).filePath(fileName);
     bool exists = false;
     auto entries = loadList(path, &exists, &error);
     if (!error.isEmpty())
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
     QJsonArray remaining;
     bool removed = false;
     for (const auto& value : entries) {
@@ -541,8 +541,8 @@ QJsonObject listRemove(const QJsonObject& parameters)
             remaining.append(value);
     }
     if (removed && !saveList(path, remaining, &error))
-        return OperationService::failure(error);
-    return OperationService::success(QJsonObject{ { "removed", removed }, { "entry", entryValue } });
+        return ApiResult::failure(error);
+    return ApiResult::success(QJsonObject{ { "removed", removed }, { "entry", entryValue } });
 }
 
 QJsonObject consoleCommand(const QJsonObject& parameters)
@@ -553,16 +553,16 @@ QJsonObject consoleCommand(const QJsonObject& parameters)
         return missingServer(reference);
     const auto command = parameters.value("command").toString();
     if (command.trimmed().isEmpty())
-        return OperationService::failure(QObject::tr("command must not be empty."), 2);
+        return ApiResult::failure(QObject::tr("command must not be empty."), 2);
     if (!instance->isRunning())
-        return OperationService::failure(QObject::tr("The server is not running."), 2);
+        return ApiResult::failure(QObject::tr("The server is not running."), 2);
     auto task = dynamic_cast<ServerLaunchTask*>(instance->launchTask());
     if (!task || !task->canStop())
-        return OperationService::failure(QObject::tr("The server console is not available."), 2);
+        return ApiResult::failure(QObject::tr("The server console is not available."), 2);
     auto payload = command.toUtf8();
     payload.append('\n');
     task->writeToStdin(payload);
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "sent", true }, { "command", command } });
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "sent", true }, { "command", command } });
 }
 
 QJsonObject yamlFile(const QJsonObject& p, bool write)
@@ -571,35 +571,35 @@ QJsonObject yamlFile(const QJsonObject& p, bool write)
     if (!instance) return missingServer(p.value("instance").toString());
     const auto name = p.value("file").toString();
     if (name != "bukkit.yml" && name != "spigot.yml")
-        return OperationService::failure("file must be bukkit.yml or spigot.yml.", 2);
+        return ApiResult::failure("file must be bukkit.yml or spigot.yml.", 2);
     const auto path = QDir(instance->instanceRoot()).filePath(name);
-    if (QFileInfo(path).isSymLink()) return OperationService::failure("Symbolic config files are not supported.", 2);
+    if (QFileInfo(path).isSymLink()) return ApiResult::failure("Symbolic config files are not supported.", 2);
     QFile file(path);
     constexpr qint64 maxSize = 1024 * 1024;
     QByteArray content;
     const bool exists = file.exists();
     if (exists) {
-        if (!file.open(QIODevice::ReadOnly)) return OperationService::failure(file.errorString());
-        if (file.size() > maxSize) return OperationService::failure("YAML file exceeds 1 MiB.", 2);
+        if (!file.open(QIODevice::ReadOnly)) return ApiResult::failure(file.errorString());
+        if (file.size() > maxSize) return ApiResult::failure("YAML file exceeds 1 MiB.", 2);
         content = file.readAll();
-        if (file.error() != QFileDevice::NoError) return OperationService::failure(file.errorString());
+        if (file.error() != QFileDevice::NoError) return ApiResult::failure(file.errorString());
         file.close();
     }
     auto revision = QString::fromLatin1(QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex());
     if (write) {
         QString error;
-        if (!writable(instance, &error)) return OperationService::failure(error, 2);
-        if (!p.value("content").isString()) return OperationService::failure("content must be a string.", 2);
+        if (!writable(instance, &error)) return ApiResult::failure(error, 2);
+        if (!p.value("content").isString()) return ApiResult::failure("content must be a string.", 2);
         if (p.contains("ifRevision") && p.value("ifRevision").toString() != revision)
-            return OperationService::failure("The config changed since it was read. Read it again before saving.", 2);
+            return ApiResult::failure("The config changed since it was read. Read it again before saving.", 2);
         content = p.value("content").toString().toUtf8();
-        if (content.size() > maxSize || content.contains('\0')) return OperationService::failure("Invalid YAML content or size exceeds 1 MiB.", 2);
+        if (content.size() > maxSize || content.contains('\0')) return ApiResult::failure("Invalid YAML content or size exceeds 1 MiB.", 2);
         QSaveFile output(path);
         if (!output.open(QIODevice::WriteOnly) || output.write(content) != content.size() || !output.commit())
-            return OperationService::failure(output.errorString());
+            return ApiResult::failure(output.errorString());
         revision = QString::fromLatin1(QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex());
     }
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "file", name }, { "exists", write || exists },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "file", name }, { "exists", write || exists },
         { "content", QString::fromUtf8(content) }, { "revision", revision } });
 }
 
@@ -613,21 +613,21 @@ QJsonObject loaderConfig(const QJsonObject& p, bool write)
     auto version = instance->getMinecraftVersion();
     if (write) {
         QString error;
-        if (!writable(instance, &error)) return OperationService::failure(error, 2);
+        if (!writable(instance, &error)) return ApiResult::failure(error, 2);
         if (p.contains("minecraftVersion")) {
             version = p.value("minecraftVersion").toString();
-            if (!identifier(version)) return OperationService::failure("Invalid Minecraft version.", 2);
+            if (!identifier(version)) return ApiResult::failure("Invalid Minecraft version.", 2);
         }
         if (p.contains("loaders") && !parseFlags(p.value("loaders"), modLoaders(), mods))
-            return OperationService::failure("Unknown mod loader or invalid loaders array.", 2);
+            return ApiResult::failure("Unknown mod loader or invalid loaders array.", 2);
         if (p.contains("pluginLoaders") && !parseFlags(p.value("pluginLoaders"), pluginLoaders(), plugins))
-            return OperationService::failure("Unknown plugin loader or invalid pluginLoaders array.", 2);
+            return ApiResult::failure("Unknown plugin loader or invalid pluginLoaders array.", 2);
         instance->setMinecraftVersion(version);
         instance->setModLoaderTypes(mods);
         instance->setPluginLoaderTypes(plugins);
         instance->saveNow();
     }
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "minecraftVersion", version },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "minecraftVersion", version },
         { "loaders", flagNames(mods, modLoaders()) }, { "pluginLoaders", flagNames(plugins, pluginLoaders()) },
         { "installsServerSoftware", false } });
 }
@@ -657,8 +657,8 @@ void registerLauncherApiServerOperations(LauncherApi& api)
                 mirrorUrl("https://meta.fabricmc.net/v2/versions/loader/{mc}/{loader}/1.0.0/server/jar"));
             add("forge", "Forge", "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", "installer-url-from-manifest");
             add("fastmirror", "FastMirror server cores", "https://download.fastmirror.net/api/v3", "https://download.fastmirror.net/download/{core}/{version}/{build}");
-            if (providers.isEmpty()) return OperationService::failure("Unknown server distribution provider.", 2);
-            return OperationService::success(QJsonObject{ { "providers", providers }, { "stable", true } });
+            if (providers.isEmpty()) return ApiResult::failure("Unknown server distribution provider.", 2);
+            return ApiResult::success(QJsonObject{ { "providers", providers }, { "stable", true } });
         });
     api.registerOperation({ "server.distribution.resolve", "Resolve a concrete server distribution download URL from provider, version, and build identifiers.",
         objectSchema({ { "provider", stringProperty("vanilla, paper, purpur, fabric, or fastmirror.") }, { "version", stringProperty("Minecraft version.") },
@@ -668,7 +668,7 @@ void registerLauncherApiServerOperations(LauncherApi& api)
         [](const QJsonObject& p, UserInteraction&) {
             const auto provider = p.value("provider").toString().trimmed().toLower();
             const auto version = p.value("version").toString().trimmed();
-            if (version.isEmpty() || version.contains('/') || version.contains('\\')) return OperationService::failure("Invalid version.", 2);
+            if (version.isEmpty() || version.contains('/') || version.contains('\\')) return ApiResult::failure("Invalid version.", 2);
             QString url; QString fileName; QString executable = "java"; QJsonObject fastMirrorDetail;
             if (provider == "vanilla") {
                 QString error;
@@ -681,42 +681,42 @@ void registerLauncherApiServerOperations(LauncherApi& api)
                         break;
                     }
                 }
-                if (url.isEmpty()) return OperationService::failure(error.isEmpty() ? "Minecraft version was not found." : error, 2);
+                if (url.isEmpty()) return ApiResult::failure(error.isEmpty() ? "Minecraft version was not found." : error, 2);
                 fileName = "server.jar";
             } else if (provider == "paper") {
                 const auto build = p.value("build").toInt();
-                if (build <= 0) return OperationService::failure("Paper requires a positive build.", 2);
+                if (build <= 0) return ApiResult::failure("Paper requires a positive build.", 2);
                 fileName = p.value("file").toString("paper-%1-%2.jar").arg(version).arg(build);
                 url = QString("https://api.papermc.io/v2/projects/paper/versions/%1/builds/%2/downloads/%3").arg(version).arg(build).arg(fileName);
             } else if (provider == "purpur") {
                 const auto build = p.value("build").toInt();
-                if (build <= 0) return OperationService::failure("Purpur requires a positive build.", 2);
+                if (build <= 0) return ApiResult::failure("Purpur requires a positive build.", 2);
                 fileName = "purpur-" + version + ".jar";
                 url = QString("https://api.purpurmc.org/v2/purpur/%1/%2/download").arg(version).arg(build);
             } else if (provider == "fabric") {
                 const auto loader = p.value("loader").toString().trimmed();
-                if (loader.isEmpty()) return OperationService::failure("Fabric requires a loader version.", 2);
+                if (loader.isEmpty()) return ApiResult::failure("Fabric requires a loader version.", 2);
                 fileName = "fabric-server-launch.jar";
                 url = mirrorUrl(QString("https://meta.fabricmc.net/v2/versions/loader/%1/%2/1.0.0/server/jar").arg(version, loader));
             } else if (provider == "fastmirror") {
                 const auto core = p.value("core").toString().trimmed();
                 const auto coreVersion = p.value("coreVersion").toString().trimmed();
-                if (core.isEmpty() || coreVersion.isEmpty()) return OperationService::failure("FastMirror requires core and coreVersion.", 2);
+                if (core.isEmpty() || coreVersion.isEmpty()) return ApiResult::failure("FastMirror requires core and coreVersion.", 2);
                 if (core.contains('/') || core.contains('\\') || version.contains('/') || version.contains('\\') || coreVersion.contains('/') || coreVersion.contains('\\'))
-                    return OperationService::failure("Invalid FastMirror core, version, or build.", 2);
+                    return ApiResult::failure("Invalid FastMirror core, version, or build.", 2);
                 QString error;
                 fastMirrorDetail = fastMirrorResponse(QUrl(fastMirrorPath({ core, version, coreVersion })), &error);
                 url = fastMirrorDetail.value("download_url").toString();
                 fileName = fastMirrorDetail.value("filename").toString();
-                if (url.isEmpty() || fileName.isEmpty()) return OperationService::failure(error.isEmpty() ? "FastMirror build was not found." : error, 2);
-            } else return OperationService::failure("Unknown distribution provider.", 2);
+                if (url.isEmpty() || fileName.isEmpty()) return ApiResult::failure(error.isEmpty() ? "FastMirror build was not found." : error, 2);
+            } else return ApiResult::failure("Unknown distribution provider.", 2);
             QJsonObject result{ { "provider", provider }, { "version", version }, { "url", url }, { "fileName", fileName }, { "executable", executable } };
             if (provider == "fastmirror") {
                 result.insert("core", p.value("core").toString());
                 result.insert("coreVersion", p.value("coreVersion").toString());
                 result.insert("sha1", fastMirrorDetail.value("sha1"));
             }
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
     api.registerOperation({ "server.distribution.versions", "Fetch available versions and builds for a server distribution provider.",
         objectSchema({ { "provider", stringProperty("vanilla, paper, purpur, fabric, or fastmirror.") }, { "core", stringProperty("FastMirror core name.") }, { "version", stringProperty("Optional version for build listing.") } }, { "provider" }), "server" },
@@ -771,9 +771,9 @@ void registerLauncherApiServerOperations(LauncherApi& api)
                             { "version", build.value("core_version") }, { "updateTime", build.value("update_time") }, { "sha1", build.value("sha1") } });
                     }
                 }
-            } else return OperationService::failure("Unknown distribution provider.", 2);
-            if (versions.isEmpty() && builds.isEmpty() && !error.isEmpty()) return OperationService::failure(error, 2);
-            return OperationService::success(QJsonObject{ { "provider", provider }, { "version", version }, { "versions", versions }, { "builds", builds } });
+            } else return ApiResult::failure("Unknown distribution provider.", 2);
+            if (versions.isEmpty() && builds.isEmpty() && !error.isEmpty()) return ApiResult::failure(error, 2);
+            return ApiResult::success(QJsonObject{ { "provider", provider }, { "version", version }, { "versions", versions }, { "builds", builds } });
         });
 
     api.registerOperation({ "server.distribution.install", "Download and configure a server distribution from a verified HTTP(S) URL. The file is staged before replacement.",
@@ -796,8 +796,8 @@ void registerLauncherApiServerOperations(LauncherApi& api)
         [](const QJsonObject& p, UserInteraction&) {
             const auto server = findServer(p.value("instance").toString());
             if (!server) return missingServer(p.value("instance").toString());
-            if (!server->isRunning() && !server->startServer()) return OperationService::failure("The server could not be started.");
-            return OperationService::success(QJsonObject{ { "instance", server->id() }, { "running", server->isRunning() } });
+            if (!server->isRunning() && !server->startServer()) return ApiResult::failure("The server could not be started.");
+            return ApiResult::success(QJsonObject{ { "instance", server->id() }, { "running", server->isRunning() } });
         });
     api.registerOperation({ "server.console.write", "Write UTF-8 terminal input, including control characters, to the server PTY.",
         objectSchema({ { "instance", instance }, { "text", stringProperty("Terminal input of at most 32 KiB UTF-8; no newline is added.") } }, { "instance", "text" }), "server" },
@@ -805,11 +805,11 @@ void registerLauncherApiServerOperations(LauncherApi& api)
             const auto server = findServer(p.value("instance").toString());
             if (!server) return missingServer(p.value("instance").toString());
             const auto task = dynamic_cast<ServerLaunchTask*>(server->getLaunchTask());
-            if (!task || !task->canStop()) return OperationService::failure("The server terminal is not available.", 2);
+            if (!task || !task->canStop()) return ApiResult::failure("The server terminal is not available.", 2);
             const auto text = p.value("text").toString().toUtf8();
-            if (text.size() > 32768) return OperationService::failure("Terminal input exceeds 32 KiB.", 2);
+            if (text.size() > 32768) return ApiResult::failure("Terminal input exceeds 32 KiB.", 2);
             task->writeToStdin(text);
-            return OperationService::success(QJsonObject{ { "bytesWritten", text.size() } });
+            return ApiResult::success(QJsonObject{ { "bytesWritten", text.size() } });
         });
     api.registerOperation({ "server.console.resize", "Resize the running server terminal.",
         objectSchema({ { "instance", instance }, { "columns", QJsonObject{ { "type", "integer" }, { "minimum", 1 }, { "maximum", 1000 } } },
@@ -818,9 +818,9 @@ void registerLauncherApiServerOperations(LauncherApi& api)
             const auto server = findServer(p.value("instance").toString());
             if (!server) return missingServer(p.value("instance").toString());
             const auto task = dynamic_cast<ServerLaunchTask*>(server->getLaunchTask());
-            if (!task || !task->canStop()) return OperationService::failure("The server terminal is not available.", 2);
+            if (!task || !task->canStop()) return ApiResult::failure("The server terminal is not available.", 2);
             task->resizePty(p.value("columns").toInt(), p.value("rows").toInt());
-            return OperationService::success();
+            return ApiResult::success();
         });
 
     auto yaml = QJsonObject{ { "instance", instance }, { "file", stringProperty("bukkit.yml or spigot.yml.") } };

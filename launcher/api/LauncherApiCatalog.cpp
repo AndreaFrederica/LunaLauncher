@@ -23,7 +23,7 @@
 #include "ResourceDownloadTask.h"
 #include "api/LauncherApiSupport.h"
 #include "api/ResourceModelSupport.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "cli/HeadlessBlockedMods.h"
 #include "meta/Index.h"
 #include "meta/MetadataProvider.h"
@@ -375,7 +375,7 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
 {
     const auto kind = p.value("kind").toString();
     if (kind != QStringLiteral("mods"))
-        return OperationService::failure("resource.search.v2 currently supports mods only.", 2);
+        return ApiResult::failure("resource.search.v2 currently supports mods only.", 2);
 
     QStringList sources;
     const auto providerValues = p.value("providers");
@@ -389,9 +389,9 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
     if (sources.isEmpty()) sources = { QStringLiteral("modrinth"), QStringLiteral("curseforge") };
 
     Filters filters;
-    if (!filters.parse(p)) return OperationService::failure("Invalid Minecraft version or loader filter.", 2);
+    if (!filters.parse(p)) return ApiResult::failure("Invalid Minecraft version or loader filter.", 2);
     const auto offset = p.value("offset").toInt(0);
-    if (offset < 0 || offset > 100000) return OperationService::failure("offset must be between 0 and 100000.", 2);
+    if (offset < 0 || offset > 100000) return ApiResult::failure("offset must be between 0 and 100000.", 2);
 
     const auto originalQuery = p.value("query").toString().trimmed();
     const bool mcmodEnabled = APPLICATION->settings()->get("McModSearchEnabled").toBool();
@@ -489,7 +489,7 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
     QString batchError;
     wait(api, batch, interaction, batchError);
     if (api.isCancellationRequested() || batch->getState() == Task::State::AbortedByUser)
-        return OperationService::failure(QObject::tr("Search cancelled."));
+        return ApiResult::failure(QObject::tr("Search cancelled."));
     for (auto& pending : searches) {
         const auto& source = pending.source;
         if (pending.exact.delivered && pending.exact.data) {
@@ -512,7 +512,7 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
     }
 
     if (!providerSucceeded && projects.isEmpty())
-        return OperationService::failure(errors.isEmpty() ? QStringLiteral("All resource providers failed.") : errors.join(QStringLiteral("; ")));
+        return ApiResult::failure(errors.isEmpty() ? QStringLiteral("All resource providers failed.") : errors.join(QStringLiteral("; ")));
 
     QJsonObject result{ { "results", projects }, { "providers", QJsonArray::fromStringList(sources) },
                         { "query", originalQuery }, { "translatedQuery", translatedQuery },
@@ -525,25 +525,25 @@ QJsonObject searchAggregate(LauncherApi& api, const QJsonObject& p, UserInteract
                                              { "url", McMod::Index::pageUrl(project.id) } });
     }
     if (!errors.isEmpty()) result.insert("warnings", QJsonArray::fromStringList(errors));
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject& p, UserInteraction& interaction)
 {
     const auto source = p.value("provider").toString();
     auto service = provider(source);
-    if (!service) return OperationService::failure("Unknown provider; see resource.providers.", 2);
+    if (!service) return ApiResult::failure("Unknown provider; see resource.providers.", 2);
     const auto kind = p.value("kind").toString();
-    if (!supportedKinds(source).contains(kind)) return OperationService::failure("This provider does not support the requested kind.", 2);
+    if (!supportedKinds(source).contains(kind)) return ApiResult::failure("This provider does not support the requested kind.", 2);
     Filters filters;
-    if (!filters.parse(p)) return OperationService::failure("Invalid Minecraft version or loader filter.", 2);
+    if (!filters.parse(p)) return ApiResult::failure("Invalid Minecraft version or loader filter.", 2);
     if (kind == "worlds") filters.loaders.reset();
 
     if (operation == "resource.search") {
         ResourceAPI::SearchArgs args;
         args.type = kinds.value(kind);
         args.offset = p.value("offset").toInt(0);
-        if (args.offset < 0 || args.offset > 100000) return OperationService::failure("offset must be between 0 and 100000.", 2);
+        if (args.offset < 0 || args.offset > 100000) return ApiResult::failure("offset must be between 0 and 100000.", 2);
         if (p.contains("query")) {
             auto query = p.value("query").toString();
             if (kind == "mods" && APPLICATION->settings()->get("McModSearchEnabled").toBool())
@@ -558,19 +558,19 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
         if (!sort.isEmpty()) {
             for (const auto& method : service->getSortingMethods())
                 if (method.name == sort) args.sorting = method;
-            if (!args.sorting) return OperationService::failure("Unknown sorting method. See resource.providers.", 2);
+            if (!args.sorting) return ApiResult::failure("Unknown sorting method. See resource.providers.", 2);
         }
         Reply<QList<Pack::Ptr>> reply;
-        if (!reply.finish(api, projectSearchTask(*service, std::move(args), reply), interaction)) return OperationService::failure(reply.error);
+        if (!reply.finish(api, projectSearchTask(*service, std::move(args), reply), interaction)) return ApiResult::failure(reply.error);
         QJsonArray projects;
         for (const auto& pack : reply.data) projects.append(packJson(*pack, kind == "mods", source));
-        return OperationService::success(QJsonObject{ { "provider", source }, { "projects", projects },
+        return ApiResult::success(QJsonObject{ { "provider", source }, { "projects", projects },
             { "offset", p.value("offset").toInt() }, { "pageSize", 25 }, { "nextOffset", p.value("offset").toInt() + projects.size() },
             { "mayHaveMore", projects.size() == 25 } });
     }
 
     const auto projectId = p.value("projectId").toString();
-    if (!projectIdValid(projectId, source)) return OperationService::failure("Invalid projectId.", 2);
+    if (!projectIdValid(projectId, source)) return ApiResult::failure("Invalid projectId.", 2);
     auto pack = std::make_shared<Pack>();
     pack->addonId = source == "curseforge" ? QVariant(projectId.toLongLong()) : QVariant(projectId);
     pack->provider = source == "lunapost" ? ModPlatform::ResourceProvider::LUNAPOST :
@@ -579,24 +579,24 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     if (operation == "resource.project" || operation == "resource.install-version") {
         Reply<Pack::Ptr> reply;
         const auto task = service->getProjectInfo({ pack }, reply.callbacks());
-        if (!reply.finish(api, task, interaction)) return OperationService::failure(reply.error);
-        if (pack->name.isEmpty()) return OperationService::failure("Provider returned an invalid project.");
-        if (operation == "resource.project") return OperationService::success(packJson(*pack, kind == "mods", source));
+        if (!reply.finish(api, task, interaction)) return ApiResult::failure(reply.error);
+        if (pack->name.isEmpty()) return ApiResult::failure("Provider returned an invalid project.");
+        if (operation == "resource.project") return ApiResult::success(packJson(*pack, kind == "mods", source));
     }
     if (operation == "resource.resolve-dependency") {
-        if (source == "lunapost") return OperationService::failure("LunaPost dependency resolution is unavailable.", 2);
-        if (source == "hangar") return OperationService::failure("Hangar does not support dependency resolution.", 2);
-        if (!filters.versions) return OperationService::failure("minecraftVersion is required for dependency resolution.", 2);
+        if (source == "lunapost") return ApiResult::failure("LunaPost dependency resolution is unavailable.", 2);
+        if (source == "hangar") return ApiResult::failure("Hangar does not support dependency resolution.", 2);
+        if (!filters.versions) return ApiResult::failure("minecraftVersion is required for dependency resolution.", 2);
         ResourceAPI::DependencySearchArgs args;
         args.dependency = { pack->addonId, ModPlatform::DependencyType::Required, p.value("versionId").toString() };
-        if (!args.dependency.version.isEmpty() && !identifier(args.dependency.version)) return OperationService::failure("Invalid versionId.", 2);
+        if (!args.dependency.version.isEmpty() && !identifier(args.dependency.version)) return ApiResult::failure("Invalid versionId.", 2);
         args.mcVersion = filters.versions->front();
         args.loader = filters.loaders.value_or(ModPlatform::ModLoaderTypes{});
         Reply<PackVersion> reply;
         const auto task = service->getDependencyVersion(std::move(args), reply.callbacks());
-        if (!reply.finish(api, task, interaction)) return OperationService::failure(reply.error);
-        if (!reply.data.fileId.isValid()) return OperationService::failure("No matching dependency version was found.", 2);
-        return OperationService::success(versionJson(reply.data));
+        if (!reply.finish(api, task, interaction)) return ApiResult::failure(reply.error);
+        if (!reply.data.fileId.isValid()) return ApiResult::failure("No matching dependency version was found.", 2);
+        return ApiResult::success(versionJson(reply.data));
     }
     ResourceAPI::VersionSearchArgs args;
     args.pack = pack;
@@ -612,7 +612,7 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     args.includeRestricted = true;
     Reply<QList<PackVersion>> reply;
     const auto task = service->getProjectVersions(std::move(args), reply.callbacks());
-    if (!reply.finish(api, task, interaction)) return OperationService::failure(reply.error);
+    if (!reply.finish(api, task, interaction)) return ApiResult::failure(reply.error);
     QJsonArray versions;
     std::optional<PackVersion> selected;
     for (const auto& version : reply.data) {
@@ -622,41 +622,41 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
         versions.append(versionJson(version));
         if (version.fileId.toString() == p.value("versionId").toString()) selected = version;
     }
-    if (operation == "resource.versions") return OperationService::success(versions);
-    if (!selected) return OperationService::failure("The selected version was not found or does not match the filters.", 2);
+    if (operation == "resource.versions") return ApiResult::success(versions);
+    if (!selected) return ApiResult::failure("The selected version was not found or does not match the filters.", 2);
     const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
-    if (!instance) return OperationService::failure("Instance ID not found.", 2);
+    if (!instance) return ApiResult::failure("Instance ID not found.", 2);
     const bool runningResourceWarning = instance->isRunning() && (kind == "resourcepacks" || kind == "texturepacks" || kind == "shaderpacks");
     if (instance->isRunning() && !runningResourceWarning)
-        return OperationService::failure("Stop the instance before installing resources.", 2);
+        return ApiResult::failure("Stop the instance before installing resources.", 2);
     const auto name = selected->fileName;
-    if (!safeFilename(name)) return OperationService::failure("Provider returned an unsafe filename.", 2);
+    if (!safeFilename(name)) return ApiResult::failure("Provider returned an unsafe filename.", 2);
     const QUrl url(selected->downloadUrl);
-    if (!selected->downloadUrl.isEmpty() && (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http"))) return OperationService::failure("Invalid download URL.", 2);
+    if (!selected->downloadUrl.isEmpty() && (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http"))) return ApiResult::failure("Invalid download URL.", 2);
     if (kind == "worlds") {
         if (!dynamic_cast<MinecraftInstance*>(instance))
-            return OperationService::failure("Select a Minecraft client instance for the world.", 2);
+            return ApiResult::failure("Select a Minecraft client instance for the world.", 2);
         if (!name.endsWith(".zip", Qt::CaseInsensitive))
-            return OperationService::failure("World downloads must be ZIP archives.", 2);
+            return ApiResult::failure("World downloads must be ZIP archives.", 2);
         QTemporaryDir staging;
         if (!staging.isValid())
-            return OperationService::failure("Could not create a world download directory.");
+            return ApiResult::failure("Could not create a world download directory.");
         ResourceFolderModel staged(QDir(staging.path()), instance, true, true);
         QString error;
         if (!downloadResource(api, pack, *selected, &staged, interaction, error, false))
-            return OperationService::failure(error);
+            return ApiResult::failure(error);
         if (api.isCancellationRequested())
-            return OperationService::failure("The task was cancelled.");
+            return ApiResult::failure("The task was cancelled.");
         return api.execute("instance.world.import", { { "instance", instance->id() },
                                                        { "source", staged.dir().absoluteFilePath(name) },
                                                        { "replace", p.value("replace").toBool() } }, interaction);
     }
     const auto model = resourceModel(instance, kind, p.value("world").toString());
-    if (!model) return OperationService::failure("This resource kind cannot be installed into this instance. Use instance.import for modpacks.", 2);
+    if (!model) return ApiResult::failure("This resource kind cannot be installed into this instance. Use instance.import for modpacks.", 2);
     if (QFileInfo::exists(model->dir().absoluteFilePath(name)) && !p.value("replace").toBool())
-        return OperationService::failure("File already exists; set replace=true to replace it.", 2);
+        return ApiResult::failure("File already exists; set replace=true to replace it.", 2);
     QString error;
-    if (!downloadResource(api, pack, *selected, model.get(), interaction, error)) return OperationService::failure(error);
+    if (!downloadResource(api, pack, *selected, model.get(), interaction, error)) return ApiResult::failure(error);
     // ResourceFolderModel watches this directory; avoid starting a second
     // asynchronous refresh while a headless sidecar may be shutting down.
     auto result = versionJson(*selected);
@@ -665,7 +665,7 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     result.insert("dependenciesInstalled", false);
     if (runningResourceWarning)
         result.insert("warning", "The instance is running. Reload the resource pack or shader list after installation.");
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 // Plans contain immutable provider results. Callers select item IDs, never URLs.
@@ -713,12 +713,12 @@ QByteArray fingerprint(LauncherApi& api, const QString& path)
 QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, UserInteraction& interaction)
 {
     state.prune();
-    if (state.plans.size() >= 16) return OperationService::failure("Discard an existing update plan before creating another (limit 16).", 2);
+    if (state.plans.size() >= 16) return ApiResult::failure("Discard an existing update plan before creating another (limit 16).", 2);
     const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
-    if (!instance) return OperationService::failure("Instance ID not found.", 2);
+    if (!instance) return ApiResult::failure("Instance ID not found.", 2);
     const auto kind = p.value("kind").toString();
     const auto model = resourceModel(instance, kind, p.value("world").toString());
-    if (!model) return OperationService::failure("This resource kind is unavailable for the instance.", 2);
+    if (!model) return ApiResult::failure("This resource kind is unavailable for the instance.", 2);
     if (const auto client = dynamic_cast<MinecraftInstance*>(instance)) {
         const auto profile = client->getPackProfile();
         if (!p.contains("minecraftVersion")) p.insert("minecraftVersion", profile->getComponentVersion("net.minecraft"));
@@ -729,15 +729,15 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
         if (kind == "plugins" && !p.contains("pluginLoaders")) p.insert("pluginLoaders", flagNames(server->getPluginLoaderTypes(), pluginLoaders()));
     }
     Filters filters;
-    if (!filters.parse(p)) return OperationService::failure("Set a valid Minecraft version and loader filters before checking updates.", 2);
+    if (!filters.parse(p)) return ApiResult::failure("Set a valid Minecraft version and loader filters before checking updates.", 2);
     auto releases = ModPlatform::IndexedVersionType::normalizeReleaseTypes(
         Json::toStringList(APPLICATION->settings()->get("ModUpdateReleaseTypes").toString()));
     if (p.contains("releaseTypes")) {
-        if (!p.value("releaseTypes").isArray()) return OperationService::failure("Release types must be an array.", 2);
+        if (!p.value("releaseTypes").isArray()) return ApiResult::failure("Release types must be an array.", 2);
         releases.clear();
         for (const auto& value : p.value("releaseTypes").toArray()) {
             const auto type = value.toString();
-            if (type != "release" && type != "beta" && type != "alpha") return OperationService::failure("Unknown release type.", 2);
+            if (type != "release" && type != "beta" && type != "alpha") return ApiResult::failure("Unknown release type.", 2);
             releases.append(type);
         }
     }
@@ -753,14 +753,14 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
     const bool inlineIndex = model->indexDir().absolutePath() == model->dir().absolutePath();
     const auto expectedIndex = inlineIndex ? plan.root : plan.root + "/.index";
     if (!entries.isEmpty() && (plan.root.isEmpty() || plan.indexRoot != expectedIndex))
-        return OperationService::failure("The resource index must be inside the resource directory.", 2);
+        return ApiResult::failure("The resource index must be inside the resource directory.", 2);
     QJsonArray updates, skipped;
     QSet<QString> indexedFiles, projects;
     for (const auto& entry : entries) {
         if (inlineIndex)
             indexedFiles.insert(entry.fileName());
         QCoreApplication::processEvents();
-        if (api.isCancellationRequested()) return OperationService::failure("Update check cancelled; no plan was created.");
+        if (api.isCancellationRequested()) return ApiResult::failure("Update check cancelled; no plan was created.");
         const auto skip = [&](const QString& reason) { skipped.append(QJsonObject{ { "index", entry.fileName() }, { "reason", reason } }); };
         const auto indexHash = fingerprint(api, entry.absoluteFilePath());
         if (indexHash.isEmpty()) { skip("missing-or-unreadable-file"); continue; }
@@ -772,7 +772,7 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
         if (source.isEmpty() || !supportedKinds(source).contains(kind)) { skip("unsupported-provider-or-kind"); continue; }
         if (!projectIdValid(meta.project_id.toString(), source)) { skip("invalid-project-id"); continue; }
         const auto key = source + ':' + meta.project_id.toString();
-        if (projects.contains(key)) return OperationService::failure("Duplicate project metadata; repair the resource index before checking updates.", 2);
+        if (projects.contains(key)) return ApiResult::failure("Duplicate project metadata; repair the resource index before checking updates.", 2);
         projects.insert(key);
         UpdateItem item;
         item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -840,12 +840,12 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
             { "name", meta.name }, { "fileName", item.oldName }, { "enabled", !item.disabled }, { "currentVersionId", meta.file_id.toString() },
             { "currentVersion", meta.version_number }, { "target", versionJson(item.version) } });
     }
-    if (api.isCancellationRequested()) return OperationService::failure("Update check cancelled; no plan was created.");
+    if (api.isCancellationRequested()) return ApiResult::failure("Update check cancelled; no plan was created.");
     for (const auto& file : model->dir().entryInfoList(QDir::Files, QDir::Name))
         if (!indexedFiles.contains(file.fileName())) skipped.append(QJsonObject{ { "fileName", file.fileName() }, { "reason", "no-supported-metadata" } });
     plan.expires = QDateTime::currentDateTimeUtc().addSecs(600);
     state.plans.insert(plan.id, plan);
-    return OperationService::success(QJsonObject{ { "planId", plan.id }, { "instance", plan.instance }, { "kind", kind },
+    return ApiResult::success(QJsonObject{ { "planId", plan.id }, { "instance", plan.instance }, { "kind", kind },
         { "expiresAt", plan.expires.toString(Qt::ISODate) }, { "filters", p }, { "updates", updates }, { "skipped", skipped },
         { "dependenciesInstalled", false } });
 }
@@ -875,32 +875,32 @@ QJsonObject applyUpdates(LauncherApi& api, UpdatePlans& state, const QJsonObject
 {
     state.prune();
     const auto id = p.value("planId").toString();
-    if (!state.plans.contains(id)) return OperationService::failure("Update plan not found or expired; check again.", 2);
+    if (!state.plans.contains(id)) return ApiResult::failure("Update plan not found or expired; check again.", 2);
     const auto plan = state.plans.value(id);
     QSet<QString> selection;
     for (const auto& value : p.value("items").toArray()) {
-        if (selection.contains(value.toString())) return OperationService::failure("Duplicate update item ID.", 2);
+        if (selection.contains(value.toString())) return ApiResult::failure("Duplicate update item ID.", 2);
         selection.insert(value.toString());
     }
-    if (selection.isEmpty() || selection.size() > plan.items.size()) return OperationService::failure("Select one or more items from the plan.", 2);
+    if (selection.isEmpty() || selection.size() > plan.items.size()) return ApiResult::failure("Select one or more items from the plan.", 2);
     QList<UpdateItem> items;
     QSet<QString> destinations;
     for (const auto& item : plan.items) {
         if (!selection.remove(item.id)) continue;
         const auto destination = item.version.fileName.toCaseFolded();
-        if (destinations.contains(destination)) return OperationService::failure("Selected updates have conflicting filenames.", 2);
+        if (destinations.contains(destination)) return ApiResult::failure("Selected updates have conflicting filenames.", 2);
         destinations.insert(destination);
         items.append(item);
     }
-    if (!selection.isEmpty()) return OperationService::failure("Unknown update item ID.", 2);
+    if (!selection.isEmpty()) return ApiResult::failure("Unknown update item ID.", 2);
     const auto instance = APPLICATION->instances()->getInstanceById(plan.instance);
     const auto model = resourceModel(instance, plan.kind, plan.world);
-    if (!model) return OperationService::failure("The instance or resource directory is unavailable.", 2);
+    if (!model) return ApiResult::failure("The instance or resource directory is unavailable.", 2);
     for (const auto& item : items) {
         const auto error = validateUpdate(api, plan, item, *model);
-        if (!error.isEmpty()) return OperationService::failure(error, 2);
+        if (!error.isEmpty()) return ApiResult::failure(error, 2);
     }
-    if (api.isCancellationRequested()) return OperationService::failure("Update cancelled before execution.");
+    if (api.isCancellationRequested()) return ApiResult::failure("Update cancelled before execution.");
     state.plans.remove(id); // Single use once execution begins; preflight failures leave it intact.
     QJsonArray results;
     bool complete = true;
@@ -974,7 +974,7 @@ QJsonObject applyUpdates(LauncherApi& api, UpdatePlans& state, const QJsonObject
         results.append(result);
     }
     // The directory watcher will refresh the model after the atomic replacement.
-    return OperationService::success(QJsonObject{ { "planId", id }, { "complete", complete }, { "results", results },
+    return ApiResult::success(QJsonObject{ { "planId", id }, { "complete", complete }, { "results", results },
         { "cancelled", api.isCancellationRequested() }, { "dependenciesInstalled", false } });
 }
 
@@ -1004,15 +1004,15 @@ QJsonObject metadata(LauncherApi& api, const QJsonObject& p, UserInteraction& in
     QString error;
     const auto offline = p.value("offline").toBool();
     if (catalog) {
-        if (!loadMetadata(api, *index, offline, interaction, error)) return OperationService::failure(error);
+        if (!loadMetadata(api, *index, offline, interaction, error)) return ApiResult::failure(error);
         QJsonArray entries;
         for (const auto& list : index->lists()) entries.append(QJsonObject{ { "uid", list->uid() }, { "name", list->name() } });
-        return OperationService::success(entries);
+        return ApiResult::success(entries);
     }
     const auto uid = p.value("uid").toString();
-    if (!identifier(uid)) return OperationService::failure("Invalid component UID.", 2);
+    if (!identifier(uid)) return ApiResult::failure("Invalid component UID.", 2);
     const auto parentVersion = p.value("minecraftVersion").toString();
-    if (!parentVersion.isEmpty() && !identifier(parentVersion)) return OperationService::failure("Invalid Minecraft version.", 2);
+    if (!parentVersion.isEmpty() && !identifier(parentVersion)) return ApiResult::failure("Invalid Minecraft version.", 2);
     // The index is the authoritative source for the component list and its
     // checksum.  Resolve it before taking the VersionList pointer: taking the
     // pointer first creates a new empty list which is not replaced when the
@@ -1021,13 +1021,13 @@ QJsonObject metadata(LauncherApi& api, const QJsonObject& p, UserInteraction& in
     // metadata endpoint had a complete list.
     const auto* provider = Meta::findProviderForUid(uid);
     if (!provider) {
-        if (!loadMetadata(api, *index, offline, interaction, error)) return OperationService::failure(error);
+        if (!loadMetadata(api, *index, offline, interaction, error)) return ApiResult::failure(error);
     }
     auto list = index->get(uid);
     if (provider && !offline) {
-        if (!wait(api, list->getLoadTask(), interaction, error)) return OperationService::failure(error);
+        if (!wait(api, list->getLoadTask(), interaction, error)) return ApiResult::failure(error);
     } else if (!loadMetadata(api, *list, offline, interaction, error)) {
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
     }
     QJsonArray versions;
     for (const auto& version : list->versions()) {
@@ -1041,7 +1041,7 @@ QJsonObject metadata(LauncherApi& api, const QJsonObject& p, UserInteraction& in
         if (matches) versions.append(QJsonObject{ { "version", version->version() }, { "type", version->type() },
             { "time", version->time().toString(Qt::ISODate) }, { "recommended", version->isRecommended() }, { "requires", requirements } });
     }
-    return OperationService::success(QJsonObject{ { "uid", uid }, { "name", list->name() }, { "versions", versions } });
+    return ApiResult::success(QJsonObject{ { "uid", uid }, { "name", list->name() }, { "versions", versions } });
 }
 }  // namespace
 
@@ -1049,7 +1049,7 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
 {
     api.registerOperation({ "java.catalog", "List Java providers supported by the GUI installer.", schema({}), "java" },
         [](const QJsonObject&, UserInteraction&) {
-            return OperationService::success(QJsonArray{ QJsonObject{ { "uid", "net.minecraft.java" }, { "name", "Mojang" } },
+            return ApiResult::success(QJsonArray{ QJsonObject{ { "uid", "net.minecraft.java" }, { "name", "Mojang" } },
                 QJsonObject{ { "uid", "net.adoptium.java" }, { "name", "Adoptium" } }, QJsonObject{ { "uid", "com.azul.java" }, { "name", "Azul Zulu" } },
                 QJsonObject{ { "uid", "com.ibm.java" }, { "name", "IBM Semeru Open" } } });
         });
@@ -1059,11 +1059,11 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
         [&api](const QJsonObject& p, UserInteraction& interaction) {
             const auto uid = p.value("uid").toString(), version = p.value("version").toString();
             if (!QStringList{ "net.minecraft.java", "net.adoptium.java", "com.azul.java", "com.ibm.java" }.contains(uid) || !identifier(version))
-                return OperationService::failure("Invalid Java provider or version.", 2);
+                return ApiResult::failure("Invalid Java provider or version.", 2);
             const auto entity = APPLICATION->metadataIndex()->get(uid, version);
             QString error;
-            if (!loadMetadata(api, *entity, p.value("offline").toBool(), interaction, error)) return OperationService::failure(error);
-            if (!entity->data()) return OperationService::failure("Java metadata has no runtime data.");
+            if (!loadMetadata(api, *entity, p.value("offline").toBool(), interaction, error)) return ApiResult::failure(error);
+            if (!entity->data()) return ApiResult::failure("Java metadata has no runtime data.");
             QJsonArray result;
             const auto platform = SysInfo::getSupportedJavaArchitecture();
             for (const auto& runtime : entity->data()->runtimes) {
@@ -1074,7 +1074,7 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
                     { "checksumType", runtime->checksumType }, { "checksumHash", runtime->checksumHash },
                     { "packageType", runtime->packageType }, { "releaseTime", runtime->releaseTime.toString(Qt::ISODate) } });
             }
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
     using namespace ApiSupport;
     const auto plans = std::make_shared<UpdatePlans>();
@@ -1089,7 +1089,7 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
     api.registerOperation({ "resource.updates.discard", "Discard a session update plan.", schema({ { "planId", string("Session update plan ID.") } }, { "planId" }), "catalog" },
         [plans](const QJsonObject& p, UserInteraction&) {
             plans->prune();
-            return OperationService::success(QJsonObject{ { "removed", plans->plans.remove(p.value("planId").toString()) != 0 } });
+            return ApiResult::success(QJsonObject{ { "removed", plans->plans.remove(p.value("planId").toString()) != 0 } });
         });
     api.registerOperation({ "resource.providers", "List remote resource providers, resource kinds and sorting methods.", schema({}), "catalog" },
         [](const QJsonObject&, UserInteraction&) {
@@ -1117,18 +1117,18 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
                 }
                 result.append(entry);
             }
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
     api.registerOperation({ "resource.providers.reload", "Reload installed JavaScript resource providers.", schema({}), "catalog", true },
-        [](const QJsonObject&, UserInteraction&) { JSAPIManager::instance().reloadAll(); return OperationService::success(); });
+        [](const QJsonObject&, UserInteraction&) { JSAPIManager::instance().reloadAll(); return ApiResult::success(); });
     api.registerOperation({ "resource.library-patches", "Inspect merged JSON5 library download patches and configuration errors.", schema({}), "catalog" },
-        [](const QJsonObject&, UserInteraction&) { return OperationService::success(LibraryDownloadPatches::status()); });
+        [](const QJsonObject&, UserInteraction&) { return ApiResult::success(LibraryDownloadPatches::status()); });
     api.registerOperation({ "resource.library-patches.open", "Open the shipped or user overlay library download patch file.",
                            schema({{"overlay", QJsonObject{{"type", "boolean"}}}}), "catalog" },
         [](const QJsonObject& parameters, UserInteraction&) {
             QString error;
-            if (!LibraryDownloadPatches::openFile(parameters.value("overlay").toBool(true), error)) return OperationService::failure(error);
-            return OperationService::success(LibraryDownloadPatches::status());
+            if (!LibraryDownloadPatches::openFile(parameters.value("overlay").toBool(true), error)) return ApiResult::failure(error);
+            return ApiResult::success(LibraryDownloadPatches::status());
         });
     api.registerOperation({ "resource.mirrors", "List JavaScript mirror rules and their effective enable/order state.", schema({}), "catalog" },
         [](const QJsonObject&, UserInteraction&) {
@@ -1145,7 +1145,7 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
                     { "disabledCategories", QJsonArray::fromStringList(JSAPIManager::instance().disabledCategories(metadata.id)) },
                     { "order", JSAPIManager::instance().configuredOrder().indexOf(metadata.id) } });
             }
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
     api.registerOperation({ "resource.mirrors.configure", "Enable, disable, order and select resource categories for JavaScript mirror rules.",
         schema({ { "order", strings() }, { "disabled", strings() },
@@ -1164,12 +1164,12 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
                 categoryDisabled.insert(it.key(), categories);
             }
             JSAPIManager::instance().setConfiguration(order, disabled, categoryDisabled);
-            return OperationService::success();
+            return ApiResult::success();
         });
     api.registerOperation({ "resource.providers.open-directory", "Create and open the user JavaScript resource provider directory.", schema({}), "catalog", true },
         [](const QJsonObject&, UserInteraction&) {
             const auto path = QDir(APPLICATION->dataRoot()).filePath(QStringLiteral("jsapi"));
-            if (!QDir().mkpath(path)) return OperationService::failure("Could not create the JavaScript provider directory.");
+            if (!QDir().mkpath(path)) return ApiResult::failure("Could not create the JavaScript provider directory.");
             QJsonArray copied;
             for (const auto& fileName : { QStringLiteral("MIRROR_TUTORIAL.md"), QStringLiteral("mirror-example.json"),
                                           QStringLiteral("mirror-example.js.txt"), QStringLiteral("README.md"),
@@ -1179,8 +1179,8 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
                 const auto source = LauncherResources::locateFile(QStringLiteral("jsapi/") + fileName);
                 if (!source.isEmpty() && QFile::copy(source, destination)) copied.append(fileName);
             }
-            if (!DesktopServices::openPath(path)) return OperationService::failure("The desktop handler could not open the JavaScript provider directory.");
-            return OperationService::success(QJsonObject{ { "path", QDir(path).absolutePath() }, { "opened", true }, { "copied", copied } });
+            if (!DesktopServices::openPath(path)) return ApiResult::failure("The desktop handler could not open the JavaScript provider directory.");
+            return ApiResult::success(QJsonObject{ { "path", QDir(path).absolutePath() }, { "opened", true }, { "copied", copied } });
         });
     const QJsonObject common{ { "provider", string("Provider ID from resource.providers, including js:<id>.") }, { "kind", string("Resource kind from resource.providers.") },
         { "minecraftVersion", string("Optional Minecraft version filter.") }, { "loaders", strings() }, { "pluginLoaders", strings() } };
@@ -1225,7 +1225,7 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
         schema(recursiveProject, { "provider", "kind", "projectId", "versionId", "instance" }), "catalog", true },
         [&api](const QJsonObject& root, UserInteraction& interaction) {
             if (root.value("provider").toString() == "lunapost")
-                return OperationService::failure("LunaPost dependency resolution is unavailable.", 2);
+                return ApiResult::failure("LunaPost dependency resolution is unavailable.", 2);
             const int maxDepth = qBound(0, root.value("maxDepth").toInt(8), 32);
             const int maxItems = qBound(1, root.value("maxItems").toInt(64), 256);
             const bool includeOptional = root.value("includeOptional").toBool(false);
@@ -1270,7 +1270,7 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
                 return true;
             };
             const bool complete = install(root, 0) && !api.isCancellationRequested();
-            return OperationService::success(QJsonObject{ { "complete", complete }, { "cancelled", api.isCancellationRequested() },
+            return ApiResult::success(QJsonObject{ { "complete", complete }, { "cancelled", api.isCancellationRequested() },
                 { "items", results }, { "maxDepth", maxDepth }, { "maxItems", maxItems }, { "includeOptional", includeOptional } });
         });
     api.registerOperation({ "component.catalog", "List Minecraft metadata component identifiers.", schema({ { "offline", boolean() } }), "components" },

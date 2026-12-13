@@ -12,7 +12,7 @@
 #include "Application.h"
 #include "api/LauncherApiSupport.h"
 #include "archive/ArchiveReader.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "net/Request.h"
 #include "net/NetJob.h"
 #include "settings/SettingsObject.h"
@@ -56,17 +56,17 @@ QJsonObject themeRelease(LauncherApi& api, const QJsonObject& p, UserInteraction
 {
     const auto repo = repository(p.value("source").toString());
     if (repo.isEmpty())
-        return OperationService::failure("source must be an HTTPS GitHub repository URL.", 2);
+        return ApiResult::failure("source must be an HTTPS GitHub repository URL.", 2);
     auto job = makeShared<NetJob>("Theme release catalog", APPLICATION->network());
     auto [request, bytes] = Net::Request::makeByteArray(QUrl("https://api.github.com/repos/" + repo + "/releases/latest"));
     job->addNetAction(request);
     QString error;
     if (!wait(api, job, interaction, error))
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
     QJsonParseError parseError;
     const auto document = QJsonDocument::fromJson(*bytes, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject())
-        return OperationService::failure("Invalid theme release response.");
+        return ApiResult::failure("Invalid theme release response.");
     const auto release = document.object();
     QJsonArray assets;
     for (const auto& item : release.value("assets").toArray()) {
@@ -84,7 +84,7 @@ QJsonObject themeRelease(LauncherApi& api, const QJsonObject& p, UserInteraction
                                    { "size", asset.value("size") },
                                    { "digest", asset.value("digest") } });
     }
-    return OperationService::success(
+    return ApiResult::success(
         QJsonObject{ { "tag", release.value("tag_name") }, { "assets", assets }, { "source", p.value("source") } });
 }
 QJsonObject installTheme(LauncherApi& api, const QJsonObject& p, UserInteraction& interaction)
@@ -93,75 +93,75 @@ QJsonObject installTheme(LauncherApi& api, const QJsonObject& p, UserInteraction
     const auto kind = p.value("kind").toString();
     const auto prefix = themePrefix(kind);
     if (prefix.isEmpty())
-        return OperationService::failure("Unknown package kind.", 2);
+        return ApiResult::failure("Unknown package kind.", 2);
     if (p.contains("path") == p.contains("url"))
-        return OperationService::failure("Provide exactly one of path or url.", 2);
+        return ApiResult::failure("Provide exactly one of path or url.", 2);
     QTemporaryDir download;
     if (!download.isValid())
-        return OperationService::failure("Could not create download directory.");
+        return ApiResult::failure("Could not create download directory.");
     QString path = p.value("path").toString();
     if (p.contains("url")) {
         const QUrl url(p.value("url").toString());
         if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http") || url.host().isEmpty())
-            return OperationService::failure("Invalid download URL.", 2);
+            return ApiResult::failure("Invalid download URL.", 2);
         path = download.filePath("package.zip");
         auto job = makeShared<NetJob>("Theme package download", APPLICATION->network());
         job->addNetAction(Net::Request::makeFile(url, path));
         QString error;
         if (!wait(api, job, interaction, error))
-            return OperationService::failure(error);
+            return ApiResult::failure(error);
     }
     QFile input(path);
     if (!input.open(QIODevice::ReadOnly))
-        return OperationService::failure(input.errorString());
+        return ApiResult::failure(input.errorString());
     if (p.contains("size") && input.size() != p.value("size").toInteger())
-        return OperationService::failure("Package size mismatch.", 2);
+        return ApiResult::failure("Package size mismatch.", 2);
     auto digest = p.value("digest").toString();
     if (!digest.isEmpty()) {
         if (!digest.startsWith("sha256:") || digest.size() != 71)
-            return OperationService::failure("Expected sha256 digest.", 2);
+            return ApiResult::failure("Expected sha256 digest.", 2);
         QCryptographicHash hash(QCryptographicHash::Sha256);
         if (!hash.addData(&input) || QString::fromLatin1(hash.result().toHex()).compare(digest.mid(7), Qt::CaseInsensitive))
-            return OperationService::failure("Package checksum mismatch.", 2);
+            return ApiResult::failure("Package checksum mismatch.", 2);
     }
     input.close();
     auto target = themeDirectory(kind);
     if (!target.mkpath("."))
-        return OperationService::failure("Could not create theme directory.");
+        return ApiResult::failure("Could not create theme directory.");
     QTemporaryDir staging(target.absoluteFilePath(".api-install-XXXXXX"));
     if (!staging.isValid())
-        return OperationService::failure("Could not stage theme package.");
+        return ApiResult::failure("Could not stage theme package.");
     QSet<QString> packages, manifests;
     QString error;
     QDir unpacked(staging.filePath("unpacked"));
     QDir().mkpath(unpacked.absolutePath());
     if (!ThemePackage::extract(path, unpacked, error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     const auto manifest = kind == "theme" ? "theme.json" : kind == "icons" ? "index.theme" : "catpack.json";
     QDirIterator files(unpacked.absolutePath(), QDir::Files, QDirIterator::Subdirectories);
     while (files.hasNext()) {
         const auto name = unpacked.relativeFilePath(files.next());
         const auto parts = name.split('/');
         if (!name.startsWith(prefix) || parts.size() < 3 || !identifier(parts[1]))
-            return OperationService::failure("Invalid package folder.", 2);
+            return ApiResult::failure("Invalid package folder.", 2);
         packages.insert(parts[1]);
         if (parts.size() == 3 && parts[2] == manifest)
             manifests.insert(parts[1]);
     }
     if (packages.isEmpty() || packages != manifests)
-        return OperationService::failure("Every package must contain its manifest.", 2);
+        return ApiResult::failure("Every package must contain its manifest.", 2);
     ThemePackage::inspect(unpacked, error);
     if (!error.isEmpty())
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     if (!QDir().rename(unpacked.filePath(prefix), staging.filePath("new")))
-        return OperationService::failure("Could not prepare package transaction.");
+        return ApiResult::failure("Could not prepare package transaction.");
     for (const auto& id : packages) {
         if (QFileInfo::exists(target.filePath(id)) && APPLICATION->themeManager()->appearance()->isUsed(id))
-            return OperationService::failure(
+            return ApiResult::failure(
                 "This package is referenced by the current or pending appearance. Import an immutable new version instead.", 2);
         const QFileInfo existing(target.filePath(id));
         if (existing.isSymLink() || (existing.exists() && (!existing.isDir() || !p.value("overwrite").toBool())))
-            return OperationService::failure("Package already exists or is a link: " + id, 2);
+            return ApiResult::failure("Package already exists or is a link: " + id, 2);
     }
     QStringList published, backedUp;
     QDir().mkpath(staging.filePath("old"));
@@ -189,10 +189,10 @@ QJsonObject installTheme(LauncherApi& api, const QJsonObject& p, UserInteraction
             staging.setAutoRemove(false);
             error += "; recovery files: " + staging.path();
         }
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
     }
     APPLICATION->themeManager()->refresh();
-    return OperationService::success(QJsonObject{ { "installed", QJsonArray::fromStringList(published) }, { "kind", kind } });
+    return ApiResult::success(QJsonObject{ { "installed", QJsonArray::fromStringList(published) }, { "kind", kind } });
 }
 struct Appearance {
     ThemeManager* themes() { return APPLICATION->themeManager(); }
@@ -226,15 +226,15 @@ struct Appearance {
     {
         auto manager = themes();
         if (p.contains("theme") && !manager->isValidApplicationTheme(p.value("theme").toString()))
-            return OperationService::failure("Unknown application theme.", 2);
+            return ApiResult::failure("Unknown application theme.", 2);
         if (p.contains("icons") && !manager->isValidIconTheme(p.value("icons").toString()))
-            return OperationService::failure("Unknown icon theme.", 2);
+            return ApiResult::failure("Unknown icon theme.", 2);
         if (p.contains("background")) {
             bool found = false;
             for (auto background : manager->getValidCatPacks())
                 found |= background->id() == p.value("background").toString();
             if (!found)
-                return OperationService::failure("Unknown background pack.", 2);
+                return ApiResult::failure("Unknown background pack.", 2);
         }
         auto config = p;
         if (p.contains("theme")) {
@@ -247,12 +247,12 @@ struct Appearance {
         QString error;
         auto appearanceState = service->apply(config, service->state().value("revision").toInteger(), error);
         if (appearanceState.isEmpty())
-            return OperationService::failure(error, 2);
+            return ApiResult::failure(error, 2);
         auto result = selected();
         result.insert("appliedToBackend", !appearanceState.value("requiresRestart").toBool());
         result.insert("requiresRestart", appearanceState.value("requiresRestart"));
         result.insert("state", appearanceState);
-        return OperationService::success(result);
+        return ApiResult::success(result);
     }
 };
 
@@ -293,7 +293,7 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
     };
     api.registerOperation(
         { "appearance.capabilities", "Read native Classic theme formats, styles and platform capabilities.", schema({}), "appearance" },
-        [appearance](const QJsonObject&, UserInteraction&) { return OperationService::success(appearance()->capabilities()); });
+        [appearance](const QJsonObject&, UserInteraction&) { return ApiResult::success(appearance()->capabilities()); });
     api.registerOperation(
         { "appearance.state", "Read saved, effective and pending Classic appearance and its revision.", schema({}), "appearance" },
         [appearance](const QJsonObject&, UserInteraction&) {
@@ -301,7 +301,7 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
             auto result = service->state();
             result.insert("components", service->components());
             result.insert("packages", service->packages());
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
     const auto revision = QJsonObject{ { "type", "integer" }, { "minimum", 0 } };
     QJsonObject configProperties;
@@ -322,7 +322,7 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
         [appearance](const QJsonObject& p, UserInteraction&) {
             QString error;
             const auto result = appearance()->apply(p.value("configuration").toObject(), p.value("baseRevision").toInteger(-1), error);
-            return result.isEmpty() ? OperationService::failure(error, 2) : OperationService::success(result);
+            return result.isEmpty() ? ApiResult::failure(error, 2) : ApiResult::success(result);
         });
     api.registerOperation({ "appearance.undo", "Revert pending appearance changes to the currently effective combination.",
                             schema({ { "baseRevision", revision } }, { "baseRevision" }), "appearance", true },
@@ -330,16 +330,16 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
                               QString error;
                               auto service = appearance();
                               if (!service->undoPending(p.value("baseRevision").toInteger(-1), error))
-                                  return OperationService::failure(error, 2);
-                              return OperationService::success(service->state());
+                                  return ApiResult::failure(error, 2);
+                              return ApiResult::success(service->state());
                           });
     api.registerOperation({ "appearance.preview", "Open an isolated native Qt preview without accessing launcher accounts or data locks.",
                             schema({ { "configuration", configuration } }), "appearance", true },
                           [appearance](const QJsonObject& p, UserInteraction&) {
                               QString error;
                               appearance()->preview(p.value("configuration").toObject(), nullptr, error);
-                              return error.isEmpty() ? OperationService::success(QJsonObject{ { "started", true } })
-                                                     : OperationService::failure(error, 2);
+                              return error.isEmpty() ? ApiResult::success(QJsonObject{ { "started", true } })
+                                                     : ApiResult::failure(error, 2);
                           });
     auto querySchema = schema({ { "provider", string("kde or github.") },
                                 { "source", string("HTTPS GitHub repository URL.") },
@@ -358,8 +358,8 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
                 auto task = makeShared<ThemeStoreTask>(APPLICATION->network().get(), request, appearance()->cacheDirectory());
                 QString error;
                 if (!wait(api, task, ui, error))
-                    return OperationService::failure(error);
-                return OperationService::success(task->result());
+                    return ApiResult::failure(error);
+                return ApiResult::success(task->result());
             });
     const auto importSchema = schema({ { "path", string("Local archive, .colors, QSS file or directory.") },
                                        { "url", string("HTTPS download URL.") },
@@ -381,11 +381,11 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
         service->retainTask(task);
         QString error;
         if (!wait(api, task, ui, error))
-            return OperationService::failure(error);
+            return ApiResult::failure(error);
         APPLICATION->themeManager()->refresh();
         auto result = task->result();
         result.insert("operationId", task->getUid().toString());
-        return OperationService::success(result);
+        return ApiResult::success(result);
     };
     api.registerOperation(
         { "appearance.import", "Install immutable components from local files, KDE Store or Prism/GitHub; never auto-apply.", importSchema,
@@ -397,7 +397,7 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
         [appearance](const QJsonObject& p, UserInteraction&) {
             QString error;
             const auto result = appearance()->packageConfiguration(p.value("id").toString(), error);
-            return result.isEmpty() ? OperationService::failure(error, 2) : OperationService::success(result);
+            return result.isEmpty() ? ApiResult::failure(error, 2) : ApiResult::success(result);
         });
     api.registerOperation(
         { "appearance.package.remove", "Remove an unreferenced immutable theme package.",
@@ -405,10 +405,10 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
         [appearance](const QJsonObject& p, UserInteraction&) {
             QString error;
             if (!p.value("confirm").toBool())
-                return OperationService::failure("Removal requires confirmation.", 2);
+                return ApiResult::failure("Removal requires confirmation.", 2);
             if (!appearance()->removePackage(p.value("id").toString(), error))
-                return OperationService::failure(error, 2);
-            return OperationService::success(QJsonObject{ { "removed", p.value("id") } });
+                return ApiResult::failure(error, 2);
+            return ApiResult::success(QJsonObject{ { "removed", p.value("id") } });
         });
     api.registerOperation({ "appearance.tasks", "Read all retained theme installation tasks.", schema({}), "appearance" },
                           [appearance](const QJsonObject&, UserInteraction&) {
@@ -422,16 +422,16 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
                                                              { "succeeded", task->wasSuccessful() },
                                                              { "canAbort", task->canAbort() },
                                                              { "error", task->failReason() } });
-                              return OperationService::success(result);
+                              return ApiResult::success(result);
                           });
     api.registerOperation({ "appearance.cache.clear", "Clear only theme catalog cache; installed packages are preserved.",
                             schema({ { "confirm", boolean() } }, { "confirm" }), "appearance", true },
                           [appearance](const QJsonObject& p, UserInteraction&) {
                               if (!p.value("confirm").toBool())
-                                  return OperationService::failure("Cache clear requires confirmation.", 2);
+                                  return ApiResult::failure("Cache clear requires confirmation.", 2);
                               auto dir = QDir(appearance()->cacheDirectory());
-                              return !dir.exists() || dir.removeRecursively() ? OperationService::success()
-                                                                              : OperationService::failure("Could not clear theme cache.");
+                              return !dir.exists() || dir.removeRecursively() ? ApiResult::success()
+                                                                              : ApiResult::failure("Could not clear theme cache.");
                           });
     api.registerOperation(
         { "appearance.sources", "Read or replace GitHub theme download sources.", schema({ { "sources", strings() } }), "appearance",
@@ -442,14 +442,14 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
                 for (const auto& value : p.value("sources").toArray()) {
                     const auto repo = repository(value.toString());
                     if (repo.isEmpty())
-                        return OperationService::failure("Invalid GitHub repository URL.", 2);
+                        return ApiResult::failure("Invalid GitHub repository URL.", 2);
                     const auto url = "https://github.com/" + repo;
                     if (!sources.contains(url, Qt::CaseInsensitive))
                         sources.append(url);
                 }
                 APPLICATION->settings()->set("ThemeDownloadSources", sources);
             }
-            return OperationService::success(QJsonObject{
+            return ApiResult::success(QJsonObject{
                 { "sources", QJsonArray::fromStringList(APPLICATION->settings()->get("ThemeDownloadSources").toStringList()) } });
         });
     api.registerOperation({ "appearance.release", "List installable packages in a repository's latest release.",
@@ -481,24 +481,24 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
         [state](const QJsonObject& p, UserInteraction&) {
             const auto kind = p.value("kind").toString(), id = p.value("id").toString();
             if (!p.value("confirm").toBool() || themePrefix(kind).isEmpty() || !identifier(id))
-                return OperationService::failure("Invalid package or missing confirmation.", 2);
+                return ApiResult::failure("Invalid package or missing confirmation.", 2);
             if (state->themes()->appearance()->isUsed(id))
-                return OperationService::failure("Select another package before removing this one.", 2);
+                return ApiResult::failure("Select another package before removing this one.", 2);
             const QFileInfo file(themeDirectory(kind).filePath(id));
             if (!file.isDir() || file.isSymLink())
-                return OperationService::failure("Custom package not found.", 2);
+                return ApiResult::failure("Custom package not found.", 2);
             if (!QDir(file.absoluteFilePath()).removeRecursively())
-                return OperationService::failure("Could not remove package.");
+                return ApiResult::failure("Could not remove package.");
             state->themes()->refresh();
-            return OperationService::success(QJsonObject{ { "removed", id } });
+            return ApiResult::success(QJsonObject{ { "removed", id } });
         });
     api.registerOperation(
         { "appearance.catalog", "List installed application/icon themes and background packs.", schema({}), "appearance" },
-        [state](const QJsonObject&, UserInteraction&) { return OperationService::success(state->catalog()); });
+        [state](const QJsonObject&, UserInteraction&) { return ApiResult::success(state->catalog()); });
     api.registerOperation({ "appearance.refresh", "Rescan installed theme and background directories.", schema({}), "appearance" },
                           [state](const QJsonObject&, UserInteraction&) {
                               state->themes()->refresh();
-                              return OperationService::success(state->catalog());
+                              return ApiResult::success(state->catalog());
                           });
     api.registerOperation({ "appearance.select", "Validate, save and apply appearance selections in the launcher backend.",
                             schema({ { "theme", string("Application theme ID.") },
@@ -507,7 +507,7 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
                             "appearance", true },
                           [state](const QJsonObject& p, UserInteraction&) { return state->select(p); });
     api.registerOperation({ "language.list", "List known languages and the active backend language.", schema({}), "appearance" },
-                          [](const QJsonObject&, UserInteraction&) { return OperationService::success(languages()); });
+                          [](const QJsonObject&, UserInteraction&) { return ApiResult::success(languages()); });
     api.registerOperation(
         { "language.select", "Save a language and apply available local translations; request missing translations asynchronously.",
           schema({ { "language", string("Language ID from language.list.") }, { "useSystemLocale", boolean() } }, { "language" }),
@@ -515,7 +515,7 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
         [](const QJsonObject& p, UserInteraction&) {
             const auto id = p.value("language").toString();
             if (!knownLanguage(id))
-                return OperationService::failure("Unknown language.", 2);
+                return ApiResult::failure("Unknown language.", 2);
             auto model = APPLICATION->translations();
             if (p.contains("useSystemLocale"))
                 model->setUseSystemLocale(p.value("useSystemLocale").toBool());
@@ -523,7 +523,7 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
             const auto loaded = model->selectLanguage(id);
             if (id != "en_US")
                 model->updateLanguage(id);
-            return OperationService::success(
+            return ApiResult::success(
                 QJsonObject{ { "selected", model->selectedLanguage() },
                              { "localTranslationLoaded", loaded },
                              { "updateRequested", id != "en_US" },
@@ -535,12 +535,12 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
         [](const QJsonObject& p, UserInteraction&) {
             if (p.contains("language")) {
                 if (!knownLanguage(p.value("language").toString()))
-                    return OperationService::failure("Unknown language.", 2);
+                    return ApiResult::failure("Unknown language.", 2);
                 if (p.value("language").toString() == "en_US")
-                    return OperationService::success(QJsonObject{ { "requested", false }, { "completed", true }, { "builtin", true } });
+                    return ApiResult::success(QJsonObject{ { "requested", false }, { "completed", true }, { "builtin", true } });
                 APPLICATION->translations()->updateLanguage(p.value("language").toString());
             } else
                 APPLICATION->translations()->downloadIndex();
-            return OperationService::success(QJsonObject{ { "requested", true }, { "completed", false } });
+            return ApiResult::success(QJsonObject{ { "requested", true }, { "completed", false } });
         });
 }

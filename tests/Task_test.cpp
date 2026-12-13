@@ -1,4 +1,6 @@
 #include <QTest>
+#include "api/LauncherApiSupport.h"
+#include "cli/CliInteraction.h"
 #include <QThread>
 #include <QTimer>
 
@@ -109,6 +111,39 @@ class TaskTest : public QObject {
     Q_OBJECT
 
    private slots:
+    void test_apiNestedCompletion()
+    {
+        LauncherApi api;
+        CliInteraction interaction(true, false);
+        PendingDownloadTask parent;
+        parent.start();
+        api.trackTask(&parent);
+        QString error;
+        BasicTask immediate;
+        QVERIFY(ApiSupport::wait(api, &immediate, interaction, error));
+        QCOMPARE(api.currentTask(), &parent);
+        {
+            PendingDownloadTask nested;
+            nested.start();
+            bool targeted = false;
+            QTimer::singleShot(0, &nested, [&] {
+                targeted = api.currentTask() == &nested;
+                nested.fail();
+            });
+            QVERIFY(!ApiSupport::wait(api, &nested, interaction, error));
+            QVERIFY(targeted);
+            QCOMPARE(error, QStringLiteral("test failure"));
+        }
+        QVERIFY(!api.latestTaskSnapshot().value("running").toBool(true));
+        QCOMPARE(api.currentTask(), &parent);
+        auto* detached = new PendingDownloadTask;
+        detached->deleteLater();
+        QVERIFY(!ApiSupport::wait(api, detached, interaction, error));
+        QCOMPARE(api.currentTask(), &parent);
+        parent.fail();
+        QVERIFY(!api.currentTask());
+    }
+
     void test_terminalSignalOrder()
     {
         class Probe : public Task {

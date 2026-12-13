@@ -31,3 +31,13 @@ QJsonObject ApiOperation::toJson() const
         result.insert("capability", capability);
     return result;
 }
+
+QJsonObject ApiResult::success(const QJsonValue& data)
+{
+    return { { "ok", true }, { "exitCode", 0 }, { "data", data } };
+}
+
+QJsonObject ApiResult::failure(const QString& message, int exitCode)
+{
+    return { { "ok", false }, { "exitCode", exitCode }, { "error", message } };
+}

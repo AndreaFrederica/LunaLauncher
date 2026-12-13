@@ -4,5 +4,5 @@
 
 class LauncherApi;
 
-/** New asynchronous Neo UI task API, independent of OperationService. */
+/** Asynchronous Neo UI task API. */
 void registerLauncherApiNeoOperations(LauncherApi& api);

@@ -117,7 +117,7 @@ Compatibility tools:
 
 Authentication and task status events use `notifications/progress` when the request supplies a progress token, and `notifications/message` otherwise. Microsoft authentication includes the verification URL, device code, and expiry in the notification payload. Settings tools use `scope: "launcher"` or `scope: "instance"`; instance scope also requires `instance`. Sensitive values are redacted unless `reveal: true` is explicitly supplied. MCP calls are serialized because launcher instance, account, and settings operations mutate shared on-disk state.
 
-Account, instance, resource, Java, import, launch, and settings operations share the same `OperationService` in CLI, TUI, and MCP. Operations that delete user data require `confirm: true` where declared by their schema; compatibility CLI deletion commands require `--yes` and the TUI asks interactively. The catalog's `destructive` flag describes mutations and does not itself introduce a universal confirmation parameter.
+Account, instance, resource, Java, import, launch, and settings operations share the same `LauncherApi` registry in CLI, TUI, and MCP. Operations that delete user data require `confirm: true` where declared by their schema; compatibility CLI deletion commands require `--yes` and the TUI asks interactively. The catalog's `destructive` flag describes mutations and does not itself introduce a universal confirmation parameter.
 
 The API also exposes remote resource search, project/version/dependency lookup and
 selected-version installation, component version catalogs, server YAML/loader

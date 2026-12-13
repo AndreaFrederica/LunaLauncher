@@ -8,7 +8,6 @@ The following Luna-authored source is licensed under MPL-2.0:
 
 - Files marked `SPDX-License-Identifier: MPL-2.0` in `launcher/api/`.
 - `launcher/cli/McpServer.cpp`, `launcher/cli/McpServer.h`,
-  `launcher/cli/OperationService.cpp`, `launcher/cli/OperationService.h`,
   `launcher/cli/ScopedUserInteraction.h`, and `launcher/cli/UserInteraction.h`.
 - Luna-authored Neo UI sources marked MPL-2.0 in `neo-ui/`, excluding the
   upstream XMCL source and port described below.

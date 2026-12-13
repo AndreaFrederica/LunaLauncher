@@ -139,7 +139,7 @@ test('[parity] Endfield download understands current/total like its task center'
   assert.equal(progress.value.percent, 75);
 });
 
-// OperationService::instanceList supplies top-level minecraftVersion and loaderType.
+// LauncherApiInstanceManagement instanceList supplies top-level minecraftVersion and loaderType.
 const instances = [
   { id: 'a', name: 'Alpha 工坊', group: 'Main', minecraftVersion: '1.12.2', loaderType: 'cleanroom', running: true },
   { id: 'b', name: 'Alpha Beta', group: 'Other', minecraftVersion: '1.7.10', loaderType: 'outlands', lastLaunch: 42 },
@@ -242,7 +242,7 @@ test('Melody settings: memory guard, trimmed Java path, secret stripped before n
   assert.equal(saving.value, false);
 });
 
-// OperationService::convertSettingValue rejects null for typed booleans; resetting
+// LauncherApiSettings convertSettingValue rejects null for typed booleans; resetting
 // a setting is a different operation, not a settings.set payload with a null value.
 for (const [file, scope] of [['EndfieldSettingsPage','launcher'], ['EndfieldSettingsPage','instance'], ['EndfieldInstancePage','instance']]) {
   test(`[parity] ${file} ${scope}: reset uses settings.reset`, async () => {
@@ -272,7 +272,7 @@ test('Loader contract: component buttons, feature toggles, both locale labels an
     }
     const escaped = uid.replaceAll('.', '\\.');
     assert.match(read('../../launcher/api/LauncherApiInstances.cpp'), new RegExp(`"${id}",\\s*"${escaped}"`));
-    assert.match(read('../../launcher/cli/OperationService.cpp'), new RegExp(`"${escaped}"\\),\\s*QStringLiteral\\("${id}"`));
+    assert.match(read('../../launcher/api/LauncherApiInstanceManagement.cpp'), new RegExp(`"${escaped}"\\),\\s*QStringLiteral\\("${id}"`));
   }
 });
 

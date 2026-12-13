@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#include "api/LauncherApiCore.h"
 #include "LauncherApiResources.h"
 
 #include <QDir>
 #include <QEventLoop>
+#include "api/LauncherApiSupport.h"
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -22,7 +24,7 @@
 #include "api/LauncherApi.h"
 #include "api/LauncherApiObjects.h"
 #include "api/ResourceModelSupport.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "cli/UserInteraction.h"
 #include "java/JavaInstall.h"
 #include "java/JavaInstallList.h"
@@ -42,24 +44,9 @@
 #include "tasks/Task.h"
 
 namespace {
-
-QJsonObject stringProperty(const QString& description)
-{
-    return { { "type", "string" }, { "description", description } };
-}
-
-QJsonObject boolProperty(const QString& description, bool defaultValue = false)
-{
-    return { { "type", "boolean" }, { "description", description }, { "default", defaultValue } };
-}
-
-QJsonObject objectSchema(QJsonObject properties, QJsonArray required = {})
-{
-    QJsonObject schema{ { "type", "object" }, { "properties", properties }, { "additionalProperties", false } };
-    if (!required.isEmpty())
-        schema.insert("required", required);
-    return schema;
-}
+using ApiSchema::stringProperty;
+using ApiSchema::boolProperty;
+using ApiSchema::objectSchema;
 
 BaseInstance* findInstance(const QString& reference)
 {
@@ -167,22 +154,7 @@ bool waitForTask(Task* task, UserInteraction& interaction, QString* error, Launc
             *error = QObject::tr("The operation did not create a task.");
         return false;
     }
-    QEventLoop loop;
-    if (api)
-        api->trackTask(task);
-    QObject::connect(task, &Task::status, &loop, [&interaction](const QString& status) { interaction.status(status); });
-    QObject::connect(task, &Task::finished, &loop, &QEventLoop::quit);
-    if (!task->isFinished()) {
-        if (!task->isRunning())
-            task->start();
-        if (!task->isFinished())
-            loop.exec();
-    }
-    if (api)
-        api->clearTrackedTask(task);
-    if (!task->wasSuccessful() && error)
-        *error = task->failReason().isEmpty() ? QObject::tr("The operation was aborted.") : task->failReason();
-    return task->wasSuccessful();
+    return ApiSupport::waitForCompletion(api, task, interaction, error, QObject::tr("The operation was aborted."));
 }
 
 QJsonObject setResourceUpdateLock(const QJsonObject& parameters)
@@ -190,14 +162,14 @@ QJsonObject setResourceUpdateLock(const QJsonObject& parameters)
     const auto id = parameters.value("resource").toString();
     const auto locked = parameters.value("locked");
     if (id.isEmpty() || !locked.isBool())
-        return OperationService::failure(QObject::tr("An exact resource ID and a boolean lock state are required."), 2);
+        return ApiResult::failure(QObject::tr("An exact resource ID and a boolean lock state are required."), 2);
 
     const auto instance = APPLICATION->instances()->getInstanceById(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found."), 2);
+        return ApiResult::failure(QObject::tr("Instance not found."), 2);
     const auto model = findResourceModel(instance, parameters.value("kind").toString(), parameters.value("world").toString());
     if (!model)
-        return OperationService::failure(QObject::tr("Resource model unavailable."), 2);
+        return ApiResult::failure(QObject::tr("Resource model unavailable."), 2);
 
     ApiSupport::ensureResourceModelReady(model);
     for (int row = 0; row < model->size(); ++row) {
@@ -205,42 +177,42 @@ QJsonObject setResourceUpdateLock(const QJsonObject& parameters)
         if (resource.internal_id() != id)
             continue;
         if (!resource.metadata())
-            return OperationService::failure(QObject::tr("This resource has no update metadata."), 2);
+            return ApiResult::failure(QObject::tr("This resource has no update metadata."), 2);
         const auto action = locked.toBool() ? EnableAction::ENABLE : EnableAction::DISABLE;
         if (!model->setUpdateLock({ model->index(row, 0) }, action))
-            return OperationService::failure(QObject::tr("Could not save the update lock. Refresh the resource list and try again."));
-        return OperationService::success(QJsonObject{ { "resource", id }, { "lockUpdate", locked } });
+            return ApiResult::failure(QObject::tr("Could not save the update lock. Refresh the resource list and try again."));
+        return ApiResult::success(QJsonObject{ { "resource", id }, { "lockUpdate", locked } });
     }
-    return OperationService::failure(QObject::tr("Resource not found: %1").arg(id), 2);
+    return ApiResult::failure(QObject::tr("Resource not found: %1").arg(id), 2);
 }
 
 QJsonObject inspectResource(const QJsonObject& parameters)
 {
     const auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
+        return ApiResult::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
     const auto model = findResourceModel(instance, parameters.value("kind").toString(), parameters.value("world").toString());
     if (!model)
-        return OperationService::failure(QObject::tr("Unknown or unavailable resource kind: %1").arg(parameters.value("kind").toString()),
+        return ApiResult::failure(QObject::tr("Unknown or unavailable resource kind: %1").arg(parameters.value("kind").toString()),
                                          2);
     ApiSupport::ensureResourceModelReady(model);
     const auto reference = parameters.value("resource").toString();
     if (const auto* loaded = findLoadedResource(model, reference))
-        return OperationService::success(resourceInfo(*loaded));
+        return ApiResult::success(resourceInfo(*loaded));
     const auto resource = findResource(model, reference);
     if (!resource)
-        return OperationService::failure(QObject::tr("Resource not found: %1").arg(parameters.value("resource").toString()), 2);
-    return OperationService::success(resourceInfo(*resource));
+        return ApiResult::failure(QObject::tr("Resource not found: %1").arg(parameters.value("resource").toString()), 2);
+    return ApiResult::success(resourceInfo(*resource));
 }
 
 QJsonObject resourceIcon(const QJsonObject& parameters)
 {
     const auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
+        return ApiResult::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
     const auto model = findResourceModel(instance, parameters.value("kind").toString(), parameters.value("world").toString());
     if (!model)
-        return OperationService::failure(QObject::tr("Unknown or unavailable resource kind: %1").arg(parameters.value("kind").toString()),
+        return ApiResult::failure(QObject::tr("Unknown or unavailable resource kind: %1").arg(parameters.value("kind").toString()),
                                          2);
 
     // The list endpoint deliberately skips archive parsing.  Resolve the model
@@ -255,34 +227,34 @@ QJsonObject resourceIcon(const QJsonObject& parameters)
         loaded = fallback.get();
     }
     if (!loaded)
-        return OperationService::failure(QObject::tr("Resource not found: %1").arg(reference), 2);
+        return ApiResult::failure(QObject::tr("Resource not found: %1").arg(reference), 2);
 
     QJsonObject result{ { "resource", reference }, { "pending", model->hasPendingParseTasks() } };
     const auto icon = ApiSupport::resourceIconData(*loaded);
     if (!icon.isEmpty()) result.insert("icon", icon);
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 QJsonObject updateResources(const QJsonObject& parameters, UserInteraction& interaction)
 {
     const auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
+        return ApiResult::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
     if (instance->isRunning())
-        return OperationService::failure(QObject::tr("Resources cannot be updated while the instance is running."), 2);
+        return ApiResult::failure(QObject::tr("Resources cannot be updated while the instance is running."), 2);
     const auto model = findResourceModel(instance, parameters.value("kind").toString(), parameters.value("world").toString());
     if (!model)
-        return OperationService::failure(QObject::tr("Unknown or unavailable resource kind: %1").arg(parameters.value("kind").toString()),
+        return ApiResult::failure(QObject::tr("Unknown or unavailable resource kind: %1").arg(parameters.value("kind").toString()),
                                          2);
 
     QEventLoop loop;
     QObject::connect(model.get(), &ResourceFolderModel::updateFinished, &loop, &QEventLoop::quit);
     model->update();
     if (!model->isUpdating())
-        return OperationService::success(QJsonObject{ { "updated", false }, { "reason", "unavailable" } });
+        return ApiResult::success(QJsonObject{ { "updated", false }, { "reason", "unavailable" } });
     loop.exec();
     Q_UNUSED(interaction);
-    return OperationService::success(QJsonObject{ { "updated", true },
+    return ApiResult::success(QJsonObject{ { "updated", true },
                                                   { "instance", instance->id() },
                                                   { "kind", parameters.value("kind").toString() },
                                                   { "count", static_cast<int>(model->size()) } });
@@ -309,18 +281,18 @@ QJsonObject installJava(const QJsonObject& parameters, UserInteraction& interact
     const auto checksumType = parameters.value("checksumType").toString(metadata.value("checksumType").toString());
     const auto checksumHash = parameters.value("checksumHash").toString(metadata.value("checksumHash").toString());
     if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https"))
-        return OperationService::failure(QObject::tr("Java installation requires an HTTP(S) URL."), 2);
+        return ApiResult::failure(QObject::tr("Java installation requires an HTTP(S) URL."), 2);
     if (!validJavaName(name))
-        return OperationService::failure(QObject::tr("Java installation name is invalid."), 2);
+        return ApiResult::failure(QObject::tr("Java installation name is invalid."), 2);
     const auto root = javaRoot();
     if (root.isEmpty())
-        return OperationService::failure(QObject::tr("The managed Java directory is not configured."), 2);
+        return ApiResult::failure(QObject::tr("The managed Java directory is not configured."), 2);
     const auto finalPath = QDir(root).filePath(name);
     if (QFileInfo::exists(finalPath)) {
         if (!parameters.value("replace").toBool())
-            return OperationService::failure(QObject::tr("Java installation already exists: %1").arg(name), 2);
+            return ApiResult::failure(QObject::tr("Java installation already exists: %1").arg(name), 2);
         if (!FS::deletePath(finalPath))
-            return OperationService::failure(QObject::tr("Could not replace existing Java installation: %1").arg(name));
+            return ApiResult::failure(QObject::tr("Could not replace existing Java installation: %1").arg(name));
     }
 
     Task::Ptr task;
@@ -329,14 +301,14 @@ QJsonObject installJava(const QJsonObject& parameters, UserInteraction& interact
     else if (type.compare("archive", Qt::CaseInsensitive) == 0)
         task = makeShared<Java::ArchiveDownloadTask>(url, finalPath, checksumType, checksumHash);
     else
-        return OperationService::failure(QObject::tr("Unsupported Java download type: %1").arg(type), 2);
+        return ApiResult::failure(QObject::tr("Unsupported Java download type: %1").arg(type), 2);
 
     QString error;
     if (!waitForTask(task.get(), interaction, &error, &api)) {
         FS::deletePath(finalPath);
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
     }
-    return OperationService::success(QJsonObject{ { "name", name }, { "path", finalPath }, { "downloadType", type } });
+    return ApiResult::success(QJsonObject{ { "name", name }, { "path", finalPath }, { "downloadType", type } });
 }
 
 QJsonObject refreshJava(const QJsonObject& parameters, UserInteraction& interaction, LauncherApi& api)
@@ -345,7 +317,7 @@ QJsonObject refreshJava(const QJsonObject& parameters, UserInteraction& interact
     const auto task = list.getLoadTask();
     QString error;
     if (task && !waitForTask(task.get(), interaction, &error, &api))
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
 
     QJsonArray installations;
     for (int i = 0; i < list.count(); ++i) {
@@ -359,7 +331,7 @@ QJsonObject refreshJava(const QJsonObject& parameters, UserInteraction& interact
             { "is64Bit", java->is_64bit },
             { "custom", JavaUtils::isCustomJavaPath(java->path) } });
     }
-    return OperationService::success(installations);
+    return ApiResult::success(installations);
 }
 
 QString resolveManagedJavaPath(const QString& reference)
@@ -391,28 +363,28 @@ QJsonObject addCustomJava(const QJsonObject& parameters, UserInteraction& intera
 {
     const auto rawPath = parameters.value("path").toString(parameters.value("java").toString()).trimmed();
     if (rawPath.isEmpty())
-        return OperationService::failure(QObject::tr("A Java executable or directory path is required."), 2);
+        return ApiResult::failure(QObject::tr("A Java executable or directory path is required."), 2);
 
     const auto resolved = JavaUtils::resolveJavaExecutable(rawPath);
     if (resolved.isEmpty())
-        return OperationService::failure(QObject::tr("Could not find a Java executable at: %1").arg(rawPath), 2);
+        return ApiResult::failure(QObject::tr("Could not find a Java executable at: %1").arg(rawPath), 2);
 
     JavaChecker checker(resolved, {}, 0, 0, 0, 0);
     JavaChecker::Result probeResult;
     QObject::connect(&checker, &JavaChecker::checkFinished, [&probeResult](const JavaChecker::Result& result) { probeResult = result; });
     QString error;
     if (!waitForTask(&checker, interaction, &error, &api))
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
     if (probeResult.validity != JavaChecker::Result::Validity::Valid) {
         const auto details = probeResult.outLog.isEmpty() ? probeResult.errorLog : probeResult.outLog;
-        return OperationService::failure(
+        return ApiResult::failure(
             QObject::tr("The selected file is not a valid Java runtime: %1").arg(details.isEmpty() ? resolved : details), 2);
     }
 
     QString storedPath;
     QString addError;
     if (!JavaUtils::addCustomJavaPath(resolved, &storedPath, &addError))
-        return OperationService::failure(addError, 2);
+        return ApiResult::failure(addError, 2);
 
     if (parameters.value("select").toBool(false)) {
         auto selectParams = parameters;
@@ -436,7 +408,7 @@ QJsonObject addCustomJava(const QJsonObject& parameters, UserInteraction& intera
         { "is64Bit", probeResult.is_64bit },
         { "custom", true },
     };
-    return OperationService::success(QJsonObject{
+    return ApiResult::success(QJsonObject{
         { "added", true },
         { "runtime", runtime },
         { "runtimes", refreshed.value("data").toArray() },
@@ -447,9 +419,9 @@ QJsonObject removeCustomJava(const QJsonObject& parameters, UserInteraction& int
 {
     const auto path = parameters.value("path").toString(parameters.value("java").toString()).trimmed();
     if (path.isEmpty())
-        return OperationService::failure(QObject::tr("A Java executable path is required."), 2);
+        return ApiResult::failure(QObject::tr("A Java executable path is required."), 2);
     if (!JavaUtils::removeCustomJavaPath(path))
-        return OperationService::failure(QObject::tr("Custom Java runtime not found: %1").arg(path), 2);
+        return ApiResult::failure(QObject::tr("Custom Java runtime not found: %1").arg(path), 2);
 
     if (auto* globalList = APPLICATION->javalist()) {
         if (const auto loadTask = globalList->getLoadTask()) {
@@ -458,7 +430,7 @@ QJsonObject removeCustomJava(const QJsonObject& parameters, UserInteraction& int
         }
     }
     const auto refreshed = refreshJava({}, interaction, api);
-    return OperationService::success(QJsonObject{
+    return ApiResult::success(QJsonObject{
         { "removed", true },
         { "path", path },
         { "runtimes", refreshed.value("data").toArray() },
@@ -468,21 +440,21 @@ QJsonObject removeCustomJava(const QJsonObject& parameters, UserInteraction& int
 QJsonObject removeJava(const QJsonObject& parameters)
 {
     if (!parameters.value("confirm").toBool())
-        return OperationService::failure(QObject::tr("Java removal requires confirm=true."), 2);
+        return ApiResult::failure(QObject::tr("Java removal requires confirm=true."), 2);
     const auto reference = parameters.value("name").toString(parameters.value("path").toString());
     const auto path = resolveManagedJavaPath(reference);
     if (path.isEmpty())
-        return OperationService::failure(QObject::tr("Managed Java installation not found: %1").arg(reference), 2);
+        return ApiResult::failure(QObject::tr("Managed Java installation not found: %1").arg(reference), 2);
     if (!FS::deletePath(path))
-        return OperationService::failure(QObject::tr("Could not remove Java installation: %1").arg(path));
-    return OperationService::success(QJsonObject{ { "name", QFileInfo(path).fileName() }, { "path", path }, { "removed", true } });
+        return ApiResult::failure(QObject::tr("Could not remove Java installation: %1").arg(path));
+    return ApiResult::success(QJsonObject{ { "name", QFileInfo(path).fileName() }, { "path", path }, { "removed", true } });
 }
 
 QJsonObject selectJava(const QJsonObject& parameters, UserInteraction& interaction)
 {
     auto path = parameters.value("path").toString(parameters.value("java").toString());
     if (path.isEmpty())
-        return OperationService::failure(QObject::tr("A Java executable path is required."), 2);
+        return ApiResult::failure(QObject::tr("A Java executable path is required."), 2);
     auto info = QFileInfo(path);
     if (!info.exists()) {
         auto list = APPLICATION->javalist();
@@ -490,7 +462,7 @@ QJsonObject selectJava(const QJsonObject& parameters, UserInteraction& interacti
             const auto task = list->getLoadTask();
             QString error;
             if (task && !waitForTask(task.get(), interaction, &error))
-                return OperationService::failure(error);
+                return ApiResult::failure(error);
         }
         for (int i = 0; i < list->count(); ++i) {
             const auto java = std::dynamic_pointer_cast<JavaInstall>(list->at(i));
@@ -504,7 +476,7 @@ QJsonObject selectJava(const QJsonObject& parameters, UserInteraction& interacti
     }
     const auto executable = info.exists() ? info.absoluteFilePath() : path;
     if (info.exists() && !info.isFile())
-        return OperationService::failure(QObject::tr("The Java path is not a file: %1").arg(path), 2);
+        return ApiResult::failure(QObject::tr("The Java path is not a file: %1").arg(path), 2);
 
     const auto scope = parameters.value("scope").toString("launcher").toLower();
     SettingsObject* settings = nullptr;
@@ -514,10 +486,10 @@ QJsonObject selectJava(const QJsonObject& parameters, UserInteraction& interacti
     } else if (scope == "instance") {
         instance = findInstance(parameters.value("instance").toString());
         if (!instance)
-            return OperationService::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
+            return ApiResult::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
         settings = instance->settings();
     } else {
-        return OperationService::failure(QObject::tr("Unknown Java selection scope: %1").arg(scope), 2);
+        return ApiResult::failure(QObject::tr("Unknown Java selection scope: %1").arg(scope), 2);
     }
     settings->set("JavaPath", executable);
     if (settings->getSetting("OverrideJavaLocation"))
@@ -526,7 +498,7 @@ QJsonObject selectJava(const QJsonObject& parameters, UserInteraction& interacti
         settings->set("AutomaticJava", false);
     if (instance)
         instance->saveNow();
-    return OperationService::success(QJsonObject{ { "path", executable }, { "scope", scope } });
+    return ApiResult::success(QJsonObject{ { "path", executable }, { "scope", scope } });
 }
 
 QJsonObject diagnoseJava(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
@@ -536,22 +508,22 @@ QJsonObject diagnoseJava(LauncherApi& api, const QJsonObject& parameters, UserIn
     BaseInstance* instance = nullptr;
     if (scope == "instance") {
         instance = findInstance(parameters.value("instance").toString());
-        if (!instance) return OperationService::failure(QObject::tr("Instance not found."), 2);
+        if (!instance) return ApiResult::failure(QObject::tr("Instance not found."), 2);
         settings = instance->settings();
     } else if (scope != "launcher" && scope != "global") {
-        return OperationService::failure(QObject::tr("Unknown Java diagnostic scope."), 2);
+        return ApiResult::failure(QObject::tr("Unknown Java diagnostic scope."), 2);
     }
     const auto configured = parameters.value("path").toString(settings->get("JavaPath").toString());
     const auto resolved = FS::ResolveExecutable(configured);
     const QFileInfo file(resolved);
     const auto found = QStandardPaths::findExecutable(resolved);
     const auto executable = found.isEmpty() ? resolved : found;
-    if (JavaUtils::getJavaCheckPath().isEmpty()) return OperationService::failure("Installed JavaCheck.jar was not found.");
+    if (JavaUtils::getJavaCheckPath().isEmpty()) return ApiResult::failure("Installed JavaCheck.jar was not found.");
     auto checker = makeShared<JavaChecker>(executable, parameters.value("arguments").toString(), 0, 0, 0);
     JavaChecker::Result probe;
     QObject::connect(checker.get(), &JavaChecker::checkFinished, checker.get(), [&probe](const JavaChecker::Result& value) { probe = value; });
     QString error;
-    if (!waitForTask(checker.get(), interaction, &error, &api)) return OperationService::failure(error);
+    if (!waitForTask(checker.get(), interaction, &error, &api)) return ApiResult::failure(error);
     const auto usable = probe.validity == JavaChecker::Result::Validity::Valid;
     QJsonObject result{ { "scope", scope }, { "configured", configured }, { "resolved", resolved },
                         { "exists", file.exists() || !found.isEmpty() }, { "executable", executable },
@@ -578,7 +550,7 @@ QJsonObject diagnoseJava(LauncherApi& api, const QJsonObject& parameters, UserIn
     result.insert("compatible", compatible && memoryCompatible);
     result.insert("memoryCompatible", memoryCompatible);
     result.insert("recommendations", recommendations);
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 }  // namespace
@@ -591,21 +563,21 @@ void registerLauncherApiResourceOperations(LauncherApi& api)
             const auto initial = diagnoseJava(api, p, interaction);
             if (!initial.value("ok").toBool()) return initial;
             auto result = initial.value("data").toObject();
-            if (result.value("compatible").toBool()) { result.insert("repaired", true); result.insert("changed", false); return OperationService::success(result); }
+            if (result.value("compatible").toBool()) { result.insert("repaired", true); result.insert("changed", false); return ApiResult::success(result); }
             const auto scan = refreshJava({}, interaction, api);
             if (!scan.value("ok").toBool()) return scan;
             for (const auto& candidate : scan.value("data").toArray()) {
-                if (api.isCancellationRequested()) return OperationService::failure("Java repair cancelled.");
+                if (api.isCancellationRequested()) return ApiResult::failure("Java repair cancelled.");
                 auto probeRequest = p; probeRequest.insert("path", candidate.toObject().value("path"));
                 const auto probe = diagnoseJava(api, probeRequest, interaction);
                 if (!probe.value("data").toObject().value("compatible").toBool()) continue;
                 const auto selected = selectJava(probeRequest, interaction);
                 if (!selected.value("ok").toBool()) return selected;
                 result = probe.value("data").toObject(); result.insert("repaired", true); result.insert("changed", true);
-                return OperationService::success(result);
+                return ApiResult::success(result);
             }
             result.insert("repaired", false); result.insert("changed", false); result.insert("availableRuntimes", scan.value("data"));
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
     const auto resourceRef = QJsonObject{ { "instance", stringProperty("Instance ID, managed name, or display name.") },
                                           { "world", stringProperty("Optional world folder for datapacks.") },

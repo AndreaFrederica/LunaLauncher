@@ -541,6 +541,13 @@ set(API_SOURCES
     api/ApiTypes.cpp
     api/ApiTypes.h
     api/LauncherApi.cpp
+    api/LauncherApiCore.h
+    api/LauncherApiStartup.cpp
+    api/LauncherApiSettings.cpp
+    api/LauncherApiStores.cpp
+    api/LauncherApiInstalledResources.cpp
+    api/LauncherApiAccounts.cpp
+    api/LauncherApiInstanceManagement.cpp
     api/LauncherApi.h
     api/LauncherApiInstances.cpp
     api/LauncherApiInstances.h
@@ -1078,8 +1085,6 @@ SET(LAUNCHER_SOURCES
     cli/CliOptions.h
     cli/McpServer.cpp
     cli/McpServer.h
-    cli/OperationService.cpp
-    cli/OperationService.h
     cli/TuiController.cpp
     cli/TuiController.h
     cli/UserInteraction.h

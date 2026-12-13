@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 
+#include "api/LauncherApiCore.h"
 #include "LauncherApiComponents.h"
 
-#include <QEventLoop>
+#include "api/LauncherApiSupport.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
@@ -20,7 +21,7 @@
 #include "Application.h"
 #include "InstanceList.h"
 #include "api/LauncherApi.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "cli/UserInteraction.h"
 #include "meta/CleanroomMeta.h"
 #include "minecraft/Component.h"
@@ -31,24 +32,9 @@
 #include "tasks/Task.h"
 
 namespace {
-
-QJsonObject stringProperty(const QString& description)
-{
-    return { { "type", "string" }, { "description", description } };
-}
-
-QJsonObject boolProperty(const QString& description, bool defaultValue = false)
-{
-    return { { "type", "boolean" }, { "description", description }, { "default", defaultValue } };
-}
-
-QJsonObject objectSchema(QJsonObject properties, QJsonArray required = {})
-{
-    QJsonObject schema{ { "type", "object" }, { "properties", properties }, { "additionalProperties", false } };
-    if (!required.isEmpty())
-        schema.insert("required", required);
-    return schema;
-}
+using ApiSchema::stringProperty;
+using ApiSchema::boolProperty;
+using ApiSchema::objectSchema;
 
 BaseInstance* findInstance(const QString& reference)
 {
@@ -85,23 +71,7 @@ bool waitForTask(LauncherApi& api, Task* task, UserInteraction& interaction, QSt
     if (!task)
         return true;
 
-    QEventLoop loop;
-    api.trackTask(task);
-    QObject::connect(task, &Task::status, &loop, [&interaction](const QString& status) { interaction.status(status); });
-    QObject::connect(task, &Task::finished, &loop, &QEventLoop::quit);
-    if (!task->isFinished()) {
-        if (!task->isRunning())
-            task->start();
-        if (!task->isFinished())
-            loop.exec();
-    }
-    api.clearTrackedTask(task);
-    if (!task->wasSuccessful()) {
-        if (error)
-            *error = task->failReason();
-        return false;
-    }
-    return true;
+    return ApiSupport::waitForCompletion(&api, task, interaction, error, QString());
 }
 
 bool ensureLoaded(MinecraftInstance* instance, LauncherApi& api, UserInteraction& interaction, QString* error)
@@ -210,9 +180,9 @@ QJsonObject listComponents(LauncherApi& api, const QJsonObject& parameters, User
     QString error;
     auto instance = findMinecraftInstance(parameters, &error);
     if (!instance)
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     if (!ensureLoaded(instance, api, interaction, &error))
-        return OperationService::failure(error.isEmpty() ? QObject::tr("Could not load the instance profile.") : error);
+        return ApiResult::failure(error.isEmpty() ? QObject::tr("Could not load the instance profile.") : error);
 
     QJsonArray components;
     const auto profile = instance->getPackProfile();
@@ -224,7 +194,7 @@ QJsonObject listComponents(LauncherApi& api, const QJsonObject& parameters, User
         item.insert("index", i);
         components.append(item);
     }
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "components", components },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "components", components },
         { "readOnly", foreign }, { "running", instance->isRunning() }, { "canInstallCustom", !foreign && !instance->isRunning() } });
 }
 
@@ -238,13 +208,13 @@ QJsonObject reloadComponents(LauncherApi& api, const QJsonObject& parameters, Us
 {
     QString error;
     auto instance = findMinecraftInstance(parameters, &error);
-    if (!instance) return OperationService::failure(error, 2);
+    if (!instance) return ApiResult::failure(error, 2);
     if (instance->isRunning()) return listComponents(api, parameters, interaction);
     instance->getPackProfile()->saveNow();
     const auto loaded = instance->getPackProfile()->reload(Net::Mode::Offline);
-    if (!loaded) return OperationService::failure(loaded.error);
+    if (!loaded) return ApiResult::failure(loaded.error);
     auto task = instance->getPackProfile()->getCurrentTask();
-    if (!waitForTask(api, task.get(), interaction, &error)) return OperationService::failure(error);
+    if (!waitForTask(api, task.get(), interaction, &error)) return ApiResult::failure(error);
     return listComponents(api, parameters, interaction);
 }
 
@@ -252,66 +222,66 @@ QJsonObject addEmptyComponent(LauncherApi& api, const QJsonObject& parameters, U
 {
     QString error;
     auto instance = findMinecraftInstance(parameters, &error);
-    if (!instance) return OperationService::failure(error, 2);
+    if (!instance) return ApiResult::failure(error, 2);
     if (rejectForeignComponentEdit(instance) || instance->isRunning())
-        return OperationService::failure(QObject::tr("Stop the instance and use a Prism-format copy before adding custom components."), 2);
-    if (!ensureLoaded(instance, api, interaction, &error)) return OperationService::failure(error);
+        return ApiResult::failure(QObject::tr("Stop the instance and use a Prism-format copy before adding custom components."), 2);
+    if (!ensureLoaded(instance, api, interaction, &error)) return ApiResult::failure(error);
     const auto uid = parameters.value("component").toString().trimmed();
     const auto name = parameters.value("name").toString().trimmed();
     if (!validComponentUid(uid) || name.isEmpty())
-        return OperationService::failure(QObject::tr("A component name and a valid UID containing letters, digits, dots, hyphens or underscores are required."), 2);
+        return ApiResult::failure(QObject::tr("A component name and a valid UID containing letters, digits, dots, hyphens or underscores are required."), 2);
     auto profile = instance->getPackProfile();
     if (profile->getComponent(uid) || QFileInfo::exists(profile->patchFilePathForUid(uid)))
-        return OperationService::failure(QObject::tr("A component with this UID already exists."), 2);
-    if (!profile->installEmpty(uid, name)) return OperationService::failure(QObject::tr("Could not create the component."));
+        return ApiResult::failure(QObject::tr("A component with this UID already exists."), 2);
+    if (!profile->installEmpty(uid, name)) return ApiResult::failure(QObject::tr("Could not create the component."));
     profile->saveNow();
-    return OperationService::success(QJsonObject{{"componentInfo", componentJson(profile->getComponent(uid))}});
+    return ApiResult::success(QJsonObject{{"componentInfo", componentJson(profile->getComponent(uid))}});
 }
 
 QJsonObject componentPatch(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction, bool write)
 {
     QString error;
     auto instance = findMinecraftInstance(parameters, &error);
-    if (!instance) return OperationService::failure(error, 2);
+    if (!instance) return ApiResult::failure(error, 2);
     if (rejectForeignComponentEdit(instance) || (write && instance->isRunning()))
-        return OperationService::failure(QObject::tr("This component patch cannot be edited in the current instance."), 2);
-    if (!ensureLoaded(instance, api, interaction, &error)) return OperationService::failure(error);
+        return ApiResult::failure(QObject::tr("This component patch cannot be edited in the current instance."), 2);
+    if (!ensureLoaded(instance, api, interaction, &error)) return ApiResult::failure(error);
     const auto uid = parameters.value("component").toString();
     auto component = instance->getPackProfile()->getComponent(uid);
     if (!validComponentUid(uid) || !component || !component->isCustom())
-        return OperationService::failure(QObject::tr("Select a local custom component before editing its JSON."), 2);
+        return ApiResult::failure(QObject::tr("Select a local custom component before editing its JSON."), 2);
     const QFileInfo path(component->getFilename());
     const QFileInfo patches(QDir(instance->componentRoot()).filePath("patches"));
     if (path.isSymLink() || patches.isSymLink() || !path.isFile() ||
         path.canonicalFilePath() != QDir(patches.canonicalFilePath()).filePath(uid + ".json"))
-        return OperationService::failure(QObject::tr("The component patch must be a regular file in the instance patches directory."), 2);
+        return ApiResult::failure(QObject::tr("The component patch must be a regular file in the instance patches directory."), 2);
     QFile file(path.absoluteFilePath());
     if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024)
-        return OperationService::failure(QObject::tr("Could not read the component patch, or it exceeds 4 MiB."));
+        return ApiResult::failure(QObject::tr("Could not read the component patch, or it exceeds 4 MiB."));
     const auto current = file.readAll();
     file.close();
     const auto hash = [](const QByteArray& bytes) {
         return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
     };
-    if (!write) return OperationService::success(QJsonObject{{"content", QString::fromUtf8(current)},
+    if (!write) return ApiResult::success(QJsonObject{{"content", QString::fromUtf8(current)},
         {"revision", hash(current)}, {"filename", path.absoluteFilePath()}});
     if (parameters.value("revision").toString() != hash(current))
-        return OperationService::failure(QObject::tr("The patch changed on disk. Reload it before saving."), 2);
+        return ApiResult::failure(QObject::tr("The patch changed on disk. Reload it before saving."), 2);
     const auto content = parameters.value("content").toString().toUtf8();
-    if (content.size() > 4 * 1024 * 1024) return OperationService::failure(QObject::tr("Component JSON exceeds 4 MiB."), 2);
+    if (content.size() > 4 * 1024 * 1024) return ApiResult::failure(QObject::tr("Component JSON exceeds 4 MiB."), 2);
     QJsonParseError parseError;
     const auto document = QJsonDocument::fromJson(content, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject())
-        return OperationService::failure(QObject::tr("Invalid component JSON: %1").arg(parseError.errorString()), 2);
+        return ApiResult::failure(QObject::tr("Invalid component JSON: %1").arg(parseError.errorString()), 2);
     try {
         const auto parsed = OneSixVersionFormat::versionFileFromJson(document, path.absoluteFilePath(), false);
-        if (parsed->uid != uid) return OperationService::failure(QObject::tr("The component UID cannot be changed while editing."), 2);
+        if (parsed->uid != uid) return ApiResult::failure(QObject::tr("The component UID cannot be changed while editing."), 2);
     } catch (const Exception& exception) {
-        return OperationService::failure(exception.cause(), 2);
+        return ApiResult::failure(exception.cause(), 2);
     }
     QSaveFile output(path.absoluteFilePath());
     if (!output.open(QIODevice::WriteOnly) || output.write(content) != content.size() || !output.commit())
-        return OperationService::failure(output.errorString());
+        return ApiResult::failure(output.errorString());
     auto result = reloadComponents(api, parameters, interaction);
     if (result.value("ok").toBool()) result.insert("revision", hash(content));
     return result;
@@ -322,13 +292,13 @@ QJsonObject setComponentVersion(LauncherApi& api, const QJsonObject& parameters,
     QString error;
     auto instance = findMinecraftInstance(parameters, &error);
     if (!instance)
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     if (rejectForeignComponentEdit(instance))
-        return OperationService::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
+        return ApiResult::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
     if (instance->isRunning())
-        return OperationService::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
+        return ApiResult::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
     if (!ensureLoaded(instance, api, interaction, &error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
 
     auto uid = parameters.value("component").toString().trimmed();
     if (uid == QLatin1String("outlands"))
@@ -337,7 +307,7 @@ QJsonObject setComponentVersion(LauncherApi& api, const QJsonObject& parameters,
         uid = QLatin1String(Meta::Cleanroom::uid);
     const auto version = parameters.value("version").toString().trimmed();
     if (uid.isEmpty() || version.isEmpty())
-        return OperationService::failure(QObject::tr("A component id and non-empty version are required."), 2);
+        return ApiResult::failure(QObject::tr("A component id and non-empty version are required."), 2);
 
     const bool important = parameters.value("important").toBool(false);
     auto profile = instance->getPackProfile();
@@ -345,11 +315,11 @@ QJsonObject setComponentVersion(LauncherApi& api, const QJsonObject& parameters,
         profile->saveNow();
         const auto task = Meta::Cleanroom::updateInstanceTask(instance->componentRoot(), uid, version);
         if (!waitForTask(api, task.get(), interaction, &error))
-            return OperationService::failure(error);
+            return ApiResult::failure(error);
         if (const auto result = profile->reload(Net::Mode::Offline); !result)
-            return OperationService::failure(result.error);
+            return ApiResult::failure(result.error);
     } else if (!profile->selectComponentVersion(uid, version, important))
-        return OperationService::failure(QObject::tr("The component version could not be changed."));
+        return ApiResult::failure(QObject::tr("The component version could not be changed."));
 
     const bool resolve = parameters.value("resolve").toBool(true);
     QJsonObject result{ { "component", uid }, { "version", version }, { "changed", true } };
@@ -359,7 +329,7 @@ QJsonObject setComponentVersion(LauncherApi& api, const QJsonObject& parameters,
         const auto id = taskId(task.get());
         if (parameters.value("wait").toBool(true)) {
             if (!waitForTask(api, task.get(), interaction, &error))
-                return OperationService::failure(error.isEmpty() ? QObject::tr("Component resolution failed.") : error);
+                return ApiResult::failure(error.isEmpty() ? QObject::tr("Component resolution failed.") : error);
             result.insert("resolved", true);
         } else if (!id.isEmpty()) {
             api.trackTask(task.get());
@@ -370,7 +340,7 @@ QJsonObject setComponentVersion(LauncherApi& api, const QJsonObject& parameters,
     profile->saveNow();
     if (auto component = profile->getComponent(uid))
         result.insert("componentInfo", componentJson(component));
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 QJsonObject setComponentEnabled(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
@@ -378,52 +348,52 @@ QJsonObject setComponentEnabled(LauncherApi& api, const QJsonObject& parameters,
     QString error;
     auto instance = findMinecraftInstance(parameters, &error);
     if (!instance)
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     if (rejectForeignComponentEdit(instance))
-        return OperationService::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
+        return ApiResult::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
     if (instance->isRunning())
-        return OperationService::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
+        return ApiResult::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
     if (!ensureLoaded(instance, api, interaction, &error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
 
     const auto uid = parameters.value("component").toString().trimmed();
     auto component = instance->getPackProfile()->getComponent(uid);
     if (!component)
-        return OperationService::failure(QObject::tr("Component not found: %1").arg(uid), 2);
+        return ApiResult::failure(QObject::tr("Component not found: %1").arg(uid), 2);
     const bool enabled = parameters.value("enabled").toBool();
     if (!component->setEnabled(enabled))
-        return OperationService::failure(QObject::tr("The component cannot be enabled or disabled."));
+        return ApiResult::failure(QObject::tr("The component cannot be enabled or disabled."));
     instance->getPackProfile()->invalidateLaunchProfile();
     instance->getPackProfile()->saveNow();
-    return OperationService::success(QJsonObject{ { "componentInfo", componentJson(component) }, { "changed", true } });
+    return ApiResult::success(QJsonObject{ { "componentInfo", componentJson(component) }, { "changed", true } });
 }
 
 QJsonObject removeComponent(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
 {
     if (!parameters.value("confirm").toBool())
-        return OperationService::failure(QObject::tr("Component removal requires confirm=true."), 2);
+        return ApiResult::failure(QObject::tr("Component removal requires confirm=true."), 2);
     QString error;
     auto instance = findMinecraftInstance(parameters, &error);
     if (!instance)
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     if (rejectForeignComponentEdit(instance))
-        return OperationService::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
+        return ApiResult::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
     if (instance->isRunning())
-        return OperationService::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
+        return ApiResult::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
     if (!ensureLoaded(instance, api, interaction, &error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
 
     const auto uid = parameters.value("component").toString().trimmed();
     auto profile = instance->getPackProfile();
     auto component = profile->getComponent(uid);
     if (!component)
-        return OperationService::failure(QObject::tr("Component not found: %1").arg(uid), 2);
+        return ApiResult::failure(QObject::tr("Component not found: %1").arg(uid), 2);
     if (!component->isRemovable())
-        return OperationService::failure(QObject::tr("The component cannot be removed."), 2);
+        return ApiResult::failure(QObject::tr("The component cannot be removed."), 2);
     if (!profile->remove(uid))
-        return OperationService::failure(QObject::tr("The component could not be removed."));
+        return ApiResult::failure(QObject::tr("The component could not be removed."));
     profile->saveNow();
-    return OperationService::success(QJsonObject{ { "component", uid }, { "removed", true } });
+    return ApiResult::success(QJsonObject{ { "component", uid }, { "removed", true } });
 }
 
 QJsonObject moveComponent(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
@@ -431,13 +401,13 @@ QJsonObject moveComponent(LauncherApi& api, const QJsonObject& parameters, UserI
     QString error;
     auto instance = findMinecraftInstance(parameters, &error);
     if (!instance)
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     if (rejectForeignComponentEdit(instance))
-        return OperationService::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
+        return ApiResult::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
     if (instance->isRunning())
-        return OperationService::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
+        return ApiResult::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
     if (!ensureLoaded(instance, api, interaction, &error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
 
     const auto uid = parameters.value("component").toString().trimmed();
     const auto direction = parameters.value("direction").toString().trimmed().toLower();
@@ -450,18 +420,18 @@ QJsonObject moveComponent(LauncherApi& api, const QJsonObject& parameters, UserI
         }
     }
     if (index < 0)
-        return OperationService::failure(QObject::tr("Component not found: %1").arg(uid), 2);
+        return ApiResult::failure(QObject::tr("Component not found: %1").arg(uid), 2);
     if (direction != "up" && direction != "down")
-        return OperationService::failure(QObject::tr("Direction must be 'up' or 'down'."), 2);
+        return ApiResult::failure(QObject::tr("Direction must be 'up' or 'down'."), 2);
     auto component = profile->getComponent(static_cast<size_t>(index));
     if (!component->isMoveable())
-        return OperationService::failure(QObject::tr("The component cannot be moved."), 2);
+        return ApiResult::failure(QObject::tr("The component cannot be moved."), 2);
     const int target = direction == "up" ? qMax(0, index - 1) : qMin(profile->rowCount() - 1, index + 1);
     if (target == index)
-        return OperationService::success(QJsonObject{ { "component", uid }, { "index", index }, { "changed", false } });
+        return ApiResult::success(QJsonObject{ { "component", uid }, { "index", index }, { "changed", false } });
     profile->move(index, direction == "up" ? PackProfile::MoveUp : PackProfile::MoveDown);
     profile->saveNow();
-    return OperationService::success(QJsonObject{ { "component", uid }, { "index", target }, { "changed", true } });
+    return ApiResult::success(QJsonObject{ { "component", uid }, { "index", target }, { "changed", true } });
 }
 
 QJsonObject customizeComponent(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction, bool revert)
@@ -469,13 +439,13 @@ QJsonObject customizeComponent(LauncherApi& api, const QJsonObject& parameters, 
     QString error;
     auto instance = findMinecraftInstance(parameters, &error);
     if (!instance)
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     if (rejectForeignComponentEdit(instance))
-        return OperationService::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
+        return ApiResult::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
     if (instance->isRunning())
-        return OperationService::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
+        return ApiResult::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
     if (!ensureLoaded(instance, api, interaction, &error))
-        return OperationService::failure(error, 2);
+        return ApiResult::failure(error, 2);
     const auto uid = parameters.value("component").toString().trimmed();
     auto profile = instance->getPackProfile();
     int index = -1;
@@ -486,13 +456,13 @@ QJsonObject customizeComponent(LauncherApi& api, const QJsonObject& parameters, 
         }
     }
     if (index < 0)
-        return OperationService::failure(QObject::tr("Component not found: %1").arg(uid), 2);
+        return ApiResult::failure(QObject::tr("Component not found: %1").arg(uid), 2);
     const bool changed = revert ? profile->revertToBase(index) : profile->customize(index);
     if (!changed)
-        return OperationService::failure(revert ? QObject::tr("The component could not be reverted.")
+        return ApiResult::failure(revert ? QObject::tr("The component could not be reverted.")
                                                : QObject::tr("The component could not be customized."));
     profile->saveNow();
-    return OperationService::success(QJsonObject{ { "componentInfo", componentJson(profile->getComponent(static_cast<size_t>(index))) },
+    return ApiResult::success(QJsonObject{ { "componentInfo", componentJson(profile->getComponent(static_cast<size_t>(index))) },
                                                   { "changed", true } });
 }
 
@@ -500,29 +470,29 @@ QJsonObject installCustomComponent(LauncherApi& api, const QJsonObject& paramete
 {
     QString error;
     auto instance = findMinecraftInstance(parameters, &error);
-    if (!instance) return OperationService::failure(error, 2);
-    if (rejectForeignComponentEdit(instance)) return OperationService::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
-    if (instance->isRunning()) return OperationService::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
-    if (!ensureLoaded(instance, api, interaction, &error)) return OperationService::failure(error, 2);
+    if (!instance) return ApiResult::failure(error, 2);
+    if (rejectForeignComponentEdit(instance)) return ApiResult::failure(QObject::tr("This external vanilla instance must be converted to a Prism copy before changing components."), 2);
+    if (instance->isRunning()) return ApiResult::failure(QObject::tr("Components cannot be modified while the instance is running."), 2);
+    if (!ensureLoaded(instance, api, interaction, &error)) return ApiResult::failure(error, 2);
     const auto source = QFileInfo(parameters.value("source").toString());
-    if (!source.isFile() || !source.isReadable()) return OperationService::failure(QObject::tr("Component source file was not found."), 2);
+    if (!source.isFile() || !source.isReadable()) return ApiResult::failure(QObject::tr("Component source file was not found."), 2);
     const auto type = parameters.value("type").toString("component").trimmed().toLower();
     auto profile = instance->getPackProfile();
     bool changed = false;
     if (type == "component") {
         QFile file(source.absoluteFilePath());
         if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024)
-            return OperationService::failure(QObject::tr("Could not read the component JSON, or it exceeds 4 MiB."), 2);
+            return ApiResult::failure(QObject::tr("Could not read the component JSON, or it exceeds 4 MiB."), 2);
         QJsonParseError parseError;
         const auto document = QJsonDocument::fromJson(file.readAll(), &parseError);
         if (parseError.error != QJsonParseError::NoError || !document.isObject())
-            return OperationService::failure(QObject::tr("Invalid component JSON: %1").arg(parseError.errorString()), 2);
+            return ApiResult::failure(QObject::tr("Invalid component JSON: %1").arg(parseError.errorString()), 2);
         try {
             const auto parsed = OneSixVersionFormat::versionFileFromJson(document, source.absoluteFilePath(), false);
             if (!validComponentUid(parsed->uid) || profile->getComponent(parsed->uid) || QFileInfo::exists(profile->patchFilePathForUid(parsed->uid)))
-                return OperationService::failure(QObject::tr("The imported component UID is invalid or already installed."), 2);
+                return ApiResult::failure(QObject::tr("The imported component UID is invalid or already installed."), 2);
         } catch (const Exception& exception) {
-            return OperationService::failure(exception.cause(), 2);
+            return ApiResult::failure(exception.cause(), 2);
         }
         changed = profile->installComponents({ source.absoluteFilePath() });
     } else if (type == "jarmod") {
@@ -535,11 +505,11 @@ QJsonObject installCustomComponent(LauncherApi& api, const QJsonObject& paramete
         profile->installAgents({ source.absoluteFilePath() });
         changed = true;
     } else {
-        return OperationService::failure(QObject::tr("type must be component, jarmod, jar, or agent."), 2);
+        return ApiResult::failure(QObject::tr("type must be component, jarmod, jar, or agent."), 2);
     }
-    if (!changed) return OperationService::failure(QObject::tr("The custom component could not be installed."));
+    if (!changed) return ApiResult::failure(QObject::tr("The custom component could not be installed."));
     profile->saveNow();
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "type", type },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "type", type },
         { "source", source.absoluteFilePath() }, { "changed", true } });
 }
 
@@ -616,7 +586,7 @@ void registerLauncherApiComponentOperations(LauncherApi& api)
                             "instance.components", true },
                            [&api](const QJsonObject& parameters, UserInteraction& interaction) {
                                if (!parameters.value("confirm").toBool())
-                                   return OperationService::failure(QObject::tr("Component revert requires confirm=true."), 2);
+                                   return ApiResult::failure(QObject::tr("Component revert requires confirm=true."), 2);
                                return customizeComponent(api, parameters, interaction, true);
                            });
     api.registerOperation({ "instance.component.install-custom", "Install a local custom component, jar mod, replacement jar, or Java agent using the existing profile workflow.",

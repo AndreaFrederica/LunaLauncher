@@ -9,7 +9,7 @@
 #include "BaseInstance.h"
 #include "InstanceList.h"
 #include "CustomUiRuntime.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "minecraft/MinecraftInstance.h"
 
 namespace {
@@ -35,11 +35,11 @@ MinecraftInstance* findMinecraftInstance(const QString& reference)
 QJsonObject runInstanceCustomUiOperation(const QString& action, const QJsonObject& parameters)
 {
     const auto reference = parameters.value("instance").toString();
-    if (reference.isEmpty()) return OperationService::failure("parameters.instance is required.", 2);
+    if (reference.isEmpty()) return ApiResult::failure("parameters.instance is required.", 2);
     auto* target = findMinecraftInstance(reference);
-    if (!target) return OperationService::failure("The Minecraft instance does not exist.", 2);
+    if (!target) return ApiResult::failure("The Minecraft instance does not exist.", 2);
     if (action == "trigger" && !parameters.value("control").isObject())
-        return OperationService::failure("control must be an object.", 2);
+        return ApiResult::failure("control must be an object.", 2);
 
     const bool keybindings = action == "keybindings" || action == "set-keybinding";
     CustomUiRuntime runtime(target, keybindings);
@@ -55,24 +55,24 @@ QJsonObject runInstanceCustomUiOperation(const QString& action, const QJsonObjec
                 const bool triggered = runtime.trigger(control, parameters.value("value"));
                 auto result = runtime.snapshot();
                 result["triggered"] = triggered;
-                return OperationService::success(result);
+                return ApiResult::success(result);
             }
         }
-        return OperationService::failure(QObject::tr("Key bindings changed. Refresh the list and try again."), 2);
+        return ApiResult::failure(QObject::tr("Key bindings changed. Refresh the list and try again."), 2);
     }
     if (action == "trigger") {
         const bool triggered = runtime.trigger(parameters.value("control").toObject(), parameters.value("value"));
         auto result = runtime.snapshot();
         result["triggered"] = triggered;
-        return OperationService::success(result);
+        return ApiResult::success(result);
     }
     if (action == "save") {
         const bool saved = runtime.persist();
         auto result = runtime.snapshot();
         result["saved"] = saved;
-        return OperationService::success(result);
+        return ApiResult::success(result);
     }
     auto result = runtime.snapshot();
     result["loaded"] = loaded;
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }

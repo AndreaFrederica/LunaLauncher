@@ -18,7 +18,7 @@
 #include "minecraft/skins/SkinList.h"
 #include "minecraft/skins/SkinModel.h"
 #include "InstanceList.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "net/NetJob.h"
 #include "tasks/Task.h"
 #include "MMCZip.h"
@@ -39,6 +39,7 @@
 #include <QDateTime>
 #include <QCoreApplication>
 #include <QEventLoop>
+#include "api/LauncherApiSupport.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -170,27 +171,14 @@ bool waitForAccountTask(Task* task, UserInteraction& interaction, QString* error
             *error = QObject::tr("The account operation did not create a task.");
         return false;
     }
-    QEventLoop loop;
-    api.trackTask(task);
-    QObject::connect(task, &Task::status, &loop, [&interaction](const QString& status) { interaction.status(status); });
-    QObject::connect(task, &Task::finished, &loop, &QEventLoop::quit);
-    if (!task->isFinished()) {
-        if (!task->isRunning())
-            task->start();
-        if (!task->isFinished())
-            loop.exec();
-    }
-    api.clearTrackedTask(task);
-    if (!task->wasSuccessful() && error)
-        *error = task->failReason().isEmpty() ? QObject::tr("The account operation failed.") : task->failReason();
-    return task->wasSuccessful();
+    return ApiSupport::waitForCompletion(&api, task, interaction, error, QObject::tr("The account operation failed."));
 }
 
 QJsonObject listAccountSkins(const QJsonObject& parameters)
 {
     const auto account = findAccount(parameters.value("account").toString());
     if (!account)
-        return OperationService::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
+        return ApiResult::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
     SkinList skins(nullptr, skinDirectory(), account);
     QJsonArray result;
     for (int row = 0; row < skins.rowCount(); ++row) {
@@ -198,19 +186,19 @@ QJsonObject listAccountSkins(const QJsonObject& parameters)
         if (const auto* skin = skins.skin(key))
             result.append(skinJson(*skin, *account));
     }
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 QJsonObject installAccountSkin(const QJsonObject& parameters, UserInteraction& interaction, LauncherApi& api)
 {
     const auto account = findAccount(parameters.value("account").toString());
     if (!account)
-        return OperationService::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
+        return ApiResult::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
     // The API validator checks property types but does not enforce JSON Schema oneOf.
     if (parameters.contains("path") + parameters.contains("url") + parameters.contains("username") != 1)
-        return OperationService::failure(QObject::tr("Specify exactly one of path, url or username."), 2);
+        return ApiResult::failure(QObject::tr("Specify exactly one of path, url or username."), 2);
     if (api.isCancellationRequested())
-        return OperationService::failure(QObject::tr("Skin import cancelled."));
+        return ApiResult::failure(QObject::tr("Skin import cancelled."));
 
     auto request = [&]() -> Result<SkinImportRequest> {
         if (parameters.contains("url"))
@@ -225,14 +213,14 @@ QJsonObject installAccountSkin(const QJsonObject& parameters, UserInteraction& i
         return SkinImportRequest(path);
     }();
     if (!request)
-        return OperationService::failure(request.error(), 2);
+        return ApiResult::failure(request.error(), 2);
     if (auto* task = request->task()) {
         QString error;
         const bool complete = waitForAccountTask(task, interaction, &error, api);
         if (api.isCancellationRequested() || task->getState() == Task::State::AbortedByUser)
-            return OperationService::failure(QObject::tr("Skin import cancelled."));
+            return ApiResult::failure(QObject::tr("Skin import cancelled."));
         if (!complete)
-            return OperationService::failure(error, 3);
+            return ApiResult::failure(error, 3);
     }
 
     // Do not hold a skin index snapshot across the nested network event loop.
@@ -240,25 +228,25 @@ QJsonObject installAccountSkin(const QJsonObject& parameters, UserInteraction& i
     const auto installed = request->install(skins, parameters.value("name").toString().trimmed(),
                                             account->accountData()->minecraftProfile.capes.keys());
     if (!installed)
-        return OperationService::failure(installed.error(), 2);
-    return OperationService::success(QJsonObject{ { "path", *installed }, { "name", QFileInfo(*installed).completeBaseName() }, { "installed", true } });
+        return ApiResult::failure(installed.error(), 2);
+    return ApiResult::success(QJsonObject{ { "path", *installed }, { "name", QFileInfo(*installed).completeBaseName() }, { "installed", true } });
 }
 
 QJsonObject deleteAccountSkin(const QJsonObject& parameters)
 {
     if (!parameters.value("confirm").toBool())
-        return OperationService::failure(QObject::tr("Skin deletion requires confirm=true."), 2);
+        return ApiResult::failure(QObject::tr("Skin deletion requires confirm=true."), 2);
     const auto account = findAccount(parameters.value("account").toString());
     if (!account)
-        return OperationService::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
+        return ApiResult::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
     SkinList skins(nullptr, skinDirectory(), account);
     auto* skin = findSkin(skins, parameters.value("skin").toString());
     if (!skin)
-        return OperationService::failure(QObject::tr("Skin not found: %1").arg(parameters.value("skin").toString()), 2);
+        return ApiResult::failure(QObject::tr("Skin not found: %1").arg(parameters.value("skin").toString()), 2);
     const auto name = skin->name();
     if (!skins.deleteSkin(name, parameters.value("trash").toBool(true)))
-        return OperationService::failure(QObject::tr("The skin could not be deleted."));
-    return OperationService::success(QJsonObject{ { "skin", name }, { "deleted", true } });
+        return ApiResult::failure(QObject::tr("The skin could not be deleted."));
+    return ApiResult::success(QJsonObject{ { "skin", name }, { "deleted", true } });
 }
 
 QList<QUrl> yggdrasilTextureUrls(MinecraftAccountPtr account, const QString& suffix)
@@ -382,62 +370,62 @@ QJsonObject uploadAccountSkin(LauncherApi& api, const QJsonObject& parameters, U
 {
     const auto account = findAccount(parameters.value("account").toString());
     if (!account)
-        return OperationService::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
+        return ApiResult::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
     if (account->accountType() == AccountType::Yggdrasil && account->accountData()->yggdrasilConfig.managedLocal) {
         SkinList skins(nullptr, skinDirectory(), account);
         auto* skin = findSkin(skins, parameters.value("skin").toString());
         if (!skin)
-            return OperationService::failure(QObject::tr("Skin not found: %1").arg(parameters.value("skin").toString()), 2);
+            return ApiResult::failure(QObject::tr("Skin not found: %1").arg(parameters.value("skin").toString()), 2);
         if (!QFileInfo::exists(skin->getPath()))
-            return OperationService::failure(QObject::tr("Skin file not found: %1").arg(skin->getPath()), 2);
+            return ApiResult::failure(QObject::tr("Skin file not found: %1").arg(skin->getPath()), 2);
         const auto variant = parameters.value("variant").toString(skin->getModelString()).toLower();
         if (variant != "classic" && variant != "slim")
-            return OperationService::failure(QObject::tr("Skin variant must be classic or slim."), 2);
+            return ApiResult::failure(QObject::tr("Skin variant must be classic or slim."), 2);
         QString error;
         QString profileId;
         if (!LocalYggdrasil::instance().resolveProfileId(account->profileId(), managedLocalProfileName(account), profileId, error))
-            return OperationService::failure(error, 3);
+            return ApiResult::failure(error, 3);
         if (!LocalYggdrasil::instance().uploadSkin(profileId, skin->getPath(), variant, error))
-            return OperationService::failure(error, 3);
+            return ApiResult::failure(error, 3);
         account->accountData()->minecraftProfile.id = profileId;
         if (!syncManagedLocalProfile(account, profileId, error))
-            return OperationService::failure(error, 3);
+            return ApiResult::failure(error, 3);
         auto refresh = account->refresh();
         if (refresh) waitForAccountTask(refresh.get(), interaction, &error, api);
         APPLICATION->accounts()->saveList();
-        return OperationService::success(QJsonObject{ { "skin", skin->name() }, { "variant", variant }, { "uploaded", true }, { "local", true },
+        return ApiResult::success(QJsonObject{ { "skin", skin->name() }, { "variant", variant }, { "uploaded", true }, { "local", true },
                                                       { "profileId", profileId } });
     }
     if (account->accountType() == AccountType::Yggdrasil) {
         SkinList skins(nullptr, skinDirectory(), account);
         auto* skin = findSkin(skins, parameters.value("skin").toString());
         if (!skin)
-            return OperationService::failure(QObject::tr("Skin not found: %1").arg(parameters.value("skin").toString()), 2);
+            return ApiResult::failure(QObject::tr("Skin not found: %1").arg(parameters.value("skin").toString()), 2);
         if (!QFileInfo::exists(skin->getPath()))
-            return OperationService::failure(QObject::tr("Skin file not found: %1").arg(skin->getPath()), 2);
+            return ApiResult::failure(QObject::tr("Skin file not found: %1").arg(skin->getPath()), 2);
         const auto variant = parameters.value("variant").toString(skin->getModelString()).toLower();
         if (variant != "classic" && variant != "slim")
-            return OperationService::failure(QObject::tr("Skin variant must be classic or slim."), 2);
+            return ApiResult::failure(QObject::tr("Skin variant must be classic or slim."), 2);
         QString error;
         if (!yggdrasilTextureRequest(account, "PUT", "skin", skin->getPath(), variant, error))
-            return OperationService::failure(error, 3);
+            return ApiResult::failure(error, 3);
         if (auto refresh = account->refresh()) waitForAccountTask(refresh.get(), interaction, &error, api);
-        return OperationService::success(QJsonObject{ { "skin", skin->name() }, { "variant", variant }, { "uploaded", true }, { "yggdrasil", true } });
+        return ApiResult::success(QJsonObject{ { "skin", skin->name() }, { "variant", variant }, { "uploaded", true }, { "yggdrasil", true } });
     }
     if (account->accountType() != AccountType::MSA)
-        return OperationService::failure(QObject::tr("Skin upload requires a Microsoft or managed local account."), 2);
+        return ApiResult::failure(QObject::tr("Skin upload requires a Microsoft or managed local account."), 2);
     if (account->accessToken().isEmpty())
-        return OperationService::failure(QObject::tr("The account has no access token for skin changes."), 3);
+        return ApiResult::failure(QObject::tr("The account has no access token for skin changes."), 3);
     SkinList skins(nullptr, skinDirectory(), account);
     auto* skin = findSkin(skins, parameters.value("skin").toString());
     if (!skin)
-        return OperationService::failure(QObject::tr("Skin not found: %1").arg(parameters.value("skin").toString()), 2);
+        return ApiResult::failure(QObject::tr("Skin not found: %1").arg(parameters.value("skin").toString()), 2);
     if (!QFileInfo::exists(skin->getPath()))
-        return OperationService::failure(QObject::tr("Skin file not found: %1").arg(skin->getPath()), 2);
+        return ApiResult::failure(QObject::tr("Skin file not found: %1").arg(skin->getPath()), 2);
 
     const auto variant = parameters.value("variant").toString(skin->getModelString()).toLower();
     if (variant != "classic" && variant != "slim")
-        return OperationService::failure(QObject::tr("Skin variant must be classic or slim."), 2);
+        return ApiResult::failure(QObject::tr("Skin variant must be classic or slim."), 2);
     const auto cape = parameters.contains("cape") ? parameters.value("cape").toString() : skin->getCapeId();
     const auto skinPath = skin->getPath();
     const auto skinName = skin->name();
@@ -449,7 +437,7 @@ QJsonObject uploadAccountSkin(LauncherApi& api, const QJsonObject& parameters, U
     job->addTask(account->refresh().staticCast<Task>());
     QString error;
     if (!waitForAccountTask(job.get(), interaction, &error, api))
-        return OperationService::failure(error, 3);
+        return ApiResult::failure(error, 3);
     // SkinList may rebuild its models from filesystem events during the wait.
     const auto& profile = account->accountData()->minecraftProfile;
     if (auto updated = findSkin(skins, skinPath)) {
@@ -457,61 +445,61 @@ QJsonObject uploadAccountSkin(LauncherApi& api, const QJsonObject& parameters, U
         updated->setCapeId(profile.currentCape);
         skins.save();
     }
-    return OperationService::success(QJsonObject{ { "skin", skinName }, { "variant", variant }, { "cape", profile.currentCape },
+    return ApiResult::success(QJsonObject{ { "skin", skinName }, { "variant", variant }, { "cape", profile.currentCape },
                                                   { "url", profile.skin.url }, { "uploaded", true } });
 }
 
 QJsonObject resetAccountSkin(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
 {
     if (!parameters.value("confirm").toBool())
-        return OperationService::failure(QObject::tr("Skin reset requires confirm=true."), 2);
+        return ApiResult::failure(QObject::tr("Skin reset requires confirm=true."), 2);
     const auto account = findAccount(parameters.value("account").toString());
     if (!account)
-        return OperationService::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
+        return ApiResult::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
     if (account->accountType() == AccountType::Yggdrasil && account->accountData()->yggdrasilConfig.managedLocal) {
         QString error;
         QString profileId;
         if (!LocalYggdrasil::instance().resolveProfileId(account->profileId(), managedLocalProfileName(account), profileId, error))
-            return OperationService::failure(error, 3);
+            return ApiResult::failure(error, 3);
         if (!LocalYggdrasil::instance().deleteSkin(profileId, error))
-            return OperationService::failure(error, 3);
+            return ApiResult::failure(error, 3);
         account->accountData()->minecraftProfile.id = profileId;
         if (!syncManagedLocalProfile(account, profileId, error))
-            return OperationService::failure(error, 3);
+            return ApiResult::failure(error, 3);
         auto refresh = account->refresh();
         if (refresh) waitForAccountTask(refresh.get(), interaction, &error, api);
         APPLICATION->accounts()->saveList();
-        return OperationService::success(QJsonObject{ { "account", profileId }, { "reset", true }, { "local", true } });
+        return ApiResult::success(QJsonObject{ { "account", profileId }, { "reset", true }, { "local", true } });
     }
     if (account->accountType() == AccountType::Yggdrasil) {
         QString error;
         if (!yggdrasilTextureRequest(account, "DELETE", "skin", {}, {}, error))
-            return OperationService::failure(error, 3);
+            return ApiResult::failure(error, 3);
         if (auto refresh = account->refresh()) waitForAccountTask(refresh.get(), interaction, &error, api);
-        return OperationService::success(QJsonObject{ { "account", account->profileId() }, { "reset", true }, { "yggdrasil", true } });
+        return ApiResult::success(QJsonObject{ { "account", account->profileId() }, { "reset", true }, { "yggdrasil", true } });
     }
     if (account->accountType() != AccountType::MSA)
-        return OperationService::failure(QObject::tr("Skin reset requires a Microsoft or managed local account."), 2);
+        return ApiResult::failure(QObject::tr("Skin reset requires a Microsoft or managed local account."), 2);
     if (account->accessToken().isEmpty())
-        return OperationService::failure(QObject::tr("The account has no access token for skin changes."), 3);
+        return ApiResult::failure(QObject::tr("The account has no access token for skin changes."), 3);
     auto job = makeShared<NetJob>(QObject::tr("Reset skin"), APPLICATION->network(), 1);
     job->addNetAction(makeSkinDeleteRequest(account->accessToken()));
     job->addTask(account->refresh().staticCast<Task>());
     QString error;
     if (!waitForAccountTask(job.get(), interaction, &error, api))
-        return OperationService::failure(error, 3);
-    return OperationService::success(QJsonObject{ { "account", account->profileId() }, { "reset", true } });
+        return ApiResult::failure(error, 3);
+    return ApiResult::success(QJsonObject{ { "account", account->profileId() }, { "reset", true } });
 }
 
 QJsonObject selectAccountCape(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
 {
     const auto account = findAccount(parameters.value("account").toString());
     if (!account)
-        return OperationService::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
+        return ApiResult::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
     if (account->accountType() != AccountType::MSA)
-        return OperationService::failure(QObject::tr("Cape selection requires a Microsoft account."), 2);
+        return ApiResult::failure(QObject::tr("Cape selection requires a Microsoft account."), 2);
     if (account->accessToken().isEmpty())
-        return OperationService::failure(QObject::tr("The account has no access token for cape changes."), 3);
+        return ApiResult::failure(QObject::tr("The account has no access token for cape changes."), 3);
     const auto cape = parameters.value("cape").toString();
     bool knownCape = cape.isEmpty();
     for (const auto& item : account->accountData()->minecraftProfile.capes) {
@@ -521,14 +509,14 @@ QJsonObject selectAccountCape(LauncherApi& api, const QJsonObject& parameters, U
         }
     }
     if (!knownCape)
-        return OperationService::failure(QObject::tr("Cape not found: %1").arg(cape), 2);
+        return ApiResult::failure(QObject::tr("Cape not found: %1").arg(cape), 2);
     auto job = makeShared<NetJob>(QObject::tr("Change cape"), APPLICATION->network(), 1);
     job->addNetAction(makeCapeChangeRequest(account->accessToken(), cape));
     job->addTask(account->refresh().staticCast<Task>());
     QString error;
     if (!waitForAccountTask(job.get(), interaction, &error, api))
-        return OperationService::failure(error, 3);
-    return OperationService::success(QJsonObject{ { "cape", account->accountData()->minecraftProfile.currentCape }, { "changed", true } });
+        return ApiResult::failure(error, 3);
+    return ApiResult::success(QJsonObject{ { "cape", account->accountData()->minecraftProfile.currentCape }, { "changed", true } });
 }
 
 World* findWorld(WorldList* worlds, const QString& reference)
@@ -573,7 +561,7 @@ QJsonObject listLogs(const QJsonObject& parameters)
 {
     auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found."), 2);
+        return ApiResult::failure(QObject::tr("Instance not found."), 2);
     QJsonArray result;
     for (const auto& root : logRoots(instance)) {
         QStringList filters{ "*.log", "*.log.gz" };
@@ -584,7 +572,7 @@ QJsonObject listLogs(const QJsonObject& parameters)
                                        { "size", static_cast<qint64>(entry.size()) },
                                        { "modified", entry.lastModified().toString(Qt::ISODate) } });
     }
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 QFileInfo logFile(const QJsonObject& parameters)
@@ -599,51 +587,51 @@ QFileInfo logFile(const QJsonObject& parameters)
 
 QJsonObject installWorldSafely(MinecraftInstance* instance, const QFileInfo& source, QString name, bool replace)
 {
-    if (instance->isRunning()) return OperationService::failure("The target instance must be stopped.", 2);
+    if (instance->isRunning()) return ApiResult::failure("The target instance must be stopped.", 2);
     World world(source);
-    if (!world.isValid()) return OperationService::failure("The source is not a valid world.", 2);
+    if (!world.isValid()) return ApiResult::failure("The source is not a valid world.", 2);
     if (name.isEmpty()) name = world.name().trimmed();
     static const QRegularExpression unsafe(R"([<>:"/\\|?*\x00-\x1f])");
     static const QRegularExpression reserved(R"(^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$))", QRegularExpression::CaseInsensitiveOption);
     if (name.isEmpty() || name == "." || name == ".." || name.endsWith('.') || name.endsWith(' ') ||
-        unsafe.match(name).hasMatch() || reserved.match(name).hasMatch()) return OperationService::failure("Invalid world name.", 2);
-    if (!QDir().mkpath(instance->worldDir())) return OperationService::failure("Could not create saves directory.");
+        unsafe.match(name).hasMatch() || reserved.match(name).hasMatch()) return ApiResult::failure("Invalid world name.", 2);
+    if (!QDir().mkpath(instance->worldDir())) return ApiResult::failure("Could not create saves directory.");
     const auto root = QFileInfo(instance->worldDir()).canonicalFilePath();
     const auto destination = QDir(root).filePath(name);
     const QFileInfo target(destination);
     const auto sourcePath = source.canonicalFilePath();
     const auto targetPath = target.canonicalFilePath();
     if (target.isSymLink() || (!targetPath.isEmpty() && !targetPath.startsWith(root + '/')))
-        return OperationService::failure("Destination is outside the saves directory or is a symbolic link.", 2);
+        return ApiResult::failure("Destination is outside the saves directory or is a symbolic link.", 2);
     if (!targetPath.isEmpty() && (sourcePath == targetPath || sourcePath.startsWith(targetPath + '/')))
-        return OperationService::failure("Source and destination overlap.", 2);
+        return ApiResult::failure("Source and destination overlap.", 2);
     if (source.isDir() && (root == sourcePath || root.startsWith(sourcePath + '/')))
-        return OperationService::failure("Destination is inside the source world.", 2);
-    if (target.exists() && (!replace || !target.isDir())) return OperationService::failure("Destination exists; replacement requires a world directory and replace=true.", 2);
+        return ApiResult::failure("Destination is inside the source world.", 2);
+    if (target.exists() && (!replace || !target.isDir())) return ApiResult::failure("Destination exists; replacement requires a world directory and replace=true.", 2);
     QTemporaryDir staging(QDir(root).filePath(".api-world-XXXXXX"));
-    if (!staging.isValid()) return OperationService::failure("Could not create world staging directory.");
+    if (!staging.isValid()) return ApiResult::failure("Could not create world staging directory.");
     const auto incoming = QDir(staging.path()).filePath("incoming");
-    if (!QDir().mkpath(incoming) || !world.install(incoming, name)) return OperationService::failure("World staging failed; destination was preserved.");
+    if (!QDir().mkpath(incoming) || !world.install(incoming, name)) return ApiResult::failure("World staging failed; destination was preserved.");
     const auto entries = QDir(incoming).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
     if (entries.size() != 1 || !World(entries.first()).isValid() || World(entries.first()).name() != name)
-        return OperationService::failure("Staged world validation failed; destination was preserved.");
+        return ApiResult::failure("Staged world validation failed; destination was preserved.");
     const auto backup = QDir(staging.path()).filePath("previous");
-    if (target.exists() && !QDir().rename(destination, backup)) return OperationService::failure("Could not back up existing world.");
+    if (target.exists() && !QDir().rename(destination, backup)) return ApiResult::failure("Could not back up existing world.");
     if (!QDir().rename(entries.first().absoluteFilePath(), destination)) {
         if (target.exists() && !QDir().rename(backup, destination)) {
             staging.setAutoRemove(false);
-            return OperationService::failure("Restore failed; previous world is preserved at " + backup);
+            return ApiResult::failure("Restore failed; previous world is preserved at " + backup);
         }
-        return OperationService::failure("World installation failed; previous world restored.");
+        return ApiResult::failure("World installation failed; previous world restored.");
     }
     instance->worldList()->update();
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "name", name }, { "path", destination }, { "changed", true } });
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "name", name }, { "path", destination }, { "changed", true } });
 }
 
 QJsonObject proxyInfo()
 {
     const auto s = APPLICATION->settings();
-    return OperationService::success(QJsonObject{ { "type", s->get("ProxyType").toString() }, { "host", s->get("ProxyAddr").toString() },
+    return ApiResult::success(QJsonObject{ { "type", s->get("ProxyType").toString() }, { "host", s->get("ProxyAddr").toString() },
                                                    { "port", s->get("ProxyPort").toInt() }, { "username", s->get("ProxyUser").toString() },
                                                    { "configured", s->get("ProxyType").toString() != "None" } });
 }
@@ -653,12 +641,12 @@ QJsonObject proxySet(const QJsonObject& p)
     auto s = APPLICATION->settings();
     const auto type = p.value("type").toString(s->get("ProxyType").toString()).toUpper();
     if (type != "NONE" && type != "HTTP" && type != "SOCKS5" && type != "DEFAULT")
-        return OperationService::failure(QObject::tr("Proxy type must be None, HTTP, SOCKS5, or Default."), 2);
+        return ApiResult::failure(QObject::tr("Proxy type must be None, HTTP, SOCKS5, or Default."), 2);
     const auto normalized = type == "NONE" ? QString("None") : type == "DEFAULT" ? QString("Default") : type;
     const auto host = p.value("host").toString(s->get("ProxyAddr").toString()).trimmed();
     const auto port = p.value("port").toInt(s->get("ProxyPort").toInt());
-    if (port < 1 || port > 65535) return OperationService::failure(QObject::tr("Proxy port is invalid."), 2);
-    if ((type == "HTTP" || type == "SOCKS5") && host.isEmpty()) return OperationService::failure("Proxy host is required.", 2);
+    if (port < 1 || port > 65535) return ApiResult::failure(QObject::tr("Proxy port is invalid."), 2);
+    if ((type == "HTTP" || type == "SOCKS5") && host.isEmpty()) return ApiResult::failure("Proxy host is required.", 2);
     const auto user = p.value("username").toString(s->get("ProxyUser").toString());
     const auto password = p.value("password").toString(s->get("ProxyPass").toString());
     s->set("ProxyType", normalized); s->set("ProxyAddr", host); s->set("ProxyPort", port);
@@ -670,7 +658,7 @@ QJsonObject proxySet(const QJsonObject& p)
 QJsonObject proxyTest(const QJsonObject& p)
 {
     const auto url = QUrl(p.value("url").toString("https://api.minecraftservices.com/"));
-    if (!url.isValid() || url.scheme() != "https" || url.host().isEmpty()) return OperationService::failure("Only HTTPS test URLs are allowed.", 2);
+    if (!url.isValid() || url.scheme() != "https" || url.host().isEmpty()) return ApiResult::failure("Only HTTPS test URLs are allowed.", 2);
     QNetworkReply* reply = APPLICATION->network()->head(QNetworkRequest(url));
     QEventLoop loop; QTimer timer; timer.setSingleShot(true);
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit); QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
@@ -678,7 +666,7 @@ QJsonObject proxyTest(const QJsonObject& p)
     const bool timedOut = !reply->isFinished();
     if (timedOut) reply->abort();
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const auto result = OperationService::success(QJsonObject{ { "reachable", !timedOut && status > 0 }, { "timedOut", timedOut },
+    const auto result = ApiResult::success(QJsonObject{ { "reachable", !timedOut && status > 0 }, { "timedOut", timedOut },
         { "statusCode", status }, { "errorCode", static_cast<int>(reply->error()) },
         { "error", reply->error() == QNetworkReply::NoError ? QString() : reply->errorString() }, { "url", url.toString() } });
     reply->deleteLater();
@@ -717,7 +705,7 @@ QJsonObject updateStatus()
         logFile.seek(qMax<qint64>(0, logFile.size() - 262144));
         logTail = logFile.read(262144);
     }
-    return OperationService::success(QJsonObject{ { "supported", supported }, { "unsupportedReason", supported ? QString() : packageUpdateReason() },
+    return ApiResult::success(QJsonObject{ { "supported", supported }, { "unsupportedReason", supported ? QString() : packageUpdateReason() },
                                                    { "managedBy", DesktopServices::isFlatpak() ? "flatpak" : "" },
                                                    { "automatic", settings.value("auto_check", true).toBool() },
                                                    { "intervalSeconds", settings.value("update_interval", 86400).toInt() },
@@ -734,16 +722,16 @@ QJsonObject updateConfigure(const QJsonObject& p)
 {
     auto settings = updateSettings();
     if (p.contains("intervalSeconds") && (p.value("intervalSeconds").toInt() < 0 || p.value("intervalSeconds").toInt() > 31536000))
-        return OperationService::failure("intervalSeconds is out of range.", 2);
+        return ApiResult::failure("intervalSeconds is out of range.", 2);
     if (p.contains("automatic")) settings.setValue("auto_check", p.value("automatic").toBool());
     if (p.contains("intervalSeconds")) {
         const auto seconds = p.value("intervalSeconds").toInt();
-        if (seconds < 0 || seconds > 31536000) return OperationService::failure("intervalSeconds is out of range.", 2);
+        if (seconds < 0 || seconds > 31536000) return ApiResult::failure("intervalSeconds is out of range.", 2);
         settings.setValue("update_interval", seconds);
     }
     if (p.contains("beta")) settings.setValue("allow_beta", p.value("beta").toBool());
     settings.sync();
-    if (settings.status() != QSettings::NoError) return OperationService::failure("Could not save update preferences.");
+    if (settings.status() != QSettings::NoError) return ApiResult::failure("Could not save update preferences.");
     if (const auto updater = APPLICATION->updater()) {
         if (p.contains("automatic")) updater->setAutomaticallyChecksForUpdates(p.value("automatic").toBool());
         if (p.contains("beta")) updater->setBetaAllowed(p.value("beta").toBool());
@@ -769,10 +757,10 @@ QJsonObject updateCheck(LauncherApi& api, bool releases = false)
 #ifndef Q_OS_WIN
     if (DesktopServices::isFlatpak() || (AppImageUpdate::runningImage(QCoreApplication::applicationDirPath()).isEmpty() &&
         LinuxPortable::runningRoot(QCoreApplication::applicationDirPath()).isEmpty()))
-        return OperationService::failure(packageUpdateReason(), 2);
+        return ApiResult::failure(packageUpdateReason(), 2);
 #endif
     const auto updater = updaterPath();
-    if (!QFileInfo::exists(updater)) return OperationService::failure("The external updater executable is not installed.", 2);
+    if (!QFileInfo::exists(updater)) return ApiResult::failure("The external updater executable is not installed.", 2);
     QProcess process;
     auto settings = updateSettings();
     QStringList arguments{ releases ? "--json-releases" : "--check-only", "--dir", APPLICATION->dataRoot(), "--debug" };
@@ -790,20 +778,20 @@ QJsonObject updateCheck(LauncherApi& api, bool releases = false)
     QObject::connect(&cancellation, &QTimer::timeout, &loop, [&] { if (api.isCancellationRequested()) { process.kill(); loop.quit(); } });
     process.start(updater, arguments); timeout.start(60000); cancellation.start(); loop.exec();
     if (process.state() != QProcess::NotRunning) { process.kill(); process.waitForFinished(5000); }
-    if (timedOut || api.isCancellationRequested()) return OperationService::failure(timedOut ? "Updater check timed out." : "Updater check cancelled.");
-    if (process.error() == QProcess::FailedToStart) return OperationService::failure(process.errorString());
+    if (timedOut || api.isCancellationRequested()) return ApiResult::failure(timedOut ? "Updater check timed out." : "Updater check cancelled.");
+    if (process.error() == QProcess::FailedToStart) return ApiResult::failure(process.errorString());
     if (process.exitStatus() != QProcess::NormalExit || (process.exitCode() != 0 && process.exitCode() != 100))
-        return OperationService::failure("Updater check failed: " + QString::fromUtf8(process.readAllStandardError()));
+        return ApiResult::failure("Updater check failed: " + QString::fromUtf8(process.readAllStandardError()));
     const auto stdoutBytes = process.readAllStandardOutput();
     if (releases) {
         const auto document = QJsonDocument::fromJson(stdoutBytes);
-        return document.isArray() ? OperationService::success(document.array()) : OperationService::failure("Updater returned an invalid release catalog.");
+        return document.isArray() ? ApiResult::success(document.array()) : ApiResult::failure("Updater returned an invalid release catalog.");
     }
     const auto output = QString::fromUtf8(stdoutBytes);
     const auto error = QString::fromUtf8(process.readAllStandardError());
     settings.setValue("last_check", QDateTime::currentDateTime().toString(Qt::ISODate)); settings.sync();
     const auto lines = output.split('\n');
-    return OperationService::success(QJsonObject{ { "exitCode", process.exitCode() }, { "available", process.exitCode() == 100 },
+    return ApiResult::success(QJsonObject{ { "exitCode", process.exitCode() }, { "available", process.exitCode() == 100 },
         { "versionName", process.exitCode() == 100 ? lines.value(0).section(": ", 1).trimmed() : QString() },
         { "versionTag", process.exitCode() == 100 ? lines.value(1).section(": ", 1).trimmed() : QString() },
         { "releaseTime", process.exitCode() == 100 ? lines.value(2).section(": ", 1).trimmed() : QString() },
@@ -816,14 +804,14 @@ QJsonObject updateApply(const QJsonObject& p)
 #ifndef Q_OS_WIN
     if (DesktopServices::isFlatpak() || (AppImageUpdate::runningImage(QCoreApplication::applicationDirPath()).isEmpty() &&
         LinuxPortable::runningRoot(QCoreApplication::applicationDirPath()).isEmpty()))
-        return OperationService::failure(packageUpdateReason(), 2);
+        return ApiResult::failure(packageUpdateReason(), 2);
 #endif
-    if (!APPLICATION->updatesAreAllowed()) return OperationService::failure("请先停止正在运行的游戏，再更新启动器。", 2);
-    if (AsyncTaskRuntime::instance().hasUnfinishedTasks()) return OperationService::failure("请等待安装、导入等后台任务完成后再更新启动器。", 2);
+    if (!APPLICATION->updatesAreAllowed()) return ApiResult::failure("请先停止正在运行的游戏，再更新启动器。", 2);
+    if (AsyncTaskRuntime::instance().hasUnfinishedTasks()) return ApiResult::failure("请等待安装、导入等后台任务完成后再更新启动器。", 2);
     const auto tag = p.value("versionTag").toString().trimmed();
-    if (tag.isEmpty() || tag.contains('/') || tag.contains('\\')) return OperationService::failure("versionTag is invalid.", 2);
+    if (tag.isEmpty() || tag.contains('/') || tag.contains('\\')) return ApiResult::failure("versionTag is invalid.", 2);
     const auto updater = updaterPath();
-    if (!QFileInfo::exists(updater)) return OperationService::failure("The external updater executable is not installed.", 2);
+    if (!QFileInfo::exists(updater)) return ApiResult::failure("The external updater executable is not installed.", 2);
     QProcess process;
     auto settings = updateSettings();
     QStringList arguments{ "--dir", APPLICATION->dataRoot(), "--install-version", tag, "--restart-entry", "neo", "--wait-pid", QString::number(QCoreApplication::applicationPid()) };
@@ -836,8 +824,8 @@ QJsonObject updateApply(const QJsonObject& p)
     if (p.value("allowDowngrade").toBool()) arguments.append("--allow-downgrade");
     process.setProgram(updater); process.setArguments(arguments);
     const auto started = process.startDetached();
-    if (!started) return OperationService::failure("The updater could not be started.");
-    return OperationService::success(QJsonObject{ { "started", true }, { "versionTag", tag }, { "updater", updater },
+    if (!started) return ApiResult::failure("The updater could not be started.");
+    return ApiResult::success(QJsonObject{ { "started", true }, { "versionTag", tag }, { "updater", updater },
         { "shutdownRequired", true }, { "externalUpdaterUi", true },
         { "systemInstallerMayOpen", QSysInfo::kernelType() == "winnt" }, { "restartByFrontend", false } });
 }
@@ -846,13 +834,13 @@ QJsonObject readLog(const QJsonObject& parameters)
 {
     auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found."), 2);
+        return ApiResult::failure(QObject::tr("Instance not found."), 2);
     const auto file = logFile(parameters);
     if (!file.exists())
-        return OperationService::failure(QObject::tr("Log file not found: %1").arg(parameters.value("file").toString()), 2);
+        return ApiResult::failure(QObject::tr("Log file not found: %1").arg(parameters.value("file").toString()), 2);
     QFile input(file.absoluteFilePath());
     if (!input.open(QIODevice::ReadOnly))
-        return OperationService::failure(QObject::tr("Could not read log file: %1").arg(input.errorString()));
+        return ApiResult::failure(QObject::tr("Could not read log file: %1").arg(input.errorString()));
     const auto maxBytes = qBound<qint64>(1, parameters.value("maxBytes").toInteger(1024 * 1024), qint64(16 * 1024 * 1024));
     QByteArray bytes;
     bool truncated = false;
@@ -863,11 +851,11 @@ QJsonObject readLog(const QJsonObject& parameters)
             truncated = block.size() > available;
             return !truncated;
         });
-        if (!error.isEmpty()) return OperationService::failure(error);
+        if (!error.isEmpty()) return ApiResult::failure(error);
     } else {
         bytes = input.read(maxBytes); truncated = !input.atEnd();
     }
-    return OperationService::success(QJsonObject{ { "path", file.absoluteFilePath() },
+    return ApiResult::success(QJsonObject{ { "path", file.absoluteFilePath() },
         { "content", QString::fromUtf8(bytes) }, { "truncated", truncated }, { "compressed", file.fileName().endsWith(".gz") } });
 }
 
@@ -876,23 +864,23 @@ QJsonObject readLog(const QJsonObject& parameters)
 QJsonObject exportDiagnostics(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction, bool archive = true, bool analyze = false)
 {
     auto instance = findInstance(parameters.value("instance").toString());
-    if (!instance) return OperationService::failure(QObject::tr("Instance not found."), 2);
+    if (!instance) return ApiResult::failure(QObject::tr("Instance not found."), 2);
     const auto outputPath = parameters.value("output").toString().trimmed();
     const QFileInfo output(outputPath);
     if (archive && (outputPath.isEmpty() || !output.isAbsolute() || !output.fileName().endsWith(".zip", Qt::CaseInsensitive)))
-        return OperationService::failure(QObject::tr("Choose an absolute ZIP output path."), 2);
-    if (archive && output.exists()) return OperationService::failure(QObject::tr("The output file already exists. Choose a new filename."), 2);
-    if (archive && !output.dir().exists()) return OperationService::failure(QObject::tr("The output directory does not exist."), 2);
+        return ApiResult::failure(QObject::tr("Choose an absolute ZIP output path."), 2);
+    if (archive && output.exists()) return ApiResult::failure(QObject::tr("The output file already exists. Choose a new filename."), 2);
+    if (archive && !output.dir().exists()) return ApiResult::failure(QObject::tr("The output directory does not exist."), 2);
 
     const bool english = parameters.value("language").toString().startsWith("en");
     const auto sinceText = parameters.value("since").toString();
     const auto since = QDateTime::fromString(sinceText, Qt::ISODateWithMs);
     if (!sinceText.isEmpty() && !since.isValid())
-        return OperationService::failure(QObject::tr("Invalid launch start timestamp."), 2);
+        return ApiResult::failure(QObject::tr("Invalid launch start timestamp."), 2);
     const auto untilText = parameters.value("until").toString();
     const auto until = QDateTime::fromString(untilText, Qt::ISODateWithMs);
     if ((!untilText.isEmpty() && !until.isValid()) || (since.isValid() && until.isValid() && until < since))
-        return OperationService::failure(QObject::tr("Invalid launch end timestamp."), 2);
+        return ApiResult::failure(QObject::tr("Invalid launch end timestamp."), 2);
     QJsonArray ignoredFiles, limitations;
     QList<LaunchDiagnostics::Source> diagnosticSources;
     QFileInfo latestLog, latestCrash, latestJvmCrash;
@@ -922,14 +910,14 @@ QJsonObject exportDiagnostics(LauncherApi& api, const QJsonObject& parameters, U
     }
     const auto console = parameters.value("console").toString();
     if (console.size() > 4 * 1024 * 1024)
-        return OperationService::failure(QObject::tr("The console snapshot is too large (maximum 4 MiB of text)."), 2);
+        return ApiResult::failure(QObject::tr("The console snapshot is too large (maximum 4 MiB of text)."), 2);
     if (!analyze && latestLog.filePath().isEmpty() && latestCrash.filePath().isEmpty() && latestJvmCrash.filePath().isEmpty() && console.isEmpty())
-        return OperationService::failure(QObject::tr("No logs or crash reports are available for this instance."), 2);
+        return ApiResult::failure(QObject::tr("No logs or crash reports are available for this instance."), 2);
 
     std::unique_ptr<QTemporaryDir> staging;
     if (archive) {
         staging = std::make_unique<QTemporaryDir>(output.dir().filePath(".luna-diagnostics-XXXXXX"));
-        if (!staging->isValid()) return OperationService::failure(QObject::tr("Could not create the diagnostic export directory."));
+        if (!staging->isValid()) return ApiResult::failure(QObject::tr("Could not create the diagnostic export directory."));
     }
     QFileInfoList files;
     QJsonArray manifestFiles, missing;
@@ -967,13 +955,13 @@ QJsonObject exportDiagnostics(LauncherApi& api, const QJsonObject& parameters, U
         const auto name = source.first + "-" + source.second.fileName();
         const auto target = archive ? QDir(staging->path()).filePath(name) : source.second.absoluteFilePath();
         if (archive && !QFile::copy(source.second.absoluteFilePath(), target))
-            return OperationService::failure(QObject::tr("Could not copy log file: %1").arg(source.second.fileName()));
+            return ApiResult::failure(QObject::tr("Could not copy log file: %1").arg(source.second.fileName()));
         const QFileInfo snapshot(target);
         files.append(snapshot);
         manifestFiles.append(QJsonObject{ { "kind", source.first }, { "file", name }, { "originalName", source.second.fileName() },
             { "modified", source.second.lastModified().toUTC().toString(Qt::ISODate) }, { "bytes", snapshot.size() } });
         if (!excerpt(name, target, name.endsWith(".gz")))
-            return OperationService::failure(QObject::tr("Could not read log file: %1").arg(source.second.fileName()));
+            return ApiResult::failure(QObject::tr("Could not read log file: %1").arg(source.second.fileName()));
     }
     if (!console.isEmpty()) {
         const auto name = QStringLiteral("launcher-console.log");
@@ -982,7 +970,7 @@ QJsonObject exportDiagnostics(LauncherApi& api, const QJsonObject& parameters, U
             const auto path = QDir(staging->path()).filePath(name);
             QFile file(path);
             if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size())
-                return OperationService::failure(QObject::tr("Could not save the console snapshot."));
+                return ApiResult::failure(QObject::tr("Could not save the console snapshot."));
             file.close();
             files.append(QFileInfo(path));
         }
@@ -997,7 +985,7 @@ QJsonObject exportDiagnostics(LauncherApi& api, const QJsonObject& parameters, U
     if (analyze) {
         const auto reason = parameters.value("reason").toString().left(16384);
         if (!reason.isEmpty()) diagnosticSources.append({ "launcher-error", reason });
-        return OperationService::success(QJsonObject{ { "findings", LaunchDiagnostics::analyze(diagnosticSources, english) },
+        return ApiResult::success(QJsonObject{ { "findings", LaunchDiagnostics::analyze(diagnosticSources, english) },
             { "files", manifestFiles }, { "missing", missing }, { "ignoredFiles", ignoredFiles }, { "limitations", limitations } });
     }
 
@@ -1027,26 +1015,26 @@ QJsonObject exportDiagnostics(LauncherApi& api, const QJsonObject& parameters, U
             "下方长日志可能仅摘取头尾；需要完整日志请使用导出 ZIP。控制台只包含当前可见缓冲区。\n\n");
     prompt += "## " + QString(english ? "Export manifest" : "导出清单与环境") + "\n````json\n"
         + QString::fromUtf8(QJsonDocument(manifest).toJson()) + "````\n" + excerpts;
-    if (!archive) return OperationService::success(QJsonObject{ { "prompt", prompt }, { "files", manifestFiles }, { "missing", missing } });
+    if (!archive) return ApiResult::success(QJsonObject{ { "prompt", prompt }, { "files", manifestFiles }, { "missing", missing } });
     const auto archivePath = QDir(staging->path()).filePath("diagnostics.zip");
     auto task = makeShared<MMCZip::ExportToZipTask>(archivePath, staging->path(), files);
     task->addExtraFile("AI-PROMPT.md", prompt.toUtf8());
     task->addExtraFile("manifest.json", QJsonDocument(manifest).toJson());
     QString error;
-    if (!waitForAccountTask(task.get(), interaction, &error, api)) return OperationService::failure(error);
+    if (!waitForAccountTask(task.get(), interaction, &error, api)) return ApiResult::failure(error);
     if (!QFile::rename(archivePath, output.absoluteFilePath()))
-        return OperationService::failure(QObject::tr("Could not save the diagnostic ZIP. The destination may already exist."));
-    return OperationService::success(QJsonObject{ { "path", output.absoluteFilePath() }, { "prompt", prompt },
+        return ApiResult::failure(QObject::tr("Could not save the diagnostic ZIP. The destination may already exist."));
+    return ApiResult::success(QJsonObject{ { "path", output.absoluteFilePath() }, { "prompt", prompt },
         { "files", manifestFiles }, { "missing", missing } });
 }
 
 QJsonObject deleteLog(const QJsonObject& parameters, bool clear)
 {
     if (!parameters.value("confirm").toBool())
-        return OperationService::failure(QObject::tr("Log modification requires confirm=true."), 2);
+        return ApiResult::failure(QObject::tr("Log modification requires confirm=true."), 2);
     auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found."), 2);
+        return ApiResult::failure(QObject::tr("Instance not found."), 2);
     QList<QFileInfo> files;
     if (parameters.contains("file")) {
         const auto file = logFile(parameters);
@@ -1055,7 +1043,7 @@ QJsonObject deleteLog(const QJsonObject& parameters, bool clear)
         for (const auto& entry : listLogs(parameters).value("data").toArray()) files.append(QFileInfo(entry.toObject().value("path").toString()));
     }
     if (files.isEmpty())
-        return OperationService::failure(QObject::tr("No matching log files found."), 2);
+        return ApiResult::failure(QObject::tr("No matching log files found."), 2);
     int changed = 0;
     for (const auto& file : files) {
         if (clear) {
@@ -1065,7 +1053,7 @@ QJsonObject deleteLog(const QJsonObject& parameters, bool clear)
             ++changed;
         }
     }
-    return OperationService::success(QJsonObject{ { "changed", changed }, { "cleared", clear }, { "complete", changed == files.size() }, { "failed", files.size() - changed } });
+    return ApiResult::success(QJsonObject{ { "changed", changed }, { "cleared", clear }, { "complete", changed == files.size() }, { "failed", files.size() - changed } });
 }
 
 QJsonObject uploadLog(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
@@ -1076,13 +1064,13 @@ QJsonObject uploadLog(LauncherApi& api, const QJsonObject& parameters, UserInter
         request.insert("maxBytes", 16 * 1024 * 1024);
         const auto read = readLog(request);
         if (!read.value("ok").toBool()) return read;
-        if (read.value("data").toObject().value("truncated").toBool()) return OperationService::failure("Log exceeds the upload limit (16 MiB).", 2);
+        if (read.value("data").toObject().value("truncated").toBool()) return ApiResult::failure("Log exceeds the upload limit (16 MiB).", 2);
         content = read.value("data").toObject().value("content").toString();
     }
     if (content.isEmpty())
-        return OperationService::failure(QObject::tr("Either content or file is required."), 2);
+        return ApiResult::failure(QObject::tr("Either content or file is required."), 2);
     if (content.toUtf8().size() > 16 * 1024 * 1024)
-        return OperationService::failure("Log exceeds the upload limit (16 MiB).", 2);
+        return ApiResult::failure("Log exceeds the upload limit (16 MiB).", 2);
     int type = parameters.value("pasteType").toInt(APPLICATION->settings()->get("PastebinType").toInt());
     using PasteType = PasteUpload::Type;
     type = qBound(PasteType(PasteType::NullPointer).toInt(), type, PasteType(PasteType::Mclogs).toInt());
@@ -1096,44 +1084,44 @@ QJsonObject uploadLog(LauncherApi& api, const QJsonObject& parameters, UserInter
     auto job = makeShared<NetJob>("API log upload", APPLICATION->network());
     auto [upload, link] = pasteType.make(std::move(content), base);
     if (!upload)
-        return OperationService::failure("Invalid paste service or URL.", 2);
+        return ApiResult::failure("Invalid paste service or URL.", 2);
     job->addNetAction(upload);
     QString error;
     if (!waitForAccountTask(job.get(), interaction, &error, api))
-        return OperationService::failure(error);
-    return OperationService::success(QJsonObject{ { "url", *link }, { "pasteType", type }, { "truncated", truncated } });
+        return ApiResult::failure(error);
+    return ApiResult::success(QJsonObject{ { "url", *link }, { "pasteType", type }, { "truncated", truncated } });
 }
 
 QJsonObject uploadScreenshot(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
 {
     auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found."), 2);
+        return ApiResult::failure(QObject::tr("Instance not found."), 2);
     const auto root = QDir(instance->gameRoot()).filePath("screenshots");
     const auto file = safeFileInRoots(parameters.value("file").toString(), { root });
     if (!file.exists())
-        return OperationService::failure(QObject::tr("Screenshot not found."), 2);
+        return ApiResult::failure(QObject::tr("Screenshot not found."), 2);
     auto shot = std::make_shared<ScreenShot>(file);
     auto job = makeShared<NetJob>("API screenshot upload", APPLICATION->network());
     job->addNetAction(ImgurAPI::makeUpload(shot).first);
     QString error;
     if (!waitForAccountTask(job.get(), interaction, &error, api))
-        return OperationService::failure(error);
-    return OperationService::success(QJsonObject{ { "path", file.absoluteFilePath() }, { "url", shot->m_url }, { "id", shot->m_imgurId } });
+        return ApiResult::failure(error);
+    return ApiResult::success(QJsonObject{ { "path", file.absoluteFilePath() }, { "url", shot->m_url }, { "id", shot->m_imgurId } });
 }
 
 QJsonObject uploadScreenshotAlbum(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
 {
     auto instance = findInstance(parameters.value("instance").toString());
-    if (!instance) return OperationService::failure("Instance not found.", 2);
+    if (!instance) return ApiResult::failure("Instance not found.", 2);
     const auto files = parameters.value("files").toArray();
-    if (files.isEmpty() || files.size() > 100) return OperationService::failure("Select between 1 and 100 screenshots.", 2);
+    if (files.isEmpty() || files.size() > 100) return ApiResult::failure("Select between 1 and 100 screenshots.", 2);
     const auto root = QDir(instance->gameRoot()).filePath("screenshots");
     QList<ScreenShot::Ptr> shots;
     auto uploads = makeShared<NetJob>("API screenshot uploads", APPLICATION->network());
     for (const auto& name : files) {
         const auto file = safeFileInRoots(name.toString(), { root });
-        if (!file.isFile()) return OperationService::failure("Screenshot not found: " + name.toString(), 2);
+        if (!file.isFile()) return ApiResult::failure("Screenshot not found: " + name.toString(), 2);
         auto shot = std::make_shared<ScreenShot>(file);
         shots.append(shot); uploads->addNetAction(ImgurAPI::makeUpload(shot).first);
     }
@@ -1142,7 +1130,7 @@ QJsonObject uploadScreenshotAlbum(LauncherApi& api, const QJsonObject& parameter
     QJsonArray images;
     for (const auto& shot : shots) if (!shot->m_url.isEmpty()) images.append(QJsonObject{ { "url", shot->m_url }, { "id", shot->m_imgurId } });
     QJsonObject result{ { "images", images }, { "complete", false }, { "error", error } };
-    if (!complete) return OperationService::success(result);
+    if (!complete) return ApiResult::success(result);
     auto [albumRequest, albumResult] = ImgurAPI::makeAlbum(shots);
     auto album = makeShared<NetJob>("API screenshot album", APPLICATION->network());
     album->addNetAction(albumRequest);
@@ -1152,14 +1140,14 @@ QJsonObject uploadScreenshotAlbum(LauncherApi& api, const QJsonObject& parameter
         result.insert("id", albumResult->id); result.insert("url", "https://imgur.com/a/" + albumResult->id);
         result.insert("deleteHash", albumResult->deleteHash);
     }
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 QJsonObject listScreenshots(const QJsonObject& parameters)
 {
     auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found."), 2);
+        return ApiResult::failure(QObject::tr("Instance not found."), 2);
     const auto root = QDir(instance->gameRoot()).filePath("screenshots");
     QJsonArray result;
     const auto entries = QDir(root).entryInfoList({ "*.png", "*.jpg", "*.jpeg" }, QDir::Files | QDir::Readable, QDir::Name);
@@ -1167,21 +1155,21 @@ QJsonObject listScreenshots(const QJsonObject& parameters)
         result.append(QJsonObject{ { "name", entry.fileName() }, { "path", entry.absoluteFilePath() },
                                    { "size", static_cast<qint64>(entry.size()) },
                                    { "modified", entry.lastModified().toString(Qt::ISODate) } });
-    return OperationService::success(result);
+    return ApiResult::success(result);
 }
 
 QJsonObject deleteScreenshot(const QJsonObject& parameters)
 {
     if (!parameters.value("confirm").toBool())
-        return OperationService::failure(QObject::tr("Screenshot deletion requires confirm=true."), 2);
+        return ApiResult::failure(QObject::tr("Screenshot deletion requires confirm=true."), 2);
     auto instance = findInstance(parameters.value("instance").toString());
     if (!instance)
-        return OperationService::failure(QObject::tr("Instance not found."), 2);
+        return ApiResult::failure(QObject::tr("Instance not found."), 2);
     const auto root = QDir(instance->gameRoot()).filePath("screenshots");
     const auto file = safeFileInRoots(parameters.value("file").toString(), { root });
     if (!file.exists() || !QFile::remove(file.absoluteFilePath()))
-        return OperationService::failure(QObject::tr("Screenshot could not be deleted."));
-    return OperationService::success(QJsonObject{ { "path", file.absoluteFilePath() }, { "deleted", true } });
+        return ApiResult::failure(QObject::tr("Screenshot could not be deleted."));
+    return ApiResult::success(QJsonObject{ { "path", file.absoluteFilePath() }, { "deleted", true } });
 }
 
 }  // namespace
@@ -1218,44 +1206,44 @@ void registerLauncherApiDomains(LauncherApi& api)
             news.reloadNews();
             const auto task = news.task();
             QString error;
-            if (task && !waitForAccountTask(task.get(), interaction, &error, api)) return OperationService::failure(error);
-            if (!news.getLastLoadErrorMsg().isEmpty()) return OperationService::failure(news.getLastLoadErrorMsg());
+            if (task && !waitForAccountTask(task.get(), interaction, &error, api)) return ApiResult::failure(error);
+            if (!news.getLastLoadErrorMsg().isEmpty()) return ApiResult::failure(news.getLastLoadErrorMsg());
             QJsonArray entries;
             for (const auto& entry : news.getNewsEntries()) entries.append(QJsonObject{ { "title", entry->title }, { "content", entry->content }, { "url", entry->link } });
-            return OperationService::success(entries);
+            return ApiResult::success(entries);
         });
     api.registerOperation({ "launcher.cache.clear", "Evict metadata cache using the same operation as the launcher menu.",
         objectSchema({ { "confirm", boolProperty("Confirm clearing cached metadata.") }, { "kind", stringProperty("metadata or artifacts; defaults to metadata.") } }, { "confirm" }), "launcher", true },
         [](const QJsonObject& p, UserInteraction&) {
-            if (!p.value("confirm").toBool()) return OperationService::failure("Cache clearing requires confirm=true.", 2);
+            if (!p.value("confirm").toBool()) return ApiResult::failure("Cache clearing requires confirm=true.", 2);
             const auto kind = p.value("kind").toString("metadata");
-            if (kind != "metadata" && kind != "artifacts") return OperationService::failure("Unknown cache kind.", 2);
+            if (kind != "metadata" && kind != "artifacts") return ApiResult::failure("Unknown cache kind.", 2);
             const auto cleared = APPLICATION->metacache()->evictKind(kind); APPLICATION->metacache()->SaveNow();
-            return cleared ? OperationService::success() : OperationService::failure("Some metadata cache files could not be cleared.");
+            return cleared ? ApiResult::success() : ApiResult::failure("Some metadata cache files could not be cleared.");
         });
     api.registerOperation({ "launcher.cache.entries", "List metadata or optional artifact cache files; installed runtime files are excluded.",
         objectSchema({ { "kind", stringProperty("metadata or artifacts; defaults to metadata.") } }), "launcher" },
         [](const QJsonObject& p, UserInteraction&) {
             const auto kind = p.value("kind").toString("metadata");
-            if (kind != "metadata" && kind != "artifacts") return OperationService::failure("Unknown cache kind.", 2);
-            return OperationService::success(APPLICATION->metacache()->entries(kind));
+            if (kind != "metadata" && kind != "artifacts") return ApiResult::failure("Unknown cache kind.", 2);
+            return ApiResult::success(APPLICATION->metacache()->entries(kind));
         });
     api.registerOperation({ "launcher.cache.remove", "Delete one indexed HTTP cache file.",
         objectSchema({ { "base", stringProperty("Cache base ID.") }, { "path", stringProperty("Indexed resource path.") },
             { "confirm", boolProperty("Confirm deletion.") } }, { "base", "path", "confirm" }), "launcher", true },
         [](const QJsonObject& p, UserInteraction&) {
-            if (!p.value("confirm").toBool()) return OperationService::failure("Cache deletion requires confirm=true.", 2);
+            if (!p.value("confirm").toBool()) return ApiResult::failure("Cache deletion requires confirm=true.", 2);
             if (HttpMetaCache::entryKind(p.value("base").toString(), p.value("path").toString()) == "runtime")
-                return OperationService::failure("Installed runtime files are not removable cache copies.", 2);
+                return ApiResult::failure("Installed runtime files are not removable cache copies.", 2);
             const auto removed = APPLICATION->metacache()->removeEntry(p.value("base").toString(), p.value("path").toString());
             APPLICATION->metacache()->SaveNow();
-            return removed ? OperationService::success() : OperationService::failure("Cache entry not found or file could not be deleted.");
+            return removed ? ApiResult::success() : ApiResult::failure("Cache entry not found or file could not be deleted.");
         });
     api.registerOperation({ "launcher.cache.status", "Read the local HTTP metadata cache used by Prism metadata and resource services.",
         objectSchema({}), "launcher" },
         [](const QJsonObject&, UserInteraction&) {
             const auto cache = APPLICATION->metacache();
-            return OperationService::success(QJsonObject{ { "entries", cache->entryCount("metadata") }, { "bases", cache->baseCount() },
+            return ApiResult::success(QJsonObject{ { "entries", cache->entryCount("metadata") }, { "bases", cache->baseCount() },
                 { "bytes", cache->byteCount("metadata") }, { "indexPath", cache->indexPath() },
                 { "artifactsEnabled", APPLICATION->settings()->get("CacheDownloadArtifacts").toBool() },
                 { "artifacts", QJsonObject{ { "entries", cache->entryCount("artifacts") }, { "bytes", cache->byteCount("artifacts") } } } });
@@ -1264,25 +1252,25 @@ void registerLauncherApiDomains(LauncherApi& api)
         objectSchema({ { "instance", stringProperty("Instance ID.") }, { "world", stringProperty("World folder name.") } }, { "instance", "world" }), "worlds", true },
         [](const QJsonObject& p, UserInteraction&) {
             auto instance = dynamic_cast<MinecraftInstance*>(findInstance(p.value("instance").toString()));
-            if (!instance || instance->isRunning()) return OperationService::failure("A stopped Minecraft instance is required.", 2);
+            if (!instance || instance->isRunning()) return ApiResult::failure("A stopped Minecraft instance is required.", 2);
             auto worlds = instance->worldList(); worlds->update();
             for (const auto& world : worlds->allWorlds()) {
                 if (world.folderName() != p.value("world").toString()) continue;
                 const auto editor = APPLICATION->mcedit();
                 QString error;
-                if (!editor->check(editor->path(), error)) return OperationService::failure(error);
+                if (!editor->check(editor->path(), error)) return ApiResult::failure(error);
                 const auto started = QProcess::startDetached(editor->getProgramPath(), { world.container().absoluteFilePath() }, editor->path());
-                return started ? OperationService::success(QJsonObject{ { "started", true } }) : OperationService::failure("MCEdit could not start.");
+                return started ? ApiResult::success(QJsonObject{ { "started", true } }) : ApiResult::failure("MCEdit could not start.");
             }
-            return OperationService::failure("World not found.", 2);
+            return ApiResult::failure("World not found.", 2);
         });
     api.registerOperation({ "settings.import-prism", "Import compatible Prism Launcher settings while retaining Luna-only settings.",
         objectSchema({ { "confirm", boolProperty("Confirm overwriting matching settings.") } }, { "confirm" }), "settings", true },
         [](const QJsonObject& p, UserInteraction&) {
-            if (!p.value("confirm").toBool()) return OperationService::failure("Import requires confirm=true.", 2);
+            if (!p.value("confirm").toBool()) return ApiResult::failure("Import requires confirm=true.", 2);
             QString error;
             const auto count = APPLICATION->importPrismSettings(&error);
-            return count < 0 ? OperationService::failure(error) : OperationService::success(QJsonObject{ { "imported", count } });
+            return count < 0 ? ApiResult::failure(error) : ApiResult::success(QJsonObject{ { "imported", count } });
         });
     api.registerOperation({ "account.preset.test",
         "Probe an authentication service URL. ping measures reachability/latency; function additionally checks the HTTP response and JSON payload.",
@@ -1290,7 +1278,7 @@ void registerLauncherApiDomains(LauncherApi& api)
         [](const QJsonObject& p, UserInteraction&) {
             const QUrl url(p.value("url").toString(), QUrl::TolerantMode);
             if (!url.isValid() || url.host().isEmpty() || (url.scheme() != "http" && url.scheme() != "https"))
-                return OperationService::failure("A valid HTTP(S) service URL is required.", 2);
+                return ApiResult::failure("A valid HTTP(S) service URL is required.", 2);
             QNetworkRequest request(url);
             request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
             request.setHeader(QNetworkRequest::UserAgentHeader, "LunaLauncher/NeoUI");
@@ -1330,7 +1318,7 @@ void registerLauncherApiDomains(LauncherApi& api)
                 { "statusCode", status }, { "elapsedMs", static_cast<double>(elapsed) }, { "contentType", contentType },
                 { "json", json }, { "message", message } };
             reply->deleteLater();
-            return OperationService::success(result);
+            return ApiResult::success(result);
         });
     for (const QString action : { "list", "add", "edit", "remove" }) {
         QJsonObject properties{ { "name", stringProperty("Preset name.") }, { "authUrl", stringProperty("Authentication URL.") },
@@ -1353,25 +1341,25 @@ void registerLauncherApiDomains(LauncherApi& api)
                             { "validateEndpoint", v.validateEndpoint }, { "profileEndpoint", v.profileEndpoint }, { "oauthTokenEndpoint", v.oauthTokenEndpoint },
                             { "tokenType", v.tokenType == YggdrasilTokenType::OAuth ? "OAuth" : "Standard" }, { "builtin", row < defaults.size() } });
                     }
-                    return OperationService::success(result);
+                    return ApiResult::success(result);
                 }
                 const auto name = p.value("name").toString().trimmed();
-                if (name.isEmpty()) return OperationService::failure("Preset name is required.", 2);
+                if (name.isEmpty()) return ApiResult::failure("Preset name is required.", 2);
                 if (action == "remove") {
-                    if (!p.value("confirm").toBool()) return OperationService::failure("Removal requires confirm=true.", 2);
-                    return YggdrasilPresets::removeCustomPreset(name) ? OperationService::success() : OperationService::failure("Custom preset could not be removed.");
+                    if (!p.value("confirm").toBool()) return ApiResult::failure("Removal requires confirm=true.", 2);
+                    return YggdrasilPresets::removeCustomPreset(name) ? ApiResult::success() : ApiResult::failure("Custom preset could not be removed.");
                 }
                 const auto auth = QUrl(p.value("authUrl").toString()), session = QUrl(p.value("sessionUrl").toString());
                 for (const auto& url : { auth, session }) if (!url.isValid() || url.host().isEmpty() || (url.scheme() != "http" && url.scheme() != "https"))
-                    return OperationService::failure("Preset authentication and session URLs must be HTTP(S).", 2);
+                    return ApiResult::failure("Preset authentication and session URLs must be HTTP(S).", 2);
                 const auto tokenType = p.value("tokenType").toString("Standard");
-                if (tokenType != "Standard" && tokenType != "OAuth") return OperationService::failure("tokenType must be Standard or OAuth.", 2);
+                if (tokenType != "Standard" && tokenType != "OAuth") return ApiResult::failure("tokenType must be Standard or OAuth.", 2);
                 YggdrasilPreset preset;
                 preset.name = name; preset.authUrl = auth.toString(); preset.sessionUrl = session.toString();
                 preset.authenticateEndpoint = p.value("authenticateEndpoint").toString(); preset.refreshEndpoint = p.value("refreshEndpoint").toString();
                 preset.validateEndpoint = p.value("validateEndpoint").toString(); preset.profileEndpoint = p.value("profileEndpoint").toString();
                 preset.oauthTokenEndpoint = p.value("oauthTokenEndpoint").toString(); preset.tokenType = tokenType == "OAuth" ? YggdrasilTokenType::OAuth : YggdrasilTokenType::Standard;
-                return YggdrasilPresets::addCustomPreset(preset, action == "edit" ? p.value("originalName").toString(name) : QString()) ? OperationService::success() : OperationService::failure("Preset conflicts, does not exist, or could not be saved.");
+                return YggdrasilPresets::addCustomPreset(preset, action == "edit" ? p.value("originalName").toString(name) : QString()) ? ApiResult::success() : ApiResult::failure("Preset conflicts, does not exist, or could not be saved.");
             });
     }
     api.registerOperation({ "instance.screenshot.upload-album", "Upload selected screenshots and create an Imgur album; partial uploads are returned on failure.",
@@ -1380,14 +1368,14 @@ void registerLauncherApiDomains(LauncherApi& api)
         [&api](const QJsonObject& p, UserInteraction& interaction) { return uploadScreenshotAlbum(api, p, interaction); });
     api.registerOperation({ "runtime.info", "Read launcher paths, platform, and optional integration capabilities.", objectSchema({}) },
                            [](const QJsonObject&, UserInteraction&) {
-                               return OperationService::success(LauncherApiModel::LauncherObject().snapshot());
+                               return ApiResult::success(LauncherApiModel::LauncherObject().snapshot());
                            });
     api.registerOperation({ "runtime.memory", "Read current physical memory usage in MiB.", objectSchema({}) },
                            [](const QJsonObject&, UserInteraction&) {
                                const auto total = HardwareInfo::totalRamMiB();
                                const auto available = HardwareInfo::availableRamMiB();
                                const auto used = total > available ? total - available : 0;
-                               return OperationService::success(QJsonObject{
+                               return ApiResult::success(QJsonObject{
                                    { "totalMiB", static_cast<double>(total) },
                                    { "availableMiB", static_cast<double>(available) },
                                    { "usedMiB", static_cast<double>(used) },
@@ -1401,8 +1389,8 @@ void registerLauncherApiDomains(LauncherApi& api)
                                const auto settings = api.execute("settings.list", { { "scope", "launcher" } }, interaction);
                                const auto accounts = api.execute("account.list", {}, interaction);
                                if (!runtime.value("ok").toBool() || !settings.value("ok").toBool() || !accounts.value("ok").toBool())
-                                   return OperationService::failure("Could not construct the launcher snapshot.");
-                               return OperationService::success(QJsonObject{
+                                   return ApiResult::failure("Could not construct the launcher snapshot.");
+                               return ApiResult::success(QJsonObject{
                                    { "runtime", runtime.value("data") },
                                    { "settings", QJsonObject{ { "scope", "launcher" }, { "entries", settings.value("data") } } },
                                    { "accounts", accounts.value("data") },
@@ -1439,7 +1427,7 @@ void registerLauncherApiDomains(LauncherApi& api)
                             objectSchema({ { "path", stringProperty("Local file or directory path.") }, { "select", boolProperty("Select the item in the file manager.") } }, { "path" }) },
                            [](const QJsonObject& p, UserInteraction&) {
                                const QFileInfo path(p.value("path").toString());
-                               if (!path.exists()) return OperationService::failure(QObject::tr("Path does not exist."), 2);
+                               if (!path.exists()) return ApiResult::failure(QObject::tr("Path does not exist."), 2);
                                if (p.value("select").toBool()) {
                                    bool started = false;
 #ifdef Q_OS_WIN
@@ -1452,47 +1440,47 @@ void registerLauncherApiDomains(LauncherApi& api)
                                        "--method", "org.freedesktop.FileManager1.ShowItems", "['" + QUrl::fromLocalFile(path.absoluteFilePath()).toString(QUrl::FullyEncoded) + "']", "" });
                                    started = process.waitForFinished(5000) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 #endif
-                                   return started ? OperationService::success(QJsonObject{ { "path", path.absoluteFilePath() }, { "selected", true } }) : OperationService::failure("File manager could not select the item.");
+                                   return started ? ApiResult::success(QJsonObject{ { "path", path.absoluteFilePath() }, { "selected", true } }) : ApiResult::failure("File manager could not select the item.");
                                }
                                const auto opened = DesktopServices::openPath(path);
-                               return opened ? OperationService::success(QJsonObject{ { "path", path.absoluteFilePath() }, { "opened", true } }) : OperationService::failure("The desktop handler could not open the path.");
+                               return opened ? ApiResult::success(QJsonObject{ { "path", path.absoluteFilePath() }, { "opened", true } }) : ApiResult::failure("The desktop handler could not open the path.");
                            });
     api.registerOperation({ "desktop.open-url", "Open a URL using the operating system browser.",
                             objectSchema({ { "url", stringProperty("HTTP(S) or supported desktop URL.") } }, { "url" }) },
                            [](const QJsonObject& p, UserInteraction&) {
                                const QUrl url(p.value("url").toString());
-                               if (!url.isValid() || url.scheme().isEmpty()) return OperationService::failure(QObject::tr("URL is invalid."), 2);
-                               if (url.scheme() != "https" && url.scheme() != "http") return OperationService::failure("Only HTTP(S) URLs are accepted.", 2);
-                               return DesktopServices::openUrl(url) ? OperationService::success(QJsonObject{ { "url", url.toString() }, { "opened", true } }) : OperationService::failure("The desktop handler could not open the URL.");
+                               if (!url.isValid() || url.scheme().isEmpty()) return ApiResult::failure(QObject::tr("URL is invalid."), 2);
+                               if (url.scheme() != "https" && url.scheme() != "http") return ApiResult::failure("Only HTTP(S) URLs are accepted.", 2);
+                               return DesktopServices::openUrl(url) ? ApiResult::success(QJsonObject{ { "url", url.toString() }, { "opened", true } }) : ApiResult::failure("The desktop handler could not open the URL.");
                            });
     api.registerOperation({ "desktop.clipboard.write", "Copy text, an image, or local file URLs to the system clipboard.",
         objectSchema({ { "text", stringProperty("Text to copy.") }, { "imagePath", stringProperty("Local image path.") },
             { "files", QJsonObject{ { "type", "array" }, { "items", QJsonObject{ { "type", "string" } } }, { "minItems", 1 }, { "maxItems", 256 } } } }), "desktop", true },
         [](const QJsonObject& p, UserInteraction&) {
             if (int(p.contains("text")) + int(p.contains("imagePath")) + int(p.contains("files")) != 1)
-                return OperationService::failure("Provide exactly one of text, imagePath, or files.", 2);
+                return ApiResult::failure("Provide exactly one of text, imagePath, or files.", 2);
             if (QGuiApplication::platformName() == "offscreen" || QGuiApplication::platformName() == "minimal")
-                return OperationService::failure("System clipboard is unavailable on this headless platform; use the frontend clipboard.", 2);
+                return ApiResult::failure("System clipboard is unavailable on this headless platform; use the frontend clipboard.", 2);
             const auto clipboard = QGuiApplication::clipboard();
-            if (!clipboard) return OperationService::failure("System clipboard is unavailable.", 2);
+            if (!clipboard) return ApiResult::failure("System clipboard is unavailable.", 2);
             if (p.contains("text")) clipboard->setText(p.value("text").toString());
             else if (p.contains("imagePath")) {
                 QImageReader reader(p.value("imagePath").toString());
                 const auto size = reader.size();
-                if (!size.isValid() || qint64(size.width()) * size.height() > 32 * 1024 * 1024) return OperationService::failure("Image is invalid or too large.", 2);
+                if (!size.isValid() || qint64(size.width()) * size.height() > 32 * 1024 * 1024) return ApiResult::failure("Image is invalid or too large.", 2);
                 const auto image = reader.read();
-                if (image.isNull()) return OperationService::failure(reader.errorString());
+                if (image.isNull()) return ApiResult::failure(reader.errorString());
                 clipboard->setImage(image);
             } else {
                 QList<QUrl> urls;
                 for (const auto& entry : p.value("files").toArray()) {
                     const QFileInfo file(entry.toString());
-                    if (!file.exists()) return OperationService::failure("Clipboard file does not exist.", 2);
+                    if (!file.exists()) return ApiResult::failure("Clipboard file does not exist.", 2);
                     urls.append(QUrl::fromLocalFile(file.absoluteFilePath()));
                 }
                 auto mime = new QMimeData; mime->setUrls(urls); clipboard->setMimeData(mime);
             }
-            return OperationService::success(QJsonObject{ { "copied", true } });
+            return ApiResult::success(QJsonObject{ { "copied", true } });
         });
 
     api.registerOperation({ "account.move", "Move an account by a relative offset or to an absolute list position.",
@@ -1504,17 +1492,17 @@ void registerLauncherApiDomains(LauncherApi& api)
                                int row = -1;
                                const auto account = findAccount(parameters.value("account").toString(), &row);
                                if (!account)
-                                   return OperationService::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
+                                   return ApiResult::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
                                int delta = parameters.value("delta").toInt(0);
                                if (parameters.contains("index"))
                                    delta = parameters.value("index").toInt() - row;
                                if (delta == 0)
-                                   return OperationService::success(QJsonObject{ { "id", account->profileId() }, { "index", row }, { "changed", false } });
+                                   return ApiResult::success(QJsonObject{ { "id", account->profileId() }, { "index", row }, { "changed", false } });
                                if (row + delta < 0 || row + delta >= APPLICATION->accounts()->count())
-                                   return OperationService::failure(QObject::tr("The requested account position is outside the account list."), 2);
+                                   return ApiResult::failure(QObject::tr("The requested account position is outside the account list."), 2);
                                APPLICATION->accounts()->moveAccount(APPLICATION->accounts()->index(row, 0), delta);
                                APPLICATION->accounts()->saveList();
-                               return OperationService::success(QJsonObject{ { "id", account->profileId() },
+                               return ApiResult::success(QJsonObject{ { "id", account->profileId() },
                                                                                { "index", row + delta },
                                                                                { "changed", true } });
                            });
@@ -1524,7 +1512,7 @@ void registerLauncherApiDomains(LauncherApi& api)
                            [](const QJsonObject& parameters, UserInteraction&) {
                                const auto account = findAccount(parameters.value("account").toString());
                                if (!account)
-                                   return OperationService::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
+                                   return ApiResult::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
 
                                // The managed service can outlive an account entry. Re-resolve the
                                // local profile by id/name before rendering the skin page so old
@@ -1575,7 +1563,7 @@ void registerLauncherApiDomains(LauncherApi& api)
                                        state = "gone";
                                        break;
                                }
-                               return OperationService::success(QJsonObject{ { "id", account->profileId() },
+                               return ApiResult::success(QJsonObject{ { "id", account->profileId() },
                                                                                { "name", account->profileName() },
                                                                                { "type", account->typeString() },
                                                                                { "state", state },
@@ -1587,7 +1575,7 @@ void registerLauncherApiDomains(LauncherApi& api)
                            });
     api.registerOperation({ "account.snapshot", "Read a complete snapshot of all accounts and the selected account.", objectSchema({}) },
                            [](const QJsonObject&, UserInteraction&) {
-                               return OperationService::success(launcherAccountSnapshot());
+                               return ApiResult::success(launcherAccountSnapshot());
                            });
 
     const auto accountRef = stringProperty("Account ID or profile name.");
@@ -1639,13 +1627,13 @@ void registerLauncherApiDomains(LauncherApi& api)
                            [](const QJsonObject& parameters, UserInteraction&) {
                                auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
                                if (!instance)
-                                   return OperationService::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
+                                   return ApiResult::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
                                auto worlds = instance->worldList();
                                worlds->update();
                                QJsonArray result;
                                for (const auto& world : worlds->allWorlds())
                                    result.append(worldJson(world));
-                               return OperationService::success(result);
+                               return ApiResult::success(result);
                            });
 
     api.registerOperation({ "instance.world.rename", "Rename a world folder and its level name.",
@@ -1656,19 +1644,19 @@ void registerLauncherApiDomains(LauncherApi& api)
                            [](const QJsonObject& parameters, UserInteraction&) {
                                auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
                                if (!instance)
-                                   return OperationService::failure(QObject::tr("Minecraft instance not found."), 2);
+                                   return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
                                if (instance->isRunning())
-                                   return OperationService::failure(QObject::tr("Worlds cannot be modified while the instance is running."), 2);
+                                   return ApiResult::failure(QObject::tr("Worlds cannot be modified while the instance is running."), 2);
                                auto worlds = instance->worldList();
                                worlds->update();
                                auto world = findWorld(worlds.get(), parameters.value("world").toString());
                                const auto name = parameters.value("name").toString().trimmed();
                                if (!world || name.isEmpty())
-                                   return OperationService::failure(QObject::tr("A world and non-empty name are required."), 2);
+                                   return ApiResult::failure(QObject::tr("A world and non-empty name are required."), 2);
                                if (!world->rename(name))
-                                   return OperationService::failure(QObject::tr("The world could not be renamed."));
+                                   return ApiResult::failure(QObject::tr("The world could not be renamed."));
                                worlds->update();
-                               return OperationService::success(QJsonObject{ { "name", name }, { "changed", true } });
+                               return ApiResult::success(QJsonObject{ { "name", name }, { "changed", true } });
                            });
 
     api.registerOperation({ "instance.world.delete", "Delete a world from a Minecraft instance.",
@@ -1678,19 +1666,19 @@ void registerLauncherApiDomains(LauncherApi& api)
                                           { "instance", "world", "confirm" }), {}, true },
                            [](const QJsonObject& parameters, UserInteraction&) {
                                if (!parameters.value("confirm").toBool())
-                                   return OperationService::failure(QObject::tr("World deletion requires confirm=true."), 2);
+                                   return ApiResult::failure(QObject::tr("World deletion requires confirm=true."), 2);
                                auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
                                if (!instance)
-                                   return OperationService::failure(QObject::tr("Minecraft instance not found."), 2);
+                                   return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
                                if (instance->isRunning())
-                                   return OperationService::failure(QObject::tr("Worlds cannot be modified while the instance is running."), 2);
+                                   return ApiResult::failure(QObject::tr("Worlds cannot be modified while the instance is running."), 2);
                                auto worlds = instance->worldList();
                                worlds->update();
                                auto world = findWorld(worlds.get(), parameters.value("world").toString());
                                if (!world || !world->destroy())
-                                   return OperationService::failure(QObject::tr("The world could not be deleted."));
+                                   return ApiResult::failure(QObject::tr("The world could not be deleted."));
                                worlds->update();
-                               return OperationService::success(QJsonObject{ { "deleted", true } });
+                               return ApiResult::success(QJsonObject{ { "deleted", true } });
                            });
 
     api.registerOperation({ "instance.world.reset-icon", "Remove the icon associated with a world.",
@@ -1700,14 +1688,14 @@ void registerLauncherApiDomains(LauncherApi& api)
                            [](const QJsonObject& parameters, UserInteraction&) {
                                auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
                                if (!instance)
-                                   return OperationService::failure(QObject::tr("Minecraft instance not found."), 2);
+                                   return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
                                auto worlds = instance->worldList();
                                worlds->update();
                                auto world = findWorld(worlds.get(), parameters.value("world").toString());
                                if (!world || !world->resetIcon())
-                                   return OperationService::failure(QObject::tr("The world icon could not be removed."));
+                                   return ApiResult::failure(QObject::tr("The world icon could not be removed."));
                                worlds->update();
-                               return OperationService::success(QJsonObject{ { "reset", true } });
+                               return ApiResult::success(QJsonObject{ { "reset", true } });
                            });
 
     api.registerOperation({ "instance.world.import", "Import a world directory or zip archive into a stopped Minecraft instance.",
@@ -1719,10 +1707,10 @@ void registerLauncherApiDomains(LauncherApi& api)
                             "worlds", true },
                            [](const QJsonObject& parameters, UserInteraction&) {
                                auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
-                               if (!instance) return OperationService::failure(QObject::tr("Minecraft instance not found."), 2);
-                               if (instance->isRunning()) return OperationService::failure(QObject::tr("Worlds cannot be imported while the instance is running."), 2);
+                               if (!instance) return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
+                               if (instance->isRunning()) return ApiResult::failure(QObject::tr("Worlds cannot be imported while the instance is running."), 2);
                                const QFileInfo source(parameters.value("source").toString());
-                               if (!source.exists() || (!source.isDir() && !source.isFile())) return OperationService::failure(QObject::tr("World source does not exist."), 2);
+                               if (!source.exists() || (!source.isDir() && !source.isFile())) return ApiResult::failure(QObject::tr("World source does not exist."), 2);
                                return installWorldSafely(instance, source, parameters.value("name").toString().trimmed(), parameters.value("replace").toBool());
                            });
 
@@ -1734,14 +1722,14 @@ void registerLauncherApiDomains(LauncherApi& api)
                                           { "instance", "world", "name" }) },
                            [](const QJsonObject& parameters, UserInteraction&) {
                                auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
-                               if (!instance) return OperationService::failure(QObject::tr("Minecraft instance not found."), 2);
-                               if (instance->isRunning()) return OperationService::failure(QObject::tr("Worlds cannot be copied while the instance is running."), 2);
+                               if (!instance) return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
+                               if (instance->isRunning()) return ApiResult::failure(QObject::tr("Worlds cannot be copied while the instance is running."), 2);
                                const auto name = parameters.value("name").toString().trimmed();
                                if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\'))
-                                   return OperationService::failure(QObject::tr("Invalid destination world name."), 2);
+                                   return ApiResult::failure(QObject::tr("Invalid destination world name."), 2);
                                auto worlds = instance->worldList(); worlds->update();
                                auto source = findWorld(worlds.get(), parameters.value("world").toString());
-                               if (!source || !source->isOnFS()) return OperationService::failure(QObject::tr("Source world was not found."), 2);
+                               if (!source || !source->isOnFS()) return ApiResult::failure(QObject::tr("Source world was not found."), 2);
                                return installWorldSafely(instance, source->container(), name, parameters.value("replace").toBool());
                            });
     api.registerOperation({ "instance.world.create", "Create a world from a local world template or archive.",
@@ -1760,13 +1748,13 @@ void registerLauncherApiDomains(LauncherApi& api)
                            [](const QJsonObject& p, UserInteraction&) {
                                auto source = dynamic_cast<MinecraftInstance*>(findInstance(p.value("sourceInstance").toString()));
                                auto target = dynamic_cast<MinecraftInstance*>(findInstance(p.value("targetInstance").toString()));
-                               if (!source || !target) return OperationService::failure(QObject::tr("Source or target instance was not found."), 2);
-                               if (source->isRunning() || target->isRunning()) return OperationService::failure(QObject::tr("Both instances must be stopped."), 2);
+                               if (!source || !target) return ApiResult::failure(QObject::tr("Source or target instance was not found."), 2);
+                               if (source->isRunning() || target->isRunning()) return ApiResult::failure(QObject::tr("Both instances must be stopped."), 2);
                                const auto name = p.value("name").toString().trimmed();
-                               if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\')) return OperationService::failure(QObject::tr("Invalid destination world name."), 2);
+                               if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\')) return ApiResult::failure(QObject::tr("Invalid destination world name."), 2);
                                auto worlds = source->worldList(); worlds->update();
                                auto world = findWorld(worlds.get(), p.value("world").toString());
-                               if (!world || !world->isOnFS()) return OperationService::failure(QObject::tr("Source world was not found."), 2);
+                               if (!world || !world->isOnFS()) return ApiResult::failure(QObject::tr("Source world was not found."), 2);
                                auto result = installWorldSafely(target, world->container(), name, p.value("replace").toBool());
                                if (result.value("ok").toBool()) {
                                    auto data = result.value("data").toObject();
@@ -1785,21 +1773,21 @@ void registerLauncherApiDomains(LauncherApi& api)
                             "worlds", true },
                            [&api](const QJsonObject& parameters, UserInteraction& interaction) {
                                auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
-                               if (!instance) return OperationService::failure(QObject::tr("Minecraft instance not found."), 2);
-                               if (instance->isRunning()) return OperationService::failure(QObject::tr("Worlds cannot be exported while the instance is running."), 2);
+                               if (!instance) return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
+                               if (instance->isRunning()) return ApiResult::failure(QObject::tr("Worlds cannot be exported while the instance is running."), 2);
                                auto worlds = instance->worldList();
                                worlds->update();
                                auto world = findWorld(worlds.get(), parameters.value("world").toString());
-                               if (!world || !world->isOnFS()) return OperationService::failure(QObject::tr("World directory was not found."), 2);
+                               if (!world || !world->isOnFS()) return ApiResult::failure(QObject::tr("World directory was not found."), 2);
                                const QFileInfo output(parameters.value("output").toString());
-                               if (output.exists() && !parameters.value("overwrite").toBool()) return OperationService::failure(QObject::tr("Output exists; set overwrite=true."), 2);
-                               if (!output.absoluteDir().exists() && !QDir().mkpath(output.absoluteDir().absolutePath())) return OperationService::failure(QObject::tr("Output directory could not be created."));
+                               if (output.exists() && !parameters.value("overwrite").toBool()) return ApiResult::failure(QObject::tr("Output exists; set overwrite=true."), 2);
+                               if (!output.absoluteDir().exists() && !QDir().mkpath(output.absoluteDir().absolutePath())) return ApiResult::failure(QObject::tr("Output directory could not be created."));
                                QFileInfoList files;
-                               if (!MMCZip::collectFileListRecursively(world->container().absoluteFilePath(), nullptr, &files, {})) return OperationService::failure(QObject::tr("World files could not be enumerated."));
+                               if (!MMCZip::collectFileListRecursively(world->container().absoluteFilePath(), nullptr, &files, {})) return ApiResult::failure(QObject::tr("World files could not be enumerated."));
                                auto task = makeShared<MMCZip::ExportToZipTask>(output.absoluteFilePath(), world->container().absoluteFilePath(), files, "", true);
                                QString error;
-                               if (!waitForAccountTask(task.get(), interaction, &error, api)) return OperationService::failure(error);
-                               return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "world", world->folderName() },
+                               if (!waitForAccountTask(task.get(), interaction, &error, api)) return ApiResult::failure(error);
+                               return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "world", world->folderName() },
                                    { "path", output.absoluteFilePath() }, { "files", files.size() }, { "changed", true } });
                            });
 
@@ -1860,37 +1848,37 @@ void registerLauncherApiDomains(LauncherApi& api)
         api.registerOperation({ "instance.screenshot." + action, "Screenshot operation: " + action + ".", objectSchema(properties, required), "screenshots", action != "read" },
             [action](const QJsonObject& p, UserInteraction&) {
                 auto instance = findInstance(p.value("instance").toString());
-                if (!instance) return OperationService::failure("Instance not found.", 2);
+                if (!instance) return ApiResult::failure("Instance not found.", 2);
                 const auto root = QDir(instance->gameRoot()).filePath("screenshots");
-                if (QFileInfo(root).isSymLink()) return OperationService::failure("Screenshot directory must not be a link.", 2);
+                if (QFileInfo(root).isSymLink()) return ApiResult::failure("Screenshot directory must not be a link.", 2);
                 const auto source = action == "import" ? QFileInfo(p.value("source").toString()) : safeFileInRoots(p.value("file").toString(), { root });
-                if (!source.isFile() || source.size() > 32 * 1024 * 1024) return OperationService::failure("Screenshot not found or exceeds 32 MiB.", 2);
+                if (!source.isFile() || source.size() > 32 * 1024 * 1024) return ApiResult::failure("Screenshot not found or exceeds 32 MiB.", 2);
                 QImageReader reader(source.absoluteFilePath());
                 const auto dimensions = reader.size();
                 if (!reader.canRead() || !dimensions.isValid() || qint64(dimensions.width()) * dimensions.height() > 32 * 1024 * 1024)
-                    return OperationService::failure("Invalid or oversized screenshot.", 2);
+                    return ApiResult::failure("Invalid or oversized screenshot.", 2);
                 QFile input(source.absoluteFilePath());
-                if (!input.open(QIODevice::ReadOnly)) return OperationService::failure(input.errorString());
-                if (action == "read") return OperationService::success(QJsonObject{ { "content", QString::fromLatin1(input.readAll().toBase64()) },
+                if (!input.open(QIODevice::ReadOnly)) return ApiResult::failure(input.errorString());
+                if (action == "read") return ApiResult::success(QJsonObject{ { "content", QString::fromLatin1(input.readAll().toBase64()) },
                     { "encoding", "base64" }, { "format", QString::fromLatin1(reader.format()) }, { "width", dimensions.width() }, { "height", dimensions.height() } });
                 const auto name = p.value("name").toString();
                 static const QRegularExpression invalid(R"([<>:"/\\|?*\x00-\x1f])");
                 static const QRegularExpression reserved(R"(^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])($|\.))", QRegularExpression::CaseInsensitiveOption);
                 if (name.isEmpty() || name == "." || name == ".." || name.endsWith('.') || name.endsWith(' ') || invalid.match(name).hasMatch() || reserved.match(name).hasMatch() ||
-                    !QStringList{ "png", "jpg", "jpeg" }.contains(QFileInfo(name).suffix().toLower())) return OperationService::failure("Invalid screenshot filename.", 2);
+                    !QStringList{ "png", "jpg", "jpeg" }.contains(QFileInfo(name).suffix().toLower())) return ApiResult::failure("Invalid screenshot filename.", 2);
                 const auto destination = QDir(root).filePath(name);
-                if (QFileInfo::exists(destination) || QFileInfo(destination).isSymLink() || !QDir().mkpath(root)) return OperationService::failure("Screenshot destination exists or cannot be created.", 2);
+                if (QFileInfo::exists(destination) || QFileInfo(destination).isSymLink() || !QDir().mkpath(root)) return ApiResult::failure("Screenshot destination exists or cannot be created.", 2);
                 if (action == "rename") {
                     input.close();
                     reader.setDevice(nullptr);
-                    if (!QFile::rename(source.absoluteFilePath(), destination)) return OperationService::failure("Could not rename screenshot.");
+                    if (!QFile::rename(source.absoluteFilePath(), destination)) return ApiResult::failure("Could not rename screenshot.");
                 } else {
                     QSaveFile output(destination);
-                    if (!output.open(QIODevice::WriteOnly)) return OperationService::failure(output.errorString());
-                    while (!input.atEnd()) { const auto bytes = input.read(1024 * 1024); if (bytes.isEmpty() || output.write(bytes) != bytes.size()) return OperationService::failure("Could not copy screenshot."); }
-                    if (!output.commit()) return OperationService::failure(output.errorString());
+                    if (!output.open(QIODevice::WriteOnly)) return ApiResult::failure(output.errorString());
+                    while (!input.atEnd()) { const auto bytes = input.read(1024 * 1024); if (bytes.isEmpty() || output.write(bytes) != bytes.size()) return ApiResult::failure("Could not copy screenshot."); }
+                    if (!output.commit()) return ApiResult::failure(output.errorString());
                 }
-                return OperationService::success(QJsonObject{ { "path", destination }, { "name", name } });
+                return ApiResult::success(QJsonObject{ { "path", destination }, { "name", name } });
             });
     }
     api.registerOperation({ "instance.screenshot.list", "List screenshots in an instance.",

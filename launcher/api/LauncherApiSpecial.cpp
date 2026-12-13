@@ -6,7 +6,7 @@
 #include "InstanceList.h"
 #include "api/LauncherApi.h"
 #include "api/LauncherApiSupport.h"
-#include "cli/OperationService.h"
+#include "api/ApiTypes.h"
 #include "cli/UserInteraction.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
@@ -15,7 +15,6 @@
 #include "tasks/SequentialTask.h"
 
 #include <QDir>
-#include <QEventLoop>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -60,22 +59,7 @@ bool waitForTask(LauncherApi& api, Task* task, UserInteraction& interaction, QSt
         error = QObject::tr("The operation did not create a task.");
         return false;
     }
-    QEventLoop loop;
-    api.trackTask(task);
-    QObject::connect(task, &Task::status, &loop, [&interaction](const QString& status) { interaction.status(status); });
-    QObject::connect(task, &Task::finished, &loop, &QEventLoop::quit);
-    if (!task->isFinished()) {
-        if (!task->isRunning())
-            task->start();
-        if (!task->isFinished())
-            loop.exec();
-    }
-    api.clearTrackedTask(task);
-    if (!task->wasSuccessful()) {
-        error = task->failReason().isEmpty() ? QObject::tr("The task was cancelled.") : task->failReason();
-        return false;
-    }
-    return true;
+    return ApiSupport::waitForCompletion(&api, task, interaction, &error, QObject::tr("The task was cancelled."));
 }
 
 struct Fetcher {
@@ -131,7 +115,7 @@ QJsonObject specialVersions(LauncherApi& api, const QJsonObject& parameters, Use
 {
     const auto loader = safeLoader(parameters.value("loader").toString());
     if (loader.isEmpty())
-        return OperationService::failure(QObject::tr("loader must be legacyfabric, labymod-production, or labymod-snapshot."), 2);
+        return ApiResult::failure(QObject::tr("loader must be legacyfabric, labymod-production, or labymod-snapshot."), 2);
 
     Fetcher fetch{ api, interaction };
     QJsonArray versions;
@@ -142,7 +126,7 @@ QJsonObject specialVersions(LauncherApi& api, const QJsonObject& parameters, Use
                                              : QUrl("https://meta.legacyfabric.net/v2/versions/loader/" + encodedMinecraft);
         const auto document = fetch.json(url);
         if (!fetch.error.isEmpty())
-            return OperationService::failure(fetch.error);
+            return ApiResult::failure(fetch.error);
         for (const auto& value : document.array()) {
             const auto entry = value.toObject();
             if (minecraft.isEmpty()) {
@@ -167,7 +151,7 @@ QJsonObject specialVersions(LauncherApi& api, const QJsonObject& parameters, Use
         const QString channel = loader.endsWith("snapshot") ? QStringLiteral("snapshot") : QStringLiteral("production");
         const auto document = fetch.json(QUrl("https://releases.r2.labymod.net/api/v1/manifest/" + QString(channel) + "/latest.json"));
         if (!fetch.error.isEmpty())
-            return OperationService::failure(fetch.error);
+            return ApiResult::failure(fetch.error);
         const auto minecraftFilter = parameters.value("minecraftVersion").toString().trimmed();
         const auto object = document.object();
         const auto commitRef = object.value("commitReference").toString();
@@ -185,7 +169,7 @@ QJsonObject specialVersions(LauncherApi& api, const QJsonObject& parameters, Use
             versions.append(item);
         }
     }
-    return OperationService::success(QJsonObject{ { "loader", loader }, { "versions", versions } });
+    return ApiResult::success(QJsonObject{ { "loader", loader }, { "versions", versions } });
 }
 
 QJsonObject adaptLabyManifest(QJsonObject manifest,
@@ -417,42 +401,42 @@ QJsonObject installSpecialLoader(LauncherApi& api, const QJsonObject& parameters
 {
     const auto loader = safeLoader(parameters.value("loader").toString());
     auto instance = findInstance(parameters.value("instance").toString());
-    if (loader.isEmpty()) return OperationService::failure(QObject::tr("Unknown special loader."), 2);
-    if (!instance) return OperationService::failure(QObject::tr("Minecraft instance not found."), 2);
-    if (instance->isRunning()) return OperationService::failure(QObject::tr("The instance must be stopped before installing a loader."), 2);
+    if (loader.isEmpty()) return ApiResult::failure(QObject::tr("Unknown special loader."), 2);
+    if (!instance) return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
+    if (instance->isRunning()) return ApiResult::failure(QObject::tr("The instance must be stopped before installing a loader."), 2);
 
     auto profile = instance->getPackProfile();
     if (!profile->isLoaded()) {
         const auto loaded = profile->reload(Net::Mode::Offline);
-        if (!loaded) return OperationService::failure(loaded.error);
+        if (!loaded) return ApiResult::failure(loaded.error);
         if (const auto task = profile->getCurrentTask()) {
             QString error;
             if (!waitForTask(api, task.get(), interaction, error))
-                return OperationService::failure(error);
+                return ApiResult::failure(error);
         }
     }
     QString minecraft = parameters.value("minecraftVersion").toString().trimmed();
     if (minecraft.isEmpty()) {
         if (auto component = profile->getComponent("net.minecraft")) minecraft = component->getVersion();
     }
-    if (minecraft.isEmpty()) return OperationService::failure(QObject::tr("Minecraft version is required."), 2);
+    if (minecraft.isEmpty()) return ApiResult::failure(QObject::tr("Minecraft version is required."), 2);
 
     const auto loaderVersion = parameters.value("loaderVersion").toString().trimmed();
     const auto commit = parameters.value("commitRef").toString().trimmed();
     QString profileError;
     auto patch = buildSpecialLoaderProfile(api, loader, minecraft, loaderVersion, commit, interaction, profileError);
-    if (!profileError.isEmpty()) return OperationService::failure(profileError);
+    if (!profileError.isEmpty()) return ApiResult::failure(profileError);
     const QString uid = loader == "legacyfabric" ? QStringLiteral("net.legacyfabric") : QStringLiteral("net.labymod");
 
     const auto patchDir = QDir(instance->instanceRoot()).filePath("patches");
-    if (!QDir().mkpath(patchDir)) return OperationService::failure(QObject::tr("Could not create the instance patch directory."));
+    if (!QDir().mkpath(patchDir)) return ApiResult::failure(QObject::tr("Could not create the instance patch directory."));
     const auto targetPath = QDir(patchDir).filePath(uid + ".json");
     const auto backupPath = QDir(instance->instanceRoot()).filePath(".neo-backup-" + uid + ".json");
     const bool hadPreviousPatch = QFileInfo::exists(targetPath);
     if (hadPreviousPatch) {
         QFile::remove(backupPath);
         if (!QFile::copy(targetPath, backupPath))
-            return OperationService::failure(QObject::tr("Could not back up the existing special loader profile."));
+            return ApiResult::failure(QObject::tr("Could not back up the existing special loader profile."));
     } else {
         QFile::remove(backupPath);
     }
@@ -463,7 +447,7 @@ QJsonObject installSpecialLoader(LauncherApi& api, const QJsonObject& parameters
     QSaveFile file(sourcePath);
     if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(patch).toJson()) <= 0 || !file.commit()) {
         QFile::remove(backupPath);
-        return OperationService::failure(QObject::tr("Could not save the special loader profile."));
+        return ApiResult::failure(QObject::tr("Could not save the special loader profile."));
     }
 
     const auto previousComponent = profile->getComponent(uid);
@@ -472,7 +456,7 @@ QJsonObject installSpecialLoader(LauncherApi& api, const QJsonObject& parameters
     if (previousComponent && !profile->remove(uid)) {
         QFile::remove(sourcePath);
         QFile::remove(backupPath);
-        return OperationService::failure(QObject::tr("The existing special loader profile could not be replaced."));
+        return ApiResult::failure(QObject::tr("The existing special loader profile could not be replaced."));
     }
     // A stale patch can remain after a previous interrupted install even when
     // it is absent from the in-memory profile. Remove it before copying the
@@ -490,12 +474,12 @@ QJsonObject installSpecialLoader(LauncherApi& api, const QJsonObject& parameters
     if (QFileInfo::exists(targetPath) && !QFile::remove(targetPath)) {
         QFile::remove(sourcePath);
         restorePrevious();
-        return OperationService::failure(QObject::tr("The existing special loader profile could not be replaced."));
+        return ApiResult::failure(QObject::tr("The existing special loader profile could not be replaced."));
     }
     if (!profile->installComponents({ sourcePath })) {
         QFile::remove(sourcePath);
         restorePrevious();
-        return OperationService::failure(QObject::tr("Could not install the special loader profile."));
+        return ApiResult::failure(QObject::tr("Could not install the special loader profile."));
     }
     QFile::remove(sourcePath);
     if (auto installed = profile->getComponent(uid); installed && hadPreviousComponent && !previousEnabled)
@@ -509,7 +493,7 @@ QJsonObject installSpecialLoader(LauncherApi& api, const QJsonObject& parameters
     const auto resolveTask = profile->getCurrentTask();
     if (resolveTask && !waitForTask(api, resolveTask.get(), interaction, error)) {
         restorePrevious();
-        return OperationService::failure(error);
+        return ApiResult::failure(error);
     }
 
     const auto updates = instance->createUpdateTask();
@@ -518,12 +502,12 @@ QJsonObject installSpecialLoader(LauncherApi& api, const QJsonObject& parameters
         for (const auto& task : updates) update->addTask(task);
         if (!waitForTask(api, update.get(), interaction, error)) {
             restorePrevious();
-            return OperationService::failure(error);
+            return ApiResult::failure(error);
         }
     }
     QFile::remove(backupPath);
     instance->saveNow();
-    return OperationService::success(QJsonObject{ { "instance", instance->id() }, { "loader", loader }, { "minecraftVersion", minecraft },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "loader", loader }, { "minecraftVersion", minecraft },
                                                   { "component", uid }, { "version", patch.value("version") } });
 }
 

@@ -35,6 +35,10 @@
  */
 
 #include "InstanceImportTask.h"
+#include "BuildConfig.h"
+#include "ui/dialogs/UntrustedModsDialog.h"
+#include <QJsonArray>
+#include <QSet>
 #include "cli/ScopedUserInteraction.h"
 
 #include "Application.h"
@@ -80,6 +84,7 @@
 #include <QRegularExpression>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QtConcurrentRun>
 #include <algorithm>
@@ -479,7 +484,7 @@ void InstanceImportTask::processZipPack()
     auto zipTask = makeShared<MMCZip::ExtractZipTask>(m_archivePath, extractDir, root, m_archivePassphrase);
 
     auto progressStep = std::make_shared<TaskStepProgress>();
-    connect(zipTask.get(), &Task::finished, this, [this, progressStep] {
+    connect(zipTask.get(), &Task::succeeded, this, [this, progressStep] {
         progressStep->state = TaskStepState::Succeeded;
         propagateStepProgress(*progressStep);
     });
@@ -498,13 +503,13 @@ void InstanceImportTask::processZipPack()
         else extractFinished();
     }, Qt::QueuedConnection);
     connect(zipTask.get(), &Task::aborted, this, [this] {
-        if (m_legacyJarMod) finishLegacyJarModEarly();
+        if (m_legacyJarMod) finishImportEarly();
         else emitAborted();
     });
     connect(zipTask.get(), &Task::failed, this, [this, progressStep](QString reason) {
         progressStep->state = TaskStepState::Failed;
         propagateStepProgress(*progressStep);
-        if (m_legacyJarMod) finishLegacyJarModEarly(reason);
+        if (m_legacyJarMod) finishImportEarly(reason);
         else emitFailed(reason);
     });
     connect(zipTask.get(), &Task::stepProgress, this, &InstanceImportTask::propagateStepProgress);
@@ -527,29 +532,29 @@ void InstanceImportTask::prepareLegacyJarMod()
 {
     const auto root = QDir(m_stagingPath).filePath("pcl-source");
     QFile file(QDir(root).filePath(m_pclPlainVersion + '/' + m_pclPlainVersion + ".json"));
-    if (!file.open(QIODevice::ReadOnly)) { finishLegacyJarModEarly(tr("无法读取旧式 JAR 补丁包的版本 JSON。")); return; }
+    if (!file.open(QIODevice::ReadOnly)) { finishImportEarly(tr("无法读取旧式 JAR 补丁包的版本 JSON。")); return; }
     QString error;
     const auto base = LegacyJarModPack::baseVersion(QJsonDocument::fromJson(file.readAll()).object(), m_pclPlainVersion, error);
     file.close();
-    if (base.isEmpty()) { finishLegacyJarModEarly(error); return; }
+    if (base.isEmpty()) { finishImportEarly(error); return; }
     setStatus(tr("已识别旧式 JAR 补丁包；正在获取 Minecraft %1 基底元数据").arg(base));
     auto metadata = APPLICATION->metadataIndex()->loadVersion("net.minecraft", base);
     connect(metadata.get(), &Task::progress, this, &InstanceImportTask::setProgress);
     connect(metadata.get(), &Task::stepProgress, this, &InstanceImportTask::propagateStepProgress);
-    connect(metadata.get(), &Task::aborted, this, [this] { finishLegacyJarModEarly(); });
+    connect(metadata.get(), &Task::aborted, this, [this] { finishImportEarly(); });
     connect(metadata.get(), &Task::failed, this, [this, base](const QString& reason) {
-        finishLegacyJarModEarly(tr("无法获取补丁基底 Minecraft %1 的元数据：%2").arg(base, reason));
+        finishImportEarly(tr("无法获取补丁基底 Minecraft %1 的元数据：%2").arg(base, reason));
     });
     connect(metadata.get(), &Task::succeeded, this, [this, base, root] {
         const auto version = APPLICATION->metadataIndex()->get("net.minecraft", base);
-        if (!version || !version->data()) { finishLegacyJarModEarly(tr("补丁基底的 Minecraft 版本元数据为空。")); return; }
+        if (!version || !version->data()) { finishImportEarly(tr("补丁基底的 Minecraft 版本元数据为空。")); return; }
         m_legacyBaseProfile = OneSixVersionFormat::versionFileToJson(version->data()).object();
         const auto client = m_legacyBaseProfile.value("mainJar").toObject().value("downloads").toObject().value("artifact").toObject();
         const QUrl url(client.value("url").toString());
         static const QRegularExpression sha1("^[0-9a-fA-F]{40}$");
         if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http")
             || !sha1.match(client.value("sha1").toString()).hasMatch() || client.value("size").toInteger() <= 0) {
-            finishLegacyJarModEarly(tr("补丁基底的版本元数据缺少有效的客户端地址、SHA-1 或文件大小；已停止安装。")); return;
+            finishImportEarly(tr("补丁基底的版本元数据缺少有效的客户端地址、SHA-1 或文件大小；已停止安装。")); return;
         }
         m_legacyBaseJar = QDir(root).filePath(".legacy-base.jar");
         setStatus(tr("正在下载并校验补丁基底 Minecraft %1").arg(base));
@@ -560,9 +565,9 @@ void InstanceImportTask::prepareLegacyJarMod()
         connect(download.get(), &Task::progress, this, &InstanceImportTask::setProgress);
         connect(download.get(), &Task::stepProgress, this, &InstanceImportTask::propagateStepProgress);
         connect(download.get(), &Task::transferRate, this, &Task::setTransferRate);
-        connect(download.get(), &Task::aborted, this, [this] { finishLegacyJarModEarly(); });
+        connect(download.get(), &Task::aborted, this, [this] { finishImportEarly(); });
         connect(download.get(), &Task::failed, this, [this, base](const QString& reason) {
-            finishLegacyJarModEarly(tr("下载或校验补丁基底 Minecraft %1 失败：%2").arg(base, reason));
+            finishImportEarly(tr("下载或校验补丁基底 Minecraft %1 失败：%2").arg(base, reason));
         });
         connect(download.get(), &Task::succeeded, this, &InstanceImportTask::extractFinished, Qt::QueuedConnection);
         m_task = download;
@@ -572,7 +577,7 @@ void InstanceImportTask::prepareLegacyJarMod()
     metadata->start();
 }
 
-void InstanceImportTask::finishLegacyJarModEarly(const QString& error)
+void InstanceImportTask::finishImportEarly(const QString& error)
 {
     setAbortable(false);
     setStatus(tr("正在清理解压临时文件"));
@@ -583,9 +588,7 @@ void InstanceImportTask::finishLegacyJarModEarly(const QString& error)
         auto cleanup = makeShared<VanillaConversionTask>([staging](const VanillaConversionFeedback& feedback) {
             feedback.update(tr("正在清理解压临时文件"));
             VanillaConversionReport report;
-            const bool removed = FS::deletePath(staging);
-            const bool removedConverted = FS::deletePath(staging + ".converted");
-            report.succeeded = removed && removedConverted;
+            report.succeeded = !staging.isEmpty() && FS::deletePath(staging);
             if (!report.succeeded) report.error = tr("无法完整清理导入临时目录：%1").arg(staging);
             return report;
         });
@@ -614,7 +617,11 @@ void InstanceImportTask::extractFinished()
     const auto installer = m_legacyJarMod;
     const auto baseProfile = m_legacyBaseProfile;
     const auto baseJar = m_legacyBaseJar;
-    auto preparation = makeShared<VanillaConversionTask>([staging, version, convert, options, installer, baseProfile, baseJar](const VanillaConversionFeedback& feedback) mutable {
+    // Scan the extracted content on the existing worker, before applying any
+    // overrides or changing an existing instance. Pack IDs are not proof of origin.
+    const auto type = m_modpackType;
+    const auto unverified = std::make_shared<QStringList>();
+    auto preparation = makeShared<VanillaConversionTask>([staging, version, convert, options, installer, baseProfile, baseJar, type, unverified](const VanillaConversionFeedback& feedback) mutable {
         const auto prepare = [&]() -> VanillaConversionReport {
             VanillaConversionReport report;
             const auto checkCancelled = [&] {
@@ -630,6 +637,67 @@ void InstanceImportTask::extractFinished()
                 paths.append(it.next());
                 const auto relative = QDir(staging).relativeFilePath(paths.constLast());
                 feedback.update(tr("正在扫描解压文件"), paths.size(), 0, "files", relative, relative, paths.size());
+            }
+            if (type == ModpackType::Modrinth || type == ModpackType::Flame) {
+                const bool mr = type == ModpackType::Modrinth;
+                const QDir root(staging);
+                QFile manifest(root.filePath(mr ? "modrinth.index.json" : "manifest.json"));
+                if (!manifest.open(QIODevice::ReadOnly)) {
+                    report.error = manifest.errorString();
+                    return report;
+                }
+                const auto doc = QJsonDocument::fromJson(manifest.readAll());
+                if (!doc.isObject()) {
+                    report.error = tr("Invalid modpack manifest: %1").arg(manifest.fileName());
+                    return report;
+                }
+                const auto pack = doc.object();
+                QSet<QString> files;
+                QStringList roots{ "minecraft", ".minecraft" };
+                if (mr) {
+                    roots << "overrides" << "client-overrides";
+                    for (const auto& entry : pack.value("files").toArray()) {
+                        if (checkCancelled()) return report;
+                        const auto file = entry.toObject();
+                        const auto env = file.value("env").toObject();
+                        if (!env.isEmpty() && env.value("client").toString("unsupported") == "unsupported") continue;
+                        for (const auto& download : file.value("downloads").toArray()) {
+                            const QUrl url(download.toString());
+                            if (!url.isValid() || url.scheme() != "https" || url.host() != BuildConfig.MODRINTH_DOWNLOAD_HOST ||
+                                url.port(443) != 443 || !url.userInfo().isEmpty()) {
+                                files.insert(file.value("path").toString());
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    const auto overrides = pack.value("overrides").toString("overrides");
+                    if (!overrides.isEmpty()) {
+                        const auto folder = QDir::cleanPath(QDir::fromNativeSeparators(overrides));
+                        if (QDir::isAbsolutePath(folder) || folder == ".." || folder.startsWith("../")) {
+                            report.error = tr("Invalid overrides directory.");
+                            return report;
+                        }
+                        roots << folder;
+                    }
+                }
+                QStringList prefixes;
+                for (const auto& folder : std::as_const(roots)) {
+                    for (const auto& dir : { "mods", "coremods", "nilmods" })
+                        prefixes << QDir::cleanPath(folder + '/' + dir) + '/';
+                }
+                for (const auto& path : std::as_const(paths)) {
+                    if (checkCancelled()) return report;
+                    const auto relative = root.relativeFilePath(path);
+                    for (const auto& prefix : std::as_const(prefixes)) {
+                        if (relative.startsWith(prefix, Qt::CaseInsensitive) && QFileInfo(path).isFile()) {
+                            files.insert(relative);
+                            break;
+                        }
+                    }
+                }
+                *unverified = files.values();
+                unverified->sort();
             }
             feedback.update(tr("正在整理文件权限"), 0, paths.size());
             qint64 processed = 0;
@@ -657,17 +725,21 @@ void InstanceImportTask::extractFinished()
                     return report;
                 }
                 options.feedback = feedback;
-                const auto converted = staging + ".converted";
+                QTemporaryDir conversion(staging + ".converted-XXXXXX");
+                if (!conversion.isValid()) {
+                    report.error = conversion.errorString();
+                    return report;
+                }
+                const auto converted = conversion.filePath("instance");
                 const auto warnings = report.warnings;
                 report = VanillaConverter::importToPrism(versionRoot, converted, options);
                 report.warnings.append(warnings);
                 if (!report.succeeded) return report;
                 report.succeeded = false;
-                if (checkCancelled()) { FS::deletePath(converted); return report; }
+                if (checkCancelled()) return report;
                 feedback.update(tr("正在清理解压临时文件"), 0, 0);
                 // Large recursive deletion must also stay off the launcher thread.
                 if (!FS::deletePath(staging) || !QDir().rename(converted, staging)) {
-                    FS::deletePath(converted);
                     report.error = tr("Could not commit the converted directory pack.");
                     return report;
                 }
@@ -679,7 +751,6 @@ void InstanceImportTask::extractFinished()
         if (!report.succeeded) {
             feedback.update(tr("正在清理解压临时文件"));
             FS::deletePath(staging);
-            FS::deletePath(staging + ".converted");
         }
         return report;
     });
@@ -689,8 +760,37 @@ void InstanceImportTask::extractFinished()
     connect(preparation.get(), &Task::stepProgress, this, &InstanceImportTask::propagateStepProgress);
     connect(preparation.get(), &Task::aborted, this, &InstanceImportTask::emitAborted);
     connect(preparation.get(), &Task::failed, this, &InstanceImportTask::emitFailed);
-    connect(preparation.get(), &Task::succeeded, this, [this, worker = preparation.get()] {
+    connect(preparation.get(), &Task::succeeded, this, [this, worker = preparation.get(), unverified] {
         for (const auto& warning : worker->report().warnings) logWarning(warning);
+        if (!unverified->isEmpty()) {
+            setAbortable(false);
+            bool accepted = false;
+            if (m_parent) {
+                UntrustedModsDialog dialog(*unverified, m_parent);
+                accepted = dialog.exec() == QDialog::Accepted;
+            } else if (m_interaction && activeUserInteraction == m_interaction) {
+                // Use the initiating API session even when Classic is visible.
+                // Never allow a nested request to answer for another task.
+                QStringList preview;
+                for (const auto& file : unverified->mid(0, 50)) {
+                    auto label = file.left(240);
+                    label.replace(QRegularExpression(QStringLiteral("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]")), "?");
+                    preview << label;
+                }
+                const auto prompt = tr("This pack contains %1 bundled or externally hosted files. Mods can run code. "
+                                       "Continue only if you trust this pack.\n%2")
+                                        .arg(unverified->size()).arg(preview.join('\n'));
+                const auto choice = m_interaction->selectWithContext(prompt, { "Cancel", "Continue" }, {
+                    { "type", "untrusted-pack" }, { "fileCount", unverified->size() },
+                    { "files", QJsonArray::fromStringList(preview) }, { "truncated", preview.size() < unverified->size() }
+                });
+                accepted = choice && *choice == 1;
+            }
+            if (!accepted) {
+                finishImportEarly();
+                return;
+            }
+        }
         extractedFilesPrepared();
     });
     m_task = preparation;
@@ -855,6 +955,10 @@ void InstanceImportTask::processMultiMC()
     QString configPath = FS::PathCombine(m_stagingPath, "instance.cfg");
     auto instanceSettings = std::make_unique<INISettingsObject>(configPath);
 
+    if (!instanceSettings->resetCopiedIdentity()) {
+        emitFailed(tr("Could not write the new instance identity."));
+        return;
+    }
     NullInstance instance(m_globalSettings, std::move(instanceSettings), m_stagingPath);
 
     // reset time played on import... because packs.

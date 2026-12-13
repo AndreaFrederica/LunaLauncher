@@ -2,7 +2,9 @@
 #pragma once
 
 #include <QDebug>
+#include <QDir>
 #include <QFile>
+#include <QSet>
 #include <QScopeGuard>
 #include <QStringList>
 #include <QUuid>
@@ -151,6 +153,33 @@ inline Kind inspect(const Path& root, const Path& relative, bool create = false)
     return validPart(relative.filename()) ? kind(cursor / relative.filename()) : Kind::Unsafe;
 }
 
+// Treat a world as one unit. A previously absent region file inside an
+// existing world is a conflict too, not a new save. Keep exact spelling for
+// grants, even on a case-insensitive volume (never broaden a user's choice).
+inline Path saveEntry(const Path& relative)
+{
+    auto part = relative.begin();
+    if (part == relative.end())
+        return {};
+    Path entry = *part;
+    const auto first = display(*part).toLower();
+    if (first == "minecraft" || first == ".minecraft") {
+        if (++part == relative.end())
+            return {};
+        entry /= *part;
+    }
+    if (display(*part).compare(QStringLiteral("saves"), Qt::CaseInsensitive) != 0)
+        return {};
+    if (++part != relative.end())
+        entry /= *part;
+    return entry;
+}
+
+inline QString saveKey(const Path& entry)
+{
+    return QDir::fromNativeSeparators(display(entry));
+}
+
 // Native rename only: QFile::rename can fall back to copy + delete across volumes.
 inline bool moveFile(const Path& from, const Path& to)
 {
@@ -204,11 +233,50 @@ inline void rollback(const Path& root, const Plan& plan)
 }
 } // namespace detail
 
+// Advisory pass for the prompt. Only list immediate save children, not every
+// region file. Missing a conflict here cannot grant permission at commit.
+inline QStringList saveConflicts(const QString& destination, const QString& staging, const QStringList& absoluteRemovals)
+{
+    using namespace detail;
+    const auto root = directoryPath(destination);
+    const auto source = directoryPath(staging);
+    if (!validRoot(root) || !validRoot(source) || overlaps(root, source) || overlaps(source, root))
+        return {};
+
+    QSet<QString> conflicts;
+    const auto consider = [&](const Path& entry) {
+        if (entry.empty() || !validPart(entry.filename()))
+            return;
+        const auto type = inspect(root, entry);
+        if (type == Kind::File || type == Kind::Directory)
+            conflicts.insert(saveKey(entry));
+    };
+    for (const auto& removal : absoluteRemovals) {
+        const auto relative = native(removal).lexically_relative(root);
+        const auto entry = saveEntry(relative);
+        if (!entry.empty() && !conflicts.contains(saveKey(entry)) && inspect(root, relative) == Kind::File)
+            consider(entry);
+    }
+    for (const auto& folder : { "minecraft/saves", ".minecraft/saves", "saves" }) {
+        const auto saves = native(QString::fromLatin1(folder));
+        if (inspect(source, saves) != Kind::Directory || inspect(root, saves) != Kind::Directory)
+            continue;
+        std::error_code ec;
+        fs::directory_iterator entries(source / saves, ec), end;
+        for (; !ec && entries != end; entries.increment(ec))
+            consider(saves / entries->path().filename());
+    }
+    QStringList result = conflicts.values();
+    result.sort();
+    return result;
+}
+
 // Caller owns staging and must exclude concurrent writers to both trees.
 // Unlike FS::overrideFolder this never merges directories by recursive overwrite.
 // Only regular files participate. Backups live outside staging, with no automatic
 // cleanup on failure. This is rollback on I/O errors, not crash recovery.
-inline bool apply(const QString& destination, const QString& staging, const QStringList& absoluteRemovals)
+inline bool apply(const QString& destination, const QString& staging, const QStringList& absoluteRemovals,
+                  const QSet<QString>& approvedSaves = {})
 {
     using namespace detail;
     const auto root = directoryPath(destination);
@@ -261,6 +329,26 @@ inline bool apply(const QString& destination, const QString& staging, const QStr
     if (ec)
         return false;
 
+    // Filter the merged plan before making any backups. Re-evaluate the live
+    // world on each retry: a save created since the prompt is protected too.
+    std::map<Path, bool> allowed;
+    for (auto it = plan.begin(); it != plan.end();) {
+        const auto entry = saveEntry(it->first);
+        if (!entry.empty()) {
+            auto [decision, first] = allowed.try_emplace(entry, false);
+            if (first) {
+                const auto existing = inspect(root, entry);
+                if (existing == Kind::Unsafe)
+                    return false;
+                decision->second = existing == Kind::Missing || approvedSaves.contains(saveKey(entry));
+            }
+            if (!decision->second) {
+                it = plan.erase(it);
+                continue;
+            }
+        }
+        ++it;
+    }
     for (const auto& item : plan) {
         const auto type = inspect(root, item.first);
         if (type != Kind::File && type != Kind::Missing)

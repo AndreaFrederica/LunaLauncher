@@ -1,4 +1,5 @@
 #include "LibrariesTask.h"
+#include "ExternalPrismCache.h"
 
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
@@ -30,13 +31,14 @@ void LibrariesTask::executeTask()
 
     auto metacache = APPLICATION->metacache();
 
-    auto processArtifactPool = [this, inst, metacache](const QList<LibraryPtr>& pool, QStringList& errors, const QString& localPath) {
+    const auto external = ExternalPrismCache::forInstance(inst->instanceRoot(), APPLICATION->instanceStores(), APPLICATION->dataRoot());
+    auto processArtifactPool = [this, inst, metacache, &external](const QList<LibraryPtr>& pool, QStringList& errors, const QString& localPath) {
         for (auto lib : pool) {
             if (!lib) {
                 emitFailed(tr("Null jar is specified in the metadata, aborting."));
                 return false;
             }
-            auto dls = lib->getDownloads(inst->runtimeContext(), metacache, errors, localPath);
+            auto dls = lib->getDownloads(inst->runtimeContext(), metacache, errors, localPath, nullptr, &external);
             for (auto dl : dls) {
                 downloadJob->addNetAction(dl);
             }

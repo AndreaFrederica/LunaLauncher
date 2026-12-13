@@ -22,6 +22,8 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QObject>
+#include <QDebug>
 
 #include <memory>
 
@@ -39,75 +41,70 @@ namespace MMCZip {
 
 ArchiveWriter::ArchiveWriter(const QString& archiveName) : m_filename(archiveName) {}
 
+namespace {
+QString writerError(archive* writer, const QString& context)
+{
+    const auto detail = QString::fromLocal8Bit(archive_error_string(writer));
+    return detail.isEmpty() ? context : context + ": " + detail;
+}
+
+// Take ownership once. libarchive invalidates all diagnostics on free, even on failure.
+Result<> closeWriter(archive* writer, const QString& name)
+{
+    if (!writer)
+        return {};
+    QStringList errors;
+    if (archive_write_close(writer) != ARCHIVE_OK)
+        errors.append(writerError(writer, QObject::tr("Failed to close %1").arg(name)));
+    if (archive_write_free(writer) != ARCHIVE_OK)
+        errors.append(QObject::tr("Failed to free archive writer for %1.").arg(name));
+    if (!errors.isEmpty())
+        return std::unexpected(errors.join("; "));
+    return {};
+}
+}  // namespace
+
 ArchiveWriter::~ArchiveWriter()
 {
-    close();
+    TRY_OR_LOG(close());
 }
 
-bool ArchiveWriter::open()
+Result<> ArchiveWriter::open()
 {
-    if (m_filename.isEmpty()) {
-        qCritical() << "Archive m_filename not set.";
-        return false;
-    }
-
-    m_archive = archive_write_new();
-    if (!m_archive) {
-        qCritical() << "Archive not initialized.";
-        return false;
-    }
-
-    auto format = m_format.toUtf8();
-    if (archive_write_set_format_by_name(m_archive, format.constData()) != ARCHIVE_OK) {
-        qCritical() << "Failed to set archive format:" << m_filename << "-" << archive_error_string(m_archive);
-        return false;
-    }
-
-    if (archive_write_set_options(m_archive, "hdrcharset=UTF-8") != ARCHIVE_OK) {
-        qCritical() << "Failed to open archive file:" << m_filename << "-" << archive_error_string(m_archive);
-        return false;
-    }
-
-    std::wstring archiveNameW(m_filename.size(), L'\0');
-    archiveNameW.resize(m_filename.toWCharArray(archiveNameW.data()));
-    if (archive_write_open_filename_w(m_archive, archiveNameW.data()) != ARCHIVE_OK) {
-        qCritical() << "Failed to open archive file:" << m_filename << "-" << archive_error_string(m_archive);
-        return false;
-    }
-
-    return true;
+    if (m_filename.isEmpty())
+        return std::unexpected(QObject::tr("Archive filename not set."));
+    TRY(close());
+    Handle<archive, archive_write_free> writer(archive_write_new());
+    if (!writer)
+        return std::unexpected(QObject::tr("Could not allocate archive writer for %1.").arg(m_filename));
+    if (archive_write_set_format_by_name(writer, m_format.toUtf8().constData()) != ARCHIVE_OK)
+        return std::unexpected(writerError(writer, QObject::tr("Failed to set archive format for %1").arg(m_filename)));
+    if (archive_write_set_options(writer, "hdrcharset=UTF-8") != ARCHIVE_OK)
+        return std::unexpected(writerError(writer, QObject::tr("Failed to set archive charset for %1").arg(m_filename)));
+    const auto path = m_filename.toStdWString();
+    if (archive_write_open_filename_w(writer, path.c_str()) != ARCHIVE_OK)
+        return std::unexpected(writerError(writer, QObject::tr("Failed to open %1 for writing").arg(m_filename)));
+    m_archive = std::move(writer);
+    return {};
 }
 
-bool ArchiveWriter::close()
+Result<> ArchiveWriter::close()
 {
-    bool success = true;
-    if (m_archive) {
-        if (archive_write_close(m_archive) != ARCHIVE_OK) {
-            qCritical() << "Failed to close archive" << m_filename << "-" << archive_error_string(m_archive);
-            success = false;
-        }
-        if (archive_write_free(m_archive) != ARCHIVE_OK) {
-            qCritical() << "Failed to free archive" << m_filename << "-" << archive_error_string(m_archive);
-            success = false;
-        }
-        m_archive = nullptr;
-    }
-    return success;
+    return closeWriter(m_archive.release(), m_filename);
 }
 
-bool ArchiveWriter::addFile(const QString& fileName, const QString& fileDest)
+Result<> ArchiveWriter::addFile(const QString& fileName, const QString& fileDest)
 {
+    if (!m_archive)
+        return std::unexpected(QObject::tr("Archive %1 is not open.").arg(m_filename));
     QFileInfo fileInfo(fileName);
     if (!fileInfo.exists()) {
-        qCritical() << "File does not exist:" << fileInfo.filePath();
-        return false;
+        return std::unexpected(QObject::tr("File does not exist: %1").arg(fileName));
     }
 
-    std::unique_ptr<archive_entry, void (*)(archive_entry*)> entry_ptr(archive_entry_new(), archive_entry_free);
-    auto entry = entry_ptr.get();
+    Handle<archive_entry, archive_entry_free> entry(archive_entry_new());
     if (!entry) {
-        qCritical() << "Failed to create archive entry";
-        return false;
+        return std::unexpected(QObject::tr("Could not allocate archive entry for %1.").arg(fileDest));
     }
 
     auto fileDestUtf8 = fileDest.toUtf8();
@@ -120,19 +117,16 @@ bool ArchiveWriter::addFile(const QString& fileName, const QString& fileDest)
         auto widePath = fileInfo.absoluteFilePath().toStdWString();
         HANDLE file_handle = CreateFileW(widePath.data(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
         if (file_handle == INVALID_HANDLE_VALUE) {
-            qCritical() << "Failed to stat file:" << fileInfo.filePath();
-            return false;
+            return std::unexpected(QObject::tr("Could not stat %1.").arg(fileName));
         }
 
+        Handle<void, CloseHandle> file(file_handle);
         BY_HANDLE_FILE_INFORMATION file_info;
-        if (!GetFileInformationByHandle(file_handle, &file_info)) {
-            qCritical() << "Failed to stat file:" << fileInfo.filePath();
-            CloseHandle(file_handle);
-            return false;
+        if (!GetFileInformationByHandle(file, &file_info)) {
+            return std::unexpected(QObject::tr("Could not stat %1.").arg(fileName));
         }
 
         archive_entry_copy_bhfi(entry, &file_info);
-        CloseHandle(file_handle);
     }
 #else
     {
@@ -143,8 +137,7 @@ bool ArchiveWriter::addFile(const QString& fileName, const QString& fileDest)
         const char* cpath = utf8.constData();
         struct stat st;
         if (stat(cpath, &st) != 0) {
-            qCritical() << "Failed to stat file:" << fileInfo.filePath();
-            return false;
+            return std::unexpected(QObject::tr("Could not stat %1.").arg(fileName));
         }
 
         // This should handle the copying of most attributes
@@ -166,20 +159,17 @@ bool ArchiveWriter::addFile(const QString& fileName, const QString& fileDest)
     } else if (fileInfo.isFile()) {
         archive_entry_set_filetype(entry, AE_IFREG);
     } else {
-        qCritical() << "Unsupported file type:" << fileInfo.filePath();
-        return false;
+        return std::unexpected(QObject::tr("Unsupported file type: %1").arg(fileName));
     }
 
     if (archive_write_header(m_archive, entry) != ARCHIVE_OK) {
-        qCritical() << "Failed to write header for:" << fileDest << "-" << archive_error_string(m_archive);
-        return false;
+        return std::unexpected(writerError(m_archive, QObject::tr("Failed to write header for %1").arg(fileDest)));
     }
 
     if (fileInfo.isFile() && !fileInfo.isSymLink()) {
         QFile file(fileInfo.absoluteFilePath());
         if (!file.open(QIODevice::ReadOnly)) {
-            qCritical() << "Failed to open file:" << fileInfo.filePath() << "error:" << file.errorString();
-            return false;
+            return std::unexpected(QObject::tr("Failed to open %1: %2").arg(fileName, file.errorString()));
         }
 
         constexpr qint64 chunkSize = 8192;
@@ -188,28 +178,28 @@ bool ArchiveWriter::addFile(const QString& fileName, const QString& fileDest)
 
         while (!file.atEnd()) {
             auto bytesRead = file.read(buffer.data(), chunkSize);
-            if (bytesRead < 0) {
-                qCritical() << "Read error in file:" << fileInfo.filePath();
-                return false;
+            if (bytesRead <= 0) {
+                return std::unexpected(QObject::tr("Failed to read %1: %2").arg(fileName, file.errorString()));
             }
 
-            if (archive_write_data(m_archive, buffer.constData(), bytesRead) < 0) {
-                qCritical() << "Write error in archive for:" << fileDest;
-                return false;
+            if (archive_write_data(m_archive, buffer.constData(), bytesRead) != bytesRead) {
+                return std::unexpected(writerError(m_archive, QObject::tr("Incomplete write for %1").arg(fileDest)));
             }
         }
     }
 
-    return true;
+    if (archive_write_finish_entry(m_archive) != ARCHIVE_OK)
+        return std::unexpected(writerError(m_archive, QObject::tr("Failed to finish %1").arg(fileDest)));
+    return {};
 }
 
-bool ArchiveWriter::addFile(const QString& fileDest, const QByteArray& data)
+Result<> ArchiveWriter::addFile(const QString& fileDest, const QByteArray& data)
 {
-    std::unique_ptr<archive_entry, void (*)(archive_entry*)> entry_ptr(archive_entry_new(), archive_entry_free);
-    auto entry = entry_ptr.get();
+    if (!m_archive)
+        return std::unexpected(QObject::tr("Archive %1 is not open.").arg(m_filename));
+    Handle<archive_entry, archive_entry_free> entry(archive_entry_new());
     if (!entry) {
-        qCritical() << "Failed to create archive entry";
-        return false;
+        return std::unexpected(QObject::tr("Could not allocate archive entry for %1.").arg(fileDest));
     }
 
     auto fileDestUtf8 = fileDest.toUtf8();
@@ -220,38 +210,38 @@ bool ArchiveWriter::addFile(const QString& fileDest, const QByteArray& data)
     archive_entry_set_size(entry, data.size());
 
     if (archive_write_header(m_archive, entry) != ARCHIVE_OK) {
-        qCritical() << "Failed to write header for:" << fileDest << "-" << archive_error_string(m_archive);
-        return false;
+        return std::unexpected(writerError(m_archive, QObject::tr("Failed to write header for %1").arg(fileDest)));
     }
 
-    if (archive_write_data(m_archive, data.constData(), data.size()) < 0) {
-        qCritical() << "Write error in archive for:" << fileDest << "-" << archive_error_string(m_archive);
-        return false;
+    if (archive_write_data(m_archive, data.constData(), data.size()) != data.size()) {
+        return std::unexpected(writerError(m_archive, QObject::tr("Incomplete write for %1").arg(fileDest)));
     }
-    return true;
+    if (archive_write_finish_entry(m_archive) != ARCHIVE_OK)
+        return std::unexpected(writerError(m_archive, QObject::tr("Failed to finish %1").arg(fileDest)));
+    return {};
 }
 
-bool ArchiveWriter::addFile(ArchiveReader::File* f)
+Result<> ArchiveWriter::addFile(ArchiveReader::File* f)
 {
-    return f->writeFile(m_archive, "", true);
+    if (!f || !m_archive)
+        return std::unexpected(QObject::tr("Missing entry or unopened archive %1.").arg(m_filename));
+    return f->writeFileResult(m_archive, {}, {}, true);
 }
 
-std::unique_ptr<archive, void (*)(archive*)> ArchiveWriter::createDiskWriter()
+Result<ArchiveWriter::DiskWriter> ArchiveWriter::openDiskWriter()
 {
-    int flags = ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_PERM | ARCHIVE_EXTRACT_ACL | ARCHIVE_EXTRACT_FFLAGS |
-                ARCHIVE_EXTRACT_SECURE_NODOTDOT | ARCHIVE_EXTRACT_SECURE_SYMLINKS;
+    const int flags = ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_PERM | ARCHIVE_EXTRACT_ACL | ARCHIVE_EXTRACT_FFLAGS |
+                      ARCHIVE_EXTRACT_SECURE_NODOTDOT | ARCHIVE_EXTRACT_SECURE_SYMLINKS;
+    DiskWriter writer(archive_write_disk_new(), [](archive* disk) { TRY_OR_LOG(closeWriter(disk, QObject::tr("disk writer"))); });
+    if (!writer)
+        return std::unexpected(QObject::tr("Could not allocate disk writer."));
+    if (archive_write_disk_set_options(writer.get(), flags) != ARCHIVE_OK || archive_write_disk_set_standard_lookup(writer.get()) != ARCHIVE_OK)
+        return std::unexpected(writerError(writer.get(), QObject::tr("Could not configure disk writer")));
+    return writer;
+}
 
-    std::unique_ptr<archive, void (*)(archive*)> extPtr(archive_write_disk_new(), [](archive* a) {
-        if (a) {
-            archive_write_close(a);
-            archive_write_free(a);
-        }
-    });
-
-    archive* ext = extPtr.get();
-    archive_write_disk_set_options(ext, flags);
-    archive_write_disk_set_standard_lookup(ext);
-
-    return extPtr;
+Result<> ArchiveWriter::finishDiskWriter(DiskWriter& writer)
+{
+    return closeWriter(writer.release(), QObject::tr("disk writer"));
 }
 }  // namespace MMCZip

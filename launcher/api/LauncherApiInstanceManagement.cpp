@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <utility>
 
 #include "Application.h"
 #include "BaseInstance.h"
@@ -26,6 +27,8 @@
 #include "tasks/Task.h"
 
 namespace {
+using LauncherApiModel::InstanceObject;
+
 // list/info have a flat public contract, unlike InstanceObject::snapshot().
 QJsonObject lunaChangesFor(const VanillaInstanceDescriptor& descriptor)
 {
@@ -76,8 +79,7 @@ QJsonObject listInstances()
         // before the instance is exposed to Neo UI.
         if (vanilla)
             vanilla->componentRoot();
-        QJsonObject object{ { "id", instance->id() },
-                            { "name", instance->name() },
+        QJsonObject object{ { "name", instance->name() },
                             { "type", instance->typeName() },
                             { "group", list->getInstanceGroup(instance->id()) },
                             { "icon", instance->iconKey() },
@@ -109,7 +111,7 @@ QJsonObject listInstances()
                 object.insert("minecraftVersion", minecraft->getPackProfile()->getComponentVersion("net.minecraft"));
             }
         }
-        instances.append(object);
+        instances.append(InstanceObject::withIdentity(instance, std::move(object)));
     }
     return ApiResult::success(instances);
 }
@@ -117,11 +119,10 @@ QJsonObject listInstances()
 QJsonObject instanceInfo(const QJsonObject& parameters)
 {
     const auto reference = parameters.value("instance").toString();
-    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    const auto instance = InstanceObject::resolve(reference).get();
     if (!instance)
         return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
-    QJsonObject data{ { "id", instance->id() },
-                      { "name", instance->name() },
+    QJsonObject data{ { "name", instance->name() },
                       { "type", instance->typeName() },
                       { "group", APPLICATION->instances()->getInstanceGroup(instance->id()) },
                       { "root", instance->instanceRoot() },
@@ -167,7 +168,7 @@ QJsonObject instanceInfo(const QJsonObject& parameters)
             data.insert("loaderVersion", loader.second);
         }
     }
-    return ApiResult::success(data);
+    return ApiResult::success(InstanceObject::withIdentity(instance, std::move(data)));
 }
 
 QJsonObject renameInstance(const QJsonObject& parameters)
@@ -176,31 +177,33 @@ QJsonObject renameInstance(const QJsonObject& parameters)
     const auto name = parameters.value("name").toString().trimmed();
     if (name.isEmpty())
         return ApiResult::failure(QCoreApplication::translate("OperationService", "A non-empty instance name is required."), 2);
-    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    const auto instance = InstanceObject::resolve(reference).get();
     if (!instance)
         return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
     instance->setName(name);
     instance->saveNow();
-    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "name", instance->name() } });
+    return ApiResult::success(InstanceObject::withIdentity(instance, { { "name", instance->name() } }));
 }
 
 QJsonObject groupInstance(const QJsonObject& parameters)
 {
     const auto reference = parameters.value("instance").toString();
-    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    const auto instance = InstanceObject::resolve(reference).get();
     if (!instance)
         return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
     auto group = parameters.value("group").toString().simplified();
     if (group == "-")
         group.clear();
     APPLICATION->instances()->setInstanceGroup(instance->id(), group);
-    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "group", group } });
+    if (APPLICATION->instances()->getInstanceGroup(instance->id()) != group)
+        return ApiResult::failure(QObject::tr("Could not save the instance group. Reload the store and try again."), 2);
+    return ApiResult::success(InstanceObject::withIdentity(instance, { { "group", group } }));
 }
 
 QJsonObject copyInstance(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
 {
     const auto reference = parameters.value("instance").toString();
-    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    const auto instance = InstanceObject::resolve(reference).get();
     if (!instance)
         return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
     const auto name = parameters.value("name").toString().trimmed();
@@ -230,14 +233,14 @@ QJsonObject copyInstance(LauncherApi& api, const QJsonObject& parameters, UserIn
     if (!ApiSupport::wait(api, task.get(), interaction, error))
         return ApiResult::failure(error);
     if (auto* copied = APPLICATION->instances()->getInstanceById(copyTask->committedInstanceId()))
-        return ApiResult::success(QJsonObject{ { "id", copied->id() }, { "name", copied->name() } });
+        return ApiResult::success(InstanceObject::withIdentity(copied, { { "name", copied->name() } }));
     return ApiResult::success(QJsonObject{ { "name", name } });
 }
 
 QJsonObject updateInstance(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
 {
     const auto reference = parameters.value("instance").toString();
-    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    const auto instance = InstanceObject::resolve(reference).get();
     if (!instance)
         return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
     if (instance->isRunning())
@@ -251,7 +254,7 @@ QJsonObject updateInstance(LauncherApi& api, const QJsonObject& parameters, User
     }
     const auto updateTasks = instance->createUpdateTask();
     if (updateTasks.isEmpty())
-        return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "updated", false } });
+        return ApiResult::success(InstanceObject::withIdentity(instance, { { "updated", false } }));
     auto task = makeShared<SequentialTask>(QCoreApplication::translate("OperationService", "Update instance %1").arg(instance->name()));
     for (const auto& updateTask : updateTasks)
         task->addTask(updateTask);
@@ -263,15 +266,24 @@ QJsonObject updateInstance(LauncherApi& api, const QJsonObject& parameters, User
     for (const auto& profileFile : profileFiles) {
         QString profileError;
         auto profile = SyncEngine::loadProfile(APPLICATION->dataRoot(), QFileInfo(profileFile).baseName(), &profileError);
+        if (!profileError.isEmpty() || !profile.autoAfterUpdate)
+            continue;
+        // Persisted sync endpoints are IDs or UUIDs, never display names.
+        auto* list = APPLICATION->instances();
+        auto* client = list->getInstanceByIdOrUuid(profile.clientInstanceId);
+        if (!client || client->isRunning() || !list->isInstanceWritable(client->id()))
+            continue;
         const auto serverIds = profile.serverInstanceIds.isEmpty() ? QStringList{ profile.serverInstanceId } : profile.serverInstanceIds;
-        if (!profileError.isEmpty() || !profile.autoAfterUpdate || (profile.clientInstanceId != instance->id() && !serverIds.contains(instance->id())))
-            continue;
-        auto* client = APPLICATION->instances()->getInstanceById(profile.clientInstanceId);
-        if (!client || client->isRunning())
-            continue;
+        QList<BaseInstance*> servers;
         for (const auto& serverId : serverIds) {
-            auto* server = APPLICATION->instances()->getInstanceById(serverId);
-            if (!server || server->isRunning()) continue;
+            auto* server = list->getInstanceByIdOrUuid(serverId);
+            if (server && server != client && !servers.contains(server))
+                servers.append(server);
+        }
+        if (client != instance && !servers.contains(instance))
+            continue;
+        for (auto* server : servers) {
+            if (server->isRunning() || !list->isInstanceWritable(server->id())) continue;
             const auto syncPlan = SyncEngine::plan(profile, client->gameRoot(), server->gameRoot());
             if (!syncPlan.valid || !syncPlan.conflicts.isEmpty()) continue;
             if (SyncEngine::apply(profile, syncPlan, client->gameRoot(), server->gameRoot(), &profileError))
@@ -279,7 +291,7 @@ QJsonObject updateInstance(LauncherApi& api, const QJsonObject& parameters, User
         }
         SyncEngine::saveProfile(APPLICATION->dataRoot(), profile, &profileError);
     }
-    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "updated", true }, { "autoSyncedProfiles", syncedProfiles } });
+    return ApiResult::success(InstanceObject::withIdentity(instance, { { "updated", true }, { "autoSyncedProfiles", syncedProfiles } }));
 }
 
 QJsonObject deleteInstance(const QJsonObject& parameters)
@@ -287,7 +299,7 @@ QJsonObject deleteInstance(const QJsonObject& parameters)
     if (!parameters.value("confirm").toBool())
         return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance deletion requires confirm=true."), 2);
     const auto reference = parameters.value("instance").toString();
-    const auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
+    const auto instance = InstanceObject::resolve(reference).get();
     if (!instance)
         return ApiResult::failure(QCoreApplication::translate("OperationService", "Instance not found: %1").arg(reference), 2);
     if (instance->isRunning())
@@ -296,17 +308,21 @@ QJsonObject deleteInstance(const QJsonObject& parameters)
     if (!linked.isEmpty() && !parameters.value("force").toBool())
         return ApiResult::failure(QCoreApplication::translate("OperationService", "The instance is linked by: %1. Use force=true to continue.").arg(linked.join(", ")), 2);
     const auto id = instance->id();
-    const auto name = instance->name();
-    if (parameters.value("permanent").toBool()) {
+    // Both deletion paths can invalidate the instance before returning.
+    const bool permanent = parameters.value("permanent").toBool();
+    const auto data = InstanceObject::withIdentity(instance, { { "name", instance->name() }, { "permanent", permanent } });
+    if (permanent) {
         const auto root = instance->instanceRoot();
         APPLICATION->instances()->deleteInstance(id);
         if (QFileInfo::exists(root))
             return ApiResult::failure(QCoreApplication::translate("OperationService", "The instance could not be completely deleted."));
-        return ApiResult::success(QJsonObject{ { "id", id }, { "name", name }, { "permanent", true } });
-    }
-    if (!APPLICATION->instances()->trashInstance(id))
+    } else if (!APPLICATION->instances()->trashInstance(id)) {
         return ApiResult::failure(QCoreApplication::translate("OperationService", "The instance could not be moved to the trash. Use permanent=true to delete it permanently."));
-    return ApiResult::success(QJsonObject{ { "id", id }, { "name", name }, { "permanent", false } });
+    }
+    // A subsequent request may immediately reuse this folder. Do not wait for
+    // the debounced filesystem notification to retire its old UUID and ID.
+    emit APPLICATION->instances()->instancesChanged();
+    return ApiResult::success(data);
 }
 
 QJsonObject undoDeleteInstance()
@@ -323,7 +339,7 @@ void registerLauncherApiInstanceManagement(LauncherApi& api)
 {
     using ApiSupport::schema;
     using ApiSupport::string;
-    const auto instance = string("Instance ID, managed name, or display name.");
+    const auto instance = string("Instance ID, UUID, strict uuid:<UUID> reference, managed name, or display name.");
     const auto byInstance = schema({ { "instance", instance } }, { "instance" });
     const auto empty = ApiSchema::objectSchema({});
     api.registerOperation({ "instance.list", "List installed instances.", empty },

@@ -22,6 +22,8 @@ class JSONSettingsObject : public SettingsObject {
     QString filePath() const { return m_filePath; }
 
     bool reload() override;
+    QString instanceUuid() const { return m_values.value("uuid").toString(); }
+    bool assignInstanceUuid(const QString& uuid, bool copied);
     void suspendSave() override;
     void resumeSave() override;
 
@@ -34,7 +36,7 @@ class JSONSettingsObject : public SettingsObject {
 
    private:
     bool loadJson();
-    void doSave();
+    bool doSave();
     QVariant coerceValue(const QVariant& value, const Setting& setting) const;
 
     QString m_filePath;

@@ -13,7 +13,9 @@ class MojangVersionFormatTest : public QObject {
         QTemporaryDir output;
         QVERIFY(output.isValid());
         const auto doc = Json::requireDocument(source);
-        const auto version = MojangVersionFormat::versionFileFromJson(doc, source);
+        const auto versionResult = MojangVersionFormat::versionFileFromJson(doc, source);
+        if (!versionResult) QFAIL(qPrintable(versionResult.error()));
+        const auto& version = *versionResult;
         QVERIFY(version);
         const auto path = output.filePath("roundtrip.json");
         Json::write(MojangVersionFormat::versionFileToJson(version), path);

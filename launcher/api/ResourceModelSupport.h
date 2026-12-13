@@ -57,14 +57,25 @@ inline QString resourceIconData(const Resource& resource)
     return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(bytes.toBase64());
 }
 
-inline QJsonObject resourceSnapshot(const Resource& resource, bool includeIcon = true)
+inline QJsonObject resourceSnapshot(const Resource& resource, const QString& instancePath, bool includeIcon = true)
 {
     auto result = LauncherApiModel::ResourceObject(const_cast<Resource*>(&resource)).snapshot();
     result.insert("type", resourceTypeName(resource.type()));
-    result.insert("status", resourceStatusName(resource.status()));
-    QJsonArray issues;
-    for (const auto& issue : resource.issues()) issues.append(issue);
+    const auto status = resource.status();
+    result.insert("status", resourceStatusName(status));
+    const auto issues = QJsonArray::fromStringList(resource.issues());
     result.insert("issues", issues);
+
+    // Metadata-only rows have no file. Directory link counts include subdirectories
+    // on Unix and must not be interpreted as shared files.
+    const bool installed = status != ResourceStatus::NOT_INSTALLED;
+    const bool symbolicLink = installed && resource.isSymLinkUnder(instancePath);
+    const bool hardLink = installed && resource.type() != ResourceType::FOLDER && resource.isMoreThanOneHardLink();
+    result.insert("decorations", QJsonObject{ { "hasIssues", !issues.isEmpty() },
+                                              { "linked", symbolicLink || hardLink },
+                                              { "symbolicLink", symbolicLink },
+                                              { "hardLink", hardLink },
+                                              { "lockUpdate", result.value("lockUpdate") } });
 
     if (const auto metadata = resource.metadata()) {
         QJsonObject metadataObject{ { "slug", metadata->slug }, { "name", metadata->name },

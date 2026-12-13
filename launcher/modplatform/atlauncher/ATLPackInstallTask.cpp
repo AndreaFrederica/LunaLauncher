@@ -697,8 +697,15 @@ void PackInstallTask::extractConfigs()
     QDir extractDir(m_stagingPath);
     m_extractFuture = QtConcurrent::run(QThreadPool::globalInstance(), QOverload<QString, QString>::of(MMCZip::extractDir), archivePath,
                                         extractDir.absolutePath() + "/minecraft");
-    connect(&m_extractFutureWatcher, &QFutureWatcher<QStringList>::finished, this, [this]() { downloadMods(); });
-    connect(&m_extractFutureWatcher, &QFutureWatcher<QStringList>::canceled, this, [this]() { emitAborted(); });
+    connect(&m_extractFutureWatcher, &QFutureWatcher<Result<QStringList>>::finished, this, [this] {
+        if (m_extractFuture.isCanceled()) return;
+        if (const auto result = m_extractFuture.result(); !result) {
+            emitFailed(tr("Failed to extract modpack: %1").arg(result.error()));
+            return;
+        }
+        downloadMods();
+    });
+    connect(&m_extractFutureWatcher, &QFutureWatcher<Result<QStringList>>::canceled, this, [this]() { emitAborted(); });
     m_extractFutureWatcher.setFuture(m_extractFuture);
 }
 
@@ -930,10 +937,11 @@ void PackInstallTask::onModsDownloaded()
     jobPtr.reset();
 
     if (!modsToExtract.empty() || !modsToDecomp.empty() || !modsToCopy.empty()) {
+        setStatus(tr("Extracting mods..."));
         m_modExtractFuture =
             QtConcurrent::run(QThreadPool::globalInstance(), &PackInstallTask::extractMods, this, modsToExtract, modsToDecomp, modsToCopy);
-        connect(&m_modExtractFutureWatcher, &QFutureWatcher<QStringList>::finished, this, &PackInstallTask::onModsExtracted);
-        connect(&m_modExtractFutureWatcher, &QFutureWatcher<QStringList>::canceled, this, &PackInstallTask::emitAborted);
+        connect(&m_modExtractFutureWatcher, &QFutureWatcher<Result<>>::finished, this, &PackInstallTask::onModsExtracted);
+        connect(&m_modExtractFutureWatcher, &QFutureWatcher<Result<>>::canceled, this, &PackInstallTask::emitAborted);
         m_modExtractFutureWatcher.setFuture(m_modExtractFuture);
     } else {
         install();
@@ -943,20 +951,20 @@ void PackInstallTask::onModsDownloaded()
 void PackInstallTask::onModsExtracted()
 {
     qDebug() << "PackInstallTask::onModsExtracted:" << QThread::currentThreadId();
-    if (m_modExtractFuture.result()) {
+    if (m_modExtractFuture.isCanceled()) return;
+    if (const auto result = m_modExtractFuture.result(); result) {
         install();
     } else {
-        emitFailed(tr("Failed to extract mods..."));
+        emitFailed(tr("Failed to extract mods: %1").arg(result.error()));
     }
 }
 
-bool PackInstallTask::extractMods(const QMap<QString, VersionMod>& toExtract,
+Result<> PackInstallTask::extractMods(const QMap<QString, VersionMod>& toExtract,
                                   const QMap<QString, VersionMod>& toDecomp,
                                   const QMap<QString, QString>& toCopy)
 {
     qDebug() << "PackInstallTask::extractMods:" << QThread::currentThreadId();
 
-    setStatus(tr("Extracting mods..."));
     for (auto iter = toExtract.begin(); iter != toExtract.end(); iter++) {
         auto& modPath = iter.key();
         auto& mod = iter.value();
@@ -979,14 +987,11 @@ bool PackInstallTask::extractMods(const QMap<QString, VersionMod>& toExtract,
             static const QRegularExpression s_regex("^/");
             folderToExtract.remove(s_regex);
             if (!folderToExtract.isEmpty() && !isSafeRelativePackPath(folderToExtract))
-                return false;
+                return std::unexpected{ tr("Invalid extraction folder: %1").arg(folderToExtract) };
         }
 
         qDebug() << "Extracting " + mod.file + " to " + extractToDir;
-        if (!MMCZip::extractDir(modPath, folderToExtract, extractToPath)) {
-            // assume error
-            return false;
-        }
+        TRY(MMCZip::extractDir(modPath, folderToExtract, extractToPath))
     }
 
     for (auto iter = toDecomp.begin(); iter != toDecomp.end(); iter++) {
@@ -994,16 +999,13 @@ bool PackInstallTask::extractMods(const QMap<QString, VersionMod>& toExtract,
         auto& mod = iter.value();
         auto extractToDir = getDirForModType(mod.decompType, mod.decompType_raw);
         if (!isSafeRelativePackPath(mod.decompFile))
-            return false;
+            return std::unexpected{ tr("Invalid file path: %1").arg(mod.decompFile) };
 
         QDir extractDir(m_stagingPath);
         auto extractToPath = FS::PathCombine(extractDir.absolutePath(), "minecraft", extractToDir, mod.decompFile);
 
         qDebug() << "Extracting " + mod.decompFile + " to " + extractToDir;
-        if (!MMCZip::extractFile(modPath, mod.decompFile, extractToPath)) {
-            qWarning() << "Failed to extract" << mod.decompFile;
-            return false;
-        }
+        TRY(MMCZip::extractFile(modPath, mod.decompFile, extractToPath))
     }
 
     for (auto iter = toCopy.begin(); iter != toCopy.end(); iter++) {
@@ -1016,17 +1018,17 @@ bool PackInstallTask::extractMods(const QMap<QString, VersionMod>& toExtract,
         if (fileInfo.exists()) {
             if (!FS::deletePath(to)) {
                 qWarning() << "Failed to delete" << to;
-                return false;
+                return std::unexpected{ tr("Failed to delete %1").arg(to) };
             }
         }
 
         FS::copy fileCopyOperation(from, to);
         if (!fileCopyOperation()) {
             qWarning() << "Failed to copy" << from << "to" << to;
-            return false;
+            return std::unexpected{ tr("Failed to copy %1 to %2").arg(from, to) };
         }
     }
-    return true;
+    return {};
 }
 
 void PackInstallTask::install()

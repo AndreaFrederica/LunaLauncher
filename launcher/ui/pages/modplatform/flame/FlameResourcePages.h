@@ -95,7 +95,6 @@ class FlameModPage : public ModPage {
 
     inline auto helpPage() const -> QString override { return "Mod-platform"; }
 
-    void openUrl(const QUrl& url) override;
     std::unique_ptr<ModFilterWidget> createFilterWidget() override;
 
    protected:
@@ -127,7 +126,6 @@ class FlameResourcePackPage : public ResourcePackResourcePage {
 
     inline auto helpPage() const -> QString override { return ""; }
 
-    void openUrl(const QUrl& url) override;
 };
 
 class FlameTexturePackPage : public TexturePackResourcePage {
@@ -152,7 +150,6 @@ class FlameTexturePackPage : public TexturePackResourcePage {
 
     inline auto helpPage() const -> QString override { return ""; }
 
-    void openUrl(const QUrl& url) override;
 };
 
 class FlameShaderPackPage : public ShaderPackResourcePage {
@@ -177,7 +174,6 @@ class FlameShaderPackPage : public ShaderPackResourcePage {
 
     inline auto helpPage() const -> QString override { return ""; }
 
-    void openUrl(const QUrl& url) override;
 };
 
 class FlameDataPackPage : public DataPackResourcePage {
@@ -202,7 +198,6 @@ class FlameDataPackPage : public DataPackResourcePage {
 
     inline auto helpPage() const -> QString override { return ""; }
 
-    void openUrl(const QUrl& url) override;
 };
 
 }  // namespace ResourceDownload

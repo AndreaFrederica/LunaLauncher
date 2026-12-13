@@ -81,7 +81,9 @@ void InstanceExportTask::executeTask()
             return;
         }
         m_fileCount = files.size();
-        m_child = makeShared<MMCZip::ExportToZipTask>(m_stagedOutput, m_instance->instanceRoot(), files, "", true);
+        auto zipTask = makeShared<MMCZip::ExportToZipTask>(m_stagedOutput, m_instance->instanceRoot(), files, "", true);
+        zipTask->omitInstanceIdentity();
+        m_child = zipTask;
     } else {
         auto mc = dynamic_cast<MinecraftInstance*>(m_instance);
         if (!mc) {

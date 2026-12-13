@@ -5,6 +5,11 @@
 #include <QJsonObject>
 
 class LauncherApi;
+struct InstanceStore;
+
+namespace LauncherApiModel {
+QJsonObject storeStatusFields(const InstanceStore& store, bool exists);
+}  // namespace LauncherApiModel
 
 void registerLauncherApiStartup(LauncherApi& api);
 void registerLauncherApiSettings(LauncherApi& api);

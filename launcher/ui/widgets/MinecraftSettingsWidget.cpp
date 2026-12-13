@@ -225,7 +225,7 @@ void MinecraftSettingsWidget::coordinateRefresh()
 
 bool MinecraftSettingsWidget::canWriteSettings() const
 {
-    return !m_conflict && (!m_instance || !ClassicInstanceAccess::locked(m_instance->id()));
+    return !m_conflict && (!m_instance || !ClassicInstanceAccess::locked(m_instance));
 }
 
 void MinecraftSettingsWidget::loadSettings()

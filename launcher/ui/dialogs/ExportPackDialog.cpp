@@ -17,6 +17,7 @@
  */
 
 #include "ExportPackDialog.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "minecraft/mod/ResourceFolderModel.h"
 #include "modplatform/ModIndex.h"
 #include "modplatform/flame/FlamePackExportTask.h"
@@ -139,21 +140,23 @@ ExportPackDialog::~ExportPackDialog()
 
 void ExportPackDialog::done(int result)
 {
-    m_proxy->saveBlockedPathsToFile(ignoreFileName());
-    auto settings = m_instance->settings();
-    settings->set("ExportName", m_ui->name->text());
-    settings->set("ExportVersion", m_ui->version->text());
-    settings->set("ExportOptionalFiles", m_ui->optionalFiles->isChecked());
+    if (!ClassicInstanceAccess::locked(m_instance->id())) {
+        m_proxy->saveBlockedPathsToFile(ignoreFileName());
+        auto settings = m_instance->settings();
+        settings->set("ExportName", m_ui->name->text());
+        settings->set("ExportVersion", m_ui->version->text());
+        settings->set("ExportOptionalFiles", m_ui->optionalFiles->isChecked());
 
-    if (m_provider == ModPlatform::ResourceProvider::MODRINTH)
-        settings->set("ExportSummary", m_ui->summary->toPlainText());
-    else {
-        settings->set("ExportAuthor", m_ui->author->text());
+        if (m_provider == ModPlatform::ResourceProvider::MODRINTH)
+            settings->set("ExportSummary", m_ui->summary->toPlainText());
+        else {
+            settings->set("ExportAuthor", m_ui->author->text());
 
-        if (m_ui->recommendedMemoryCheckBox->isChecked())
-            settings->set("ExportRecommendedRAM", m_ui->recommendedMemory->value());
-        else
-            settings->reset("ExportRecommendedRAM");
+            if (m_ui->recommendedMemoryCheckBox->isChecked())
+                settings->set("ExportRecommendedRAM", m_ui->recommendedMemory->value());
+            else
+                settings->reset("ExportRecommendedRAM");
+        }
     }
 
     if (result == Accepted) {
@@ -175,6 +178,12 @@ void ExportPackDialog::done(int result)
                 return;
             if (!output.endsWith(".zip"))
                 output.append(".zip");
+        }
+
+        const auto denied = InstanceCollaboration::checkDestination(output);
+        if (!denied.isEmpty()) {
+            QMessageBox::warning(this, tr("Export instance"), denied.value("error").toString());
+            return;
         }
 
         Task* task;

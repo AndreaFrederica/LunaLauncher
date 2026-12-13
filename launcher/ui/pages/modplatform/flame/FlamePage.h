@@ -69,6 +69,7 @@ class FlamePage : public QWidget, public ModpackProviderBasePage {
     void updateUi();
 
     void openedImpl() override;
+    void closedImpl() override;
 
     bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -78,6 +79,8 @@ class FlamePage : public QWidget, public ModpackProviderBasePage {
     virtual QString getSerachTerm() const override;
 
    private:
+    void cancelSelectionRequests();
+    void showVersions();
     void suggestCurrent();
 
    private slots:
@@ -101,5 +104,7 @@ class FlamePage : public QWidget, public ModpackProviderBasePage {
 
     std::unique_ptr<ModFilterWidget> m_filterWidget;
     Task::Ptr m_categoriesTask;
+    quint64 m_selectionGeneration = 0;
     Task::Ptr m_job;
+    Task::Ptr m_extraJob;
 };

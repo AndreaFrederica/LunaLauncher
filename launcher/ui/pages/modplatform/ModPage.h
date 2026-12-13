@@ -72,6 +72,7 @@ class ModPage : public ResourcePage {
 
     bool supportsFiltering() const override { return true; };
     auto getFilter() const -> const std::shared_ptr<ModFilterWidget::Filter> { return m_filter; }
+    void openProject(QVariant projectID) override;
     void setFilterWidget(std::unique_ptr<ModFilterWidget>&);
 
    protected:

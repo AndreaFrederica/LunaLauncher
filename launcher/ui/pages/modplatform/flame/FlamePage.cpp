@@ -41,8 +41,17 @@
 #include "ui/widgets/ModFilterWidget.h"
 #include "ui_FlamePage.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
+#include <QPointer>
+#include <QSignalBlocker>
 #include <memory>
+
+#include "Application.h"
+#include "modplatform/ModApiMirror.h"
+#include "net/ApiRequest.h"
+#include "net/NetJob.h"
 
 #include "FlameModel.h"
 #include "InstanceImportTask.h"
@@ -67,6 +76,7 @@ FlamePage::FlamePage(NewInstanceDialog* dialog, QWidget* parent)
 
     m_search_timer.setTimerType(Qt::TimerType::CoarseTimer);
     m_search_timer.setSingleShot(true);
+    connect(m_ui->searchEdit, &QLineEdit::textEdited, this, [this] { m_search_timer.start(350); });
 
     connect(&m_search_timer, &QTimer::timeout, this, &FlamePage::triggerSearch);
 
@@ -95,6 +105,7 @@ FlamePage::FlamePage(NewInstanceDialog* dialog, QWidget* parent)
 
 FlamePage::~FlamePage()
 {
+    cancelSelectionRequests();
     delete m_ui;
 }
 
@@ -102,15 +113,10 @@ bool FlamePage::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == m_ui->searchEdit && event->type() == QEvent::KeyPress) {
         QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
-        if (keyEvent->key() == Qt::Key_Return) {
+        if (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter) {
             triggerSearch();
             keyEvent->accept();
             return true;
-        } else {
-            if (m_search_timer.isActive())
-                m_search_timer.stop();
-
-            m_search_timer.start(350);
         }
     }
     return QWidget::eventFilter(watched, event);
@@ -128,12 +134,19 @@ void FlamePage::retranslate()
 
 void FlamePage::openedImpl()
 {
-    suggestCurrent();
+    m_dialog->setSuggestedPack();
     triggerSearch();
+}
+
+void FlamePage::closedImpl()
+{
+    m_search_timer.stop();
+    cancelSelectionRequests();
 }
 
 void FlamePage::triggerSearch()
 {
+    m_search_timer.stop();
     m_ui->packView->selectionModel()->setCurrentIndex({}, QItemSelectionModel::SelectionFlag::ClearAndSelect);
     m_ui->packView->clearSelection();
     m_ui->packDescription->clear();
@@ -143,85 +156,102 @@ void FlamePage::triggerSearch()
     m_fetch_progress.watch(m_listModel->activeSearchJob().get());
 }
 
+void FlamePage::cancelSelectionRequests()
+{
+    // Invalidate before abort: callbacks can run synchronously, even on A -> B -> A.
+    ++m_selectionGeneration;
+    for (auto* job : { &m_job, &m_extraJob }) {
+        if (*job && (*job)->isRunning())
+            (*job)->abort();
+        job->reset();
+    }
+}
+
 void FlamePage::onSelectionChanged(QModelIndex curr, [[maybe_unused]] QModelIndex prev)
 {
+    cancelSelectionRequests();
+    m_current.reset();
+    m_selected_version_index = -1;
     m_ui->versionSelectionBox->clear();
-
-    if (!curr.isValid()) {
-        if (isOpened) {
-            m_dialog->setSuggestedPack();
-        }
+    m_ui->packDescription->clear();
+    if (isOpened)
+        m_dialog->setSuggestedPack();
+    if (!isOpened || !curr.isValid())
         return;
-    }
 
     m_current = m_listModel->data(curr, Qt::UserRole).value<ModPlatform::IndexedPack::Ptr>();
+    if (!m_current)
+        return;
 
-    if (!m_current->versionsLoaded || m_filterWidget->changed()) {
-        qDebug() << "Loading flame modpack versions";
-
-        ResourceAPI::Callback<QVector<ModPlatform::IndexedVersion> > callbacks{};
-
-        auto addonId = m_current->addonId;
-        // Use default if no callbacks are set
-        callbacks.on_succeed = [this, curr, addonId](auto& doc) {
-            if (addonId != m_current->addonId) {
-                return;  // wrong request
-            }
-
-            m_current->versions = doc;
-            m_current->versionsLoaded = true;
-            auto pred = [this](const ModPlatform::IndexedVersion& v) {
-                if (auto filter = m_filterWidget->getFilter())
-                    return !filter->checkModpackFilters(v);
-                return false;
-            };
-#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
-            m_current->versions.removeIf(pred);
-#else
-            for (auto it = m_current->versions.begin(); it != m_current->versions.end();)
-                if (pred(*it))
-                    it = m_current->versions.erase(it);
-                else
-                    ++it;
-#endif
-            for (auto version : m_current->versions) {
-                m_ui->versionSelectionBox->addItem(version.getVersionDisplayString(), QVariant(version.downloadUrl));
-            }
-
-            QVariant current_updated;
-            current_updated.setValue(m_current);
-
-            if (!m_listModel->setData(curr, current_updated, Qt::UserRole))
-                qWarning() << "Failed to cache versions for the current pack!";
-
-            // TODO: Check whether it's a connection issue or the project disabled 3rd-party distribution.
-            if (m_current->versionsLoaded && m_ui->versionSelectionBox->count() < 1) {
-                m_ui->versionSelectionBox->addItem(tr("No version is available!"), -1);
-            }
-            suggestCurrent();
-        };
-        callbacks.on_fail = [this](QString reason, int) {
-            CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->exec();
-        };
-
-        auto netJob = api.getProjectVersions({ m_current, {}, {}, ModPlatform::ResourceType::Modpack }, std::move(callbacks));
-
-        m_job = netJob;
-        netJob->start();
-    } else {
-        for (auto version : m_current->versions) {
-            m_ui->versionSelectionBox->addItem(version.version, QVariant(version.downloadUrl));
-        }
-
-        suggestCurrent();
-    }
-
-    // TODO: Check whether it's a connection issue or the project disabled 3rd-party distribution.
-    if (m_current->versionsLoaded && m_ui->versionSelectionBox->count() < 1) {
-        m_ui->versionSelectionBox->addItem(tr("No version is available!"), -1);
-    }
-
+    const auto isCurrent = [page = QPointer<FlamePage>(this), generation = m_selectionGeneration, curr] {
+        return page && page->m_selectionGeneration == generation && page->m_current && page->m_ui->packView->currentIndex() == curr;
+    };
     updateUi();
+    if (!m_current->extraDataLoaded) {
+        // getProjectInfo calls loadBody synchronously. The list already supplies links and authors.
+        auto job = makeShared<NetJob>(QStringLiteral("Flame::ModpackDescription"), APPLICATION->network());
+        job->setAskRetry(false);
+        const auto url = QString(ModApiMirror::curseForgeBaseUrl() + "/mods/%1/description").arg(m_current->addonId.toString());
+        auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(url));
+        job->addNetAction(action);
+        connect(job.get(), &Task::succeeded, this, [this, isCurrent, response] {
+            if (!isCurrent())
+                return;
+            const auto body = QJsonDocument::fromJson(*response).object().value("data");
+            if (!body.isString()) {
+                qWarning() << "Invalid CurseForge description for" << m_current->addonId;
+                return;
+            }
+            m_current->extraData.body = body.toString();
+            m_current->extraDataLoaded = true;
+            updateUi();
+        });
+        connect(job.get(), &Task::failed, this, [isCurrent](const QString& reason) {
+            if (isCurrent())
+                qWarning() << "Could not load CurseForge description:" << reason;
+        });
+        m_extraJob = job;
+        job->start();
+    }
+
+    if (m_current->versionsLoaded && !m_filterWidget->changed()) {
+        showVersions();
+        return;
+    }
+    ResourceAPI::Callback<QVector<ModPlatform::IndexedVersion>> callbacks{};
+    callbacks.on_succeed = [this, isCurrent](auto& versions) {
+        if (!isCurrent())
+            return;
+        // The model stores the same shared pack; never replace the concurrently loaded body.
+        m_current->versions = versions;
+        if (auto filter = m_filterWidget->getFilter()) {
+            m_current->versions.removeIf([&filter](const auto& version) { return !filter->checkModpackFilters(version); });
+        }
+        m_current->versionsLoaded = true;
+        showVersions();
+    };
+    callbacks.on_fail = [this, isCurrent](const QString& reason, int) {
+        if (!isCurrent())
+            return;
+        auto* error = CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical);
+        error->setAttribute(Qt::WA_DeleteOnClose);
+        error->open();
+    };
+    m_job = api.getProjectVersions({ m_current, {}, {}, ModPlatform::ResourceType::Modpack }, std::move(callbacks));
+    if (m_job)
+        m_job->start();
+}
+
+void FlamePage::showVersions()
+{
+    auto* box = m_ui->versionSelectionBox;
+    const QSignalBlocker blocker(box);
+    box->clear();
+    for (const auto& version : m_current->versions)
+        box->addItem(version.getVersionDisplayString(), version.downloadUrl);
+    if (box->count() == 0)
+        box->addItem(tr("No version is available!"), -1);
+    onVersionSelectionChanged(box->currentIndex());
 }
 
 void FlamePage::suggestCurrent()
@@ -230,7 +260,7 @@ void FlamePage::suggestCurrent()
         return;
     }
 
-    if (m_selected_version_index == -1) {
+    if (!m_current || m_selected_version_index < 0 || m_selected_version_index >= m_current->versions.size()) {
         m_dialog->setSuggestedPack();
         return;
     }
@@ -244,7 +274,10 @@ void FlamePage::suggestCurrent()
     m_dialog->setSuggestedPack(m_current->name, new InstanceImportTask(version.downloadUrl, this, std::move(extra_info)));
     QString editedLogoName = "curseforge_" + m_current->logoName;
     m_listModel->getLogo(m_current->logoName, m_current->logoUrl,
-                         [this, editedLogoName](QString logo) { m_dialog->setSuggestedIconFromFile(logo, editedLogoName); });
+                         [page = QPointer<FlamePage>(this), generation = m_selectionGeneration, editedLogoName](QString logo) {
+                             if (page && page->isOpened && page->m_selectionGeneration == generation && page->m_selected_version_index >= 0)
+                                 page->m_dialog->setSuggestedIconFromFile(logo, editedLogoName);
+                         });
 }
 
 void FlamePage::onVersionSelectionChanged(int index)
@@ -252,8 +285,10 @@ void FlamePage::onVersionSelectionChanged(int index)
     bool is_blocked = false;
     m_ui->versionSelectionBox->itemData(index).toInt(&is_blocked);
 
-    if (index == -1 || is_blocked) {
+    if (!m_current || index < 0 || index >= m_current->versions.size() || is_blocked) {
         m_selected_version_index = -1;
+        if (index >= 0)
+            suggestCurrent();
         return;
     }
 
@@ -267,18 +302,18 @@ void FlamePage::onVersionSelectionChanged(int index)
 void FlamePage::updateUi()
 {
     QString text = "";
-    QString name = m_current->name;
+    QString name = m_current->name.toHtmlEscaped();
 
     if (m_current->websiteUrl.isEmpty())
         text = name;
     else
-        text = "<a href=\"" + m_current->websiteUrl + "\">" + name + "</a>";
+        text = "<a href=\"" + m_current->websiteUrl.toHtmlEscaped() + "\">" + name + "</a>";
     if (!m_current->authors.empty()) {
         auto authorToStr = [](ModPlatform::ModpackAuthor& author) {
             if (author.url.isEmpty()) {
-                return author.name;
+                return author.name.toHtmlEscaped();
             }
-            return QString("<a href=\"%1\">%2</a>").arg(author.url, author.name);
+            return QString("<a href=\"%1\">%2</a>").arg(author.url.toHtmlEscaped(), author.name.toHtmlEscaped());
         };
         QStringList authorStrs;
         for (auto& author : m_current->authors) {
@@ -287,26 +322,25 @@ void FlamePage::updateUi()
         text += "<br>" + tr(" by ") + authorStrs.join(", ");
     }
 
-    if (m_current->extraDataLoaded) {
-        if (!m_current->extraData.issuesUrl.isEmpty() || !m_current->extraData.sourceUrl.isEmpty() ||
-            !m_current->extraData.wikiUrl.isEmpty()) {
-            text += "<br><br>" + tr("External links:") + "<br>";
-        }
-
-        if (!m_current->extraData.issuesUrl.isEmpty())
-            text += "- " + tr("Issues: <a href=%1>%1</a>").arg(m_current->extraData.issuesUrl) + "<br>";
-        if (!m_current->extraData.wikiUrl.isEmpty())
-            text += "- " + tr("Wiki: <a href=%1>%1</a>").arg(m_current->extraData.wikiUrl) + "<br>";
-        if (!m_current->extraData.sourceUrl.isEmpty())
-            text += "- " + tr("Source code: <a href=%1>%1</a>").arg(m_current->extraData.sourceUrl) + "<br>";
+    if (!m_current->extraData.issuesUrl.isEmpty() || !m_current->extraData.sourceUrl.isEmpty() ||
+        !m_current->extraData.wikiUrl.isEmpty()) {
+        text += "<br><br>" + tr("External links:") + "<br>";
     }
 
-    text += "<hr>";
-    text += api.getModDescription(m_current->addonId.toInt()).toUtf8();
+    if (!m_current->extraData.issuesUrl.isEmpty())
+        text += "- " + tr("Issues: <a href=\"%1\">%1</a>").arg(m_current->extraData.issuesUrl.toHtmlEscaped()) + "<br>";
+    if (!m_current->extraData.wikiUrl.isEmpty())
+        text += "- " + tr("Wiki: <a href=\"%1\">%1</a>").arg(m_current->extraData.wikiUrl.toHtmlEscaped()) + "<br>";
+    if (!m_current->extraData.sourceUrl.isEmpty())
+        text += "- " + tr("Source code: <a href=\"%1\">%1</a>").arg(m_current->extraData.sourceUrl.toHtmlEscaped()) + "<br>";
 
-    m_ui->packDescription->setHtml(StringUtils::htmlListPatch(text + m_current->description));
+    text += "<hr>";
+    text += m_current->extraData.body.isEmpty() ? m_current->description.toHtmlEscaped() : m_current->extraData.body;
+
+    m_ui->packDescription->setHtml(StringUtils::htmlListPatch(text));
     m_ui->packDescription->flush();
 }
+
 QString FlamePage::getSerachTerm() const
 {
     return m_ui->searchEdit->text();
@@ -332,7 +366,7 @@ void FlamePage::createFilterWidget()
     connect(m_filterWidget.get(), &ModFilterWidget::filterChanged, this, &FlamePage::triggerSearch);
     auto [task, response] = FlameAPI::getCategories(ModPlatform::ResourceType::Modpack);
     m_categoriesTask = task;
-    connect(m_categoriesTask.get(), &Task::succeeded, [this, response]() {
+    connect(m_categoriesTask.get(), &Task::succeeded, this, [this, response]() {
         auto categories = FlameAPI::loadModCategories(*response);
         m_filterWidget->setCategories(categories);
     });

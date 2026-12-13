@@ -8,8 +8,6 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QStandardItemModel>
-#include <QStyledItemDelegate>
-#include <QPainter>
 #include <QPointer>
 #include <QStyle>
 #include <QThread>
@@ -28,6 +26,7 @@
 #include "modplatform/flame/FlameModIndex.h"
 #include "settings/Setting.h"
 #include "tasks/Task.h"
+#include "ui/MultiDecorationItemDelegate.h"
 #include "ui/dialogs/CustomMessageBox.h"
 
 static QThreadPool& resourceParsePool()
@@ -186,30 +185,27 @@ void ResourceFolderModel::installResourceWithFlameMetadata(QString path, ModPlat
 {
     auto install = [this, path] { installResource(std::move(path)); };
     if (vers.addonId.isValid()) {
-        ModPlatform::IndexedPack pack{
-            vers.addonId,
-            ModPlatform::ResourceProvider::FLAME,
-        };
-
         auto response = std::make_shared<QByteArray>();
         auto job = FlameAPI().getProject(vers.addonId.toString(), response);
         connect(job.get(), &Task::failed, this, install);
         connect(job.get(), &Task::aborted, this, install);
-        connect(job.get(), &Task::succeeded, [response, this, &vers, install, &pack] {
+        connect(job.get(), &Task::succeeded, this, [response, this, vers, install] {
             QJsonParseError parse_error{};
             QJsonDocument doc = QJsonDocument::fromJson(*response, &parse_error);
             if (parse_error.error != QJsonParseError::NoError) {
                 qWarning() << "Error while parsing JSON response for mod info at" << parse_error.offset
                            << "reason:" << parse_error.errorString();
                 qDebug() << *response;
-                return;
+                return install();
             }
+            ModPlatform::IndexedPack pack;
             try {
                 auto obj = Json::requireObject(Json::requireObject(doc), "data");
                 FlameMod::loadIndexedPack(pack, obj);
             } catch (const JSONValidationError& e) {
                 qDebug() << doc;
                 qWarning() << "Error while reading mod info:" << e.cause();
+                return install();
             }
             LocalResourceUpdateTask update_metadata(indexDir(), pack, vers);
             connect(&update_metadata, &Task::finished, this, install);
@@ -624,6 +620,24 @@ QBrush ResourceFolderModel::rowBackground(int row) const
     }
 }
 
+QVariant ResourceFolderModel::resourceDecoration(const QModelIndex& index) const
+{
+    // Use the original model's logical column, before mapping to base columns.
+    const auto column = m_column_names.value(index.column());
+    const auto& resource = at(index.row());
+    if (column == "Version" && resource.lockUpdate())
+        return QIcon::fromTheme("status-locked");
+    if (column != "Name")
+        return {};
+
+    QList<MultiDecorationItemDelegate::Icon> icons;
+    if (APPLICATION->settings()->get("ShowModIncompat").toBool() && resource.hasIssues())
+        icons.append({ QIcon::fromTheme("status-bad"), { 16, 16 } });
+    if (resource.isSymLinkUnder(instDirPath()) || resource.isMoreThanOneHardLink())
+        icons.append({ QIcon::fromTheme("status-linked"), { 16, 16 } });
+    return QVariant::fromValue(icons);
+}
+
 QVariant ResourceFolderModel::data(const QModelIndex& index, int role) const
 {
     if (!validateIndex(index))
@@ -664,7 +678,6 @@ QVariant ResourceFolderModel::data(const QModelIndex& index, int role) const
 
                 if (at(row).isSymLinkUnder(instDirPath())) {
                     tooltip +=
-                        m_resources[row]->internal_id() +
                         tr("\nWarning: This resource is symbolically linked from elsewhere. Editing it will also change the original."
                            "\nCanonical Path: %1")
                             .arg(at(row).fileinfo().canonicalFilePath());
@@ -677,17 +690,8 @@ QVariant ResourceFolderModel::data(const QModelIndex& index, int role) const
 
             return tooltip;
         }
-        case Qt::DecorationRole: {
-            if (column == NameColumn) {
-                if (APPLICATION->settings()->get("ShowModIncompat").toBool() && at(row).hasIssues()) {
-                    return QIcon::fromTheme("status-bad");
-                } else if (at(row).isSymLinkUnder(instDirPath()) || at(row).isMoreThanOneHardLink()) {
-                    return QIcon::fromTheme("status-yellow");
-                }
-            }
-
-            return {};
-        }
+        case Qt::DecorationRole:
+            return resourceDecoration(index);
         case Qt::CheckStateRole:
             if (column == ActiveColumn)
                 return m_resources[row]->enabled() ? Qt::Checked : Qt::Unchecked;
@@ -789,50 +793,6 @@ void ResourceFolderModel::saveColumns(QTreeView* tree)
 }
 
 namespace {
-class ResourceNameDelegate final : public QStyledItemDelegate {
-   public:
-    explicit ResourceNameDelegate(QTreeView* tree) : QStyledItemDelegate(tree), m_tree(tree) {}
-
-    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
-    {
-        auto size = QStyledItemDelegate::sizeHint(option, index);
-        if (m_tree->property("showResourceImages").toBool())
-            size.setHeight(qMax(size.height(), 38));
-        return size;
-    }
-
-   protected:
-    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
-    {
-        QStyledItemDelegate::initStyleOption(option, index);
-        if (!m_tree->property("showResourceImages").toBool())
-            return;
-        auto image = index.data(ResourceFolderModel::ThumbnailRole).value<QPixmap>();
-        if (image.isNull())
-            return;
-        const auto status = option->icon;
-        const QSize extent(status.isNull() ? 32 : 52, 32);
-        if (!status.isNull()) {
-            const auto ratio = m_tree->devicePixelRatioF();
-            QPixmap combined(extent * ratio);
-            combined.setDevicePixelRatio(ratio);
-            combined.fill(Qt::transparent);
-            QPainter painter(&combined);
-            const bool rtl = option->direction == Qt::RightToLeft;
-            painter.drawPixmap(QRect(rtl ? 20 : 0, 0, 32, 32), image, image.rect());
-            status.paint(&painter, QRect(rtl ? 0 : 36, 8, 16, 16));
-            painter.end();
-            image = combined;
-        }
-        option->features |= QStyleOptionViewItem::HasDecoration;
-        option->decorationSize = extent;
-        option->icon = QIcon(image);
-    }
-
-   private:
-    QTreeView* m_tree;
-};
-
 // The old Qt header stores logical indexes, not names. Keep these independent of current model enums.
 QStringList legacyResourceColumns(const QString& page)
 {
@@ -913,8 +873,6 @@ void ResourceFolderModel::loadColumns(QTreeView* tree)
     if (migrated)
         saveColumns(tree);
 
-    if (supportsImage())
-        tree->setItemDelegateForColumn(m_column_names.indexOf("Name"), new ResourceNameDelegate(tree));
     auto setVisible = [this, tree](QVariant value) {
         auto visibility = Json::toMap(value.toString());
         if (supportsImage() && tree->property("showResourceImages").toBool() != visibility.value("Image", true).toBool()) {
@@ -1074,7 +1032,7 @@ bool ResourceFolderModel::ProxyModel::lessThan(const QModelIndex& source_left, c
 
 QString ResourceFolderModel::instDirPath() const
 {
-    return QFileInfo(m_instance->instanceRoot()).absoluteFilePath();
+    return m_instance ? QFileInfo(m_instance->instanceRoot()).absoluteFilePath() : m_dir.absolutePath();
 }
 
 void ResourceFolderModel::onParseFailed(int ticket, QString resource_id)

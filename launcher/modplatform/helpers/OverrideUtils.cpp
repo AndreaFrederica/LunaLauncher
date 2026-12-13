@@ -20,15 +20,13 @@ void createOverrides(const QString& name, const QString& parent_folder, const QS
         return;
     }
 
-    QDirIterator override_iterator(override_path, QDirIterator::Subdirectories);
+    const QDir root(override_path);
+    QDirIterator override_iterator(override_path, QDir::Files | QDir::Hidden | QDir::NoSymLinks, QDirIterator::Subdirectories);
     while (override_iterator.hasNext()) {
-        auto override_file_path = override_iterator.next();
-        QFileInfo info(override_file_path);
-        if (info.isFile()) {
-            // Absolute path with temp directory -> relative path
-            override_file_path = override_file_path.split(name).last().remove(0, 1);
-
-            file.write(override_file_path.toUtf8());
+        const auto relative = root.relativeFilePath(override_iterator.next());
+        // Line-delimited paths must round-trip even for nested overrides/ folders.
+        if (!relative.contains('\n') && !relative.contains('\r')) {
+            file.write(relative.toUtf8());
             file.write("\n");
         }
     }
@@ -51,11 +49,12 @@ QStringList readOverrides(const QString& name, const QString& parent_folder)
         return previous_overrides;
     }
 
-    QString entry;
-    do {
-        entry = file.readLine();
-        previous_overrides.append(entry.trimmed());
-    } while (!entry.isEmpty());
+    while (!file.atEnd()) {
+        auto entry = QString::fromUtf8(file.readLine());
+        if (entry.endsWith('\n')) entry.chop(1);
+        if (entry.endsWith('\r')) entry.chop(1);
+        if (!entry.isEmpty()) previous_overrides.append(entry);
+    }
 
     file.close();
 

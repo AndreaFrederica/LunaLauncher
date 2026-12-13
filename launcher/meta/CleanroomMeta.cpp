@@ -18,7 +18,6 @@
 #include <utility>
 
 #include "Application.h"
-#include "Exception.h"
 #include "FileSystem.h"
 #include "Json.h"
 #include "archive/ArchiveReader.h"
@@ -111,7 +110,7 @@ bool validVersion(const QString& version)
     return pattern.match(version).hasMatch() && !version.contains("..");
 }
 
-QJsonDocument makeListDocument(const QString& uid, const QByteArray& xmlData)
+Result<QJsonDocument> makeListDocument(const QString& uid, const QByteArray& xmlData)
 {
     QXmlStreamReader xml(xmlData);
     QString latest;
@@ -134,10 +133,10 @@ QJsonDocument makeListDocument(const QString& uid, const QByteArray& xmlData)
         }
     }
     if (xml.hasError()) {
-        throw Exception(QObject::tr("Failed to parse Maven metadata: %1").arg(xml.errorString()));
+        return std::unexpected(QObject::tr("Failed to parse Maven metadata: %1").arg(xml.errorString()));
     }
     if (versions.isEmpty()) {
-        throw Exception(QObject::tr("Maven metadata did not contain any versions."));
+        return std::unexpected(QObject::tr("Maven metadata did not contain any versions."));
     }
 
     const auto baseTime = parseLastUpdated(lastUpdated);
@@ -161,12 +160,23 @@ QJsonDocument makeListDocument(const QString& uid, const QByteArray& xmlData)
     return QJsonDocument(root);
 }
 
-void loadLocalJson(Meta::BaseEntity* entity)
+Result<> loadLocalJson(Meta::BaseEntity* entity)
 {
     const auto filename = metaPath(entity->localFilename());
-    const auto doc = Json::requireDocument(FS::read(filename), filename);
-    entity->parse(Json::requireObject(doc, filename));
+    TRY_INTO(const auto& data, Meta::readMetadataFile(filename))
+    TRY(entity->parseBytes(data, filename))
     entity->setLoadStatus(Meta::BaseEntity::LoadStatus::Remote);
+    return {};
+}
+
+Result<> parseAndCache(Meta::BaseEntity* entity, const QJsonDocument& doc)
+{
+    TRY(entity->parse(doc.object()))
+    const auto path = metaPath(entity->localFilename());
+    if (!writeJsonFile(path, doc))
+        return std::unexpected(QObject::tr("Failed to write loader metadata cache: %1").arg(path));
+    entity->setLoadStatus(Meta::BaseEntity::LoadStatus::Remote);
+    return {};
 }
 
 class CleanroomListLoadTask : public Task {
@@ -180,15 +190,16 @@ class CleanroomListLoadTask : public Task {
         const auto name = Meta::Cleanroom::name(uid);
         setStatus(QObject::tr("Loading %1 versions").arg(name));
         if (QFile::exists(metaPath(m_list->localFilename()))) {
-            try {
-                loadLocalJson(m_list);
-                if (m_mode == Net::Mode::Offline) {
+            const auto cached = loadLocalJson(m_list);
+            if (m_mode == Net::Mode::Offline) {
+                if (cached)
                     emitSucceeded();
-                    return;
-                }
-            } catch (const Exception& e) {
-                qWarning() << "Failed to load cached loader version list:" << e.cause();
+                else
+                    emitFailed(cached.error());
+                return;
             }
+            if (!cached)
+                qWarning() << "Failed to load cached loader metadata:" << cached.error();
         } else if (m_mode == Net::Mode::Offline) {
             emitFailed(QObject::tr("Loader version metadata is not cached."));
             return;
@@ -202,18 +213,12 @@ class CleanroomListLoadTask : public Task {
         m_job->addNetAction(pair.first);
         m_job->setAskRetry(false);
         connect(m_job.get(), &Task::succeeded, this, [this, uid] {
-            try {
-                const auto doc = makeListDocument(uid, *m_response);
-                const auto path = metaPath(m_list->localFilename());
-                if (!writeJsonFile(path, doc)) {
-                    throw Exception(QObject::tr("Failed to write Loader version metadata cache."));
-                }
-                m_list->parse(doc.object());
-                m_list->setLoadStatus(Meta::BaseEntity::LoadStatus::Remote);
+            const auto result = makeListDocument(uid, *m_response).and_then(
+                [this](const QJsonDocument& doc) { return parseAndCache(m_list, doc); });
+            if (!result)
+                emitFailed(result.error());
+            else
                 emitSucceeded();
-            } catch (const Exception& e) {
-                emitFailed(e.cause());
-            }
         });
         connect(m_job.get(), &Task::failed, this, [this](const QString& reason) { emitFailed(reason); });
         connect(m_job.get(), &Task::progress, this, &Task::setProgress);
@@ -233,38 +238,34 @@ struct CleanroomPackage {
     QMap<QString, QJsonObject> patches;
 };
 
-QByteArray readArchiveFile(MMCZip::ArchiveReader& archive, const QString& path)
+Result<QByteArray> readArchiveFile(MMCZip::ArchiveReader& archive, const QString& path)
 {
     auto file = archive.goToFile(path);
     if (!file) {
-        throw Exception(QObject::tr("Instance package does not contain %1.").arg(path));
+        return std::unexpected(QObject::tr("Instance package does not contain %1.").arg(path));
     }
 
     int readStatus = 0;
     auto data = file->readAll(&readStatus);
     if (readStatus < 0 || data.isEmpty()) {
-        throw Exception(QObject::tr("Failed to read %1 from the Instance package.").arg(path));
+        return std::unexpected(QObject::tr("Failed to read %1 from the Instance package.").arg(path));
     }
     return data;
 }
 
-QJsonObject readArchiveJson(MMCZip::ArchiveReader& archive, const QString& path)
+Result<QJsonObject> readArchiveJson(MMCZip::ArchiveReader& archive, const QString& path)
 {
-    QJsonParseError error;
-    const auto document = QJsonDocument::fromJson(readArchiveFile(archive, path), &error);
-    if (error.error != QJsonParseError::NoError || !document.isObject()) {
-        throw Exception(QObject::tr("Instance package contains invalid JSON in %1: %2").arg(path, error.errorString()));
-    }
-    return document.object();
+    TRY_INTO(const auto& data, readArchiveFile(archive, path))
+    return Json::requireObject(data, path);
 }
 
-CleanroomPackage parseCleanroomPackage(const QString& uid, const QString& requestedVersion, const QString& zipPath)
+Result<CleanroomPackage> parseCleanroomPackage(const QString& uid, const QString& requestedVersion, const QString& zipPath)
 {
     MMCZip::ArchiveReader archive(zipPath);
-    const auto packRoot = readArchiveJson(archive, QStringLiteral("mmc-pack.json"));
+    TRY_INTO(const auto& packRoot, readArchiveJson(archive, QStringLiteral("mmc-pack.json")))
     const auto componentValues = packRoot.value("components");
     if (!componentValues.isArray()) {
-        throw Exception(QObject::tr("Instance package has no valid component list."));
+        return std::unexpected(QObject::tr("Instance package has no valid component list."));
     }
 
     CleanroomPackage package;
@@ -273,13 +274,13 @@ CleanroomPackage parseCleanroomPackage(const QString& uid, const QString& reques
     bool hasLoader = false;
     for (const auto& componentValue : componentValues.toArray()) {
         if (!componentValue.isObject()) {
-            throw Exception(QObject::tr("Instance package contains an invalid component entry."));
+            return std::unexpected(QObject::tr("Instance package contains an invalid component entry."));
         }
 
         auto component = componentValue.toObject();
         const auto packageUid = component.value("uid").toString();
         if (!validVersion(packageUid)) {
-            throw Exception(QObject::tr("Instance package contains a component with an invalid UID."));
+            return std::unexpected(QObject::tr("Instance package contains a component with an invalid UID."));
         }
 
         auto normalizedUid = packageUid;
@@ -287,17 +288,17 @@ CleanroomPackage parseCleanroomPackage(const QString& uid, const QString& reques
             normalizedUid = uid;
         }
         if (package.patches.contains(normalizedUid)) {
-            throw Exception(QObject::tr("Instance package contains duplicate component %1.").arg(normalizedUid));
+            return std::unexpected(QObject::tr("Instance package contains duplicate component %1.").arg(normalizedUid));
         }
 
-        auto patch = readArchiveJson(archive, QStringLiteral("patches/%1.json").arg(packageUid));
+        TRY_INTO(auto& patch, readArchiveJson(archive, QStringLiteral("patches/%1.json").arg(packageUid)))
         component.insert("uid", normalizedUid);
         patch.insert("uid", normalizedUid);
 
         if (normalizedUid == uid) {
             const auto packageVersion = component.value("version").toString();
             if (packageVersion != requestedVersion) {
-                throw Exception(QObject::tr("Instance package version %1 does not match requested version %2.")
+                return std::unexpected(QObject::tr("Instance package version %1 does not match requested version %2.")
                                     .arg(packageVersion, requestedVersion));
             }
             component.insert("cachedName", Meta::Cleanroom::name(uid));
@@ -315,7 +316,7 @@ CleanroomPackage parseCleanroomPackage(const QString& uid, const QString& reques
     }
 
     if (!hasMinecraft || !hasLwjgl3 || !hasLoader) {
-        throw Exception(QObject::tr("Instance package is missing its Minecraft, LWJGL 3, or loader component."));
+        return std::unexpected(QObject::tr("Instance package is missing its Minecraft, LWJGL 3, or loader component."));
     }
     return package;
 }
@@ -338,13 +339,13 @@ class PackageDownloadTask : public Task {
         setAbortable(true);
         setStatus(QObject::tr("Loading %1 %2 package").arg(Meta::Cleanroom::name(m_uid), m_version));
         if (QFile::exists(m_archivePath)) {
-            try {
-                parseCleanroomPackage(m_uid, m_version, m_archivePath);
+            auto cached = parseCleanroomPackage(m_uid, m_version, m_archivePath);
+            if (cached) {
+                m_package = std::move(*cached);
                 emitSucceeded();
                 return;
-            } catch (const Exception& e) {
-                qWarning() << "Failed to read cached loader package:" << e.cause();
             }
+            qWarning() << "Failed to read cached loader package:" << cached.error();
         }
 
         m_urls = packageUrls(m_uid, m_version);
@@ -372,10 +373,9 @@ class PackageDownloadTask : public Task {
                 return;
             }
             zip.close();
-            try {
-                parseCleanroomPackage(m_uid, m_version, zip.fileName());
-            } catch (const Exception& e) {
-                const auto reason = e.cause();
+            auto parsed = parseCleanroomPackage(m_uid, m_version, zip.fileName());
+            if (!parsed) {
+                const auto reason = parsed.error();
                 QMetaObject::invokeMethod(this, [this, reason] { downloadNext(reason); }, Qt::QueuedConnection);
                 return;
             }
@@ -383,14 +383,19 @@ class PackageDownloadTask : public Task {
                 emitFailed(QObject::tr("Failed to cache the loader package."));
                 return;
             }
+            m_package = std::move(*parsed);
             emitSucceeded();
         });
         m_job = job;
         job->start();
     }
 
+   public:
     bool abort() override { return m_job && m_job->abort(); }
+    const CleanroomPackage& package() const { return m_package; }
 
+   private:
+    CleanroomPackage m_package;
     QString m_uid;
     QString m_version;
     QString& m_archivePath;
@@ -404,19 +409,12 @@ struct FileBackup {
     QByteArray data;
 };
 
-FileBackup backupFile(const QString& path)
+Result<FileBackup> backupFile(const QString& path)
 {
-    FileBackup backup{ path, QFile::exists(path), {} };
-    if (!backup.existed) {
-        return backup;
-    }
-
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        throw Exception(QObject::tr("Failed to back up %1: %2").arg(path, file.errorString()));
-    }
-    backup.data = file.readAll();
-    return backup;
+    if (!QFile::exists(path))
+        return FileBackup{ path, false, {} };
+    TRY_INTO(const auto& data, Meta::readMetadataFile(path))
+    return FileBackup{ path, true, data };
 }
 
 void restoreFiles(const QList<FileBackup>& backups)
@@ -434,26 +432,14 @@ void restoreFiles(const QList<FileBackup>& backups)
     }
 }
 
-void applyCleanroomPackage(const QString& instanceRoot, const QString& loaderUid, const CleanroomPackage& package)
+Result<> applyCleanroomPackage(const QString& instanceRoot, const QString& loaderUid, const CleanroomPackage& package)
 {
     const auto packPath = FS::PathCombine(instanceRoot, "mmc-pack.json");
-    QFile packFile(packPath);
-    if (!packFile.open(QIODevice::ReadOnly)) {
-        throw Exception(QObject::tr("Failed to read %1: %2").arg(packPath, packFile.errorString()));
-    }
-
-    QJsonParseError error;
-    const auto packData = packFile.readAll();
-    packFile.close();
-    auto packDocument = QJsonDocument::fromJson(packData, &error);
-    if (error.error != QJsonParseError::NoError || !packDocument.isObject()) {
-        throw Exception(QObject::tr("Failed to parse %1: %2").arg(packPath, error.errorString()));
-    }
-
-    auto packRoot = packDocument.object();
+    TRY_INTO(const auto& packData, Meta::readMetadataFile(packPath))
+    TRY_INTO(auto& packRoot, Json::requireObject(packData, packPath))
     const auto currentComponentValue = packRoot.value("components");
     if (!currentComponentValue.isArray()) {
-        throw Exception(QObject::tr("Instance has no valid component list."));
+        return std::unexpected(QObject::tr("Instance has no valid component list."));
     }
 
     QMap<QString, QJsonObject> incomingComponents;
@@ -470,15 +456,15 @@ void applyCleanroomPackage(const QString& instanceRoot, const QString& loaderUid
     QSet<QString> replacedComponents;
     for (const auto& componentValue : currentComponentValue.toArray()) {
         if (!componentValue.isObject()) {
-            throw Exception(QObject::tr("Instance contains an invalid component entry."));
+            return std::unexpected(QObject::tr("Instance contains an invalid component entry."));
         }
 
         const auto currentComponent = componentValue.toObject();
         const auto currentUid = currentComponent.value("uid").toString();
         if (currentUid == QLatin1String("net.minecraft") && currentComponent.value("version").toString() != CLEANROOM_MINECRAFT_VERSION)
-            throw Exception(QObject::tr("%1 requires Minecraft %2.").arg(Meta::Cleanroom::name(loaderUid), CLEANROOM_MINECRAFT_VERSION));
+            return std::unexpected(QObject::tr("%1 requires Minecraft %2.").arg(Meta::Cleanroom::name(loaderUid), CLEANROOM_MINECRAFT_VERSION));
         if (conflicts.contains(currentUid) && !currentComponent.value("disabled").toBool())
-            throw Exception(QObject::tr("%1 conflicts with the installed component %2.").arg(Meta::Cleanroom::name(loaderUid), currentUid));
+            return std::unexpected(QObject::tr("%1 conflicts with the installed component %2.").arg(Meta::Cleanroom::name(loaderUid), currentUid));
         if (currentUid == QLatin1String("org.lwjgl")) {
             continue;
         }
@@ -504,32 +490,36 @@ void applyCleanroomPackage(const QString& instanceRoot, const QString& loaderUid
     packRoot.insert("components", mergedComponents);
 
     QList<FileBackup> backups;
-    backups.append(backupFile(packPath));
+    backups.append(FileBackup{ packPath, true, packData });
     for (auto it = package.patches.cbegin(); it != package.patches.cend(); ++it) {
-        backups.append(backupFile(FS::PathCombine(instanceRoot, "patches", it.key() + ".json")));
+        TRY_INTO(const auto& backup, backupFile(FS::PathCombine(instanceRoot, "patches", it.key() + ".json")))
+        backups.append(backup);
     }
     const auto legacyLwjglPatch = FS::PathCombine(instanceRoot, "patches", "org.lwjgl.json");
     if (!package.patches.contains(QStringLiteral("org.lwjgl"))) {
-        backups.append(backupFile(legacyLwjglPatch));
+        TRY_INTO(const auto& backup, backupFile(legacyLwjglPatch))
+        backups.append(backup);
     }
 
-    try {
+    auto writeChanges = [&]() -> Result<> {
         for (auto it = package.patches.cbegin(); it != package.patches.cend(); ++it) {
             const auto path = FS::PathCombine(instanceRoot, "patches", it.key() + ".json");
             if (!writeJsonFile(path, QJsonDocument(it.value()))) {
-                throw Exception(QObject::tr("Failed to write %1.").arg(path));
+                return std::unexpected(QObject::tr("Failed to write %1.").arg(path));
             }
         }
         if (!writeJsonFile(packPath, QJsonDocument(packRoot))) {
-            throw Exception(QObject::tr("Failed to write %1.").arg(packPath));
+            return std::unexpected(QObject::tr("Failed to write %1.").arg(packPath));
         }
         if (QFile::exists(legacyLwjglPatch) && !QFile::remove(legacyLwjglPatch)) {
-            throw Exception(QObject::tr("Failed to remove obsolete patch %1.").arg(legacyLwjglPatch));
+            return std::unexpected(QObject::tr("Failed to remove obsolete patch %1.").arg(legacyLwjglPatch));
         }
-    } catch (const Exception&) {
+        return {};
+    };
+    auto result = writeChanges();
+    if (!result)
         restoreFiles(backups);
-        throw;
-    }
+    return result;
 }
 
 class CleanroomVersionLoadTask : public Task {
@@ -542,15 +532,16 @@ class CleanroomVersionLoadTask : public Task {
         const auto uid = m_version->uid();
         setStatus(QObject::tr("Loading %1 %2").arg(Meta::Cleanroom::name(uid), m_version->version()));
         if (QFile::exists(metaPath(m_version->localFilename()))) {
-            try {
-                loadLocalJson(m_version);
-                if (m_mode == Net::Mode::Offline) {
+            const auto cached = loadLocalJson(m_version);
+            if (m_mode == Net::Mode::Offline) {
+                if (cached)
                     emitSucceeded();
-                    return;
-                }
-            } catch (const Exception& e) {
-                qWarning() << "Failed to load cached loader version:" << e.cause();
+                else
+                    emitFailed(cached.error());
+                return;
             }
+            if (!cached)
+                qWarning() << "Failed to load cached loader metadata:" << cached.error();
         } else if (m_mode == Net::Mode::Offline) {
             emitFailed(QObject::tr("%1 %2 metadata is not cached.").arg(Meta::Cleanroom::name(uid), m_version->version()));
             return;
@@ -558,19 +549,11 @@ class CleanroomVersionLoadTask : public Task {
 
         m_job = makeShared<PackageDownloadTask>(uid, m_version->version(), std::ref(m_archivePath));
         connect(m_job.get(), &Task::succeeded, this, [this, uid] {
-            try {
-                const auto package = parseCleanroomPackage(uid, m_version->version(), m_archivePath);
-                const QJsonDocument doc(package.patches.value(uid));
-                const auto path = metaPath(m_version->localFilename());
-                if (!writeJsonFile(path, doc)) {
-                    throw Exception(QObject::tr("Failed to write loader metadata cache."));
-                }
-                m_version->parse(doc.object());
-                m_version->setLoadStatus(Meta::BaseEntity::LoadStatus::Remote);
+            const QJsonDocument doc(m_job->package().patches.value(uid));
+            if (auto result = parseAndCache(m_version, doc); !result)
+                emitFailed(result.error());
+            else
                 emitSucceeded();
-            } catch (const Exception& e) {
-                emitFailed(e.cause());
-            }
         });
         connect(m_job.get(), &Task::failed, this, [this](const QString& reason) { emitFailed(reason); });
         connect(m_job.get(), &Task::progress, this, &Task::setProgress);
@@ -585,7 +568,7 @@ class CleanroomVersionLoadTask : public Task {
     Meta::Version* m_version = nullptr;
     Net::Mode m_mode;
     QString m_archivePath;
-    Task::Ptr m_job;
+    shared_qobject_ptr<PackageDownloadTask> m_job;
 };
 
 class CleanroomInstanceUpdateTask : public Task {
@@ -599,13 +582,11 @@ class CleanroomInstanceUpdateTask : public Task {
     {
         m_job = makeShared<PackageDownloadTask>(m_uid, m_version, std::ref(m_archivePath));
         connect(m_job.get(), &Task::succeeded, this, [this] {
-            try {
-                setStatus(QObject::tr("Updating %1 to %2").arg(Meta::Cleanroom::name(m_uid), m_version));
-                applyCleanroomPackage(m_instanceRoot, m_uid, parseCleanroomPackage(m_uid, m_version, m_archivePath));
+            setStatus(QObject::tr("Updating %1 to %2").arg(Meta::Cleanroom::name(m_uid), m_version));
+            if (auto result = applyCleanroomPackage(m_instanceRoot, m_uid, m_job->package()); !result)
+                emitFailed(result.error());
+            else
                 emitSucceeded();
-            } catch (const Exception& e) {
-                emitFailed(e.cause());
-            }
         });
         connect(m_job.get(), &Task::failed, this, [this](const QString& reason) { emitFailed(reason); });
         connect(m_job.get(), &Task::progress, this, &Task::setProgress);
@@ -621,7 +602,7 @@ class CleanroomInstanceUpdateTask : public Task {
     QString m_uid;
     QString m_version;
     QString m_archivePath;
-    Task::Ptr m_job;
+    shared_qobject_ptr<PackageDownloadTask> m_job;
 };
 }  // namespace
 

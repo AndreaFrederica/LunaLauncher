@@ -48,9 +48,8 @@ class ListModel : public QAbstractListModel {
     void logoFailed(QString logo);
     void logoLoaded(QString logo, QIcon out);
 
-    void searchRequestFinished(QList<ModPlatform::IndexedPack::Ptr>&);
-    void searchRequestFailed(QString reason);
-    void searchRequestForOneSucceeded(ModPlatform::IndexedPack::Ptr);
+    void searchRequestFinished(const QList<ModPlatform::IndexedPack::Ptr>&);
+    void searchRequestFailed(const QString& reason);
 
    private:
     void requestLogo(QString file, QString url);
@@ -66,7 +65,8 @@ class ListModel : public QAbstractListModel {
     int m_currentSort = 0;
     std::shared_ptr<ModFilterWidget::Filter> m_filter;
     int m_nextSearchOffset = 0;
-    enum SearchState { None, CanPossiblyFetchMore, ResetRequested, Finished } m_searchState = None;
+    quint64 m_searchGeneration = 0;
+    enum SearchState { None, CanPossiblyFetchMore, Finished } m_searchState = None;
     Task::Ptr m_jobPtr;
 };
 

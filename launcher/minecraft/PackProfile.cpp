@@ -144,12 +144,11 @@ static ComponentPtr componentFromJsonV1(PackProfile* parent, const QString& comp
             QJsonParseError parseError;
             const auto document = QJsonDocument::fromJson(patchFile.readAll(), &parseError);
             if (parseError.error == QJsonParseError::NoError && document.isObject()) {
-                try {
-                    auto versionFile = OneSixVersionFormat::versionFileFromJson(document, filePath, false);
-                    component = makeShared<Component>(parent, uid, versionFile);
-                } catch (const Exception&) {
-                    component.reset();
-                }
+                const auto versionFile = OneSixVersionFormat::versionFileFromJson(document, filePath, false);
+                if (versionFile)
+                    component = makeShared<Component>(parent, uid, *versionFile);
+                else
+                    qCWarning(instanceProfileC) << filePath << versionFile.error();
             }
         }
     }
@@ -163,8 +162,10 @@ static ComponentPtr componentFromJsonV1(PackProfile* parent, const QString& comp
     // TODO @RESILIENCE: ignore invalid values/structure here?
     component->m_cachedVersion = obj.value("cachedVersion").toString();
     component->m_cachedName = obj.value("cachedName").toString();
-    Meta::parseRequires(obj, &component->m_cachedRequires, "cachedRequires");
-    Meta::parseRequires(obj, &component->m_cachedConflicts, "cachedConflicts");
+    if (const auto result = Meta::parseRequires(obj, &component->m_cachedRequires, "cachedRequires"); !result)
+        throw JSONValidationError(result.error());
+    if (const auto result = Meta::parseRequires(obj, &component->m_cachedConflicts, "cachedConflicts"); !result)
+        throw JSONValidationError(result.error());
     component->m_cachedVolatile = obj.value("volatile").toBool();
     bool disabled = obj.value("disabled").toBool();
     component->setEnabled(!disabled);
@@ -255,8 +256,8 @@ static PackProfile::Result loadPackProfile(PackProfile* parent,
             auto comp_obj = Json::requireObject(item, "Component must be an object.");
             container.append(componentFromJsonV1(parent, componentJsonPattern, comp_obj));
         }
-    } catch ([[maybe_unused]] const JSONValidationError& err) {
-        auto message = QObject::tr("Couldn't parse %1 : bad file format").arg(componentsFile.fileName());
+    } catch (const JSONValidationError& err) {
+        auto message = QObject::tr("Couldn't parse %1: %2").arg(componentsFile.fileName(), err.cause());
         qCCritical(instanceProfileC) << message;
         qCWarning(instanceProfileC) << "error:" << err.what();
         container.clear();
@@ -299,6 +300,8 @@ bool PackProfile::isLoaded() const
 
 void PackProfile::scheduleSave()
 {
+    if (d->m_instance->storeReadOnly())
+        return;
     if (!d->loaded) {
         qDebug() << d->m_instance->name() << "|" << "Component list should never save if it didn't successfully load";
         return;
@@ -332,6 +335,8 @@ QString PackProfile::patchFilePathForUid(const QString& uid) const
 
 bool PackProfile::save_internal()
 {
+    if (d->m_instance->storeReadOnly())
+        return false;
     qDebug() << d->m_instance->name() << "|" << "Component list save performed now";
     auto filename = componentsFilePath();
     if (savePackProfile(filename, d->components)) {
@@ -343,7 +348,7 @@ bool PackProfile::save_internal()
 
 PackProfile::Result PackProfile::load()
 {
-    if (Meta::Cleanroom::normalizeInstance(d->m_instance->componentRoot())) {
+    if (!d->m_instance->storeReadOnly() && Meta::Cleanroom::normalizeInstance(d->m_instance->componentRoot())) {
         qCInfo(instanceProfileC) << d->m_instance->name() << "| Migrated legacy loader component UID";
     }
 

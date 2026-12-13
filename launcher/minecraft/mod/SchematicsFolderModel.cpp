@@ -41,12 +41,8 @@ QVariant SchematicsFolderModel::data(const QModelIndex& index, int role) const
                 default:
                     return {};
             }
-        case Qt::DecorationRole: {
-            if (column == NameColumn) {
-                // optional icon
-            }
-            return {};
-        }
+        case Qt::DecorationRole:
+            return resourceDecoration(index);
         case Qt::ToolTipRole: {
             if (column == NameColumn) {
                 return resource->internal_id();

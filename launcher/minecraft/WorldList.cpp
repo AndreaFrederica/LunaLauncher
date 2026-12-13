@@ -34,6 +34,12 @@
  */
 
 #include "WorldList.h"
+#include "WorldTasks.h"
+#include "api/InstanceCollaboration.h"
+#include "tasks/ConcurrentTask.h"
+#include "ui/ClassicInstanceAccess.h"
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <FileSystem.h>
 #include <QDebug>
@@ -62,7 +68,7 @@ void WorldList::startWatching()
     if (m_isWatching) {
         return;
     }
-    update();
+    refreshAsync();
     m_isWatching = m_watcher->addPath(m_dir.absolutePath());
     if (m_isWatching) {
         qDebug() << "Started watching" << m_dir.absolutePath();
@@ -84,34 +90,88 @@ void WorldList::stopWatching()
     }
 }
 
-bool WorldList::update()
+QList<World> WorldList::scanWorlds(QDir dir)
 {
-    if (!isValid())
-        return false;
-
-    QList<World> newWorlds;
-    m_dir.refresh();
-    auto folderContents = m_dir.entryInfoList();
-    // if there are any untracked files...
-    for (QFileInfo entry : folderContents) {
+    QList<World> worlds;
+    dir.refresh();
+    const auto entries = dir.entryInfoList(QDir::Dirs | QDir::Readable | QDir::NoDotAndDotDot,
+                                           QDir::Name | QDir::IgnoreCase | QDir::LocaleAware);
+    for (const auto& entry : entries) {
         if (!entry.isDir())
             continue;
-
-        World w(entry);
-        if (w.isValid()) {
-            newWorlds.append(w);
-        }
+        World world(entry);
+        if (world.isValid())
+            worlds.append(std::move(world));
     }
+    return worlds;
+}
+
+std::expected<World, WorldList::LookupError> WorldList::findWorld(const QString& root, const QString& reference, bool exactFolderOnly)
+{
+    if (root.isEmpty() || reference.isEmpty())
+        return std::unexpected(LookupError::NotFound);
+    const auto worlds = scanWorlds(QDir(root));
+    // Folder identity wins even if an earlier row has the same display name.
+    for (const auto& world : worlds) {
+        if (world.folderName() == reference)
+            return world;
+    }
+    if (exactFolderOnly)
+        return std::unexpected(LookupError::NotFound);
+
+    const World* candidate = nullptr;
+    for (const auto& world : worlds) {
+        if (world.folderName().compare(reference, Qt::CaseInsensitive) != 0 && world.name().compare(reference, Qt::CaseInsensitive) != 0)
+            continue;
+        // Count worlds, not fields: one row can match both folder and display name.
+        if (candidate)
+            return std::unexpected(LookupError::Ambiguous);
+        candidate = &world;
+    }
+    if (!candidate)
+        return std::unexpected(LookupError::NotFound);
+    return *candidate;
+}
+
+void WorldList::applySnapshot(QList<World> worlds)
+{
     beginResetModel();
-    m_worlds.swap(newWorlds);
+    m_worlds.swap(worlds);
     endResetModel();
     loadWorldsAsync();
+}
+
+bool WorldList::update()
+{
+    ++m_revision;
+    if (!isValid())
+        return false;
+    applySnapshot(scanWorlds(m_dir));
     return true;
+}
+
+void WorldList::refreshAsync()
+{
+    const auto revision = ++m_revision;
+    if (m_scanning)
+        return;
+    m_scanning = true;
+    auto* watcher = new QFutureWatcher<QList<World>>(this);
+    connect(watcher, &QFutureWatcher<QList<World>>::finished, this, [this, watcher, revision] {
+        watcher->deleteLater();
+        m_scanning = false;
+        if (revision != m_revision) {
+            refreshAsync();
+            return;
+        }
+        applySnapshot(watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run(scanWorlds, m_dir));
 }
 
 void WorldList::directoryChanged(QString)
 {
-    update();
+    refreshAsync();
 }
 
 bool WorldList::isValid()
@@ -121,44 +181,60 @@ bool WorldList::isValid()
 
 QString WorldList::instDirPath() const
 {
-    return QFileInfo(m_instance->instanceRoot()).absoluteFilePath();
+    return m_instance ? QFileInfo(m_instance->instanceRoot()).absoluteFilePath() : QString();
 }
 
-bool WorldList::deleteWorld(int index)
+std::shared_ptr<ClassicInstanceAccess::ModalWrite> WorldList::acquireWrite()
 {
-    if (index >= m_worlds.size() || index < 0)
-        return false;
-    World& m = m_worlds[index];
-    if (m.destroy()) {
-        beginRemoveRows(QModelIndex(), index, index);
-        m_worlds.removeAt(index);
-        endRemoveRows();
-        emit changed();
-        return true;
-    }
-    return false;
+    if (!m_instance || ClassicInstanceAccess::locked(m_instance->id()))
+        return {};
+    if (auto active = m_access.lock())
+        return active;
+    auto access = std::make_shared<ClassicInstanceAccess::ModalWrite>(m_instance->id());
+    if (!*access)
+        return {};
+    m_access = access;
+    return access;
 }
 
-bool WorldList::deleteWorlds(int first, int last)
+std::unique_ptr<Task> WorldList::createInstallWorldTask(const QFileInfo& filename)
 {
-    for (int i = first; i <= last; i++) {
-        World& m = m_worlds[i];
-        m.destroy();
-    }
-    beginRemoveRows(QModelIndex(), first, last);
-    m_worlds.erase(m_worlds.begin() + first, m_worlds.begin() + last + 1);
-    endRemoveRows();
-    emit changed();
-    return true;
+    return std::make_unique<InstallWorldTask>(this, filename);
+}
+
+std::unique_ptr<Task> WorldList::createCopyWorldTask(int row, const QString& name)
+{
+    if (row < 0 || row >= m_worlds.size() || name.trimmed().isEmpty())
+        return {};
+    return std::make_unique<CopyWorldTask>(this, m_worlds.at(row).container(), name);
+}
+
+std::unique_ptr<Task> WorldList::createRenameWorldTask(int row, const QString& name)
+{
+    if (row < 0 || row >= m_worlds.size() || name.trimmed().isEmpty())
+        return {};
+    return std::make_unique<RenameWorldTask>(this, m_worlds.at(row).container(), name);
+}
+
+std::unique_ptr<Task> WorldList::createDeleteWorldTask(int row)
+{
+    if (row < 0 || row >= m_worlds.size())
+        return {};
+    return std::make_unique<DeleteWorldTask>(this, m_worlds.at(row).container());
 }
 
 bool WorldList::resetIcon(int row)
 {
     if (row >= m_worlds.size() || row < 0)
         return false;
-    World& m = m_worlds[row];
-    if (m.resetIcon()) {
-        emit dataChanged(index(row), index(row), { WorldList::IconFileRole });
+    const auto access = acquireWrite();
+    if (!access)
+        return false;
+    const auto id = instanceId();
+    if (m_worlds[row].resetIcon()) {
+        emit dataChanged(index(row), index(row), { Qt::DecorationRole, WorldList::IconFileRole });
+        InstanceCollaboration::instance().notify(id, { "worlds" });
+        emit changed();
         return true;
     }
     return false;
@@ -340,24 +416,20 @@ Qt::ItemFlags WorldList::flags(const QModelIndex& index) const
 
 Qt::DropActions WorldList::supportedDragActions() const
 {
-    // move to other mod lists or VOID
-    return Qt::MoveAction;
+    return Qt::CopyAction;
 }
 
 Qt::DropActions WorldList::supportedDropActions() const
 {
-    // copy from outside, move from within and other mod lists
-    return Qt::CopyAction | Qt::MoveAction;
+    return Qt::CopyAction;
 }
 
-void WorldList::installWorld(QFileInfo filename)
+void WorldList::installWorld(const QFileInfo& filename)
 {
-    qDebug() << "installing:" << filename.absoluteFilePath();
-    World w(filename);
-    if (!w.isValid()) {
-        return;
-    }
-    w.install(m_dir.absolutePath());
+    auto* task = createInstallWorldTask(filename).release();
+    connect(task, &Task::finished, task, &QObject::deleteLater);
+    connect(task, &Task::failed, this, &WorldList::operationFailed);
+    task->start();
 }
 
 bool WorldList::dropMimeData(const QMimeData* data,
@@ -371,29 +443,28 @@ bool WorldList::dropMimeData(const QMimeData* data,
     // check if the action is supported
     if (!data || !(action & supportedDropActions()))
         return false;
-    // files dropped from outside?
-    if (data->hasUrls()) {
-        bool was_watching = m_isWatching;
-        if (was_watching)
-            stopWatching();
-        auto urls = data->urls();
-        for (auto url : urls) {
-            // only local files may be dropped...
-            if (!url.isLocalFile())
-                continue;
-            QString filename = url.toLocalFile();
-
-            QFileInfo worldInfo(filename);
-
-            if (!m_dir.entryInfoList().contains(worldInfo)) {
-                installWorld(worldInfo);
-            }
-        }
-        if (was_watching)
-            startWatching();
-        return true;
+    if (!data->hasUrls() || !m_instance || m_instance->isRunning())
+        return false;
+    auto batch = std::make_unique<ConcurrentTask>(tr("Importing worlds"), 3);
+    const auto urls = data->urls();
+    for (const auto& url : urls) {
+        if (!url.isLocalFile())
+            continue;
+        const QFileInfo file(url.toLocalFile());
+        if (file.absoluteDir().canonicalPath() != m_dir.canonicalPath())
+            batch->addTask(Task::Ptr(createInstallWorldTask(file).release()));
     }
-    return false;
+    if (batch->getSubTasks().isEmpty())
+        return false;
+    const auto access = acquireWrite();
+    if (!access)
+        return false;
+    auto* task = batch.release();
+    connect(task, &Task::finished, task, [lease = access]() mutable { lease.reset(); });
+    connect(task, &Task::finished, task, &QObject::deleteLater);
+    connect(task, &Task::failed, this, &WorldList::operationFailed);
+    task->start();
+    return true;
 }
 
 int64_t calculateWorldSize(const QFileInfo& file)
@@ -414,30 +485,18 @@ int64_t calculateWorldSize(const QFileInfo& file)
 
 void WorldList::loadWorldsAsync()
 {
-    QPointer<WorldList> self(this);
-    for (int i = 0; i < m_worlds.size(); ++i) {
-        auto file = m_worlds.at(i).container();
-        int row = i;
-        QThreadPool::globalInstance()->start([self, file, row]() mutable {
-            auto size = calculateWorldSize(file);
-            if (!self)
+    const auto revision = m_revision;
+    for (int row = 0; row < m_worlds.size(); ++row) {
+        const auto file = m_worlds.at(row).container();
+        auto* watcher = new QFutureWatcher<int64_t>(this);
+        connect(watcher, &QFutureWatcher<int64_t>::finished, this, [this, watcher, revision, row, file] {
+            watcher->deleteLater();
+            if (revision != m_revision || row >= m_worlds.size() || m_worlds.at(row).container() != file)
                 return;
-
-            QMetaObject::invokeMethod(
-                self.data(),
-                [self, size, row, file]() {
-                    if (!self)
-                        return;
-                    auto* worldList = self.data();
-                    if (row < worldList->m_worlds.size() && worldList->m_worlds[row].container() == file) {
-                        worldList->m_worlds[row].setSize(size);
-
-                        // Notify views
-                        QModelIndex modelIndex = worldList->index(row);
-                        emit worldList->dataChanged(modelIndex, modelIndex, { SizeRole });
-                    }
-                },
-                Qt::QueuedConnection);
+            m_worlds[row].setSize(watcher->result());
+            const auto cell = index(row, SizeColumn);
+            emit dataChanged(cell, cell, { Qt::DisplayRole, Qt::UserRole, SizeRole });
         });
+        watcher->setFuture(QtConcurrent::run(calculateWorldSize, file));
     }
 }

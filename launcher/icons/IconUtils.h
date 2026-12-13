@@ -36,6 +36,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 namespace IconUtils {
 
@@ -45,5 +46,6 @@ QString findBestIconIn(const QString& folder, const QString& iconKey);
 // Get icon file type filter for file browser dialogs
 QString getIconFilter();
 
-bool isIconSuffix(QString suffix);
+const QStringList& iconSuffixes();
+bool isIconSuffix(const QString& suffix);
 }  // namespace IconUtils

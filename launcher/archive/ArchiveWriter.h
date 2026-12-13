@@ -19,6 +19,7 @@
 
 #include <QByteArray>
 #include <QFileDevice>
+#include "Result.h"
 #include "archive/ArchiveReader.h"
 
 struct archive;
@@ -29,17 +30,19 @@ class ArchiveWriter {
     ArchiveWriter(const QString& archiveName);
     virtual ~ArchiveWriter();
 
-    bool open();
-    bool close();
+    Result<> open();
+    Result<> close();
 
-    bool addFile(const QString& fileName, const QString& fileDest);
-    bool addFile(const QString& fileDest, const QByteArray& data);
-    bool addFile(ArchiveReader::File* f);
+    Result<> addFile(const QString& fileName, const QString& fileDest);
+    Result<> addFile(const QString& fileDest, const QByteArray& data);
+    Result<> addFile(ArchiveReader::File* f);
 
-    static std::unique_ptr<archive, void (*)(archive*)> createDiskWriter();
+    using DiskWriter = std::unique_ptr<archive, void (*)(archive*)>;
+    static Result<DiskWriter> openDiskWriter();
+    static Result<> finishDiskWriter(DiskWriter& writer);
 
    private:
-    struct archive* m_archive = nullptr;
+    Handle<struct archive, archive_write_free> m_archive;
     QString m_filename;
     QString m_format = "zip";
 };

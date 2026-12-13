@@ -41,13 +41,8 @@ QVariant CustomPlayerModelFolderModel::data(const QModelIndex& index, int role) 
                 default:
                     return {};
             }
-        case Qt::DecorationRole: {
-            if (column == NameColumn) {
-                 // You might want to provide an icon here if available
-                 // return QIcon::fromTheme("file");
-            }
-            return {};
-        }
+        case Qt::DecorationRole:
+            return resourceDecoration(index);
         case Qt::ToolTipRole: {
             if (column == NameColumn) {
                 return resource->internal_id();

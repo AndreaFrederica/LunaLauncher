@@ -116,31 +116,67 @@ MinecraftAccountPtr findAccount(const QString& reference)
     return nullptr;
 }
 
-int autoSyncAfterUpdate(const QString& instanceId, const QString& sessionId, const QHash<QString, int>& readers,
-                        const QSet<QString>& writers)
+using LauncherApiModel::InstanceObject;
+
+bool stillBound(const QPointer<BaseInstance>& target, const QString& reference)
 {
-    if (instanceId.isEmpty() || sessionId.isEmpty())
+    return target && InstanceObject::referenceFor(target.data()) == reference &&
+           APPLICATION->instances()->getInstanceByIdOrUuid(reference) == target.data();
+}
+
+// Compare effective endpoints again at dispatch, including saved profiles.
+// A legacy ID that was offline at admission must not silently become a new target.
+QStringList profileBindings(const QJsonObject& parameters)
+{
+    const auto profile = parameters.contains("profile")
+        ? SyncProfile::fromJson(parameters.value("profile").toObject())
+        : SyncEngine::loadProfile(APPLICATION->dataRoot(), parameters.value("id").toString());
+    QStringList keys{ profile.clientInstanceId, profile.serverInstanceId };
+    keys.append(profile.serverInstanceIds);
+    for (auto& key : keys) {
+        auto* model = APPLICATION->instances()->getInstanceByIdOrUuid(key);
+        key = model ? InstanceObject::referenceFor(model) : "offline:" + key;
+    }
+    return keys;
+}
+
+int autoSyncAfterUpdate(const QPointer<BaseInstance>& updated, const QString& reference, const QString& sessionId,
+                        const QHash<QString, QPointer<BaseInstance>>& legacyEndpoints,
+                        const QHash<QString, int>& readers, const QSet<QString>& writers)
+{
+    if (!stillBound(updated, reference) || sessionId.isEmpty())
         return 0;
     int applied = 0;
     const auto profileDir = QDir(APPLICATION->dataRoot()).filePath(QStringLiteral("sync-profiles"));
     for (const auto& file : QDir(profileDir).entryInfoList({ QStringLiteral("*.json") }, QDir::Files | QDir::Readable)) {
         QString error;
-        auto profile = SyncEngine::loadProfile(APPLICATION->dataRoot(), file.baseName(), &error);
-        if (!error.isEmpty() || !profile.autoAfterUpdate || (profile.clientInstanceId != instanceId && profile.serverInstanceId != instanceId))
-            continue;
-        // Auto-sync writes the peer as well as the updated instance. A busy or
-        // exclusively locked peer must not be overwritten as a side effect.
-        const auto peerId = profile.clientInstanceId == instanceId ? profile.serverInstanceId : profile.clientInstanceId;
-        const auto peer = "instance:" + peerId.toCaseFolded();
+        auto profile = SyncEngine::loadProfile(APPLICATION->dataRoot(), file.completeBaseName(), &error);
+        if (!error.isEmpty() || !profile.autoAfterUpdate || !stillBound(updated, reference)) continue;
+        auto* list = APPLICATION->instances();
+        // A profile may predate UUIDs. Only upgrade a legacy ID when it still
+        // denotes the same live object that was present at update admission.
+        const auto bind = [&](QString& key, QString& legacy) -> BaseInstance* {
+            auto* model = list->getInstanceByIdOrUuid(key);
+            if (!model || (!InstanceList::hasUuidPrefix(key) && legacyEndpoints.value(key).data() != model)) return nullptr;
+            legacy = model->id();
+            key = InstanceObject::referenceFor(model);
+            return model;
+        };
+        auto* client = bind(profile.clientInstanceId, profile.legacyClientId);
+        auto* server = bind(profile.serverInstanceId, profile.legacyServerId);
+        if (!client || !server || client == server || (client != updated.data() && server != updated.data())) continue;
+        if (profile.legacyServerIds.size() != profile.serverInstanceIds.size()) continue;
+        for (qsizetype i = 0; i < profile.serverInstanceIds.size(); ++i)
+            bind(profile.serverInstanceIds[i], profile.legacyServerIds[i]);
+        // Use the same resource key as queued jobs, never a legacy compatibility field.
+        const auto peer = "instance:" + InstanceObject::referenceFor(client == updated.data() ? server : client).toCaseFolded();
         if (readers.contains(peer) || writers.contains(peer)) continue;
         auto& shared = InstanceCollaboration::instance();
         QString token;
         if (!shared.begin(sessionId, "sync.profile.apply", { { "id", profile.id } }, token).isEmpty()) continue;
         bool committed = false;
         const auto release = qScopeGuard([&] { shared.end(token, committed); });
-        auto* client = APPLICATION->instances()->getInstanceById(profile.clientInstanceId);
-        auto* server = APPLICATION->instances()->getInstanceById(profile.serverInstanceId);
-        if (!client || !server || client->isRunning() || server->isRunning())
+        if (client->isRunning() || server->isRunning() || !list->isInstanceWritable(client->id()) || !list->isInstanceWritable(server->id()))
             continue;
         const auto plan = SyncEngine::plan(profile, client->gameRoot(), server->gameRoot());
         if (!plan.valid || !plan.conflicts.isEmpty())
@@ -177,6 +213,10 @@ class ApiOperationTask final : public Task {
     }
 
     QJsonObject pendingInteraction() const { return m_pendingInput; }
+    QString resultReference() const { return m_resultReference; }
+    QString resultId() const { return m_resultId; }
+    QString resultErrorCode() const { return m_resultErrorCode; }
+    QString resultRoot() const { return m_resultRoot; }
 
     QJsonObject respond(const QJsonObject& parameters)
     {
@@ -194,6 +234,8 @@ class ApiOperationTask final : public Task {
                 return { { "ok", false }, { "error", tr("The selected version did not pass validation.") } };
         }
         m_answer = parameters.value("cancel").toBool() ? QJsonValue() : answer;
+        if (m_pendingInput.value("context").toObject().value("type") == "untrusted-pack" && m_answer.toInt(-1) != 1)
+            m_cancelled = true;
         m_pendingInput = {};
         m_inputLoop->quit();
         return { { "ok", true }, { "data", QJsonObject{ { "accepted", true } } } };
@@ -248,7 +290,13 @@ class ApiOperationTask final : public Task {
             }
             std::optional<int> select(const QString& prompt, const QJsonArray& choices) override
             {
-                const auto answer = m_owner->ask({ { "type", "select" }, { "prompt", prompt }, { "choices", choices } });
+                return selectWithContext(prompt, choices, {});
+            }
+            std::optional<int> selectWithContext(const QString& prompt, const QJsonArray& choices, const QJsonObject& context) override
+            {
+                QJsonObject request{ { "type", "select" }, { "prompt", prompt }, { "choices", choices } };
+                if (!context.isEmpty()) request.insert("context", context);
+                const auto answer = m_owner->ask(request);
                 return answer.isDouble() ? std::optional<int>(answer.toInt()) : std::nullopt;
             }
 
@@ -278,10 +326,17 @@ class ApiOperationTask final : public Task {
         bridge.start();
         const auto result = m_api.execute(m_operation, m_parameters, interaction);
         bridge.stop();
+        m_resultErrorCode = result.value("errorCode").toString();
         if (m_cancelled || m_api.isCancellationRequested()) {
             emitAborted();
         } else if (result.value("ok").toBool() &&
                    !(m_operation == "resource.install-with-dependencies" && !result.value("data").toObject().value("complete").toBool())) {
+            // Keep only the returned identity, not the full (possibly private) response.
+            const auto data = result.value("data").toObject();
+            m_resultReference = data.value("reference").toString();
+            if (m_resultReference.isEmpty()) m_resultReference = data.value("instanceReference").toString();
+            m_resultId = data.value("id").toString(data.value("instance").toString());
+            m_resultRoot = data.value("root").toString(data.value("destination").toString());
             setProgress(1, 1);
             emitSucceeded();
         } else {
@@ -295,6 +350,7 @@ class ApiOperationTask final : public Task {
 
    private:
     QString m_operation;
+    QString m_resultReference, m_resultId, m_resultRoot, m_resultErrorCode;
     QJsonObject m_parameters;
     LauncherApi m_api;
     QPointer<Task> m_child;
@@ -352,6 +408,8 @@ QString pathKey(const QString& path)
 const QStringList& AsyncTaskRuntime::operations()
 {
     static const QStringList supported = nativeOperations + QStringList{
+        "instance.world.import", "instance.world.create", "instance.world.copy", "instance.world.copy-to",
+        "instance.world.delete", "instance.world.rename", "instance.world.reset-icon",
         "instance.import", "instance.create", "instance.special-loader.install", "instance.launch", "modpack.install",
         "resource.install-version", "resource.install-with-dependencies", "instance-store.add", "instance-store.update",
         "instance-store.remove", "instance.store-transfer", "startup.set-data-location", "startup.migrate", "startup.dismiss-migration",
@@ -400,19 +458,32 @@ void AsyncTaskRuntime::addResourceKeys(Record& record) const
         const auto profile = p.value("profile").toObject();
         write("sync:" + profile.value("id").toString(p.value("id").toString()).trimmed().toCaseFolded());
         if (op == "sync.profile.apply" || op == "sync.profile.plan") write("instance-tree");
+        if (op != "sync.profile.remove") record.profileBindings = profileBindings(p);
         record.writes.insert("sync-profiles");
     } else if (op.startsWith("resource.") || op.startsWith("instance.") || op == "server.start") {
         record.reads.insert("instance-tree");
         record.requiresInstance = true;
-        const auto reference = p.value("instance").toString();
+        const bool cross = op == "instance.world.copy-to";
+        if (cross) {
+            auto* source = LauncherApiModel::InstanceObject::resolve(p.value("sourceInstance").toString()).get();
+            if (source) {
+                record.worldSource = source;
+                record.sourceInstanceId = source->id();
+                record.sourceInstanceReference = InstanceObject::referenceFor(source);
+                p.insert("sourceInstance", record.sourceInstanceReference);
+                record.reads.insert("instance:" + record.sourceInstanceReference.toCaseFolded());
+            }
+        }
+        const auto reference = p.value(cross ? "targetInstance" : "instance").toString();
         auto* instance = LauncherApiModel::InstanceObject::resolve(reference).get();
         // Pin aliases at admission. A rename while queued must not retarget the lease.
         if (instance) {
             record.target = instance;
             record.instanceId = instance->id();
-            p.insert("instance", record.instanceId);
+            record.instanceReference = InstanceObject::referenceFor(instance);
+            p.insert(cross ? "targetInstance" : "instance", record.instanceReference);
         }
-        const auto key = "instance:" + p.value("instance").toString().toCaseFolded();
+        const auto key = "instance:" + record.instanceReference.toCaseFolded();
         if (op.startsWith("resource.")) {
             // InstanceCollaboration treats resource metadata and file commits as
             // one field. Queue competing writers instead of failing at begin().
@@ -432,7 +503,14 @@ void AsyncTaskRuntime::addResourceKeys(Record& record) const
                 write("accounts");
                 write("java");
             }
-            if (op == "instance.update") record.reads.insert("sync-profiles");
+            if (op == "instance.update") {
+                record.reads.insert("sync-profiles");
+                auto* list = APPLICATION->instances();
+                for (int i = 0; i < list->count(); ++i) {
+                    auto* endpoint = list->at(i);
+                    record.legacyEndpoints.insert(endpoint->id(), endpoint);
+                }
+            }
         }
     }
 }
@@ -496,6 +574,11 @@ QJsonObject AsyncTaskRuntime::start(const QString& operation, const QJsonObject&
         if (requestedTimeout > 0) record.deadlineMs = qBound(1000, requestedTimeout, 24 * 60 * 60 * 1000);
     }
     addResourceKeys(record);
+    // Fail before journaling; begin() checks again at dispatch if store policy changed.
+    if (record.target) {
+        const auto denied = InstanceCollaboration::requireWritable(record.target.data(), operation, record.parameters);
+        if (!denied.isEmpty()) return denied;
+    }
     m_records.insert(id, record);
     m_order.append(id);
     m_pending.append(id);
@@ -584,7 +667,15 @@ void AsyncTaskRuntime::dispatch(const QString& id)
         return;
     }
     m_records[id].dispatching = true;
-    if (record.requiresInstance && (!record.target || APPLICATION->instances()->getInstanceById(record.instanceId) != record.target.data())) {
+    if (!record.profileBindings.isEmpty() && record.profileBindings != profileBindings(record.parameters)) {
+        finish(id, false, "Sync profile endpoints changed while queued.");
+        return;
+    }
+    if (record.operation == "instance.world.copy-to" && !stillBound(record.worldSource, record.sourceInstanceReference)) {
+        finish(id, false, "Source instance not found.");
+        return;
+    }
+    if (record.requiresInstance && !stillBound(record.target, record.instanceReference)) {
         finish(id, false, "Instance not found.");
         return;
     }
@@ -626,7 +717,8 @@ void AsyncTaskRuntime::finish(const QString& taskId, bool success, const QString
     // The update and its optional follow-up are separate writes. Keep the
     // runtime leases until both have settled, but do not nest shared tokens.
     const auto synced = completed && current.operation == "instance.update"
-        ? autoSyncAfterUpdate(instanceId, m_records.value(taskId).owner, m_readerCounts, m_writers) : 0;
+        ? autoSyncAfterUpdate(current.target, current.instanceReference, m_records.value(taskId).owner,
+                              current.legacyEndpoints, m_readerCounts, m_writers) : 0;
 
     auto& record = m_records[taskId];
     record.writeToken.clear();
@@ -643,7 +735,8 @@ void AsyncTaskRuntime::finish(const QString& taskId, bool success, const QString
         if (synced > 0) record.status = QObject::tr("Updated; synchronized %1 profile(s)").arg(synced);
     }
     record.finishedAt = QDateTime::currentMSecsSinceEpoch();
-    if (!instanceId.isEmpty()) record.instanceId = instanceId;
+    if (stillBound(current.target, current.instanceReference)) record.instanceId = current.target->id();
+    else if (record.instanceId.isEmpty()) record.instanceId = instanceId;
     if (record.deadline) {
         record.deadline->stop();
         record.deadline->deleteLater();
@@ -659,7 +752,10 @@ void AsyncTaskRuntime::finish(const QString& taskId, bool success, const QString
     record.deviceExpiresIn = 0;
     record.parameters = { { "name", record.parameters.value("name") } };
     record.instancesBefore.clear();
+    record.legacyEndpoints.clear();
+    record.profileBindings.clear();
     record.target.clear();
+    record.worldSource.clear();
     if (current.state == "running") {
         release(record);
         --m_active;
@@ -689,7 +785,10 @@ QJsonObject AsyncTaskRuntime::snapshot(const Record& record, const QString& sess
         { "finished", record.finished }, { "cancelRequested", record.stopReason == StopReason::User },
         { "createdAt", static_cast<double>(record.queuedAt) }, { "startedAt", static_cast<double>(record.startedAt) },
         { "finishedAt", static_cast<double>(record.finishedAt) }, { "instanceId", record.instanceId },
-        { "createdInstanceId", record.createdInstanceId }, { "pid", static_cast<double>(record.pid) }
+        { "instanceReference", record.instanceReference },
+        { "sourceInstanceId", record.sourceInstanceId }, { "sourceInstanceReference", record.sourceInstanceReference },
+        { "createdInstanceId", record.createdInstanceId }, { "createdInstanceReference", record.createdInstanceReference },
+        { "pid", static_cast<double>(record.pid) }
     };
     if (sessionId.isEmpty() || sessionId != record.owner) return result;
     const auto progress = record.task ? TaskProgressSnapshot::snapshot(record.task.get()) : QJsonObject{};
@@ -841,12 +940,14 @@ void AsyncTaskRuntime::startRecord(const Record& record)
             const bool successful = task->wasSuccessful();
             const auto destination = task->report().destination;
             const auto group = m_records[id].parameters.value("group").toString();
-            if (successful && !destination.isEmpty() && !group.isEmpty() && m_records[id].operation == QStringLiteral("instance.convert.import")) {
+            if (successful && !destination.isEmpty() && m_records[id].operation == QStringLiteral("instance.convert.import")) {
                 APPLICATION->instances()->loadList();
                 for (int i = 0; i < APPLICATION->instances()->count(); ++i) {
                     auto* instance = APPLICATION->instances()->at(i);
                     if (QDir::cleanPath(instance->instanceRoot()) == QDir::cleanPath(destination)) {
-                        APPLICATION->instances()->setInstanceGroup(instance->id(), group);
+                        m_records[id].createdInstanceId = instance->id();
+                        m_records[id].createdInstanceReference = InstanceObject::referenceFor(instance);
+                        if (!group.isEmpty()) APPLICATION->instances()->setInstanceGroup(instance->id(), group);
                         break;
                     }
                 }
@@ -952,6 +1053,10 @@ void AsyncTaskRuntime::startRecord(const Record& record)
             watchTask(id, packageTask, "正在更新 " + Meta::Cleanroom::name(uid) + " " + version);
             connect(packageTask.get(), &Task::finished, this, [this, id, uid, profile, packageTask, instanceId = instance->id()]() {
                 if (!m_records.contains(id) || m_records[id].finished) return;
+                if (!stillBound(m_records[id].target, m_records[id].instanceReference)) {
+                    finish(id, false, "Instance changed during component update.");
+                    return;
+                }
                 if (m_records[id].stopReason != StopReason::NotRequested || !packageTask->wasSuccessful()) {
                     finish(id, false, packageTask->failReason(), instanceId);
                     return;
@@ -970,6 +1075,10 @@ void AsyncTaskRuntime::startRecord(const Record& record)
                 watchTask(id, resolveTask, "正在解析 " + Meta::Cleanroom::name(uid) + " 组件依赖");
                 connect(resolveTask.get(), &Task::finished, this, [this, id, profile, resolveTask, instanceId]() {
                     if (!m_records.contains(id) || m_records[id].finished) return;
+                    if (!stillBound(m_records[id].target, m_records[id].instanceReference)) {
+                        finish(id, false, "Instance changed during component update.");
+                        return;
+                    }
                     const bool success = resolveTask->wasSuccessful();
                     if (success) profile->saveNow();
                     finish(id, success, success ? QString() : resolveTask->failReason(), instanceId);
@@ -993,6 +1102,10 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         watchTask(id, task, "正在解析组件依赖");
         connect(task.get(), &Task::finished, this, [this, id, profile, task, instanceId = instance->id()]() {
             if (!m_records.contains(id) || m_records[id].finished) return;
+            if (!stillBound(m_records[id].target, m_records[id].instanceReference)) {
+                finish(id, false, "Instance changed during component update.");
+                return;
+            }
             const bool success = task->wasSuccessful();
             if (success) profile->saveNow();
             finish(id, success, success ? QString() : task->failReason(), instanceId);
@@ -1020,24 +1133,58 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         }
         // Snapshot at execution, not submission: another queued import may have
         // completed while this task waited for the instance-list lease.
-        if (record.operation == "instance.import" || record.operation == "instance.create" || record.operation == "modpack.install") {
+        const bool producesInstance = record.operation == "instance.import" || record.operation == "instance.create" ||
+                                      record.operation == "modpack.install" || record.operation == "instance.store-transfer";
+        if (producesInstance) {
             for (int i = 0; i < APPLICATION->instances()->count(); ++i)
-                m_records[id].instancesBefore.insert(APPLICATION->instances()->at(i)->id());
+                m_records[id].instancesBefore.insert(InstanceObject::referenceFor(APPLICATION->instances()->at(i)));
         }
         auto task = makeShared<ApiOperationTask>(record.operation, parameters, record.allowEmbeddedDownloadPage, record.owner);
         if (m_records[id].stopReason != StopReason::NotRequested) { finish(id, false); return; }
         watchTask(id, task);
-        connect(task.get(), &Task::finished, this, [this, id, task, instanceId = record.instanceId]() {
+        connect(task.get(), &Task::aborted, this, [this, id] {
+            auto it = m_records.find(id);
+            if (it != m_records.end() && !it->finished && it->stopReason == StopReason::NotRequested)
+                it->stopReason = StopReason::User;
+        });
+        connect(task.get(), &Task::finished, this, [this, id, task, producesInstance, instanceId = record.instanceId]() {
             if (!m_records.contains(id) || m_records[id].finished) return;
             const bool success = task->wasSuccessful();
-            if ((m_records[id].operation == "modpack.install" || m_records[id].operation == "instance.import" || m_records[id].operation == "instance.create") && success) {
-                APPLICATION->instances()->saveNow();
-                const auto& before = m_records[id].instancesBefore;
-                for (int i = 0; i < APPLICATION->instances()->count(); ++i) {
-                    const auto candidate = APPLICATION->instances()->at(i);
-                    if (!before.contains(candidate->id())) {
-                        m_records[id].createdInstanceId = candidate->id();
-                        break;
+            if (!success) m_records[id].errorCode = task->resultErrorCode();
+            if (success && producesInstance) {
+                auto* list = APPLICATION->instances();
+                list->saveNow();
+                auto& result = m_records[id];
+                if (!task->resultReference().isEmpty()) {
+                    // The operation knows what it committed. Never substitute another
+                    // new instance if its result has already disappeared from the list.
+                    result.createdInstanceReference = task->resultReference();
+                    result.createdInstanceId = task->resultId();
+                    if (result.createdInstanceId.isEmpty()) {
+                        if (auto* model = list->getInstanceByIdOrUuid(result.createdInstanceReference))
+                            result.createdInstanceId = model->id();
+                    }
+                } else {
+                    // Older handlers may only report a destination or a legacy ID.
+                    // A move preserves the source UUID and is not a set addition.
+                    const bool move = result.operation == "instance.store-transfer" &&
+                                      result.parameters.value("mode").toString().compare("move", Qt::CaseInsensitive) == 0;
+                    const auto root = task->resultRoot();
+                    BaseInstance* created = nullptr;
+                    for (int i = 0; i < list->count(); ++i) {
+                        auto* candidate = list->at(i);
+                        const auto reference = InstanceObject::referenceFor(candidate);
+                        if (move && InstanceList::hasUuidPrefix(result.instanceReference)) {
+                            if (reference != result.instanceReference) continue;
+                        } else if (result.instancesBefore.contains(reference)) continue;
+                        if (!task->resultId().isEmpty() && task->resultId() != candidate->id()) continue;
+                        if (!root.isEmpty() && QFileInfo(root) != QFileInfo(candidate->instanceRoot())) continue;
+                        if (created) { created = nullptr; break; }
+                        created = candidate;
+                    }
+                    if (created) {
+                        result.createdInstanceId = created->id();
+                        result.createdInstanceReference = InstanceObject::referenceFor(created);
                     }
                 }
             }
@@ -1219,9 +1366,9 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         if (!instance) { finish(id, false, "Minecraft instance not found."); return; }
         const auto kind = parameters.value("kind").toString();
         const bool allowRunning = kind == "resourcepacks" || kind == "texturepacks" || kind == "shaderpacks";
-        const auto writable = [this, id, target = record.target, instanceId = record.instanceId, allowRunning] {
+        const auto writable = [this, id, target = record.target, reference = record.instanceReference, allowRunning] {
             if (m_records[id].stopReason != StopReason::NotRequested) { finish(id, false); return false; }
-            if (!target || APPLICATION->instances()->getInstanceById(instanceId) != target.data()) {
+            if (!stillBound(target, reference)) {
                 finish(id, false, "The target instance changed during installation.");
                 return false;
             }
@@ -1320,6 +1467,10 @@ void AsyncTaskRuntime::loadJournal()
         record.state = object.value("state").toString("interrupted");
         record.instanceId = object.value("instanceId").toString();
         record.createdInstanceId = object.value("createdInstanceId").toString();
+        record.createdInstanceReference = object.value("createdInstanceReference").toString();
+        record.sourceInstanceReference = object.value("sourceInstanceReference").toString();
+        record.sourceInstanceId = object.value("sourceInstanceId").toString();
+        record.instanceReference = object.value("instanceReference").toString();
         record.pid = static_cast<qint64>(object.value("pid").toDouble());
         record.startedAt = static_cast<qint64>(object.value("startedAt").toDouble());
         record.progress = static_cast<qint64>(object.value("progress").toDouble());

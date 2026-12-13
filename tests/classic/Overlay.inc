@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "InstanceOverlay.h"
 #include "InstanceTask.h"
+#include "cli/ScopedUserInteraction.h"
 #include "minecraft/MinecraftInstance.h"
 #include "settings/INIFile.h"
 #include "settings/INISettingsObject.h"
@@ -40,6 +41,129 @@ struct Tree {
         return QDir(dest).entryList({ ".luna-overlay-*" }, QDir::AllEntries | QDir::Hidden | QDir::System).isEmpty();
     }
 };
+
+static void checkSaveProtection()
+{
+    for (const auto& prefix : QStringList{ "minecraft/saves/", ".minecraft/saves/", "saves/" }) {
+        Tree t;
+        QVERIFY(t.init());
+        const auto kept = prefix + "Keep";
+        const auto changed = prefix + "Change";
+        const auto old = t.dest + '/' + kept + "/old.dat";
+        const auto obsolete = t.dest + '/' + changed + "/old.dat";
+        const auto deletedOnly = t.dest + '/' + prefix + "OldOnly/level.dat";
+        QVERIFY(t.put(old, "keep-old"));
+        QVERIFY(t.put(obsolete, "remove"));
+        QVERIFY(t.put(deletedOnly, "keep-world"));
+        for (const auto& world : { kept, changed }) {
+            QVERIFY(t.put(t.dest + '/' + world + "/level.dat", "player"));
+            QVERIFY(t.put(t.stage + '/' + world + "/level.dat", "pack"));
+            QVERIFY(t.put(t.stage + '/' + world + "/region/new.mca", "new-region"));
+        }
+        QVERIFY(t.put(t.stage + '/' + prefix + "New/level.dat", "new-world"));
+        QVERIFY(t.put(t.stage + "/config/options", "updated"));
+        const QStringList removals{ old, old, obsolete, deletedOnly };
+        const auto conflicts = InstanceOverlay::saveConflicts(t.dest, t.stage, removals);
+        QCOMPARE(conflicts, (QStringList{ changed, kept, prefix + "OldOnly" }));
+        // Appeared after prompting. A grant for Change must not cover this world.
+        QVERIFY(t.put(t.dest + '/' + prefix + "Late/level.dat", "late-player"));
+        QVERIFY(t.put(t.stage + '/' + prefix + "Late/level.dat", "late-pack"));
+        QVERIFY(InstanceOverlay::apply(t.dest, t.stage, removals, { changed }));
+        QCOMPARE(t.read(old), QByteArray("keep-old"));
+        QCOMPARE(t.read(deletedOnly), QByteArray("keep-world"));
+        QCOMPARE(t.read(t.dest + '/' + kept + "/level.dat"), QByteArray("player"));
+        QVERIFY(!QFileInfo::exists(t.dest + '/' + kept + "/region/new.mca"));
+        QCOMPARE(t.read(t.dest + '/' + changed + "/level.dat"), QByteArray("pack"));
+        QCOMPARE(t.read(t.dest + '/' + changed + "/region/new.mca"), QByteArray("new-region"));
+        QVERIFY(!QFileInfo::exists(obsolete));
+        QCOMPARE(t.read(t.dest + '/' + prefix + "New/level.dat"), QByteArray("new-world"));
+        QCOMPARE(t.read(t.dest + '/' + prefix + "Late/level.dat"), QByteArray("late-player"));
+        QCOMPARE(t.read(t.dest + "/config/options"), QByteArray("updated"));
+        // No approval on the next update, even for a previously approved world.
+        QVERIFY(t.put(t.stage + '/' + changed + "/level.dat", "later"));
+        QVERIFY(InstanceOverlay::apply(t.dest, t.stage, { old }));
+        QCOMPARE(t.read(t.dest + '/' + changed + "/level.dat"), QByteArray("pack"));
+        QCOMPARE(t.read(old), QByteArray("keep-old"));
+        QVERIFY(t.clean());
+    }
+}
+
+static void checkSaveInteraction()
+{
+    Tree t;
+    QVERIFY(t.init());
+    const auto root = t.dest + "/Managed";
+    QVERIFY(t.put(root + "/instance.cfg", "[General]\nInstanceType=OneSix\nname=Managed\n"));
+    QVERIFY(t.put(root + "/minecraft/saves/A/level.dat", "A-original"));
+    QVERIFY(t.put(root + "/minecraft/saves/B/level.dat", "B-original"));
+    QVERIFY(t.put(root + "/minecraft/saves/C/level.dat", "C-original"));
+    InstanceList model(APPLICATION->settings(), t.dest);
+    model.loadList();
+    auto* target = model.getInstanceById("Managed");
+    QVERIFY(target);
+    struct Pending final : InstanceTask {
+        explicit Pending(BaseInstance* target, UserInteraction* nested = nullptr) : other(nested) { bindUpdate(target); }
+        UserInteraction* other;
+        void executeTask() override
+        {
+            m_filesToRemove.append(m_update->root + "/minecraft/saves/A/level.dat");
+            if (!Tree::put(m_stagingPath + "/minecraft/saves/A/level.dat", "A-pack") ||
+                !Tree::put(m_stagingPath + "/minecraft/saves/B/level.dat", "B-pack") ||
+                !Tree::put(m_stagingPath + "/minecraft/saves/C/level.dat", "C-pack") ||
+                !Tree::put(m_stagingPath + "/minecraft/saves/New/level.dat", "new")) {
+                emitFailed("fixture");
+                return;
+            }
+            if (other) {
+                ScopedUserInteraction nested(*other);
+                emitSucceeded();
+            } else {
+                emitSucceeded();
+            }
+        }
+    };
+    struct Interaction final : UserInteraction {
+        QStringList prompts;
+        void status(const QString&) override {}
+        void deviceCode(const QString&, const QString&, int) override {}
+        std::optional<QString> input(const QString&, bool) override { return std::nullopt; }
+        std::optional<int> select(const QString& prompt, const QJsonArray& choices) override
+        {
+            prompts << prompt;
+            if (choices.size() != 2 || prompt.contains("saves/C"))
+                return std::nullopt;
+            return prompt.contains("saves/B") ? 1 : 0;
+        }
+    } interaction;
+    ScopedUserInteraction scope(interaction);
+    std::unique_ptr<Task> task(model.wrapInstanceTask(new Pending(target)));
+    task->start();
+    QVERIFY(task->wasSuccessful());
+    QCOMPARE(interaction.prompts.size(), 3);
+    QCOMPARE(t.read(root + "/minecraft/saves/A/level.dat"), QByteArray("A-original"));
+    QCOMPARE(t.read(root + "/minecraft/saves/B/level.dat"), QByteArray("B-pack"));
+    QCOMPARE(t.read(root + "/minecraft/saves/C/level.dat"), QByteArray("C-original"));
+    QCOMPARE(t.read(root + "/minecraft/saves/New/level.dat"), QByteArray("new"));
+
+    // No consent carries over. A nested dispatcher must not answer for us.
+    QVERIFY(t.put(root + "/minecraft/saves/B/level.dat", "player-edit"));
+    Interaction other;
+    std::unique_ptr<Task> nested(model.wrapInstanceTask(new Pending(model.getInstanceById("Managed"), &other)));
+    nested->start();
+    QVERIFY(nested->wasSuccessful());
+    QVERIFY(other.prompts.isEmpty());
+    QCOMPARE(interaction.prompts.size(), 3);
+    QCOMPARE(t.read(root + "/minecraft/saves/B/level.dat"), QByteArray("player-edit"));
+
+    // Cancelling the whole API operation is different from keeping one save.
+    interaction.prompts.clear();
+    ScopedUserInteraction cancelScope(interaction, [&] { return interaction.prompts.size() >= 2; });
+    std::unique_ptr<Task> cancelled(model.wrapInstanceTask(new Pending(model.getInstanceById("Managed"))));
+    QSignalSpy aborted(cancelled.get(), &Task::aborted);
+    cancelled->start();
+    QCOMPARE(aborted.count(), 1);
+    QCOMPARE(t.read(root + "/minecraft/saves/B/level.dat"), QByteArray("player-edit"));
+}
 
 // Exercise the actual commit + publish path, not just the live settings cache.
 static void checkUpdateConfig(bool deferSave)
@@ -129,6 +253,8 @@ void ClassicWorkflowTest::overlayReplacesOnlyFilesAndKeepsStaging()
     QVERIFY(!QFileInfo::exists(t.dest + "/absent"));
     QVERIFY(t.clean());
 
+    OverlayFixture::checkSaveProtection();
+    OverlayFixture::checkSaveInteraction();
     OverlayFixture::checkUpdateConfig(false);
     OverlayFixture::checkUpdateConfig(true);
 }

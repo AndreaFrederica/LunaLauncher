@@ -12,6 +12,7 @@
 
 #include "modplatform/flame/FlameAPI.h"
 #include "modplatform/flame/FlameModIndex.h"
+#include "modplatform/flame/FlamePackIndex.h"
 #include "modplatform/helpers/HashUtils.h"
 #include "modplatform/modrinth/ModrinthAPI.h"
 #include "modplatform/modrinth/ModrinthPackIndex.h"
@@ -535,7 +536,7 @@ Task::Ptr EnsureMetadataTask::flameProjectsTask()
         if (parse_error.error != QJsonParseError::NoError) {
             qWarning() << "Error while parsing JSON response from Flame projects task at" << parse_error.offset
                        << "reason:" << parse_error.errorString();
-            qWarning() << *response;
+            failRemaining(parse_error.errorString());
             return;
         }
 
@@ -559,15 +560,9 @@ Task::Ptr EnsureMetadataTask::flameProjectsTask()
                 auto resource = m_resources.find(hash).value();
 
                 ModPlatform::IndexedPack pack;
-                try {
-                    setStatus(tr("Parsing API response from CurseForge for '%1'...").arg(resource->name()));
-
-                    FlameMod::loadIndexedPack(pack, entry_obj);
-
-                } catch (Json::JsonException& e) {
-                    qDebug() << e.cause();
-                    qDebug() << entries;
-
+                setStatus(tr("Parsing API response from CurseForge for '%1'...").arg(resource->name()));
+                if (auto result = Flame::Parse::loadIndexedPack(pack, entry_obj); !result) {
+                    qWarning() << result.error();
                     emitFail(resource);
                     continue;
                 }

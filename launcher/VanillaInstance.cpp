@@ -53,12 +53,12 @@ std::shared_ptr<VersionFile> parseForeignComponent(const QJsonObject& source,
         return {};
 
     auto object = VanillaCompatibleProvider::prismRuntimePatch(source, uid, version.trimmed(), loader);
-    try {
-        return OneSixVersionFormat::versionFileFromJson(QJsonDocument(object), filename, false);
-    } catch (const Exception& error) {
-        qWarning() << "Could not parse foreign component" << uid << error.cause();
+    const auto parsed = OneSixVersionFormat::versionFileFromJson(QJsonDocument(object), filename, false);
+    if (!parsed) {
+        qWarning() << "Could not parse foreign component" << uid << parsed.error();
         return {};
     }
+    return *parsed;
 }
 
 }  // namespace

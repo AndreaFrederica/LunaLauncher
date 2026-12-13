@@ -43,12 +43,42 @@
 #include "Version.h"
 #include "minecraft/mod/ResourceFolderModel.h"
 #include "ui/GuiUtil.h"
+#include "ui/MultiDecorationItemDelegate.h"
 
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QStyleOptionViewItem>
 #include <QMenu>
 #include <algorithm>
+
+namespace {
+class ResourceListDelegate final : public MultiDecorationItemDelegate {
+   public:
+    explicit ResourceListDelegate(QTreeView* tree) : MultiDecorationItemDelegate(tree), m_tree(tree) {}
+
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        auto size = MultiDecorationItemDelegate::sizeHint(option, index);
+        if (m_tree->property("showResourceImages").toBool())
+            size.setHeight(qMax(size.height(), 38));
+        return size;
+    }
+
+   protected:
+    void addLeadingIcons(QList<Icon>& icons, const QModelIndex& index) const override
+    {
+        // Views sharing a model can have different image preferences.
+        if (!m_tree->property("showResourceImages").toBool())
+            return;
+        const auto image = index.data(ResourceFolderModel::ThumbnailRole).value<QPixmap>();
+        if (!image.isNull())
+            icons.prepend({ QIcon(image), { 32, 32 } });
+    }
+
+   private:
+    QTreeView* m_tree;
+};
+}  // namespace
 
 ExternalResourcesPage::ExternalResourcesPage(BaseInstance* instance, ResourceFolderModel* model, QWidget* parent)
     : QMainWindow(parent), m_instance(instance), ui(new Ui::ExternalResourcesPage), m_model(model)
@@ -64,6 +94,7 @@ ExternalResourcesPage::ExternalResourcesPage(BaseInstance* instance, ResourceFol
     m_filterModel->setSourceModel(m_model);
     m_filterModel->setFilterKeyColumn(-1);
     ui->treeView->setModel(m_filterModel);
+    ui->treeView->setItemDelegate(new ResourceListDelegate(ui->treeView));
     // must come after setModel
     ui->treeView->setResizeModes(m_model->columnResizeModes());
 

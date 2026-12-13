@@ -248,8 +248,8 @@ void ThemeManager::initializeWidgets()
 }
 
 #ifndef Q_OS_MACOS
-void ThemeManager::setTitlebarColorOnMac(WId windowId, QColor color) {}
-void ThemeManager::setTitlebarColorOfAllWindowsOnMac(QColor color) {}
+void ThemeManager::setTitlebarColorOnMac(WId, const QColor&) {}
+void ThemeManager::setTitlebarColorOfAllWindowsOnMac(const QColor&) {}
 void ThemeManager::stopSettingNewWindowColorsOnMac() {}
 void ThemeManager::restoreSystemWindowColorsOnMac() {}
 #endif

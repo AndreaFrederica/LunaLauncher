@@ -99,6 +99,8 @@ void ClassicWorkflowTest::skinUsernameImport_data()
     QTest::newRow("truncated-png") << QStringLiteral("truncated");
     QTest::newRow("wrong-dimensions") << QStringLiteral("size");
     QTest::newRow("missing-uuid") << QStringLiteral("lookup");
+    QTest::newRow("empty-uuid") << QStringLiteral("empty-id");
+    QTest::newRow("malformed-profile") << QStringLiteral("invalid-profile");
     QTest::newRow("missing-textures") << QStringLiteral("profile");
 }
 
@@ -218,12 +220,14 @@ void ClassicWorkflowTest::skinUsernameImport()
         // Reuse the name but change the profile response and the texture URL.
         local->expected << lookup;
         local->routes << "/uuid";
-        if (scenario == "lookup") {
-            loop.images["/uuid"] = "{}";
+        if (scenario == "lookup" || scenario == "empty-id") {
+            loop.images["/uuid"] = scenario == "lookup" ? "{}" : R"({"id":""})";
         } else {
             local->expected << session;
             local->routes << "/profile";
             if (scenario == "profile") {
+                loop.images["/profile"] = QJsonDocument(QJsonObject{ { "id", uuid }, { "name", user }, { "properties", QJsonArray{} } }).toJson();
+            } else if (scenario == "invalid-profile") {
                 loop.images["/profile"] = loop.images["/uuid"];
             } else {
                 local->expected << second;
@@ -264,12 +268,16 @@ void ClassicWorkflowTest::skinUsernameImport()
             QCOMPARE(input->text(), typed);
             QVERIFY(error && error->isVisible());
             QCOMPARE(error->icon(), QMessageBox::Critical);
-            QCOMPARE(error->windowTitle(), SkinManageDialog::tr("Username not found"));
+            QCOMPARE(error->windowTitle(), SkinManageDialog::tr("Download user skin"));
             QVERIFY(error->text().contains(user));
             if (scenario == "lookup")
+                QVERIFY(error->text().contains("'id' is missing"));
+            else if (scenario == "empty-id")
                 QVERIFY(error->text().contains(SkinManageDialog::tr("user id is empty")));
+            else if (scenario == "invalid-profile")
+                QVERIFY(error->text().contains("'properties' is missing"));
             else if (scenario == "profile")
-                QVERIFY(error->text().contains(SkinManageDialog::tr("failed to parse get user profile response")));
+                QVERIFY(error->text().contains(SkinManageDialog::tr("No skin available for this player.")));
             else
                 QVERIFY(error->text().contains(SkinList::tr("Skin images must be 64x64 or 64x32 pixel PNG files.")));
             error->accept();

@@ -57,7 +57,7 @@ class LibraryTest : public QObject {
         auto data = jsonFile.readAll();
         jsonFile.close();
         ProblemContainer problems;
-        return MojangVersionFormat::libraryFromJson(problems, QJsonDocument::fromJson(data).object(), path);
+        return MojangVersionFormat::libraryFromJson(problems, QJsonDocument::fromJson(data).object(), path).value_or(nullptr);
     }
     // get absolute path to expected storage, assuming default cache prefix
     QStringList getStorage(QString relative) { return { FS::PathCombine(cache->getBasePath("libraries"), relative) }; }
@@ -84,7 +84,9 @@ class LibraryTest : public QObject {
         file.close();
         ProblemContainer problems;
         const auto json = QJsonDocument::fromJson(R"({"name":"gtnh.natives:lwjgl3:3.4.3","natives":{"windows":"natives-windows"}})").object();
-        auto lib = OneSixVersionFormat::libraryFromJson(problems, json, "fixture");
+        const auto libResult = OneSixVersionFormat::libraryFromJson(problems, json, "fixture");
+        if (!libResult) QFAIL(qPrintable(libResult.error()));
+        const auto& lib = *libResult;
         QStringList failed, jars, natives, native32, native64;
         auto context = dummyContext("windows");
         QVERIFY(lib->getDownloads(context, cache.get(), failed, instance.path()).isEmpty());

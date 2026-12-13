@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Offline migration checks: python -B tests/api_migration_smoke.py --exe install-webui-release/lunalauncher-cli.exe"""
 import argparse
+import gzip
 import json
 import os
 from pathlib import Path
@@ -49,7 +50,11 @@ class ApiMigrationSmoke(unittest.TestCase):
             Path(folder).mkdir()
         proxy = f'http://127.0.0.1:{port}'
         env.update({k: proxy for k in ('http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY')})
-        with patch.dict(os.environ, env):
+        self.env = env
+        self.start_sidecar()
+
+    def start_sidecar(self):
+        with patch.dict(os.environ, self.env):
             self.sidecar = Sidecar(EXE, self.root)
         self.addCleanup(self.sidecar.close)
         # Verify isolation before attempting any writes through the API.
@@ -73,6 +78,7 @@ class ApiMigrationSmoke(unittest.TestCase):
     def test_catalog(self):
         entries = self.sidecar.call('launcher/catalog')['operations']
         schemas = {item['name']: item['inputSchema'] for item in entries if 'inputSchema' in item}
+        self.assertIn('uuid:', schemas['instance.rename']['properties']['instance']['description'])
         required = {'list': [], 'get': ['key'], 'set': ['key', 'value'], 'reset': ['key'],
                     'export': [], 'import': ['values']}
         for action, keys in required.items():
@@ -101,7 +107,8 @@ class ApiMigrationSmoke(unittest.TestCase):
         self.reject('settings.list', scope='instance')
         self.reject('settings.get', scope='launcher', key='UnknownFixtureKey')
         self.reject('settings.set', scope='instance', instance=INSTANCE, key='AssetIntegrityTrusted', value=True)
-        self.ok('settings.set', scope='instance', instance=INSTANCE, key='MinMemAlloc', value=512)
+        ref = self.ok('instance.info', instance=INSTANCE)['reference']
+        self.ok('settings.set', scope='instance', instance=ref, key='MinMemAlloc', value=512)
         self.assertIs(self.ok('settings.get', scope='instance', instance=INSTANCE, key='OverrideMemory')['value'], True)
 
     def test_settings_transfer(self):
@@ -127,16 +134,51 @@ class ApiMigrationSmoke(unittest.TestCase):
     def test_instance(self):
         entry, = self.ok('instance.list')
         self.assertEqual(entry['id'], INSTANCE)
+        self.assertRegex(entry['reference'], r'^uuid:[a-f0-9]{32}$')
         info = self.ok('instance.info', instance='migration fixture')
         self.assertEqual(Path(info['gameRoot']).resolve(), self.client / '.minecraft')
         self.reject('instance.info', instance='missing')
         self.reject('instance.rename', instance=INSTANCE, name='  ')
-        self.assertEqual(self.ok('instance.rename', instance=INSTANCE, name='  New Fixture  '),
-                         {'id': INSTANCE, 'name': 'New Fixture'})
+        self.assertEqual(self.ok('instance.rename', instance=entry['reference'], name='  New Fixture  '),
+                         {'id': INSTANCE, 'name': 'New Fixture', 'uuid': entry['uuid'], 'reference': entry['reference']})
         self.assertEqual(self.ok('instance.group', instance='New Fixture', group='  Group   One ')['group'], 'Group One')
         self.reject('instance.delete', instance=INSTANCE, confirm=False)
         self.assertEqual(self.ok('instance.info', instance=INSTANCE)['group'], 'Group One')
         self.assertEqual(self.ok('instance.group', instance=INSTANCE, group='-')['group'], '')
+
+    def test_reference_after_restart_and_world_copy(self):
+        original = self.ok('instance.info', instance=INSTANCE)['reference']
+        self.sidecar.close()
+        renamed = self.client.rename(self.client.with_name('renamed-client'))
+        self.start_sidecar()
+        self.assertEqual(Path(self.ok('instance.info', instance=original)['root']), renamed)
+        self.reject('instance.info', instance=INSTANCE)
+        target = self.ok('instance.copy', instance=original, name='world-target')
+        source = renamed / '.minecraft/saves/Original'
+        source.mkdir(parents=True)
+        # Minimal compound { Data: { LevelName: "Original" } }.
+        (source / 'level.dat').write_bytes(gzip.compress(b'\x0a\0\0\x0a\0\x04Data\x08\0\x09LevelName\0\x08Original\0\0'))
+        (source / 'marker').write_bytes(b'world')
+        result = self.ok('instance.world.copy-to', sourceInstance=original, targetInstance=target['reference'],
+                         world='Original', name='Copied')
+        self.assertEqual(result['sourceInstanceReference'], original)
+        self.assertEqual(result['targetInstanceReference'], target['reference'])
+        self.assertEqual((Path(result['path']) / 'marker').read_bytes(), b'world')
+
+    def test_uuid_survives_directory_reuse(self):
+        original = self.ok('instance.info', instance=INSTANCE)['reference']
+        def copy():
+            return self.ok('instance.copy', instance=original, name='reused-folder')
+        first = copy()
+        self.assertNotEqual(first['reference'], original)
+        self.ok('instance.delete', instance=first['reference'], confirm=True, permanent=True)
+        second = copy()
+        self.assertEqual(first['id'], second['id'])
+        self.assertNotEqual(first['reference'], second['reference'])
+        self.reject('instance.rename', instance=first['reference'], name='Wrong instance')
+        self.reject('instance.lock.acquire', instance=first['reference'])
+        self.assertEqual(self.ok('instance.info', instance=second['id'])['name'], 'reused-folder')
+        self.assertEqual(self.ok('instance.info', instance=second['reference'])['id'], first['id'])
 
     def test_account(self):
         entry, = self.ok('account.list')
@@ -162,6 +204,8 @@ class ApiMigrationSmoke(unittest.TestCase):
         profile = {'id': 'roundtrip', 'name': 'Roundtrip', 'client': {'instanceId': INSTANCE},
                    'server': {'instanceId': 'server'}, 'sync': {'mode': 'bidirectional', 'conflictPolicy': 'ask'}}
         saved = self.ok('sync.profile.save', profile=profile)['profile']
+        self.assertEqual(saved['client']['instanceId'], INSTANCE)
+        self.assertEqual(saved['client']['instanceReference'], self.ok('instance.info', instance=INSTANCE)['reference'])
         self.assertEqual(self.ok('sync.profile.list')['profiles'], [saved])
         self.assertTrue(self.ok('sync.profile.remove', id='roundtrip')['removed'])
         self.assertEqual(self.ok('sync.profile.list')['profiles'], [])
@@ -179,7 +223,7 @@ class ApiMigrationSmoke(unittest.TestCase):
         self.assertEqual(self.ok('startup.status')['dataRoot'], status['dataRoot'])
 
     def test_resource(self):
-        args = dict(instance=INSTANCE, kind='mods')
+        args = dict(instance=self.ok('instance.info', instance=INSTANCE)['reference'], kind='mods')
         source = self.root / 'local-fixture.jar'
         with ZipFile(source, 'w') as jar:
             jar.writestr('fabric.mod.json', json.dumps({'schemaVersion': 1, 'id': 'local_fixture', 'version': '1.0'}))

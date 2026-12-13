@@ -46,6 +46,7 @@
 
 #include "QObjectPtr.h"
 
+class BaseInstance;
 class QFileSystemWatcher;
 
 class IconList : public QAbstractListModel {
@@ -55,6 +56,8 @@ class IconList : public QAbstractListModel {
     virtual ~IconList() {};
 
     QIcon getIcon(const QString& key) const;
+    // Resolve without installing another launcher's custom icons in our global library.
+    QIcon getInstanceIcon(const BaseInstance* instance, const QString& overrideKey = {}, QString* externalFile = nullptr) const;
     int getIconIndex(const QString& key) const;
     QString getDirectory() const;
 

@@ -63,6 +63,8 @@ QVariant DataPackFolderModel::data(const QModelIndex& index, int role) const
 
     int row = index.row();
     int column = index.column();
+    if (role == Qt::DecorationRole)
+        return resourceDecoration(index);
 
     switch (role) {
         case Qt::BackgroundRole:

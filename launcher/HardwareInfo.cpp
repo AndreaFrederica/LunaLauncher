@@ -18,70 +18,31 @@
 
 #include "HardwareInfo.h"
 
-#include <QCoreApplication>
 #include <QDebug>
-#include <QOffscreenSurface>
-#include <QOpenGLContext>
-#include <QOpenGLFunctions>
+#include <QScopeGuard>
+#include <QProcess>
 #include <QProcessEnvironment>
-
 #include <array>
-#include <cstdio>
 #include <string>
-#include "BuildConfig.h"
 
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(Q_OS_FREEBSD) || defined(Q_OS_OPENBSD)
 namespace {
-bool vulkanInfo(QStringList& out)
+QString hardwareOutput(const QString& program, const QStringList& args)
 {
-    if (!QProcessEnvironment::systemEnvironment()
-             .value(QStringLiteral("%1_DISABLE_GLVULKAN").arg(BuildConfig.LAUNCHER_ENVNAME))
-             .isEmpty()) {
-        return false;
+    QProcess process;
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert("LC_ALL", "C");
+    process.setProcessEnvironment(env);
+    process.start(program, args);
+    if (!process.waitForFinished(5000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        qWarning() << "Hardware probe failed:" << program << process.errorString();
+        if (process.state() != QProcess::NotRunning)
+            process.kill();
+        return {};
     }
-    // Optional path: do not hard-depend on Vulkan headers/classes here.
-    // This keeps HardwareInfo portable across Qt builds without Vulkan support.
-    Q_UNUSED(out)
-    return false;
-}
-
-bool openGlInfo(QStringList& out)
-{
-    if (!QProcessEnvironment::systemEnvironment()
-             .value(QStringLiteral("%1_DISABLE_GLVULKAN").arg(BuildConfig.LAUNCHER_ENVNAME))
-             .isEmpty()) {
-        return false;
-    }
-    QOpenGLContext ctx;
-    if (!ctx.create()) {
-        qWarning() << "OpenGL context creation failed";
-        out << "Couldn't get OpenGL device information";
-        return false;
-    }
-
-    QOffscreenSurface surface;
-    surface.create();
-    ctx.makeCurrent(&surface);
-
-    auto* f = ctx.functions();
-    f->initializeOpenGLFunctions();
-
-    auto toQString = [](const GLubyte* str) { return QString(reinterpret_cast<const char*>(str)); };
-    out << "OpenGL driver vendor: " + toQString(f->glGetString(GL_VENDOR));
-    out << "OpenGL renderer: " + toQString(f->glGetString(GL_RENDERER));
-    out << "OpenGL driver version: " + toQString(f->glGetString(GL_VERSION));
-
-    return true;
+    return QString::fromUtf8(process.readAllStandardOutput());
 }
 }  // namespace
-
-#ifndef Q_OS_LINUX
-QStringList HardwareInfo::gpuInfo()
-{
-    QStringList info;
-    vulkanInfo(info);
-    openGlInfo(info);
-    return info;
-}
 #endif
 
 #ifdef Q_OS_WIN
@@ -92,7 +53,38 @@ QStringList HardwareInfo::gpuInfo()
 
 #include "windows.h"
 #include <cfgmgr32.h>
+#include <dxgi1_6.h>
 #include <vector>
+
+QStringList HardwareInfo::gpuInfo()
+{
+    // Load the system DXGI library without adding a link dependency or changing GPU preferences.
+    const auto library = LoadLibraryExW(L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!library)
+        return { "GPU discovery failed: DXGI unavailable" };
+    const auto unload = qScopeGuard([library] { FreeLibrary(library); });
+    const auto create = reinterpret_cast<decltype(&CreateDXGIFactory1)>(GetProcAddress(library, "CreateDXGIFactory1"));
+    IDXGIFactory6* factory = nullptr;
+    if (!create || FAILED(create(IID_PPV_ARGS(&factory))))
+        return { "GPU discovery failed: could not create DXGI factory" };
+    const auto release = qScopeGuard([factory] { factory->Release(); });
+    QStringList out;
+    for (UINT i = 0; ; ++i) {
+        IDXGIAdapter* adapter = nullptr;
+        const auto result = factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter));
+        if (result == DXGI_ERROR_NOT_FOUND)
+            break;
+        if (FAILED(result)) {
+            qWarning() << "Could not enumerate DXGI adapters:" << Qt::hex << result;
+            break;
+        }
+        DXGI_ADAPTER_DESC desc{};
+        if (SUCCEEDED(adapter->GetDesc(&desc)))
+            out << "GPU: " + QString::fromWCharArray(desc.Description);
+        adapter->Release();
+    }
+    return out;
+}
 
 HardwareInfo::GpuLaunchPreference HardwareInfo::gpuLaunchPreference()
 {
@@ -165,6 +157,9 @@ uint64_t HardwareInfo::availableRamMiB()
 }
 
 #elif defined(Q_OS_MACOS)
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "mach/mach.h"
 #include "sys/sysctl.h"
 
@@ -200,13 +195,61 @@ uint64_t HardwareInfo::availableRamMiB()
 
     vm_statistics64_data_t vm_stats;
 
+    const auto releaseHost = qScopeGuard([host_port] { mach_port_deallocate(mach_task_self(), host_port); });
     if (host_statistics64(host_port, HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vm_stats), &count) == KERN_SUCCESS) {
         // transforming bytes -> mib
-        return (vm_stats.free_count + vm_stats.inactive_count) * vm_page_size / 1024 / 1024;
+        return (uint64_t(vm_stats.free_count) + vm_stats.inactive_count) * vm_page_size / 1024 / 1024;
     }
 
     qWarning() << "Could not get available RAM: host_statistics64";
     return 0;
+}
+
+MacOSHardwareInfo::MemoryPressureLevel MacOSHardwareInfo::memoryPressureLevel()
+{
+    uint32_t level = 0;
+    size_t levelSize = sizeof level;
+    if (sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &levelSize, nullptr, 0) == 0 &&
+        (level == 1 || level == 2 || level == 4)) {
+        return static_cast<MemoryPressureLevel>(level);
+    }
+
+    qWarning() << "Could not get memory pressure level: sysctlbyname";
+    return MemoryPressureLevel::Normal;
+}
+
+QString MacOSHardwareInfo::memoryPressureLevelName()
+{
+    // The names are internal, users refer to levels by their graph colors in Activity Monitor
+    switch (memoryPressureLevel()) {
+        case MemoryPressureLevel::Normal:
+            return "Green";
+        case MemoryPressureLevel::Warning:
+            return "Yellow";
+        case MemoryPressureLevel::Critical:
+            return "Red";
+        default:
+            Q_ASSERT(false);
+            return "";
+    }
+}
+
+QStringList HardwareInfo::gpuInfo()
+{
+    const auto displays = hardwareOutput("/usr/sbin/system_profiler", { "SPDisplaysDataType", "-json" });
+    QStringList out;
+    const auto devices = QJsonDocument::fromJson(displays.toUtf8()).object().value("SPDisplaysDataType").toArray();
+    for (const auto& device : devices) {
+        const auto info = device.toObject();
+        auto name = info.value("sppci_model").toString();
+        if (name.isEmpty())
+            name = info.value("_name").toString();
+        if (!name.isEmpty())
+            out << "GPU: " + name;
+    }
+    if (out.isEmpty())
+        out << "GPU discovery failed: could not read from system_profiler";
+    return out;
 }
 
 #elif defined(Q_OS_LINUX)
@@ -267,52 +310,28 @@ uint64_t HardwareInfo::availableRamMiB()
 
 QStringList HardwareInfo::gpuInfo()
 {
-    QStringList list;
-    const bool vulkanSuccess = vulkanInfo(list);
-    const bool openGlSuccess = openGlInfo(list);
-    if (vulkanSuccess || openGlSuccess) {
-        return list;
-    }
-
-    std::array<char, 512> buffer;
-    FILE* lspci = popen("lspci -k", "r");
-
-    if (!lspci) {
-        return { "Could not detect GPUs: lspci is not present" };
-    }
-
-    bool readingGpuInfo = false;
-    QString currentModel = "";
-    while (fgets(buffer.data(), 512, lspci) != nullptr) {
-        QString str(buffer.data());
-        // clang-format off
-        // 04:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Ellesmere [Radeon RX 470/480/570/570X/580/580X/590] (rev e7)
-        // Subsystem: Sapphire Technology Limited Radeon RX 580 Pulse 4GB
-        // Kernel driver in use: amdgpu
-        // Kernel modules: amdgpu
-        // clang-format on
-        if (str.contains("VGA compatible controller")) {
-            readingGpuInfo = true;
-        } else if (!str.startsWith('\t')) {
-            readingGpuInfo = false;
-        }
-        if (!readingGpuInfo) {
-            continue;
-        }
-
-        if (str.contains("Subsystem")) {
-            currentModel = "Found GPU: " + afterColon(str);
-        }
-        if (str.contains("Kernel driver in use")) {
-            currentModel += " (using driver " + afterColon(str);
-        }
-        if (str.contains("Kernel modules")) {
-            currentModel += ", available drivers: " + afterColon(str) + ")";
-            list.append(currentModel);
+    const auto pci = hardwareOutput("lspci", { "-k" });
+    if (pci.isEmpty())
+        return { "GPU discovery failed: could not read from lspci" };
+    QStringList out;
+    QString gpu, driver, modules;
+    // Keep the controller name if the device has no Subsystem line.
+    for (const auto& line : (pci + '\n').split('\n')) {
+        if (!line.startsWith('\t')) {
+            if (!gpu.isEmpty())
+                out << QString("GPU: %1 (driver in use: %2; drivers available: %3)").arg(gpu, driver, modules);
+            gpu.clear();
+            driver = modules = QStringLiteral("NONE");
+            if (line.contains("VGA compatible controller:") || line.contains("3D controller:") || line.contains("Display controller:"))
+                gpu = line.section(": ", 1).trimmed();
+        } else if (!gpu.isEmpty()) {
+            if (line.contains("Kernel driver in use:"))
+                driver = line.section(": ", 1).trimmed();
+            if (line.contains("Kernel modules:"))
+                modules = line.section(": ", 1).trimmed();
         }
     }
-    pclose(lspci);
-    return list;
+    return out;
 }
 
 #else
@@ -323,23 +342,9 @@ QString HardwareInfo::cpuInfo()
 }
 
 #if defined(Q_OS_FREEBSD) || defined(Q_OS_OPENBSD)
-#include <cstdio>
-
 uint64_t HardwareInfo::totalRamMiB()
 {
-    char buff[512];
-    FILE* fp = popen("sysctl hw.physmem", "r");
-    if (fp != nullptr) {
-        if (fgets(buff, 512, fp) != nullptr) {
-            std::string str(buff);
-            uint64_t mem = std::stoull(str.substr(12, std::string::npos));
-
-            // transforming kib -> mib
-            return mem / 1024;
-        }
-    }
-
-    return 0;
+    return hardwareOutput("sysctl", { "-n", "hw.physmem" }).trimmed().toULongLong() / 1024 / 1024;
 }
 
 #else
@@ -354,4 +359,8 @@ uint64_t HardwareInfo::availableRamMiB()
     return 0;
 }
 
+QStringList HardwareInfo::gpuInfo()
+{
+    return { "GPU discovery failed: not implemented for this OS" };
+}
 #endif

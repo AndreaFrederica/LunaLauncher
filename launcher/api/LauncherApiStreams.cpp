@@ -17,6 +17,7 @@
 #include "HardwareInfo.h"
 #include "api/AsyncTaskRuntime.h"
 #include "api/InstanceCollaboration.h"
+#include "api/LauncherApiObjects.h"
 #include "VanillaInstance.h"
 #include "InstanceList.h"
 #include "api/LauncherApiSupport.h"
@@ -29,8 +30,18 @@
 #include "ui/themes/AppearanceService.h"
 #include "ui/themes/ThemeManager.h"
 
+using LauncherApiModel::InstanceObject;
+
 struct LauncherApiStreams::Subscription {
-    QString id, type, instance;
+    QString id, type, instance, instanceReference;
+    QPointer<BaseInstance> model;
+    bool removed = false;
+
+    bool current() const
+    {
+        return !removed && model && InstanceObject::referenceFor(model.data()) == instanceReference &&
+               APPLICATION->instances()->getInstanceByIdOrUuid(instanceReference) == model.data();
+    }
     struct Event { QJsonObject json; qsizetype bytes; };
     QList<Event> events;
     qint64 sequence = 0, notifyCursor = 0;
@@ -171,9 +182,14 @@ class InstanceFileChanges final : public QObject {
         QHash<QString, QPointer<BaseInstance>> next;
         for (int i = 0; i < list->count(); ++i) {
             auto* model = list->at(i);
-            const auto id = model->id();
+            const auto id = InstanceObject::referenceFor(model);
             next.insert(id, model);
-            if (models.value(id) != model) updatePaths(id, pathsFor(model));
+            if (models.value(id) != model) {
+                pending.remove(id);
+                refresh.remove(id);
+                published.remove(id);
+                updatePaths(id, pathsFor(model));
+            }
         }
         for (const auto& id : models.keys()) {
             if (next.contains(id)) continue;
@@ -211,7 +227,7 @@ class InstanceFileChanges final : public QObject {
         for (const auto& path : std::exchange(rearm, QSet<QString>{}))
             if (idsByPath.contains(path)) watcher.addPath(path);
         for (auto it = batch.cbegin(); it != batch.cend(); ++it) {
-            if (!models.value(it.key())) continue;
+            if (!models.value(it.key()) || APPLICATION->instances()->getInstanceByIdOrUuid(it.key()) != models.value(it.key()).data()) continue;
             QStringList fields;
             if (it.value() & Resources) fields << "resources";
             if ((it.value() & Components) && (!alreadyPublished.contains(it.key()) ||
@@ -244,8 +260,8 @@ class InstanceFileChanges final : public QObject {
             rearm.insert(path);
             changed(path);
         });
-        connect(&InstanceCollaboration::instance(), &InstanceCollaboration::changed, this,
-                [this](const QString& id, const QStringList& fields, qint64) {
+        connect(&InstanceCollaboration::instance(), &InstanceCollaboration::changedWithReference, this,
+                [this](const QString&, const QString& id, const QStringList& fields, qint64) {
                     if (fields.contains("list")) {
                         listDirty = false;
                         reconcile();
@@ -265,28 +281,45 @@ class InstanceFileChanges final : public QObject {
     }
 };
 
-QJsonObject subscriptionJson(const QString& id, const QString& type, const QString& instance)
+QJsonObject subscriptionJson(const QString& id, const QString& type, const QString& instance, const QString& reference = {})
 {
-    return { { "subscriptionId", id }, { "type", type }, { "instance", instance } };
+    return { { "subscriptionId", id }, { "type", type }, { "instance", instance }, { "instanceReference", reference } };
 }
 }  // namespace
 
-std::shared_ptr<LauncherApiStreams::Subscription> LauncherApiStreams::create(const QString& type, const QString& instance)
+std::shared_ptr<LauncherApiStreams::Subscription> LauncherApiStreams::create(const QString& type, BaseInstance* instance)
 {
     if (m_subscriptions.size() >= 16) return {};
     auto sub = std::make_shared<Subscription>();
     sub->id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     sub->type = type;
-    sub->instance = instance;
+    if (instance) {
+        sub->model = instance;
+        sub->instance = instance->id();
+        sub->instanceReference = InstanceObject::referenceFor(instance);
+        const auto detach = [this, weak = std::weak_ptr<Subscription>(sub)] {
+            const auto sub = weak.lock();
+            if (!sub || sub->removed || sub->current()) return;
+            sub->taskContext.reset();
+            for (auto* timer : sub->context.findChildren<QTimer*>()) timer->stop();
+            for (auto* watcher : sub->context.findChildren<QFileSystemWatcher*>()) watcher->deleteLater();
+            append(sub, { { "kind", "instance.removed" } });
+            sub->removed = true;
+        };
+        QObject::connect(instance, &QObject::destroyed, &sub->context, detach);
+        QObject::connect(APPLICATION->instances(), &InstanceList::instancesChanged, &sub->context, detach);
+    }
     m_subscriptions.insert(sub->id, sub);
     return sub;
 }
 
 void LauncherApiStreams::append(const std::shared_ptr<Subscription>& sub, QJsonObject event)
 {
+    if (sub->removed) return;
     event.insert("sequence", ++sub->sequence);
     event.insert("subscriptionId", sub->id);
     if (!event.contains("instance")) event.insert("instance", sub->instance);
+    if (!event.contains("instanceReference")) event.insert("instanceReference", sub->instanceReference);
     const auto size = QJsonDocument(event).toJson(QJsonDocument::Compact).size();
     sub->events.append({ event, size });
     sub->bytes += size;
@@ -295,6 +328,7 @@ void LauncherApiStreams::append(const std::shared_ptr<Subscription>& sub, QJsonO
 
 void LauncherApiStreams::attachConsole(const std::shared_ptr<Subscription>& sub, LaunchTask* task)
 {
+    if (!sub->current()) return;
     sub->taskContext = std::make_unique<QObject>();
     append(sub, { { "kind", "console.reset" }, { "available", task != nullptr } });
     if (!task) return;
@@ -333,9 +367,9 @@ void LauncherApiStreams::attachConsole(const std::shared_ptr<Subscription>& sub,
 
 QJsonObject LauncherApiStreams::subscribeConsole(const QJsonObject& p)
 {
-    const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
-    if (!instance) return ApiResult::failure("Instance ID not found.", 2);
-    auto sub = create("console", instance->id());
+    const auto instance = InstanceObject::resolve(p.value("instance").toString()).get();
+    if (!instance) return ApiResult::failure("Instance not found.", 2);
+    auto sub = create("console", instance);
     if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     const auto weak = std::weak_ptr<Subscription>(sub);
     QObject::connect(instance, &BaseInstance::launchTaskChanged, &sub->context, [this, weak](LaunchTask* task) {
@@ -344,16 +378,13 @@ QJsonObject LauncherApiStreams::subscribeConsole(const QJsonObject& p)
     QObject::connect(instance, &BaseInstance::runningStatusChanged, &sub->context, [this, weak](bool running) {
         if (const auto sub = weak.lock()) append(sub, { { "kind", "instance.state" }, { "running", running } });
     });
-    QObject::connect(instance, &QObject::destroyed, &sub->context, [this, weak] {
-        if (const auto sub = weak.lock()) append(sub, { { "kind", "instance.removed" } });
-    });
     attachConsole(sub, instance->getLaunchTask());
-    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance, sub->instanceReference));
 }
 
 QJsonObject LauncherApiStreams::subscribeChanges(const QString& sessionId)
 {
-    auto sub = create("instance-changes", {});
+    auto sub = create("instance-changes");
     if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     auto& collaboration = InstanceCollaboration::instance();
     collaboration.observe();
@@ -364,10 +395,10 @@ QJsonObject LauncherApiStreams::subscribeChanges(const QString& sessionId)
         shared = files;
     }
     sub->instanceFiles = files;
-    QObject::connect(&collaboration, &InstanceCollaboration::changed, &sub->context,
-        [this, weak = std::weak_ptr<Subscription>(sub)](const QString& id, const QStringList& fields, qint64 revision) {
+    QObject::connect(&collaboration, &InstanceCollaboration::changedWithReference, &sub->context,
+        [this, weak = std::weak_ptr<Subscription>(sub)](const QString& id, const QString& reference, const QStringList& fields, qint64 revision) {
             if (const auto sub = weak.lock())
-                append(sub, { { "kind", "instance.changed" }, { "instance", id },
+                append(sub, { { "kind", "instance.changed" }, { "instance", id }, { "instanceReference", reference },
                               { "fields", QJsonArray::fromStringList(fields) }, { "revision", revision } });
         });
     return ApiResult::success(QJsonObject{ { "subscriptionId", sub->id }, { "revision", collaboration.revision() },
@@ -376,7 +407,7 @@ QJsonObject LauncherApiStreams::subscribeChanges(const QString& sessionId)
 
 QJsonObject LauncherApiStreams::subscribeLifecycle()
 {
-    auto sub = create("instance-lifecycle", {});
+    auto sub = create("instance-lifecycle");
     if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     const auto weak = std::weak_ptr<Subscription>(sub);
     auto instances = std::make_shared<QSet<BaseInstance*>>();
@@ -385,9 +416,14 @@ QJsonObject LauncherApiStreams::subscribeLifecycle()
         auto sub = weak.lock();
         // Finished historical tasks must never produce a new crash popup.
         if (!sub || !task || task->isFinished() || tasks->contains(task)) return;
+        auto* instance = task->instance();
+        if (!instance) return;
+        const auto id = instance->id();
+        const auto reference = InstanceObject::referenceFor(instance);
+        const auto name = instance->name();
         tasks->insert(task);
         QObject::connect(task, &QObject::destroyed, &sub->context, [tasks, task] { tasks->remove(task); });
-        QObject::connect(task, &Task::finished, &sub->context, [this, weak, task] {
+        QObject::connect(task, &Task::finished, &sub->context, [this, weak, task, id, reference, name] {
             auto sub = weak.lock();
             if (!sub) return;
             QString console;
@@ -402,14 +438,14 @@ QJsonObject LauncherApiStreams::subscribeLifecycle()
                 console.prepend(line.right(16384) + '\n');
             }
             consoleTruncated |= row >= 0 || console.size() > 65536;
-            QJsonObject data{ { "instance", task->instance()->id() }, { "name", task->instance()->name() },
+            QJsonObject data{ { "instance", id }, { "instanceReference", reference }, { "name", name },
                 { "launchId", task->getUid().toString() }, { "startedAt", task->launchStartedAt().toString(Qt::ISODateWithMs) },
                 { "finishedAt", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) },
                 { "succeeded", task->wasSuccessful() }, { "aborted", task->wasAbortedByUser() || task->getState() == Task::State::AbortedByUser },
                 { "gameStarted", task->gameStarted() }, { "reason", task->failReason() },
                 { "consoleTruncated", consoleTruncated }, { "console", console.right(65536) } };
             if (task->hasGameExitCode()) data.insert("exitCode", task->gameExitCode());
-            append(sub, { { "kind", "instance.finished" }, { "data", data } });
+            append(sub, { { "kind", "instance.finished" }, { "instance", id }, { "instanceReference", reference }, { "data", data } });
         });
     };
     const auto scan = [weak, instances, attach] {
@@ -438,8 +474,9 @@ QJsonObject LauncherApiStreams::subscribeMultiplayerLog(const QJsonObject& p)
             "Only YukariConnect provides a native pushed log stream; use multiplayer.log for this backend.", 2);
     }
 
-    auto sub = create("multiplayer-log", "yukari");
+    auto sub = create("multiplayer-log");
     if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
+    sub->instance = "yukari";
 
     const auto weak = std::weak_ptr<Subscription>(sub);
     auto& yukari = YukariConnect::instance();
@@ -458,12 +495,12 @@ QJsonObject LauncherApiStreams::subscribeMultiplayerLog(const QJsonObject& p)
                               { "backend", "yukari" },
                               { "available", available } });
         });
-    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance, sub->instanceReference));
 }
 
 QJsonObject LauncherApiStreams::subscribeTasks(const QJsonObject& p, const QString& sessionId)
 {
-    auto sub = create("neo-tasks", QString());
+    auto sub = create("neo-tasks");
     if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     const auto wanted = p.value("taskId").toString().trimmed();
     const auto runtime = &AsyncTaskRuntime::instance();
@@ -472,7 +509,9 @@ QJsonObject LauncherApiStreams::subscribeTasks(const QJsonObject& p, const QStri
     const auto forward = [this, weak = std::weak_ptr<Subscription>(sub), wanted](const QJsonObject& snapshot) {
         const auto sub = weak.lock();
         if (!sub || (!wanted.isEmpty() && snapshot.value("taskId").toString() != wanted)) return;
-        append(sub, { { "kind", "task.snapshot" }, { "task", snapshot } });
+        append(sub, { { "kind", "task.snapshot" }, { "task", snapshot },
+                      { "instance", snapshot.value("instanceId").toString() },
+                      { "instanceReference", snapshot.value("instanceReference").toString() } });
     };
     QObject::connect(runtime, &AsyncTaskRuntime::taskChanged, &sub->context,
         [runtime, sessionId, wanted, forward](const QJsonObject& snapshot) {
@@ -483,21 +522,22 @@ QJsonObject LauncherApiStreams::subscribeTasks(const QJsonObject& p, const QStri
                 forward(result.value("data").toObject());
                 return;
             }
-            // Synthetic or already pruned record: only retain public progress.
+            // Synthetic or already pruned record: only retain public progress and identity.
             QJsonObject progress;
-            for (const auto key : { "taskId", "state", "progress", "total", "finished" })
+            for (const auto key : { "taskId", "state", "progress", "total", "finished", "instanceId", "instanceReference",
+                                    "sourceInstanceId", "sourceInstanceReference", "createdInstanceId", "createdInstanceReference" })
                 if (snapshot.contains(key)) progress.insert(key, snapshot.value(key));
             forward(progress);
         });
     const auto tasks = runtime->snapshots(sessionId);
     for (const auto& task : tasks)
         forward(task.toObject());
-    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance, sub->instanceReference));
 }
 
 QJsonObject LauncherApiStreams::subscribeMemory(const QJsonObject&)
 {
-    auto sub = create("memory", QString());
+    auto sub = create("memory");
     if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     auto send = [this, weak = std::weak_ptr<Subscription>(sub)]() {
         const auto sub = weak.lock();
@@ -515,14 +555,14 @@ QJsonObject LauncherApiStreams::subscribeMemory(const QJsonObject&)
     QObject::connect(timer, &QTimer::timeout, &sub->context, send);
     timer->start(2000);
     send();
-    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance, sub->instanceReference));
 }
 
 QJsonObject LauncherApiStreams::subscribeResources(const QJsonObject& p)
 {
-    const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
-    if (!instance) return ApiResult::failure("Instance ID not found.", 2);
-    auto sub = create("resources", instance->id());
+    const auto instance = InstanceObject::resolve(p.value("instance").toString()).get();
+    if (!instance) return ApiResult::failure("Instance not found.", 2);
+    auto sub = create("resources", instance);
     if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     auto* watcher = new QFileSystemWatcher(&sub->context);
     const QStringList roots{ instance->instanceRoot(), instance->gameRoot(), instance->modsRoot() };
@@ -542,22 +582,22 @@ QJsonObject LauncherApiStreams::subscribeResources(const QJsonObject& p)
     QObject::connect(watcher, &QFileSystemWatcher::directoryChanged, &sub->context,
         [this, weak, watchDirectories, roots](const QString& path) {
             const auto sub = weak.lock();
-            if (!sub) return;
+            if (!sub || !sub->current()) return;
             if (roots.contains(path) || !QFileInfo(path).isDir())
                 watchDirectories();
             append(sub, { { "kind", "resource.changed" } });
         });
     watchDirectories();
-    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
+    return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance, sub->instanceReference));
 }
 
 QJsonObject LauncherApiStreams::subscribeFile(const QJsonObject& p)
 {
-    const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
-    if (!instance) return ApiResult::failure("Instance ID not found.", 2);
+    const auto instance = InstanceObject::resolve(p.value("instance").toString()).get();
+    if (!instance) return ApiResult::failure("Instance not found.", 2);
     const auto path = boundedLogPath(instance, p.value("file").toString());
     if (path.isEmpty()) return ApiResult::failure("Log file not found in the instance log directories.", 2);
-    auto sub = create("log-file", instance->id());
+    auto sub = create("log-file", instance);
     if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     auto timer = new QTimer(&sub->context);
     const QFileInfo info(path);
@@ -566,7 +606,7 @@ QJsonObject LauncherApiStreams::subscribeFile(const QJsonObject& p)
         [this, weak = std::weak_ptr<Subscription>(sub), instance = QPointer<BaseInstance>(instance), path,
          offset = initialOffset, born = info.birthTime(), missing = false]() mutable {
             const auto sub = weak.lock();
-            if (!sub) return;
+            if (!sub || !sub->current()) return;
             QFile file(path);
             if (!instance || boundedLogPath(instance, path).isEmpty() || !file.open(QIODevice::ReadOnly)) {
                 if (!missing) append(sub, { { "kind", "log.unavailable" } });
@@ -588,7 +628,7 @@ QJsonObject LauncherApiStreams::subscribeFile(const QJsonObject& p)
             offset += bytes.size();
         });
     timer->start(100);
-    auto result = subscriptionJson(sub->id, sub->type, sub->instance);
+    auto result = subscriptionJson(sub->id, sub->type, sub->instance, sub->instanceReference);
     result.insert("offset", initialOffset);
     return ApiResult::success(result);
 }
@@ -627,14 +667,14 @@ LauncherApiStreams::~LauncherApiStreams() = default;
 LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
 {
     using namespace ApiSupport;
-    const auto instance = string("Installed instance ID.");
+    const auto instance = string("Installed instance ID, name or uuid:<32hex>.");
     const auto subscription = string("Subscription UUID from a subscribe operation.");
     api.registerOperation(
         { "appearance.subscribe", "Observe Classic appearance revisions, catalogs and native installation tasks.", schema({}), "streams" },
         [this](const QJsonObject&, UserInteraction&) {
             auto service = APPLICATION->themeManager()->appearance();
             service->initialize();
-            auto sub = create("appearance", {});
+            auto sub = create("appearance");
             if (!sub)
                 return ApiResult::failure("At most 16 subscriptions may be active.", 2);
             const auto weak = std::weak_ptr<Subscription>(sub);
@@ -683,7 +723,7 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
         });
     api.registerOperation({ "launcher.update.subscribe", "Observe changes to updater markers and bounded log tail; includes the initial state.", schema({}), "streams" },
         [this](const QJsonObject&, UserInteraction&) {
-            auto sub = create("launcher-update", {});
+            auto sub = create("launcher-update");
             if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
             auto timer = new QTimer(&sub->context);
             const auto snapshot = launcherUpdateSnapshot();
@@ -703,7 +743,7 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
         });
     api.registerOperation({ "account.subscribe", "Subscribe to account, authentication activity and default selection changes. Includes an initial snapshot.", schema({}), "streams" },
         [this](const QJsonObject&, UserInteraction&) {
-            auto sub = create("accounts", {});
+            auto sub = create("accounts");
             if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
             const auto changed = [this, weak = std::weak_ptr<Subscription>(sub)] {
                 if (const auto sub = weak.lock()) append(sub, { { "kind", "account.snapshot" }, { "data", launcherAccountSnapshot() } });
@@ -753,7 +793,7 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
     api.registerOperation({ "event.subscriptions", "List active subscriptions in this API session.", schema({}), "streams" },
         [this](const QJsonObject&, UserInteraction&) {
             QJsonArray result;
-            for (const auto& sub : m_subscriptions) result.append(subscriptionJson(sub->id, sub->type, sub->instance));
+            for (const auto& sub : m_subscriptions) result.append(subscriptionJson(sub->id, sub->type, sub->instance, sub->instanceReference));
             return ApiResult::success(result);
         });
     api.registerOperation({ "event.unsubscribe", "Close a subscription and discard its buffered events.",

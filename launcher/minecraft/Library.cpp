@@ -37,6 +37,7 @@
 #include "MinecraftInstance.h"
 #include "MirrorDownload.h"
 #include "LibraryDownloadPatches.h"
+#include "update/ExternalPrismCache.h"
 #include "net/Request.h"
 
 #include <QCryptographicHash>
@@ -200,13 +201,15 @@ void Library::getApplicableFiles(const RuntimeContext& runtimeContext,
  * @param cache Pointer to the HTTP meta cache.
  * @param failedLocalFiles List to store paths for failed local files.
  * @param overridePath Optional path to override the default storage path.
+ * @param external Optional read-only source for missing checksummed artifacts.
  * @return QList<Net::Request::Ptr> List of download requests.
  */
 QList<Net::Request::Ptr> Library::getDownloads(const RuntimeContext& runtimeContext,
                                                   class HttpMetaCache* cache,
                                                   QStringList& failedLocalFiles,
                                                   const QString& overridePath,
-                                                  std::shared_ptr<SettingsObject> settings) const
+                                                  std::shared_ptr<SettingsObject> settings,
+                                                  const ExternalPrismCache* external) const
 {
     QList<Net::Request::Ptr> out;
     bool stale = isAlwaysStale();
@@ -254,7 +257,7 @@ QList<Net::Request::Ptr> Library::getDownloads(const RuntimeContext& runtimeCont
             patches = LibraryDownloadPatches::current();
     }
     // Lambda function to add a download request
-    auto add_download = [this, local, check_local_file, cache, stale, &out, mirror, patches, overridePath](QString storage, QString url, QString sha1, QString classifier = {}, qint64 size = -1) {
+    auto add_download = [this, local, check_local_file, cache, stale, &out, mirror, patches, overridePath, external](QString storage, QString url, QString sha1, QString classifier = {}, qint64 size = -1) {
         if (local) {
             return check_local_file(storage);
         }
@@ -276,6 +279,9 @@ QList<Net::Request::Ptr> Library::getDownloads(const RuntimeContext& runtimeCont
         // A cache timestamp/ETag cannot certify the artifact against this profile.
         // After a mismatch, request the bytes even if the server's ETag is unchanged.
         const QFileInfo cached(entry->getFullPath());
+        if (!stale && external && !cached.exists()
+            && external->seed("libraries/" + storage, sha1, size > 0 ? size : -1, cache, entry))
+            return true;
         const bool invalidCache = cached.exists() && ((size > 0 && cached.size() != size)
                                                      || (!sha1.isEmpty() && !matchesSha1(cached.filePath(), sha1)));
         if (invalidCache) {

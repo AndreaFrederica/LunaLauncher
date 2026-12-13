@@ -133,7 +133,7 @@ bool prepare(const QString& sourceRoot, const QString& version, const QJsonObjec
     files.sort();
     const auto patchPath = QDir(records).filePath("classes.jar");
     MMCZip::ArchiveWriter patch(patchPath);
-    if (!patch.open()) { error = QObject::tr("无法创建 JAR 补丁文件。"); return false; }
+    if (auto opened = patch.open(); !opened) { error = opened.error(); return false; }
     QJsonArray entries;
     int classCount = 0;
     for (const auto& relative : files) {
@@ -147,23 +147,25 @@ bool prepare(const QString& sourceRoot, const QString& version, const QJsonObjec
             }
             ++classCount;
         }
-        if (!patch.addFile(relative, bytes)) { error = QObject::tr("写入 JAR 补丁失败：%1").arg(relative); return false; }
+        if (auto added = patch.addFile(relative, bytes); !added) { error = added.error(); return false; }
         entries.append(QJsonObject{{"path", relative}, {"sha256", QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
         feedback.update(QObject::tr("正在整理 JAR 补丁"), entries.size(), 0, "files", relative, relative, entries.size());
     }
-    if (!classCount || !patch.close()) { error = QObject::tr("补丁没有有效的 class 文件，或 JAR 补丁写入失败。"); return false; }
+    if (!classCount) { error = QObject::tr("补丁没有有效的 class 文件。"); return false; }
+    if (auto closed = patch.close(); !closed) { error = closed.error(); return false; }
     MMCZip::ArchiveReader baseArchive(baseJar);
     if (!baseArchive.collectFiles()) { error = QObject::tr("基础客户端不是有效的 JAR 文件。"); return false; }
     qint64 processed = 0;
     const auto total = baseArchive.getFiles().size() + files.size();
     Mod mod(patchPath);
     const auto client = QDir(output).filePath(version + ".jar");
-    if (!MMCZip::createModdedJar(baseJar, client, {&mod}, [&](const QString& path) {
+    const auto merged = MMCZip::createModdedJar(baseJar, client, {&mod}, [&](const QString& path) {
         ++processed;
         feedback.update(QObject::tr("正在合并客户端 JAR 补丁"), processed, total, "files", path, path, processed, total);
         return !cancelled();
-    })) {
-        if (error.isEmpty()) error = QObject::tr("客户端 JAR 补丁合并失败。");
+    });
+    if (!merged) {
+        if (error.isEmpty()) error = merged.error();
         return false;
     }
     // Validate the actual result, including every replacement and the entry

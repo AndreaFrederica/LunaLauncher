@@ -38,6 +38,7 @@
 #include "ShortcutUtils.h"
 
 #include "FileSystem.h"
+#include "InstanceList.h"
 
 #include <QApplication>
 #include <QFileDialog>
@@ -54,10 +55,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
         return false;
 
     QString appPath = QApplication::applicationFilePath();
-    auto icon = APPLICATION->icons()->icon(shortcut.iconKey.isEmpty() ? shortcut.instance->iconKey() : shortcut.iconKey);
-    if (icon == nullptr) {
-        icon = APPLICATION->icons()->icon("grass");
-    }
+    const auto icon = APPLICATION->icons()->getInstanceIcon(shortcut.instance, shortcut.iconKey);
     QString iconPath;
     QStringList args;
 #if defined(Q_OS_MACOS)
@@ -75,8 +73,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
         return false;
     }
 
-    QIcon iconObj = icon->icon();
-    bool success = iconObj.pixmap(1024, 1024).save(iconPath, "ICNS");
+    bool success = icon.pixmap(1024, 1024).save(iconPath, "ICNS");
     iconFile.close();
 
     if (!success) {
@@ -104,7 +101,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
         QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for shortcut: %1").arg(iconFile.errorString()));
         return false;
     }
-    bool success = icon->icon().pixmap(64, 64).save(&iconFile, "PNG");
+    bool success = icon.pixmap(64, 64).save(&iconFile, "PNG");
     iconFile.close();
 
     if (!success) {
@@ -130,7 +127,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
         QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for shortcut: %1").arg(iconFile.errorString()));
         return false;
     }
-    bool success = icon->icon().pixmap(64, 64).save(&iconFile, "ICO");
+    bool success = icon.pixmap(64, 64).save(&iconFile, "ICO");
     iconFile.close();
 
     // restore original window icon
@@ -146,7 +143,10 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
     QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Not supported on your platform!"));
     return false;
 #endif
-    args.append({ "--launch", shortcut.instance->id() });
+    const auto uuid = shortcut.instance->uuid();
+    // An existing legacy directory ID has priority, even if it looks like a UUID.
+    const bool unique = !uuid.isEmpty() && APPLICATION->instances()->getInstanceByIdOrUuid(uuid) == shortcut.instance;
+    args.append({ "--launch", unique ? uuid : shortcut.instance->id() });
     args.append(shortcut.extraArgs);
 
     QString shortcutPath = FS::createShortcut(filePath, appPath, args, shortcut.name, iconPath);

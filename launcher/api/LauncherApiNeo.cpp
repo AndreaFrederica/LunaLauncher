@@ -14,7 +14,7 @@ void registerLauncherApiNeoOperations(LauncherApi& api)
 {
     api.registerOperation({ "neo.task.start",
         "Start an asynchronous Neo UI task immediately. Independent resource keys run in parallel; conflicting keys queue.",
-        ApiSupport::schema({ { "operation", ApiSupport::string("Any asynchronous operation: instance/import/update/launch/export/convert, instance-store mutations, instance.store-transfer, startup data migration/switching, vanilla.loader.install, sync.profile mutations, java/account/resource/modpack/server operations.") },
+        ApiSupport::schema({ { "operation", ApiSupport::string("Any asynchronous operation: instance/import/update/launch/export/convert/world mutations, instance-store mutations, instance.store-transfer, startup data migration/switching, vanilla.loader.install, sync.profile mutations, java/account/resource/modpack/server operations.") },
                        { "parameters", QJsonObject{ { "type", "object" }, { "description", "Operation parameters." } } },
                        { "idempotencyKey", ApiSupport::string("Optional session-local retry key. Reuse only for the same operation; a different operation is rejected.") },
                        { "priority", ApiSupport::string("normal or high.") } }, { "operation", "parameters" }),

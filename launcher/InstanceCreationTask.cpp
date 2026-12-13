@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 
 #include "InstanceTask.h"
 #include "BaseInstance.h"
@@ -34,6 +35,11 @@ void InstanceCreationTask::executeTask()
         return;
     }
 
+    // A malformed update index is not an instruction to create a new instance.
+    if (!m_error_message.isEmpty()) {
+        emitFailed(m_error_message);
+        return;
+    }
     m_createdInstance = createInstance();
     if (m_abort) {
         emitAborted();
@@ -65,21 +71,25 @@ void InstanceCreationTask::scheduleToDelete(QWidget* parent, QDir dir, QString p
     if (path.isEmpty()) {
         return;
     }
-    if (path.startsWith("saves/")) {
-        if (m_shouldDeleteSaves == ShouldDeleteSaves::NotAsked) {
-            m_shouldDeleteSaves = askIfShouldDeleteSaves(parent);
-        }
-        if (m_shouldDeleteSaves == ShouldDeleteSaves::No) {
-            return;
-        }
+    // Old override inventories are user-editable. Never schedule a directory,
+    // a parent traversal or a path through a link for removal on update.
+    path = QDir::cleanPath(QDir::fromNativeSeparators(path));
+    if (path == "." || path == ".." || path.startsWith("../") || QDir::isAbsolutePath(path) || path.contains(':'))
+        return;
+    auto current = dir.absolutePath();
+    for (const auto& part : path.split('/')) {
+        current = QDir(current).filePath(part);
+        const QFileInfo info(current);
+        if (info.isSymLink() || info.isJunction()) return;
     }
+    if (QFileInfo(current).isDir()) return;
+    // This is only a candidate. InstanceStaging asks after both the old
+    // inventory and the incoming worlds are known; apply enforces the answer.
     qDebug() << "Scheduling" << path << "for removal";
     m_filesToRemove.append(dir.absoluteFilePath(path));
     if (checkDisabled) {
-        if (path.endsWith(".disabled")) {  // remove it if it was enabled/disabled by user
-            m_filesToRemove.append(dir.absoluteFilePath(path.chopped(9)));
-        } else {
-            m_filesToRemove.append(dir.absoluteFilePath(path + ".disabled"));
-        }
+        // Apply the same checks to the enabled/disabled counterpart as well.
+        const auto alternate = path.endsWith(".disabled") ? path.chopped(9) : path + ".disabled";
+        if (!alternate.endsWith('/')) scheduleToDelete(parent, dir, alternate, false);
     }
 }

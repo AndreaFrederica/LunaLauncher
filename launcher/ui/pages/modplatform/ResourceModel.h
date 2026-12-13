@@ -56,7 +56,8 @@ class ResourceModel : public QAbstractListModel {
 
     auto getSortingMethods() const { return m_api->getSortingMethods(); }
 
-    virtual QVariant getInstalledPackVersion(ModPlatform::IndexedPack::Ptr) const { return {}; }
+    void setResourceList(ResourceFolderModel* list) { m_resourceList = list; }
+    virtual QVariant getInstalledPackVersion(ModPlatform::IndexedPack::Ptr pack) const;
     /** Whether the version is opted out or not. Currently only makes sense in CF. */
     virtual bool optedOut(const ModPlatform::IndexedVersion& ver) const
     {
@@ -112,7 +113,7 @@ class ResourceModel : public QAbstractListModel {
 
     auto getCurrentSortingMethodByIndex() const -> std::optional<ResourceAPI::SortingMethod>;
 
-    virtual bool isPackInstalled(ModPlatform::IndexedPack::Ptr) const { return false; }
+    virtual bool isPackInstalled(ModPlatform::IndexedPack::Ptr pack) const { return getInstalledPackVersion(pack).isValid(); }
 
    protected:
     /* Basic search parameters */
@@ -121,6 +122,7 @@ class ResourceModel : public QAbstractListModel {
     QString m_search_term;
     unsigned int m_current_sort_index = 0;
 
+    ResourceFolderModel* m_resourceList = nullptr;
     ResourceAPI* m_api;
     bool m_api_owned = true;
 
@@ -135,6 +137,8 @@ class ResourceModel : public QAbstractListModel {
 
     QList<ModPlatform::IndexedPack::Ptr> m_packs;
     QList<DownloadTaskPtr> m_selected;
+    QHash<int, quint64> m_versionRequests;
+    quint64 m_nextVersionRequest = 0;
 
     // HACK: We need this to prevent callbacks from calling the model after it has already been deleted.
     // This leaks a tiny bit of memory per time the user has opened a resource dialog. How to make this better?
@@ -152,6 +156,7 @@ class ResourceModel : public QAbstractListModel {
     void infoRequestSucceeded(ModPlatform::IndexedPack::Ptr, const QModelIndex&);
 
    signals:
+    void versionLoadFailed(const QModelIndex& index);
     void versionListUpdated(const QModelIndex& index);
     void projectInfoUpdated(const QModelIndex& index);
 };

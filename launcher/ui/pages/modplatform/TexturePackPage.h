@@ -25,11 +25,19 @@ class TexturePackResourcePage : public ResourcePackResourcePage {
     static T* create(TexturePackDownloadDialog* dialog, BaseInstance& instance)
     {
         auto page = new T(dialog, instance);
-        auto model = static_cast<TexturePackResourceModel*>(page->getModel());
+        auto model = page->getModel();
+        page->m_ui->packView->setModel(model);
+        page->addSortings();
+        page->m_ui->packDescription->setMetaEntry(page->metaEntryBase());
 
         connect(model, &ResourceModel::versionListUpdated, page, &ResourcePage::versionListUpdated);
         connect(model, &ResourceModel::projectInfoUpdated, page, &ResourcePage::updateUi);
         connect(model, &QAbstractListModel::modelReset, page, &ResourcePage::modelReset);
+        connect(page->m_ui->sortByBox, &QComboBox::currentIndexChanged, page, &TexturePackResourcePage::triggerSearch);
+        connect(page->m_ui->packView->selectionModel(), &QItemSelectionModel::currentChanged, page,
+                &TexturePackResourcePage::onSelectionChanged);
+        connect(page->m_ui->versionSelectionBox, &QComboBox::currentIndexChanged, page, &TexturePackResourcePage::onVersionSelectionChanged);
+        connect(page->m_ui->resourceSelectionButton, &QPushButton::clicked, page, &TexturePackResourcePage::onResourceSelected);
 
         return page;
     }

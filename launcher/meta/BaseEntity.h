@@ -18,11 +18,14 @@
 #include <QJsonObject>
 #include <QObject>
 
+#include "Result.h"
 #include "net/Mode.h"
 #include "net/NetJob.h"
 #include "tasks/Task.h"
 
 namespace Meta {
+[[nodiscard]] Result<QByteArray> readMetadataFile(const QString& filename);
+
 class BaseEntityLoadTask;
 class BaseEntity {
     friend BaseEntityLoadTask;
@@ -36,15 +39,16 @@ class BaseEntity {
 
     virtual QString localFilename() const = 0;
     virtual QUrl url() const;
-    bool isLoaded() const;
+    virtual bool isLoaded() const;
     LoadStatus status() const;
 
     /* for parsers */
     void setSha256(QString sha256);
     void setLoadStatus(LoadStatus status);
 
-    virtual void parse(const QJsonObject& obj) = 0;
-    [[nodiscard]] Task::Ptr loadTask(Net::Mode loadType = Net::Mode::Online);
+    [[nodiscard]] Result<> parseBytes(const QByteArray& data, const QString& filename);
+    [[nodiscard]] virtual Result<> parse(const QJsonObject& obj) = 0;
+    [[nodiscard]] Task::Ptr loadTask(Net::Mode loadType = Net::Mode::Online, bool forceReload = false);
 
    protected:
     QUrl sourceUrl() const;
@@ -60,7 +64,7 @@ class BaseEntityLoadTask : public Task {
     Q_OBJECT
 
    public:
-    explicit BaseEntityLoadTask(BaseEntity* parent, Net::Mode mode);
+    explicit BaseEntityLoadTask(BaseEntity* parent, Net::Mode mode, bool forceReload = false);
     ~BaseEntityLoadTask() override = default;
 
     virtual void executeTask() override;
@@ -71,6 +75,7 @@ class BaseEntityLoadTask : public Task {
    private:
     BaseEntity* m_entity;
     Net::Mode m_mode;
+    bool m_forceReload;
     NetJob::Ptr m_task;
 };
 }  // namespace Meta

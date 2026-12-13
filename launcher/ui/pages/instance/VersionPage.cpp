@@ -116,7 +116,7 @@ class IconProxy : public QIdentityProxyModel {
 
 QIcon VersionPage::icon() const
 {
-    return APPLICATION->icons()->getIcon(m_inst->iconKey());
+    return APPLICATION->icons()->getInstanceIcon(m_inst);
 }
 bool VersionPage::shouldDisplay() const
 {

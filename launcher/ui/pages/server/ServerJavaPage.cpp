@@ -28,7 +28,7 @@ bool ServerJavaPage::shouldDisplay() const { return true; }
 
 bool ServerJavaPage::apply()
 {
-    if (ClassicInstanceAccess::locked(m_instance->id())) return false;
+    if (ClassicInstanceAccess::locked(m_instance)) return false;
     m_javaWidget->saveSettings();
     return true;
 }

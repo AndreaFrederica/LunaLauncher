@@ -135,21 +135,62 @@ SyncProfile SyncProfile::fromJson(const QJsonObject& object, QString* error)
     SyncProfile profile;
     if (object.value("id").toString().trimmed().isEmpty()) { setError(error, QStringLiteral("Sync profile id is required.")); return {}; }
     profile.id = object.value("id").toString(); profile.name = object.value("name").toString(profile.id);
-    profile.clientInstanceId = object.value("client").toObject().value("instanceId").toString();
-    profile.serverInstanceId = object.value("server").toObject().value("instanceId").toString();
-    if (profile.clientInstanceId.isEmpty() || profile.serverInstanceId.isEmpty()) { setError(error, QStringLiteral("Both client and server instance IDs are required.")); return {}; }
+    const auto client = object.value("client").toObject();
+    const auto server = object.value("server").toObject();
+    profile.legacyClientId = client.value("instanceId").toString();
+    profile.legacyServerId = server.value("instanceId").toString();
+    profile.clientInstanceId = client.contains("instanceReference") ? client.value("instanceReference").toString() : profile.legacyClientId;
+    profile.serverInstanceId = server.contains("instanceReference") ? server.value("instanceReference").toString() : profile.legacyServerId;
+    if (profile.clientInstanceId.isEmpty() || profile.serverInstanceId.isEmpty()) {
+        setError(error, QStringLiteral("Both client and server instance references are required."));
+        return {};
+    }
+
+    const auto ids = server.value("instanceIds").toArray();
+    const auto references = server.value("instanceReferences").toArray();
+    if (server.contains("instanceReferences") &&
+        (!server.value("instanceReferences").isArray() || (!ids.isEmpty() && ids.size() != references.size()))) {
+        setError(error, QStringLiteral("Server instance references must match the server IDs in order."));
+        return {};
+    }
+    const auto endpoints = references.isEmpty() ? ids : references;
+    for (qsizetype i = 0; i < endpoints.size(); ++i) {
+        auto key = endpoints.at(i).toString();
+        if (key.isEmpty()) {
+            setError(error, QStringLiteral("A server instance reference is empty or invalid."));
+            return {};
+        }
+        // A single upgraded primary binding must also protect its legacy array entry.
+        const auto legacyId = ids.isEmpty() ? key : ids.at(i).toString(key);
+        if (legacyId == profile.legacyServerId) {
+            if (references.isEmpty())
+                key = profile.serverInstanceId;
+            else if (!server.contains("instanceReference"))
+                profile.serverInstanceId = key;
+        }
+        profile.serverInstanceIds.append(key);
+        profile.legacyServerIds.append(legacyId);
+    }
+    if (profile.serverInstanceIds.isEmpty()) {
+        profile.serverInstanceIds.append(profile.serverInstanceId);
+        profile.legacyServerIds.append(profile.legacyServerId.isEmpty() ? profile.serverInstanceId : profile.legacyServerId);
+    }
     const auto mods = object.value("mods").toObject(); profile.commonMods = stringList(mods.value("common")); profile.clientOnlyMods = stringList(mods.value("clientOnly")); profile.serverOnlyMods = stringList(mods.value("serverOnly"));
     const auto configs = object.value("configs").toObject(); profile.commonConfigs = stringList(configs.value("common")); profile.clientOnlyConfigs = stringList(configs.value("clientOnly")); profile.serverOnlyConfigs = stringList(configs.value("serverOnly"));
-    const auto serverObject = object.value("server").toObject();
-    for (const auto& value : serverObject.value("instanceIds").toArray()) if (value.isString()) profile.serverInstanceIds.append(value.toString());
-    if (profile.serverInstanceIds.isEmpty() && !profile.serverInstanceId.isEmpty()) profile.serverInstanceIds.append(profile.serverInstanceId);
     const auto sync = object.value("sync").toObject(); profile.mode = sync.value("mode").toString(profile.mode); profile.autoAfterUpdate = sync.value("autoAfterUpdate").toBool(false); profile.conflictPolicy = sync.value("conflictPolicy").toString(profile.conflictPolicy); profile.baseHashes = sync.value("baseHashes").toObject(); profile.baseContents = sync.value("baseContents").toObject();
     return profile;
 }
 
 QJsonObject SyncProfile::toJson() const
 {
-    return { { "formatVersion", 1 }, { "id", id }, { "name", name }, { "client", QJsonObject{ { "instanceId", clientInstanceId } } }, { "server", QJsonObject{ { "instanceId", serverInstanceId }, { "instanceIds", QJsonArray::fromStringList(serverInstanceIds.isEmpty() ? QStringList{ serverInstanceId } : serverInstanceIds) } } },
+    const auto clientId = legacyClientId.isEmpty() ? clientInstanceId : legacyClientId;
+    const auto serverId = legacyServerId.isEmpty() ? serverInstanceId : legacyServerId;
+    const auto refs = serverInstanceIds.isEmpty() ? QStringList{ serverInstanceId } : serverInstanceIds;
+    const auto ids = legacyServerIds.size() == refs.size() ? legacyServerIds : refs;
+    return { { "formatVersion", 1 }, { "id", id }, { "name", name },
+             { "client", QJsonObject{ { "instanceId", clientId }, { "instanceReference", clientInstanceId } } },
+             { "server", QJsonObject{ { "instanceId", serverId }, { "instanceReference", serverInstanceId },
+                                      { "instanceIds", array(ids) }, { "instanceReferences", array(refs) } } },
              { "mods", QJsonObject{ { "common", array(commonMods) }, { "clientOnly", array(clientOnlyMods) }, { "serverOnly", array(serverOnlyMods) } } },
              { "configs", QJsonObject{ { "common", array(commonConfigs) }, { "clientOnly", array(clientOnlyConfigs) }, { "serverOnly", array(serverOnlyConfigs) } } },
              { "sync", QJsonObject{ { "mode", mode }, { "autoAfterUpdate", autoAfterUpdate }, { "conflictPolicy", conflictPolicy }, { "baseHashes", baseHashes }, { "baseContents", baseContents } } } };

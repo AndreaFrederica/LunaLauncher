@@ -9,12 +9,14 @@
 #include <QList>
 #include <QMessageBox>
 #include <QPixmapCache>
+#include <QPointer>
 #include <QUrl>
 #include <algorithm>
 
 #include <memory>
 
 #include "Application.h"
+#include "minecraft/mod/ResourceFolderModel.h"
 #include "settings/SettingsObject.h"
 #include "BuildConfig.h"
 
@@ -198,7 +200,7 @@ void ResourceModel::search()
 
 void ResourceModel::loadEntry(const QModelIndex& entry)
 {
-    auto const& pack = m_packs[entry.row()];
+    const auto pack = m_packs[entry.row()];
 
     if (!hasActiveInfoJob())
         m_current_info_job.clear();
@@ -207,22 +209,26 @@ void ResourceModel::loadEntry(const QModelIndex& entry)
         auto args{ createVersionsArguments(entry) };
         ResourceAPI::Callback<QVector<ModPlatform::IndexedVersion>> callbacks{};
 
-        auto addonId = pack->addonId;
-        // Use default if no callbacks are set
-        if (!callbacks.on_succeed)
-            callbacks.on_succeed = [this, entry, addonId](auto& doc) {
-                if (!s_running_models.constFind(this).value())
-                    return;
+        // A loader/version change can start a second request for the same project.
+        const auto request = ++m_nextVersionRequest;
+        m_versionRequests.insert(entry.row(), request);
+        auto current = [model = QPointer<ResourceModel>(this), entry, request] {
+            return model && model->m_versionRequests.value(entry.row()) == request;
+        };
+        callbacks.on_succeed = [this, entry, current, addonId = pack->addonId](auto& doc) {
+            if (current())
                 versionRequestSucceeded(doc, addonId, entry);
-            };
-        if (!callbacks.on_fail)
-            callbacks.on_fail = [](QString reason, int) {
-                QMessageBox::critical(nullptr, tr("Error"),
-                                      tr("A network error occurred. Could not load project versions: %1").arg(reason));
-            };
-
+        };
+        callbacks.on_fail = [this, entry, current](const QString& reason, int) {
+            if (!current())
+                return;
+            emit versionLoadFailed(entry);
+            QMessageBox::critical(nullptr, tr("Error"), tr("A network error occurred. Could not load project versions: %1").arg(reason));
+        };
         if (auto job = m_api->getProjectVersions(std::move(args), std::move(callbacks)); job)
             runInfoJob(job);
+        else
+            emit versionLoadFailed(entry);
     }
 
     if (!pack->extraDataLoaded) {
@@ -252,20 +258,13 @@ void ResourceModel::loadEntry(const QModelIndex& entry)
 
 void ResourceModel::refresh()
 {
-    bool reset_requested = false;
-
-    if (hasActiveInfoJob()) {
+    // Only a search abort invokes searchRequestAborted() to restart the search.
+    if (hasActiveInfoJob())
         m_current_info_job.abort();
-        reset_requested = true;
-    }
 
     if (hasActiveSearchJob()) {
-        m_current_search_job->abort();
-        reset_requested = true;
-    }
-
-    if (reset_requested) {
         m_search_state = SearchState::ResetRequested;
+        m_current_search_job->abort();
         return;
     }
 
@@ -279,6 +278,7 @@ void ResourceModel::refresh()
 void ResourceModel::clearData()
 {
     beginResetModel();
+    m_versionRequests.clear();
     m_packs.clear();
     endResetModel();
 }
@@ -400,7 +400,7 @@ void ResourceModel::searchRequestForOneSucceeded(ModPlatform::IndexedPack::Ptr p
 {
     m_search_state = SearchState::Finished;
 
-    beginInsertRows(QModelIndex(), m_packs.size(), m_packs.size() + 1);
+    beginInsertRows(QModelIndex(), m_packs.size(), m_packs.size());
     m_packs.append(pack);
     endInsertRows();
 }
@@ -439,7 +439,7 @@ void ResourceModel::versionRequestSucceeded(QVector<ModPlatform::IndexedVersion>
     auto current_pack = data(index, Qt::UserRole).value<ModPlatform::IndexedPack::Ptr>();
 
     // Check if the index is still valid for this resource or not
-    if (pack != current_pack->addonId)
+    if (!current_pack || pack != current_pack->addonId)
         return;
 
     current_pack->versions = doc;
@@ -461,7 +461,7 @@ void ResourceModel::infoRequestSucceeded(ModPlatform::IndexedPack::Ptr pack, con
     auto current_pack = data(index, Qt::UserRole).value<ModPlatform::IndexedPack::Ptr>();
 
     // Check if the index is still valid for this resource or not
-    if (pack->addonId != current_pack->addonId)
+    if (!pack || !current_pack || pack->addonId != current_pack->addonId)
         return;
 
     // Cache info :^)
@@ -473,6 +473,18 @@ void ResourceModel::infoRequestSucceeded(ModPlatform::IndexedPack::Ptr pack, con
     }
 
     emit projectInfoUpdated(index);
+}
+
+QVariant ResourceModel::getInstalledPackVersion(ModPlatform::IndexedPack::Ptr pack) const
+{
+    if (!m_resourceList || !pack)
+        return {};
+    for (int i = 0; i < m_resourceList->rowCount(); ++i) {
+        auto meta = m_resourceList->at(i).metadata();
+        if (meta && meta->provider == pack->provider && meta->project_id == pack->addonId)
+            return meta->version();
+    }
+    return {};
 }
 
 void ResourceModel::addPack(ModPlatform::IndexedPack::Ptr pack,

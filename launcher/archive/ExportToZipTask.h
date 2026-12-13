@@ -21,7 +21,9 @@
 #include <QFileInfoList>
 #include <QFuture>
 #include <QFutureWatcher>
+#include <atomic>
 
+#include "Result.h"
 #include "archive/ArchiveWriter.h"
 #include "tasks/Task.h"
 
@@ -42,18 +44,17 @@ class ExportToZipTask : public Task {
     ExportToZipTask(QString outputPath, QString dir, QFileInfoList files, QString destinationPrefix = "", bool followSymlinks = false)
         : ExportToZipTask(outputPath, QDir(dir), files, destinationPrefix, followSymlinks) {};
 
-    virtual ~ExportToZipTask() = default;
+    ~ExportToZipTask() override;
 
+    void omitInstanceIdentity() { m_omitInstanceIdentity = true; }
     void setExcludeFiles(QStringList excludeFiles) { m_excludeFiles = excludeFiles; }
     void addExtraFile(QString fileName, QByteArray data) { m_extraFiles.insert(fileName, data); }
-
-    using ZipResult = std::optional<QString>;
 
    protected:
     virtual void executeTask() override;
     bool abort() override;
 
-    ZipResult exportZip();
+    Result<> exportZip();
     void finish();
 
    private:
@@ -63,10 +64,19 @@ class ExportToZipTask : public Task {
     QFileInfoList m_files;
     QString m_destinationPrefix;
     bool m_followSymlinks;
+    bool m_omitInstanceIdentity = false;
     QStringList m_excludeFiles;
     QHash<QString, QByteArray> m_extraFiles;
 
-    QFuture<ZipResult> m_buildZipFuture;
-    QFutureWatcher<ZipResult> m_buildZipWatcher;
+    enum class Phase { Running, Cancelled, Finished };
+    std::atomic<Phase> m_phase{ Phase::Finished };
+    bool cancelled() const { return m_phase.load() == Phase::Cancelled; }
+    void finishIO()
+    {
+        auto expected = Phase::Running;
+        m_phase.compare_exchange_strong(expected, Phase::Finished);
+    }
+    QFuture<Result<>> m_buildZipFuture;
+    QFutureWatcher<Result<>> m_buildZipWatcher;
 };
 }  // namespace MMCZip

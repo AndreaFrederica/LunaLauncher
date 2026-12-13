@@ -35,6 +35,7 @@
  */
 
 #include "StringUtils.h"
+#include "DesktopServices.h"
 
 #include <QRegularExpression>
 #include <QUuid>
@@ -162,8 +163,15 @@ QString StringUtils::truncateUrlHumanFriendly(QUrl& url, int max_len, bool hard_
 static const QStringList s_units_si{ "KB", "MB", "GB", "TB" };
 static const QStringList s_units_kibi{ "KiB", "MiB", "GiB", "TiB" };
 
-QString StringUtils::humanReadableFileSize(double bytes, bool use_si, int decimal_points)
+QString StringUtils::humanReadableFileSize(double bytes, int decimal_points)
 {
+#ifdef Q_OS_APPLE
+    constexpr bool use_si = true;
+#elif defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD) || defined(Q_OS_OPENBSD)
+    const bool use_si = DesktopServices::desktopEnvironment() == "GNOME";
+#else
+    constexpr bool use_si = false;
+#endif
     const QStringList units = use_si ? s_units_si : s_units_kibi;
     const int scale = use_si ? 1000 : 1024;
 
@@ -198,8 +206,10 @@ QPair<QString, QString> StringUtils::splitFirst(const QString& s, QChar sep, Qt:
 {
     QString left, right;
     auto index = s.indexOf(sep, 0, cs);
+    if (index < 0)
+        return qMakePair(s, QString());
     left = s.mid(0, index);
-    right = s.mid(left.length() + 1);
+    right = s.mid(index + 1);
     return qMakePair(left, right);
 }
 
@@ -208,9 +218,10 @@ QPair<QString, QString> StringUtils::splitFirst(const QString& s, const QRegular
     QString left, right;
     QRegularExpressionMatch match;
     auto index = s.indexOf(re, 0, &match);
-    left = s.mid(0, index);
-    auto end = match.hasMatch() ? left.length() + match.capturedLength() : left.length() + 1;
-    right = s.mid(end);
+    if (index < 0)
+        return qMakePair(s, QString());
+    left = s.left(index);
+    right = s.mid(match.capturedEnd());
     return qMakePair(left, right);
 }
 

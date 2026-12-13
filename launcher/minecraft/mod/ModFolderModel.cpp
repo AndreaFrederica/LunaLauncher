@@ -81,6 +81,26 @@ ModFolderModel::ModFolderModel(const QString& id, const QDir& dir, BaseInstance*
     connect(this, &ModFolderModel::updateFinished, this, &ModFolderModel::onParseFinished);
 }
 
+namespace {
+QIcon fallbackIcon(ModPlatform::ModLoaderType type)
+{
+    switch (type) {
+        default:
+            return QIcon::fromTheme("loadermods");
+        case ModPlatform::ModLoaderType::NeoForge:
+            return QIcon::fromTheme("neoforged");
+        case ModPlatform::ModLoaderType::Forge:
+            return QIcon::fromTheme("forge");
+        case ModPlatform::ModLoaderType::LiteLoader:
+            return QIcon::fromTheme("liteloader");
+        case ModPlatform::ModLoaderType::Fabric:
+            return QIcon::fromTheme("fabricmc");
+        case ModPlatform::ModLoaderType::Quilt:
+            return QIcon::fromTheme("quiltmc");
+    }
+}
+}  // namespace
+
 QVariant ModFolderModel::data(const QModelIndex& index, int role) const
 {
     if (!validateIndex(index))
@@ -88,6 +108,9 @@ QVariant ModFolderModel::data(const QModelIndex& index, int role) const
 
     int row = index.row();
     int column = index.column();
+    if (role == Qt::DecorationRole)
+        return resourceDecoration(index);
+
     if (column == FileNameColumn && role == Qt::DisplayRole)
         return at(index.row()).fileinfo().fileName();
 
@@ -128,7 +151,17 @@ QVariant ModFolderModel::data(const QModelIndex& index, int role) const
             break;
         case ThumbnailRole: {
             if (column == NameColumn) {
-                return at(row).icon({ 32, 32 }, Qt::AspectRatioMode::KeepAspectRatioByExpanding);
+                const auto image = at(row).icon({ 32, 32 }, Qt::KeepAspectRatio);
+                if (!image.isNull())
+                    return image;
+                // Luna stores loader flags in pack metadata, not in ModDetails.
+                const auto metadata = at(row).metadata();
+                if (metadata) {
+                    const auto loaders = ModPlatform::modLoaderTypesToList(metadata->loaders);
+                    if (loaders.size() == 1)
+                        return fallbackIcon(loaders.first()).pixmap(32, 32);
+                }
+                return QIcon::fromTheme("loadermods").pixmap(32, 32);
             }
             break;
         }

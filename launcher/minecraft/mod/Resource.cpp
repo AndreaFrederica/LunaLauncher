@@ -35,7 +35,7 @@ static std::tuple<QString, qint64> calculateFileSize(const QFileInfo& file)
             str = QObject::tr("items");
         return { QString("%1 %2").arg(QString::number(count), str), count };
     }
-    return { StringUtils::humanReadableFileSize(file.size(), true), file.size() };
+    return { StringUtils::humanReadableFileSize(file.size()), file.size() };
 }
 
 void Resource::parseFile()

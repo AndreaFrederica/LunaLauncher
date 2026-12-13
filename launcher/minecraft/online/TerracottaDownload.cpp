@@ -179,8 +179,8 @@ void TerracottaDownload::downloadExecutableFinished()
         QString extractPath = FS::PathCombine(tempDir.path(), "extracted");
         QDir().mkpath(extractPath);
 
-        if (!MMCZip::extractDir(archivePath, extractPath)) {
-            emitFailed(tr("Failed to extract Terracotta archive"));
+        if (auto result = MMCZip::extractDir(archivePath, extractPath); !result) {
+            emitFailed(tr("Failed to extract Terracotta archive: %1").arg(result.error()));
             return;
         }
 

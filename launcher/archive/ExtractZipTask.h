@@ -22,6 +22,7 @@
 #include <QFutureWatcher>
 #include <atomic>
 #include <utility>
+#include "Result.h"
 #include "archive/ArchiveReader.h"
 #include "tasks/Task.h"
 
@@ -35,13 +36,11 @@ class ExtractZipTask : public Task {
     {}
     ~ExtractZipTask() override;
 
-    using ZipResult = std::optional<QString>;
-
    protected:
     virtual void executeTask() override;
     bool abort() override;
 
-    ZipResult extractZip();
+    Result<> extractZip();
     void finish();
 
    private:
@@ -49,8 +48,15 @@ class ExtractZipTask : public Task {
     QDir m_outputDir;
     QString m_subdirectory;
 
-    std::atomic_bool m_cancelled{ false };
-    QFuture<ZipResult> m_zipFuture;
-    QFutureWatcher<ZipResult> m_zipWatcher;
+    enum class Phase { Running, Cancelled, Finished };
+    std::atomic<Phase> m_phase{ Phase::Finished };
+    bool cancelled() const { return m_phase.load() == Phase::Cancelled; }
+    void finishIO()
+    {
+        auto expected = Phase::Running;
+        m_phase.compare_exchange_strong(expected, Phase::Finished);
+    }
+    QFuture<Result<>> m_zipFuture;
+    QFutureWatcher<Result<>> m_zipWatcher;
 };
 }  // namespace MMCZip

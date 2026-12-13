@@ -90,7 +90,7 @@ InstanceWindow::InstanceWindow(BaseInstance* instance, QWidget* parent) : QMainW
 {
     setAttribute(Qt::WA_DeleteOnClose);
 
-    auto icon = APPLICATION->icons()->getIcon(m_instance->iconKey());
+    auto icon = APPLICATION->icons()->getInstanceIcon(m_instance);
     QString windowTitle = tr("Console window for ") + m_instance->name();
 
     // Set window properties
@@ -226,11 +226,13 @@ InstanceWindow::InstanceWindow(BaseInstance* instance, QWidget* parent) : QMainW
     }
     connect(&collaboration, &InstanceCollaboration::changed, this,
             [this](const QString& id, const QStringList& fields, qint64 revision) {
-                if (m_doNotSave || id.isEmpty() || id != instanceId()) return;
+                if (m_doNotSave) return;
+                if (id.isEmpty() && (fields.contains("all") || fields.contains("storeAccess"))) updateAccess();
+                if (id.isEmpty() || id != instanceId()) return;
                 m_revision = revision;
                 if (fields.contains("lock")) updateAccess();
                 if (fields.contains("name")) setWindowTitle(tr("Console window for ") + m_instance->name());
-                if (fields.contains("iconKey")) setWindowIcon(APPLICATION->icons()->getIcon(m_instance->iconKey()));
+                if (fields.contains("iconKey")) setWindowIcon(APPLICATION->icons()->getInstanceIcon(m_instance));
                 if (!m_applying) syncEditors(fields);
             });
     for (auto* java : m_container->findChildren<JavaSettingsWidget*>()) {
@@ -245,7 +247,9 @@ InstanceWindow::InstanceWindow(BaseInstance* instance, QWidget* parent) : QMainW
         if (editorValues(page) != m_loaded.value(page) && page->apply()) m_loaded[page] = editorValues(page);
     });
     connect(APPLICATION, &Application::globalSettingsApplied, this, [this] {
-        if (!m_doNotSave) syncEditors({ "settings" });
+        if (m_doNotSave) return;
+        updateAccess();
+        syncEditors({ "settings" });
     });
     updateAccess();
     show();
@@ -333,7 +337,10 @@ void InstanceWindow::updateAccess()
     QStringList names;
     for (auto* page : m_conflicts) names << page->displayName();
     QStringList notices;
-    if (locked) notices << tr("Locked by another session. Editing is disabled.");
+    if (ClassicInstanceAccess::readOnly(instanceId()))
+        notices << tr("The instance directory is read-only. Editing and launching are disabled.");
+    else if (locked)
+        notices << tr("Locked by another session. Editing is disabled.");
     if (!names.isEmpty()) notices << tr("External changes conflict with your unsaved edits: %1.").arg(names.join(", "));
     m_notice->setText(notices.join(' '));
     m_notice->setVisible(!notices.isEmpty());
@@ -362,7 +369,7 @@ void InstanceWindow::updateButtons()
         launchMenu->clear();
     else
         launchMenu = new QMenu(this);
-    if (writable) m_instance->populateLaunchMenu(launchMenu);
+    if (writable) ClassicInstanceAccess::populateLaunchMenu(launchMenu, m_instance);
     m_launchButton->setMenu(launchMenu);
 }
 

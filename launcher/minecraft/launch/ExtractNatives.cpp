@@ -42,23 +42,22 @@ static QString replaceSuffix(QString target, const QString& suffix, const QStrin
     return target + replacement;
 }
 
-static bool unzipNatives(QString source, QString targetFolder, bool applyJnilibHack)
+static Result<> unzipNatives(QString source, QString targetFolder, bool applyJnilibHack)
 {
     MMCZip::ArchiveReader zip(source);
     QDir directory(targetFolder);
 
-    auto extPtr = MMCZip::ArchiveWriter::createDiskWriter();
-    auto ext = extPtr.get();
-
-    return zip.parse([applyJnilibHack, directory, ext](MMCZip::ArchiveReader::File* f) {
+    auto writer = MMCZip::ArchiveWriter::openDiskWriter();
+    if (!writer) return std::unexpected{ writer.error() };
+    TRY(zip.parseResult([applyJnilibHack, directory, ext = writer->get()](MMCZip::ArchiveReader::File* f, bool&) {
         QString name = f->filename();
-        auto lowercase = name.toLower();
         if (applyJnilibHack) {
             name = replaceSuffix(name, ".jnilib", ".dylib");
         }
         QString absFilePath = directory.absoluteFilePath(name);
-        return f->writeFile(ext, absFilePath, directory);
-    }).has_value();
+        return f->writeFileResult(ext, absFilePath, directory);
+    }))
+    return MMCZip::ArchiveWriter::finishDiskWriter(*writer);
 }
 
 void ExtractNatives::executeTask()
@@ -75,10 +74,10 @@ void ExtractNatives::executeTask()
     auto javaVersion = instance->getJavaVersion();
     bool jniHackEnabled = javaVersion.major() >= 8;
     for (const auto& source : toExtract) {
-        if (!unzipNatives(source, outputPath, jniHackEnabled)) {
+        if (auto result = unzipNatives(source, outputPath, jniHackEnabled); !result) {
             const char* reason = QT_TR_NOOP("Couldn't extract native jar '%1' to destination '%2'");
             emit logLine(QString(reason).arg(source, outputPath), MessageLevel::Fatal);
-            emitFailed(tr(reason).arg(source, outputPath));
+            emitFailed(tr(reason).arg(source, outputPath) + ": " + result.error());
             return;
         }
     }

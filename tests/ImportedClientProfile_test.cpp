@@ -103,7 +103,9 @@ private slots:
             "version": "test",
             "javaVersion": {"majorVersion": 21, "component": "java-runtime-delta"}
         })");
-        const auto labyMod = OneSixVersionFormat::versionFileFromJson(manifest, "net.labymod.json", false);
+        const auto labyModResult = OneSixVersionFormat::versionFileFromJson(manifest, "net.labymod.json", false);
+        if (!labyModResult) QFAIL(qPrintable(labyModResult.error()));
+        const auto& labyMod = *labyModResult;
         LaunchProfile launch;
         launch.applyMinecraftVersion("1.20.1");
         QList<int> minecraftMajors{ 17 };
@@ -248,7 +250,9 @@ private slots:
         const auto patch = read(QDir(target).filePath("patches/net.minecraft.json"));
         QCOMPARE(patch.value("+jvmArgs").toArray(), expected);
         // Verify the MMC parser and final launch profile retain the same order.
-        const auto parsed = OneSixVersionFormat::versionFileFromJson(QJsonDocument(patch), "net.minecraft.json", false);
+        const auto parsedResult = OneSixVersionFormat::versionFileFromJson(QJsonDocument(patch), "net.minecraft.json", false);
+        if (!parsedResult) QFAIL(qPrintable(parsedResult.error()));
+        const auto& parsed = *parsedResult;
         QVERIFY(parsed);
         LaunchProfile launch;
         parsed->applyTo(&launch, RuntimeContext{});
@@ -427,7 +431,9 @@ private slots:
         QVERIFY(put(jar,"preserved"));
         const auto record = ImportedClientProfile::inspectClient(jar,{});
         ProblemContainer problems;
-        const auto library = OneSixVersionFormat::libraryFromJson(problems,ImportedClientProfile::localMainJar(record,"core.jar"),"test");
+        const auto libraryResult = OneSixVersionFormat::libraryFromJson(problems,ImportedClientProfile::localMainJar(record,"core.jar"),"test");
+        if (!libraryResult) QFAIL(qPrintable(libraryResult.error()));
+        const auto& library = *libraryResult;
         RuntimeContext runtime;
         runtime.system = "windows"; runtime.javaArchitecture = "64";
         QStringList errors;

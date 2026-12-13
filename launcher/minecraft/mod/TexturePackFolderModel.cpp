@@ -34,6 +34,7 @@
  *      limitations under the License.
  */
 #include "TexturePackFolderModel.h"
+#include <QIcon>
 
 #include "minecraft/mod/tasks/LocalTexturePackParseTask.h"
 #include "minecraft/mod/tasks/ResourceFolderLoadTask.h"
@@ -76,6 +77,9 @@ QVariant TexturePackFolderModel::data(const QModelIndex& index, int role) const
 
     int row = index.row();
     int column = index.column();
+    if (role == Qt::DecorationRole)
+        return resourceDecoration(index);
+
     if (column == VersionColumn && role == Qt::DisplayRole)
         return at(index.row()).version();
     if (column == FileNameColumn && role == Qt::DisplayRole)
@@ -86,7 +90,8 @@ QVariant TexturePackFolderModel::data(const QModelIndex& index, int role) const
             return rowBackground(row);
         case ThumbnailRole: {
             if (column == NameColumn) {
-                return at(row).image({ 32, 32 }, Qt::AspectRatioMode::KeepAspectRatioByExpanding);
+                const auto image = at(row).image({ 32, 32 }, Qt::KeepAspectRatio);
+                return image.isNull() ? QIcon::fromTheme("resourcepacks").pixmap(32, 32) : image;
             }
             break;
         }

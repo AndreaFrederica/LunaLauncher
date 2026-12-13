@@ -10,6 +10,7 @@
 struct SyncProfile {
     QString id;
     QString name;
+    // Lookup keys used by sync consumers: prefer uuid:<32hex> over legacy IDs.
     QString clientInstanceId;
     QString serverInstanceId;
     QStringList serverInstanceIds;
@@ -28,6 +29,11 @@ struct SyncProfile {
     // Base file contents are retained for text three-way merges. Values are
     // base64 encoded UTF-8; binary files remain hash-only and conflict.
     QJsonObject baseContents;
+
+    // Compatibility fields only. Never resolve these when a reference exists.
+    QString legacyClientId;
+    QString legacyServerId;
+    QStringList legacyServerIds;
 
     static SyncProfile fromJson(const QJsonObject& object, QString* error = nullptr);
     QJsonObject toJson() const;

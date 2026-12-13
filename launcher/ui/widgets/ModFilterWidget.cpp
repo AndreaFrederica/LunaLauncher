@@ -37,6 +37,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QListWidget>
+#include <QSignalBlocker>
 #include <algorithm>
 #include <list>
 #include "BaseVersionList.h"
@@ -50,9 +51,9 @@
 #include "Application.h"
 #include "minecraft/PackProfile.h"
 
-std::unique_ptr<ModFilterWidget> ModFilterWidget::create(MinecraftInstance* instance, bool extended)
+std::unique_ptr<ModFilterWidget> ModFilterWidget::create(MinecraftInstance* instance, bool extended, bool supportsDisclosures)
 {
-    return std::unique_ptr<ModFilterWidget>(new ModFilterWidget(instance, extended));
+    return std::unique_ptr<ModFilterWidget>(new ModFilterWidget(instance, extended, supportsDisclosures));
 }
 
 class VersionBasicModel : public QIdentityProxyModel {
@@ -108,7 +109,7 @@ class AllVersionProxyModel : public QSortFilterProxyModel {
     }
 };
 
-ModFilterWidget::ModFilterWidget(MinecraftInstance* instance, bool extended)
+ModFilterWidget::ModFilterWidget(MinecraftInstance* instance, bool extended, bool supportsDisclosures)
     : QTabWidget(), ui(new Ui::ModFilterWidget), m_instance(instance), m_filter(new Filter())
 {
     ui->setupUi(this);
@@ -176,9 +177,42 @@ ModFilterWidget::ModFilterWidget(MinecraftInstance* instance, bool extended)
     connect(ui->alphaCb, &QCheckBox::stateChanged, this, &ModFilterWidget::onReleaseFilterChanged);
     connect(ui->unknownCb, &QCheckBox::stateChanged, this, &ModFilterWidget::onReleaseFilterChanged);
 
+    if (supportsDisclosures) {
+        auto bindExclusion = [this](QCheckBox* box, const QString& key) {
+            connect(box, &QCheckBox::toggled, this, [this, key](bool checked) {
+                auto& excluded = m_filter->excludeDisclosureTypes;
+                if (checked) {
+                    excluded.append(key);
+                    excluded.sort();
+                } else {
+                    excluded.removeAll(key);
+                }
+                m_filter_changed = true;
+                emit filterChanged();
+            });
+        };
+        bindExclusion(ui->aiContent, QStringLiteral("ai_content"));
+        bindExclusion(ui->aiContentCode, QStringLiteral("ai_content_code"));
+        bindExclusion(ui->aiContentAssets, QStringLiteral("ai_content_assets"));
+        bindExclusion(ui->aiContentText, QStringLiteral("ai_content_text"));
+        bindExclusion(ui->aiContentFunctionality, QStringLiteral("ai_content_functionality"));
+        bindExclusion(ui->advertisements, QStringLiteral("advertisements"));
+        bindExclusion(ui->epilepsyTriggers, QStringLiteral("epilepsy_triggers"));
+        bindExclusion(ui->systemInteractions, QStringLiteral("system_interactions"));
+        bindExclusion(ui->telemetry, QStringLiteral("telemetry"));
+        bindExclusion(ui->telemetryOptIn, QStringLiteral("telemetry_opt_in"));
+        bindExclusion(ui->telemetryOptOut, QStringLiteral("telemetry_opt_out"));
+        bindExclusion(ui->telemetryAlwaysActive, QStringLiteral("telemetry_always_active"));
+        bindExclusion(ui->derivativeWork, QStringLiteral("derivative_work"));
+        bindExclusion(ui->paidFeatures, QStringLiteral("paid_features"));
+        bindExclusion(ui->archived, QStringLiteral("archived"));
+    } else {
+        ui->disclosureGroup->hide();
+    }
+
     setHidden(true);
-    loadVersionList();
     prepareBasicFilter();
+    loadVersionList();
 }
 
 auto ModFilterWidget::getFilter() -> std::shared_ptr<Filter>
@@ -195,31 +229,48 @@ ModFilterWidget::~ModFilterWidget()
 void ModFilterWidget::loadVersionList()
 {
     m_version_list = APPLICATION->metadataIndex()->get("net.minecraft");
-    if (!m_version_list->isLoaded()) {
-        QEventLoop load_version_list_loop;
+    auto attach = [this] {
+        const bool ready = m_version_list->isLoaded();
+        ui->versions->setEnabled(ready);
+        ui->version->setEnabled(ready);
+        ui->showAllVersions->setEnabled(ready);
+        if (!ready)
+            return;
 
-        QTimer time_limit_for_list_load;
-        time_limit_for_list_load.setTimerType(Qt::TimerType::CoarseTimer);
-        time_limit_for_list_load.setSingleShot(true);
-        time_limit_for_list_load.callOnTimeout(&load_version_list_loop, &QEventLoop::quit);
-        time_limit_for_list_load.start(4000);
+        // Model resets must not clear the instance version or launch another search.
+        const QSignalBlocker multiple(ui->versions);
+        const QSignalBlocker single(ui->version);
+        m_versions_proxy->setSourceModel(m_version_list.get());
+        for (const auto& version : m_filter->versions) {
+            const auto id = version.toString();
+            if (ui->versions->findText(id) >= 0)
+                ui->versions->setCheckedItems({ id });
+            ui->version->setCurrentIndex(ui->version->findText(id));
+        }
+    };
+    attach();
+    if (m_version_list->isLoaded())
+        return;
+    m_versionTask = m_version_list->getLoadTask();
+    if (!m_versionTask)
+        return;
+    connect(m_versionTask.get(), &Task::finished, this, attach);
+    if (m_versionTask->isFinished())
+        attach();
+    else if (!m_versionTask->isRunning())
+        m_versionTask->start();
+}
 
-        auto task = m_version_list->getLoadTask();
-
-        connect(task.get(), &Task::failed, [this] {
-            ui->versions->setEnabled(false);
-            ui->showAllVersions->setEnabled(false);
-        });
-        connect(task.get(), &Task::finished, &load_version_list_loop, &QEventLoop::quit);
-
-        if (!task->isRunning())
-            task->start();
-
-        load_version_list_loop.exec();
-        if (time_limit_for_list_load.isActive())
-            time_limit_for_list_load.stop();
-    }
-    m_versions_proxy->setSourceModel(m_version_list.get());
+void ModFilterWidget::setLoaderVersionOnly(bool only)
+{
+    if (!only)
+        return;
+    ui->categoryGroup->hide();
+    ui->environmentGroup->hide();
+    ui->hideInstalled->hide();
+    ui->openSource->hide();
+    ui->releaseGroup->hide();
+    ui->disclosureGroup->hide();
 }
 
 void ModFilterWidget::prepareBasicFilter()
@@ -234,7 +285,7 @@ void ModFilterWidget::prepareBasicFilter()
                 loaders |= ModPlatform::getModLoaderFromString(loader);
             }
         } else {
-            loaders = m_instance->getPackProfile()->getSupportedModLoaders().value();
+            loaders = m_instance->getPackProfile()->getSupportedModLoaders().value_or(ModPlatform::ModLoaderTypes{});
         }
         ui->neoForge->setChecked(loaders & ModPlatform::NeoForge);
         ui->forge->setChecked(loaders & ModPlatform::Forge);
@@ -249,8 +300,6 @@ void ModFilterWidget::prepareBasicFilter()
         m_filter->loaders = loaders;
         auto def = m_instance->getPackProfile()->getComponentVersion("net.minecraft");
         m_filter->versions.emplace_back(def);
-        ui->versions->setCheckedItems({ def });
-        ui->version->setCurrentIndex(ui->version->findText(def));
     } else {
         ui->hideInstalled->hide();
     }

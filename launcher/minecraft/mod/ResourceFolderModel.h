@@ -204,6 +204,8 @@ class ResourceFolderModel : public QAbstractListModel {
     void parseFinished();
 
    protected:
+    QVariant resourceDecoration(const QModelIndex& index) const;
+
     [[nodiscard]] virtual Task* createPreUpdateTask() { return nullptr; }
     /** This creates a new update task to be executed by update().
      *

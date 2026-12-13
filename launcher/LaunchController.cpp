@@ -81,6 +81,10 @@ void LaunchController::executeTask()
         return;
     }
 
+    if (m_instance->storeReadOnly()) {
+        emitFailed(tr("Cannot launch an instance in a read-only store."));
+        return;
+    }
     if (!JavaCommon::checkJVMArgs(m_instance->settings()->get("JvmArgs").toString(), m_parentWidget, !m_headless)) {
         emitFailed(tr("Invalid Java arguments specified. Please fix this first."));
         return;

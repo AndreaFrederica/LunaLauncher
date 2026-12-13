@@ -48,11 +48,11 @@ Result<> ArchiveReader::collectFiles(bool onlyFiles)
 {
     m_fileNames.clear();
     QStringList entries;
-    const auto result = parse([&entries, onlyFiles](File* f) {
+    const auto result = parseResult([&entries, onlyFiles](File* f, bool&) {
         if (!onlyFiles || f->isFile()) {
             entries << f->filename();
         }
-        return f->skip();
+        return f->skipResult();
     });
     if (result)
         m_fileNames = std::move(entries);
@@ -151,6 +151,8 @@ auto ArchiveReader::goToFile(const QString& filename) -> std::unique_ptr<File>
 {
     auto f = std::make_unique<File>();
     auto* a = f->m_archive.get();
+    if (!a)
+        return nullptr;
     configureReader(a, m_passphrase);
     std::wstring fileName(m_archivePath.size(), L'\0');
     fileName.resize(m_archivePath.toWCharArray(fileName.data()));
@@ -170,32 +172,26 @@ auto ArchiveReader::goToFile(const QString& filename) -> std::unique_ptr<File>
     return nullptr;
 }
 
-static int copy_data(struct archive* ar, struct archive* aw, bool notBlock, const std::function<void(qint64)>& progress)
+static Result<> copyData(archive* reader, archive* writer, bool stream, const std::function<void(qint64)>& progress)
 {
-    int r = 0;
-    const void* buff = nullptr;
+    const void* buffer = nullptr;
     size_t size = 0;
     la_int64_t offset = 0;
-
     for (;;) {
-        r = archive_read_data_block(ar, &buff, &size, &offset);
-        if (r == ARCHIVE_EOF) {
-            return ARCHIVE_OK;
+        const auto status = archive_read_data_block(reader, &buffer, &size, &offset);
+        if (status == ARCHIVE_EOF)
+            return {};
+        if (status != ARCHIVE_OK)
+            return std::unexpected(QObject::tr("Failed to read archive data: %1").arg(QString::fromLocal8Bit(archive_error_string(reader))));
+        if (stream) {
+            const auto written = archive_write_data(writer, buffer, size);
+            if (written < 0 || static_cast<size_t>(written) != size)
+                return std::unexpected(QObject::tr("Incomplete archive write: %1").arg(QString::fromLocal8Bit(archive_error_string(writer))));
+        } else if (archive_write_data_block(writer, buffer, size, offset) < ARCHIVE_OK) {
+            return std::unexpected(QObject::tr("Failed to write archive data: %1").arg(QString::fromLocal8Bit(archive_error_string(writer))));
         }
-        if (r < ARCHIVE_OK) {
-            qCritical() << "Failed reading data block:" << archive_error_string(ar);
-            return (r);
-        }
-        if (notBlock) {
-            r = archive_write_data(aw, buff, size);
-        } else {
-            r = archive_write_data_block(aw, buff, size, offset);
-        }
-        if (r < ARCHIVE_OK) {
-            qCritical() << "Failed writing data block:" << archive_error_string(aw);
-            return (r);
-        }
-        if (progress) progress(offset + static_cast<qint64>(size));
+        if (progress)
+            progress(offset + static_cast<qint64>(size));
     }
 }
 
@@ -231,51 +227,71 @@ static bool willEscapeRoot(const QDir& root, archive_entry* entry)
 bool ArchiveReader::File::writeFile(archive* out, const QString& targetFileName, bool notBlock)
 {
     return writeFile(out, targetFileName, {}, notBlock);
-};
+}
 
 bool ArchiveReader::File::writeFile(archive* out, const QString& targetFileName, std::optional<QDir> root, bool notBlock,
                                     const std::function<void(qint64)>& progress)
 {
+    const auto result = writeFileResult(out, targetFileName, root, notBlock, progress);
+    if (!result)
+        qWarning() << result.error();
+    return result.has_value();
+}
+
+Result<> ArchiveReader::File::writeFileResult(archive* out, const QString& targetFileName, std::optional<QDir> root, bool notBlock,
+                                              const std::function<void(qint64)>& progress)
+{
+    if (!out)
+        return std::unexpected(QObject::tr("No archive writer for %1.").arg(filename()));
     auto* entry = m_entry;
-    std::unique_ptr<archive_entry, decltype(&archive_entry_free)> entryClone(nullptr, &archive_entry_free);
+    Handle<archive_entry, archive_entry_free> entryClone;
     if (!targetFileName.isEmpty()) {
         entryClone.reset(archive_entry_clone(m_entry));
+        if (!entryClone)
+            return std::unexpected(QObject::tr("Could not clone archive entry %1.").arg(filename()));
         entry = entryClone.get();
-        auto nameUtf8 = targetFileName.toUtf8();
-        archive_entry_set_pathname_utf8(entry, nameUtf8.constData());
+        archive_entry_set_pathname_utf8(entry, targetFileName.toUtf8().constData());
     }
-    if (root.has_value() && willEscapeRoot(root.value(), entry)) {
-        qCritical() << "Failed to write header to entry:" << filename() << "-" << "file outside root";
-        return false;
-    }
-    if (archive_write_header(out, entry) < ARCHIVE_OK) {
-        qCritical() << "Failed to write header to entry:" << filename() << "-" << archive_error_string(out) << targetFileName;
-        return false;
-    }
+    if (root && willEscapeRoot(*root, entry))
+        return std::unexpected(QObject::tr("Archive link %1 points outside %2.").arg(filename(), root->absolutePath()));
+    if (archive_write_header(out, entry) != ARCHIVE_OK)
+        return std::unexpected(QObject::tr("Failed to write header for %1: %2").arg(filename(), QString::fromLocal8Bit(archive_error_string(out))));
     if (archive_entry_size(m_entry) > 0) {
-        auto r = copy_data(m_archive.get(), out, notBlock, progress);
-        if (r < ARCHIVE_OK) {
-            qCritical() << "Failed reading data block:" << archive_error_string(out);
-            return false;
-        }
+        if (auto result = copyData(m_archive.get(), out, notBlock, progress); !result)
+            return std::unexpected(QStringLiteral("%1: %2").arg(filename(), result.error()));
     }
-    auto r = archive_write_finish_entry(out);
-    if (r < ARCHIVE_OK) {
-        qCritical() << "Failed to finish writing entry:" << archive_error_string(out);
+    const auto status = archive_write_finish_entry(out);
+    if (status < ARCHIVE_OK) {
+        const auto message = QObject::tr("Failed to finish entry %1: %2").arg(filename(), QString::fromLocal8Bit(archive_error_string(out)));
+        if (status < ARCHIVE_WARN)
+            return std::unexpected(message);
+        qWarning() << message;
     }
-    return (r >= ARCHIVE_WARN);
+    return {};
 }
 
 Result<> ArchiveReader::parse(const std::function<bool(File*, bool&)>& doStuff)
 {
+    return parseResult([&](File* file, bool& stop) -> Result<> {
+        if (doStuff(file, stop))
+            return {};
+        const auto detail = QString::fromLocal8Bit(file->error());
+        return std::unexpected(detail.isEmpty() ? QObject::tr("Could not process archive entry %1.").arg(file->filename()) : detail);
+    });
+}
+
+Result<> ArchiveReader::parseResult(const std::function<Result<>(File*, bool&)>& doStuff)
+{
     auto f = std::make_unique<File>();
     auto* a = f->m_archive.get();
+    if (!a)
+        return std::unexpected(QObject::tr("Could not allocate archive reader."));
     configureReader(a, m_passphrase);
     std::wstring fileName(m_archivePath.size(), L'\0');
     fileName.resize(m_archivePath.toWCharArray(fileName.data()));
     const auto error = [&] (const QString& fallback) -> Result<> {
         const auto detail = QString::fromLocal8Bit(f->error());
-        return std::unexpected(detail.isEmpty() ? fallback : detail);
+        return std::unexpected(QStringLiteral("%1: %2").arg(m_archivePath, detail.isEmpty() ? fallback : fallback + " " + detail));
     };
     if (archive_read_open_filename_w(a, fileName.data(), m_blockSize) != ARCHIVE_OK)
         return error(QObject::tr("Could not open archive."));
@@ -287,8 +303,7 @@ Result<> ArchiveReader::parse(const std::function<bool(File*, bool&)>& doStuff)
             break;
         if (status != ARCHIVE_OK)
             return error(QObject::tr("Could not read archive header."));
-        if (!doStuff(f.get(), stop))
-            return error(QObject::tr("Could not process archive entry %1.").arg(f->filename()));
+        TRY(doStuff(f.get(), stop));
     }
     if (archive_read_close(a) != ARCHIVE_OK)
         return error(QObject::tr("Could not close archive."));
@@ -319,7 +334,13 @@ qint64 ArchiveReader::File::size()
 }
 bool ArchiveReader::File::skip()
 {
-    return archive_read_data_skip(m_archive.get()) == ARCHIVE_OK;
+    return skipResult().has_value();
+}
+Result<> ArchiveReader::File::skipResult()
+{
+    if (archive_read_data_skip(m_archive.get()) != ARCHIVE_OK)
+        return std::unexpected(QObject::tr("Failed to skip %1: %2").arg(filename(), QString::fromLocal8Bit(error())));
+    return {};
 }
 const char* ArchiveReader::File::error()
 {
@@ -363,5 +384,5 @@ bool ArchiveReader::exists(const QString& filePath) const
     return false;
 }
 
-ArchiveReader::File::File() : m_archive(ArchivePtr(archive_read_new(), archive_read_free)) {}
+ArchiveReader::File::File() : m_archive(archive_read_new()) {}
 }  // namespace MMCZip

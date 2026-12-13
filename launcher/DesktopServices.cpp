@@ -92,4 +92,8 @@ bool isSnap()
 #endif
 }
 
+QString desktopEnvironment()
+{
+    return qEnvironmentVariable("XDG_CURRENT_DESKTOP");
+}
 }  // namespace DesktopServices

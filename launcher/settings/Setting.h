@@ -16,6 +16,7 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QStringList>
 #include <QVariant>
 #include <memory>
@@ -102,8 +103,10 @@ class Setting : public QObject {
     virtual void reset();
 
    protected:
+    QVariant retrieve() const;
+
     friend class SettingsObject;
-    SettingsObject* m_storage;
+    QPointer<SettingsObject> m_storage;
     QStringList m_synonyms;
     QVariant m_defVal;
 };

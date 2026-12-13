@@ -35,37 +35,48 @@
 
 #include "IconUtils.h"
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+#include <QDirListing>
+#else
 #include <QDirIterator>
-#include "FileSystem.h"
+#endif
+#include <QFileInfo>
 
-namespace {
-static const QStringList validIconExtensions = { { "svg", "png", "ico", "gif", "jpg", "jpeg", "webp" } };
-}
+static const QStringList g_validIconExtensions = { { "svg", "png", "ico", "gif", "jpg", "jpeg", "webp" } };
 
 namespace IconUtils {
 
 QString findBestIconIn(const QString& folder, const QString& iconKey)
 {
-    QString best_filename;
-
-    QDirIterator it(folder, QDir::NoDotAndDotDot | QDir::Files, QDirIterator::NoIteratorFlags);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    for (const auto& entry : QDirListing(folder, QDirListing::IteratorFlag::FilesOnly | QDirListing::IteratorFlag::ResolveSymlinks)) {
+        auto fileInfo = entry.fileInfo();
+#else
+    QDirIterator it(folder, QDir::Files);
     while (it.hasNext()) {
         it.next();
         auto fileInfo = it.fileInfo();
-        if ((fileInfo.completeBaseName() == iconKey || fileInfo.fileName() == iconKey) && isIconSuffix(fileInfo.suffix()))
+#endif
+        if ((fileInfo.completeBaseName() == iconKey || fileInfo.fileName() == iconKey) && isIconSuffix(fileInfo.suffix())) {
             return fileInfo.absoluteFilePath();
+        }
     }
     return {};
 }
 
 QString getIconFilter()
 {
-    return "(*." + validIconExtensions.join(" *.") + ")";
+    return "(*." + g_validIconExtensions.join(" *.") + ")";
 }
 
-bool isIconSuffix(QString suffix)
+const QStringList& iconSuffixes()
 {
-    return validIconExtensions.contains(suffix);
+    return g_validIconExtensions;
+}
+
+bool isIconSuffix(const QString& suffix)
+{
+    return g_validIconExtensions.contains(suffix);
 }
 
 }  // namespace IconUtils

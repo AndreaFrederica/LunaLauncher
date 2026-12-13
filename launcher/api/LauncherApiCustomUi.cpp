@@ -7,6 +7,7 @@
 
 #include "Application.h"
 #include "BaseInstance.h"
+#include "api/LauncherApiObjects.h"
 #include "InstanceList.h"
 #include "CustomUiRuntime.h"
 #include "api/ApiTypes.h"
@@ -16,18 +17,7 @@ namespace {
 
 MinecraftInstance* findMinecraftInstance(const QString& reference)
 {
-    auto list = APPLICATION->instances();
-    auto instance = list->getInstanceById(reference);
-    if (!instance) instance = list->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < list->count(); ++i) {
-            if (list->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = list->at(i);
-                break;
-            }
-        }
-    }
-    return dynamic_cast<MinecraftInstance*>(instance);
+    return dynamic_cast<MinecraftInstance*>(LauncherApiModel::InstanceObject::resolve(reference).get());
 }
 
 }  // namespace

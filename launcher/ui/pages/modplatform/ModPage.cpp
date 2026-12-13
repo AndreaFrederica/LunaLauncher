@@ -87,8 +87,24 @@ void ModPage::filterMods()
     m_filter_widget->setHidden(!m_filter_widget->isHidden());
 }
 
+void ModPage::openProject(QVariant projectID)
+{
+    ResourcePage::openProject(projectID);
+    m_filter_widget->setLoaderVersionOnly(true);
+    m_ui->resourceFilterButton->show();
+}
+
 void ModPage::triggerSearch()
 {
+    if (m_doNotJumpToMod) {
+        if (auto pack = getCurrentPack()) {
+            m_filter = m_filter_widget->getFilter();
+            pack->versionsLoaded = false;
+            pack->versions.clear();
+            onSelectionChanged(m_ui->packView->currentIndex(), {});
+            return;
+        }
+    }
     auto changed = m_filter_widget->changed();
     m_filter = m_filter_widget->getFilter();
     m_ui->packView->selectionModel()->setCurrentIndex({}, QItemSelectionModel::SelectionFlag::ClearAndSelect);

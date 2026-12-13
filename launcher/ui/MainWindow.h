@@ -60,7 +60,7 @@ class BaseProfilerFactory;
 class InstanceView;
 class KonamiCode;
 class InstanceTask;
-class LabeledToolButton;
+class EditableLabel;
 class UserHeaderWidget;
 class WideBar;
 class QToolBar;
@@ -251,6 +251,8 @@ class MainWindow : public QMainWindow {
     void updateStatusCenter();
     void setInstanceActionsEnabled(bool enabled);
     void updateInstanceLock();
+    void commitInstanceName(const QString& before, QString after);
+    void handleInstanceRename(const QString& before, const QString& after);
     bool groupWritable(const QString& group);
     void updateTerracottaStatus(const TerracottaTypes::StateResponse& state);
     void updateYukariConnectStatus(const YukariConnectTypes::StateResponse& state);
@@ -273,7 +275,7 @@ class MainWindow : public QMainWindow {
     QLabel* m_statusTerracotta = nullptr;
     QLabel* m_statusYukariConnect = nullptr;
     LabeledToolButton* changeIconButton = nullptr;
-    LabeledToolButton* renameButton = nullptr;
+    EditableLabel* m_nameLabel = nullptr;
     QAction* m_instanceLock = nullptr;
     QToolButton* helpMenuButton = nullptr;
     KonamiCode* secretEventFilter = nullptr;

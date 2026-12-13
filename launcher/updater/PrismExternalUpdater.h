@@ -41,7 +41,7 @@ class PrismExternalUpdater : public ExternalUpdater {
      * Check for updates manually, showing the user a progress bar and an alert if no updates are found.
      */
     void checkForUpdates() override;
-    void checkForUpdates(bool triggeredByUser);
+    void checkForUpdates(bool triggeredByUser) const;
 
     /*!
      * Indicates whether or not to check for updates automatically.
@@ -79,15 +79,15 @@ class PrismExternalUpdater : public ExternalUpdater {
      */
     void setBetaAllowed(bool allowed) override;
 
-    void resetAutoCheckTimer();
+    void resetAutoCheckTimer() const;
     void disconnectTimer();
     void connectTimer();
 
-    void offerUpdate(const QString& version_name, const QString& version_tag, const QString& release_notes);
-    void performUpdate(const QString& version_tag);
+    void offerUpdate(const QString& version_name, const QString& version_tag, const QString& release_notes, bool triggeredByUser) const;
+    void performUpdate(const QString& version_tag) const;
 
    public slots:
-    void autoCheckTimerFired();
+    void autoCheckTimerFired() const;
 
    private:
     class Private;

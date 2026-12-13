@@ -23,7 +23,7 @@
 
 static char originalWindowAppearanceKey;
 
-void ThemeManager::setTitlebarColorOnMac(WId windowId, QColor color)
+void ThemeManager::setTitlebarColorOnMac(WId windowId, const QColor& color)
 {
     if (windowId == 0) {
         return;
@@ -31,6 +31,10 @@ void ThemeManager::setTitlebarColorOnMac(WId windowId, QColor color)
 
     NSView* view = (NSView*)windowId;
     NSWindow* window = [view window];
+    // Leave untitled AppKit panels alone, including their original appearance.
+    if (!window || !(window.styleMask & NSWindowStyleMaskTitled))
+        return;
+
     if (!objc_getAssociatedObject(window,&originalWindowAppearanceKey)) {
         NSDictionary* original=@{@"transparent":@(window.titlebarAppearsTransparent),
             @"background":window.backgroundColor ?: [NSNull null], @"appearance":window.appearance ?: [NSNull null]};
@@ -50,7 +54,7 @@ void ThemeManager::setTitlebarColorOnMac(WId windowId, QColor color)
     }
 }
 
-void ThemeManager::setTitlebarColorOfAllWindowsOnMac(QColor color)
+void ThemeManager::setTitlebarColorOfAllWindowsOnMac(const QColor& color)
 {
     NSArray<NSWindow*>* windows = [NSApp windows];
     for (NSWindow* window : windows) {
@@ -62,12 +66,13 @@ void ThemeManager::setTitlebarColorOfAllWindowsOnMac(QColor color)
     // from occluded to visible, which also fires on open.
     NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
     stopSettingNewWindowColorsOnMac();
+    const QColor observerColor = color;
     m_windowTitlebarObserver = [center addObserverForName:NSWindowDidChangeOcclusionStateNotification
                                                    object:nil
                                                     queue:[NSOperationQueue mainQueue]
                                                usingBlock:^(NSNotification* notification) {
                                                    NSWindow* window = notification.object;
-                                                   setTitlebarColorOnMac((WId)window.contentView, color);
+                                                   setTitlebarColorOnMac((WId)window.contentView, observerColor);
                                                }];
 }
 

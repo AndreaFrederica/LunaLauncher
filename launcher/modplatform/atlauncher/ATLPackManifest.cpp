@@ -99,22 +99,16 @@ static ATLauncher::ModType parseModType(QString rawType)
 
 static void loadVersionLoader(ATLauncher::VersionLoader& p, QJsonObject& obj)
 {
-    p.type = Json::requireString(obj, "type");
+    p.type = Json::requireString(obj, "type").trimmed().toLower();
+    if (p.type != "forge" && p.type != "neoforge" && p.type != "fabric")
+        throw JSONValidationError(QString("Unsupported ATLauncher loader: %1").arg(p.type));
     p.choose = obj["choose"].toBool();
 
     auto metadata = Json::requireObject(obj, "metadata");
     p.latest = metadata["latest"].toBool();
     p.recommended = metadata["recommended"].toBool();
 
-    // Minecraft Forge
-    if (p.type == "forge" || p.type == "neoforge") {
-        p.version = metadata["version"].toString("");
-    }
-
-    // Fabric Loader
-    if (p.type == "fabric") {
-        p.version = metadata["loader"].toString("");
-    }
+    p.version = p.type == "fabric" ? metadata["loader"].toString() : metadata["version"].toString();
 }
 
 static void loadVersionLibrary(ATLauncher::VersionLibrary& p, QJsonObject& obj)

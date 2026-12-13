@@ -45,6 +45,14 @@ class INISettingsObject : public SettingsObject {
     virtual void setFilePath(const QString& filePath);
 
     bool reload() override;
+    bool refreshInstanceConfig();
+    void setStoreReadOnly(bool value) { m_storeReadOnly = value; }
+    bool storeReadOnly() const { return m_storeReadOnly; }
+
+    // Not a registered preference: settings import/reset must not change identity.
+    QString instanceUuid() const { return m_ini.value("uuid").toString(); }
+    bool assignInstanceUuid(const QString& uuid, bool copied);
+    bool resetCopiedIdentity();
 
     void suspendSave() override;
     void resumeSave() override;
@@ -64,5 +72,6 @@ class INISettingsObject : public SettingsObject {
     QString m_filePath;
 
    private:
+    bool m_storeReadOnly = false;
     bool m_reloading = false;
 };

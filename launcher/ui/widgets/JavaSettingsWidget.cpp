@@ -104,7 +104,7 @@ JavaSettingsWidget::JavaSettingsWidget(BaseInstance* instance, QWidget* parent)
             javaDialog->exec();
         });
         connect(m_ui->javaPathTextBox, &QLineEdit::textChanged, this, [this](const QString& newValue) {
-            if (!m_coordinated && !ClassicInstanceAccess::locked(m_instance->id()) && m_instance->settings()->get("JavaPath").toString() != newValue) {
+            if (!m_coordinated && !ClassicInstanceAccess::locked(m_instance) && m_instance->settings()->get("JavaPath").toString() != newValue) {
                 m_instance->settings()->set("AutomaticJava", false);
             }
         });
@@ -303,7 +303,7 @@ void JavaSettingsWidget::loadHeapSettings()
 
 void JavaSettingsWidget::saveSettings()
 {
-    if (m_instance && ClassicInstanceAccess::locked(m_instance->id())) return;
+    if (m_instance && ClassicInstanceAccess::locked(m_instance)) return;
     SettingsObject* settings;
 
     if (m_instance != nullptr)

@@ -1383,9 +1383,9 @@ std::optional<QDir> PrismUpdaterApp::unpackArchive(QFileInfo archive)
     if (result) {
         logUpdate(tr("Extracted the following to \"%1\":\n  %2").arg(tmp_extract_dir.absolutePath()).arg(result->join("\n  ")));
     } else {
-        logUpdate(tr("Failed to extract %1 to %2").arg(archive.absoluteFilePath()).arg(tmp_extract_dir.absolutePath()));
+        logUpdate(tr("Failed to extract %1 to %2: %3").arg(archive.absoluteFilePath(), tmp_extract_dir.absolutePath(), result.error()));
         showFatalErrorMessage("Failed to extract archive",
-                              tr("Failed to extract %1 to %2").arg(archive.absoluteFilePath()).arg(tmp_extract_dir.absolutePath()));
+                              tr("Failed to extract %1 to %2: %3").arg(archive.absoluteFilePath(), tmp_extract_dir.absolutePath(), result.error()));
         return std::nullopt;
     }
 

@@ -16,6 +16,7 @@
 #pragma once
 #include <QDateTime>
 #include <QFileInfo>
+#include <functional>
 #include <optional>
 
 struct GameType {
@@ -41,6 +42,7 @@ class World {
     int64_t seed() const { return m_randomSeed; }
     bool isValid() const { return m_isValid; }
     bool isOnFS() const { return m_containerFile.isDir(); }
+    QString containerOffsetPath() const { return m_containerOffsetPath; }
     QFileInfo container() const { return m_containerFile; }
     // delete all the files of this world
     bool destroy();
@@ -52,7 +54,7 @@ class World {
     bool resetIcon();
 
     bool rename(const QString& to);
-    bool install(const QString& to, const QString& name = QString());
+    bool install(const QString& to, const QString& name = QString(), const std::function<bool()>& cancelled = {});
 
     void setSize(int64_t size);
 

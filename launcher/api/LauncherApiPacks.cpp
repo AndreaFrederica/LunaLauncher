@@ -428,8 +428,11 @@ void registerLauncherApiPackOperations(LauncherApi& api)
             if (path.isEmpty() || !QFileInfo(path).isDir()) return ApiResult::failure("Choose an FTB App instances directory.", 2);
             QJsonArray result;
             for (const auto& dir : QDir(path).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
-                const auto pack = FTBImportAPP::parseDirectory(dir.absoluteFilePath());
-                if (!pack.path.isEmpty()) result.append(QJsonObject{ { "path", pack.path }, { "uuid", pack.uuid }, { "name", pack.name },
+                const auto parsed = FTBImportAPP::parseDirectory(dir.absoluteFilePath());
+                if (!parsed)
+                    continue;
+                const auto& pack = *parsed;
+                result.append(QJsonObject{ { "path", pack.path }, { "uuid", pack.uuid }, { "name", pack.name },
                     { "projectId", pack.id }, { "versionId", pack.versionId }, { "version", pack.version }, { "minecraftVersion", pack.mcVersion }, { "playTime", pack.totalPlayTime } });
             }
             return ApiResult::success(result);
@@ -439,8 +442,10 @@ void registerLauncherApiPackOperations(LauncherApi& api)
                  { "copyTemplateDir", boolean() }, { "downloadGameFiles", boolean() },
                  { "targetStoreId", string("Optional enabled writable Prism or vanilla-compatible Store ID.") } }, { "path" }), "modpacks", true },
         [&api](const QJsonObject& p, UserInteraction& ui) {
-            const auto pack = FTBImportAPP::parseDirectory(p.value("path").toString());
-            if (pack.path.isEmpty()) return ApiResult::failure("Invalid FTB App instance.", 2);
+            const auto parsed = FTBImportAPP::parseDirectory(p.value("path").toString());
+            if (!parsed)
+                return ApiResult::failure(parsed.error(), 2);
+            const auto& pack = *parsed;
             // Local FTB migration is a copy operation. Only fetch game files on explicit request.
             auto options = p;
             if (!options.contains("downloadGameFiles"))

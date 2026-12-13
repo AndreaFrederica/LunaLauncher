@@ -16,6 +16,18 @@ enum class InstanceStoreOrigin {
     PortableDerived,
 };
 
+// Snapshot of a mounted launcher layout, not imported launcher settings.
+struct LauncherDataContext {
+    QString dataRoot;
+    QString configPath;
+    QString instancesRoot;
+    QString iconsRoot;
+    QString javaRoot;
+    QString librariesRoot;
+    QString assetsRoot;
+    QString metadataRoot;
+};
+
 struct InstanceStore {
     QString id;
     QString name;
@@ -27,6 +39,8 @@ struct InstanceStore {
     bool writable = true;
     bool defaultForNewInstances = false;
     bool autoEnableWhenPortable = false;
+
+    LauncherDataContext context;
 
     bool isPrism() const { return format == InstanceStoreFormat::Prism; }
     bool isVanillaCompatible() const { return format == InstanceStoreFormat::VanillaCompatible; }
@@ -47,7 +61,8 @@ class InstanceStoreRegistry {
     const QList<InstanceStore>& stores() const { return m_stores; }
     QList<InstanceStore>& stores() { return m_stores; }
 
-    void addOrUpdate(InstanceStore store);
+    bool addOrUpdate(InstanceStore store);
+    LauncherDataContext contextForInstance(const QString& instanceRoot) const;
     bool remove(const QString& id);
     InstanceStore* find(const QString& id);
     const InstanceStore* find(const QString& id) const;

@@ -99,6 +99,7 @@ set(CORE_SOURCES
     LauncherResources.cpp
 
     Exception.h
+    Handle.h
 
     # RW lock protected map
     RWStorage.h
@@ -359,6 +360,8 @@ set(MINECRAFT_SOURCES
     minecraft/World.cpp
     minecraft/WorldList.h
     minecraft/WorldList.cpp
+    minecraft/WorldTasks.cpp
+    minecraft/WorldTasks.h
 
     minecraft/mod/MetadataHandler.h
     minecraft/mod/Mod.h
@@ -651,6 +654,8 @@ set(FTB_SOURCES
 set(FLAME_SOURCES
     # Flame
     modplatform/flame/FlameModIndex.cpp
+    modplatform/flame/FlamePackIndex.cpp
+    modplatform/flame/FlamePackIndex.h
     modplatform/flame/FlameModIndex.h
     modplatform/flame/PackManifest.h
     modplatform/flame/PackManifest.cpp
@@ -1371,7 +1376,9 @@ SET(LAUNCHER_SOURCES
 
     # GUI - dialogs
     ui/dialogs/AboutDialog.cpp
+    ui/dialogs/UntrustedModsDialog.cpp
     ui/dialogs/AboutDialog.h
+    ui/dialogs/UntrustedModsDialog.h
     ui/dialogs/ProfileSelectDialog.cpp
     ui/dialogs/ProfileSelectDialog.h
     ui/dialogs/ProfileSetupDialog.cpp
@@ -1459,7 +1466,11 @@ SET(LAUNCHER_SOURCES
     ui/widgets/JavaWizardWidget.cpp
     ui/widgets/JavaWizardWidget.h
     ui/widgets/LabeledToolButton.cpp
+    ui/widgets/EditableLabel.cpp
+    ui/MultiDecorationItemDelegate.cpp
     ui/widgets/LabeledToolButton.h
+    ui/widgets/EditableLabel.h
+    ui/MultiDecorationItemDelegate.h
     ui/widgets/LanguageSelectionWidget.cpp
     ui/widgets/LanguageSelectionWidget.h
     ui/widgets/LogView.cpp
@@ -1611,6 +1622,7 @@ qt_wrap_ui(LAUNCHER_UI
     ui/dialogs/ImportResourceDialog.ui
     ui/dialogs/MSALoginDialog.ui
     ui/dialogs/AboutDialog.ui
+    ui/dialogs/UntrustedModsDialog.ui
     ui/dialogs/ReviewMessageBox.ui
     ui/dialogs/ScrollMessageBox.ui
     ui/dialogs/BlockedModsDialog.ui

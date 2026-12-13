@@ -39,21 +39,30 @@
 #include <QJsonObject>
 #include "Json.h"
 
-void ApplicationMessage::parse(const QByteArray& input)
+Result<> ApplicationMessage::parse(const QByteArray& input)
 {
-    auto doc = Json::requireDocument(input, "ApplicationMessage");
-    auto root = Json::requireObject(doc, "ApplicationMessage");
-
-    command = root.value("command").toString();
+    // Legacy dispatchers ignore the result. Never expose a stale or partial command.
+    command.clear();
     args.clear();
+    TRY_INTO(const auto& root, Json::requireObject(input, "ApplicationMessage"))
+    const auto name = root.value("command").toString();
+    const auto values = root.value("args");
+    if (name.isEmpty() || (!values.isUndefined() && !values.isObject()))
+        return std::unexpected{ QStringLiteral("Invalid application message") };
 
-    auto parsedArgs = root.value("args").toObject();
-    for (auto iter = parsedArgs.constBegin(); iter != parsedArgs.constEnd(); iter++) {
-        args.insert(iter.key(), iter.value().toString());
+    const auto parsedArgs = values.toObject();
+    QHash<QString, QString> parsed;
+    for (auto iter = parsedArgs.constBegin(); iter != parsedArgs.constEnd(); ++iter) {
+        if (!iter.value().isString())
+            return std::unexpected{ QStringLiteral("Invalid application message argument") };
+        parsed.insert(iter.key(), iter.value().toString());
     }
+    args.swap(parsed);
+    command = name;
+    return {};
 }
 
-QByteArray ApplicationMessage::serialize()
+QByteArray ApplicationMessage::serialize() const
 {
     QJsonObject root;
     root.insert("command", command);

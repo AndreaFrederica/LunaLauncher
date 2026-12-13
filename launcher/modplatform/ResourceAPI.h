@@ -90,6 +90,7 @@ class ResourceAPI {
         std::optional<QStringList> categoryIds;
         bool openSource = false;
         std::optional<ModPlatform::PluginLoaderTypes> pluginLoaders;  // For server plugins (Hangar)
+        QStringList excludeDisclosureTypes;
     };
 
     struct VersionSearchArgs {

@@ -250,6 +250,7 @@ class create_link : public QObject {
 
     void runPrivileged() { runPrivileged(QString()); }
     void runPrivileged(const QString& offset);
+    bool runPrivilegedAndWait(const QString& offset = {});
 
     QList<LinkResult> getResults() { return m_path_results; }
 

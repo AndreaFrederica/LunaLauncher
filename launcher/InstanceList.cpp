@@ -36,19 +36,24 @@
 
 #include "InstanceList.h"
 
+#include <QApplication>
+#include <QCryptographicHash>
 #include <QDebug>
 #include <QDirIterator>
-#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMessageBox>
 #include <QMimeData>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStack>
 #include <QTimer>
 #include <QUuid>
 #include <filesystem>
+#include <utility>
 
 #include "Application.h"
 #include "BaseInstance.h"
@@ -58,6 +63,7 @@
 #include "FileSystem.h"
 
 #include "InstanceTask.h"
+#include "cli/ScopedUserInteraction.h"
 #include "NullInstance.h"
 #include "WatchLock.h"
 #include "minecraft/MinecraftInstance.h"
@@ -73,6 +79,24 @@
 
 const static int GROUP_FILE_FORMAT_VERSION = 1;
 
+namespace {
+QString prismRoot(const QString& path)
+{
+    if (path.trimmed().isEmpty())
+        return {};
+    auto root = InstanceStoreRegistry::normalizePath(path);
+    const auto* app = qobject_cast<Application*>(QCoreApplication::instance());
+    if (app && app->instanceStores()) {
+        for (const auto& store : app->instanceStores()->stores()) {
+            if (store.isPrism() && store.canonicalPath == root && (!store.enabled || !store.writable))
+                return store.enabled ? QDir(root).canonicalPath() : QString{};
+        }
+    }
+    QDir().mkpath(root);
+    return QDir(root).canonicalPath();
+}
+}  // namespace
+
 InstanceList::InstanceList(SettingsObject* settings, const QString& instDir, QObject* parent)
     : InstanceList(settings, QStringList{ instDir }, parent)
 {
@@ -84,17 +108,13 @@ InstanceList::InstanceList(SettingsObject* settings, const QStringList& instDirs
     resumeWatch();
 
     // Create and normalize every configured root. The first root remains the
-    // primary root for staging and the legacy group file.
+    // primary root for staging and Luna-specific alias metadata.
     for (const auto& instDir : instDirs) {
-        if (instDir.trimmed().isEmpty())
-            continue;
-        if (!QDir::current().exists(instDir))
-            QDir::current().mkpath(instDir);
-        const auto normalized = QDir(instDir).canonicalPath();
+        const auto normalized = prismRoot(instDir);
         if (!normalized.isEmpty() && !m_instDirs.contains(normalized))
             m_instDirs.append(normalized);
     }
-    if (m_instDirs.isEmpty()) {
+    if (m_instDirs.isEmpty() && instDirs.isEmpty()) {
         const auto fallback = QDir::current().absoluteFilePath(QStringLiteral("instances"));
         QDir::current().mkpath(fallback);
         m_instDirs.append(QDir(fallback).canonicalPath());
@@ -102,11 +122,44 @@ InstanceList::InstanceList(SettingsObject* settings, const QStringList& instDirs
 
     connect(this, &InstanceList::instancesChanged, this, &InstanceList::providerUpdated);
 
-    m_instDir = m_instDirs.constFirst();
+    m_instDir = m_instDirs.value(0);
     m_watcher = new QFileSystemWatcher(this);
-    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &InstanceList::instanceDirContentsChanged);
+    auto* refresh = new QTimer(this);
+    refresh->setSingleShot(true);
+    refresh->setInterval(100);
+    connect(refresh, &QTimer::timeout, this, &InstanceList::instancesChanged);
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, refresh, [refresh] { refresh->start(); });
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, refresh, [refresh] { refresh->start(); });
     for (const auto& root : m_instDirs)
         m_watcher->addPath(root);
+
+    // Editing instance.cfg does not necessarily change the store directory.
+    // Coalesce atomic replacements and refresh only the affected models.
+    m_configWatcher = new QFileSystemWatcher(this);
+    auto* configs = new QTimer(this);
+    configs->setSingleShot(true);
+    configs->setInterval(150);
+    connect(m_configWatcher, &QFileSystemWatcher::fileChanged, configs, [this, configs](const QString& path) {
+        m_pendingConfigs.insert(path);
+        if (!configs->isActive())
+            configs->start();
+    });
+    connect(configs, &QTimer::timeout, this, [this] {
+        for (const auto& path : std::exchange(m_pendingConfigs, QSet<QString>{})) {
+            auto* instance = getInstanceById(m_configOwners.value(path));
+            if (!instance)
+                continue;
+            if (!QFileInfo::exists(path)) {
+                emit instancesChanged();
+                continue;
+            }
+            if (!m_configWatcher->files().contains(path))
+                m_configWatcher->addPath(path);
+            auto* ini = dynamic_cast<INISettingsObject*>(instance->m_settings.get());
+            if (ini && ini->filePath() == path && ini->refreshInstanceConfig())
+                propertiesChanged(instance);
+        }
+    });
 }
 
 InstanceList::~InstanceList() {}
@@ -121,19 +174,16 @@ void InstanceList::setPrismStores(const QStringList& stores)
 {
     QStringList normalized;
     for (const auto& path : stores) {
-        if (path.trimmed().isEmpty())
-            continue;
-        QDir().mkpath(path);
-        const auto canonical = QDir(path).canonicalPath();
+        const auto canonical = prismRoot(path);
         if (!canonical.isEmpty() && !normalized.contains(canonical))
             normalized.append(canonical);
     }
-    if (normalized.isEmpty() || normalized == m_instDirs)
+    if (normalized == m_instDirs)
         return;
     for (const auto& path : m_instDirs)
         m_watcher->removePath(path);
     m_instDirs = normalized;
-    m_instDir = m_instDirs.constFirst();
+    m_instDir = m_instDirs.value(0);
     for (const auto& path : m_instDirs)
         m_watcher->addPath(path);
     loadList();
@@ -303,8 +353,8 @@ void InstanceList::setInstanceGroup(const InstanceId& id, GroupId name)
         name = QString();
 
     auto inst = getInstanceById(id);
-    if (!inst) {
-        qDebug() << "Attempt to set a null instance's group";
+    if (!inst || !isInstanceWritable(id) || !m_groupFiles.contains(groupRoot(id))) {
+        qDebug() << "Cannot set group for missing, invalid or read-only store";
         return;
     }
 
@@ -324,8 +374,8 @@ void InstanceList::setInstanceGroup(const InstanceId& id, GroupId name)
     if (changed) {
         increaseGroupCount(name);
         auto idx = getInstIndex(inst);
-        emit dataChanged(index(idx), index(idx), { GroupRole });
         saveGroupList();
+        emit dataChanged(index(idx), index(idx), { GroupRole });
     }
 }
 
@@ -336,15 +386,13 @@ QStringList InstanceList::getGroups()
 
 void InstanceList::deleteGroup(const GroupId& name)
 {
-    m_groupNameCache.remove(name);
-    m_collapsedGroups.remove(name);
-
     bool removed = false;
     qDebug() << "Delete group" << name;
     for (auto& instance : m_instances) {
         const QString& instID = instance->id();
         const QString instGroupName = getInstanceGroup(instID);
-        if (instGroupName == name) {
+        if (instGroupName == name && isInstanceWritable(instID)) {
+            decreaseGroupCount(name);
             m_instanceGroupIndex.remove(instID);
             qDebug() << "Remove" << instID << "from group" << name;
             removed = true;
@@ -359,8 +407,7 @@ void InstanceList::deleteGroup(const GroupId& name)
 
 void InstanceList::renameGroup(const QString& src, const QString& dst)
 {
-    m_groupNameCache.remove(src);
-    if (m_collapsedGroups.remove(src))
+    if (m_collapsedGroups.contains(src))
         m_collapsedGroups.insert(dst);
 
     bool modified = false;
@@ -368,7 +415,8 @@ void InstanceList::renameGroup(const QString& src, const QString& dst)
     for (auto& instance : m_instances) {
         const QString& instID = instance->id();
         const QString instGroupName = getInstanceGroup(instID);
-        if (instGroupName == src) {
+        if (instGroupName == src && isInstanceWritable(instID)) {
+            decreaseGroupCount(src);
             m_instanceGroupIndex[instID] = dst;
             increaseGroupCount(dst);
             qDebug() << "Set" << instID << "group to" << dst;
@@ -390,24 +438,24 @@ bool InstanceList::isGroupCollapsed(const QString& group)
 bool InstanceList::trashInstance(const InstanceId& id)
 {
     auto inst = getInstanceById(id);
-    if (!inst) {
+    if (!inst || !isInstanceWritable(id)) {
         qWarning() << "Cannot trash instance" << id << ". No such instance is present (deleted externally?).";
         return false;
     }
 
-    QString cachedGroupId = m_instanceGroupIndex[id];
+    const auto cachedGroupId = m_instanceGroupIndex.value(id);
 
     qDebug() << "Will trash instance" << id;
     QString trashedLoc;
 
-    if (m_instanceGroupIndex.remove(id)) {
-        decreaseGroupCount(cachedGroupId);
-        saveGroupList();
-    }
-
     if (!FS::trash(inst->instanceRoot(), &trashedLoc)) {
         qWarning() << "Trash of instance" << id << "has not been completely successful...";
         return false;
+    }
+
+    if (m_instanceGroupIndex.remove(id)) {
+        decreaseGroupCount(cachedGroupId);
+        saveGroupList();
     }
 
     qDebug() << "Instance" << id << "has been trashed by the launcher.";
@@ -445,6 +493,8 @@ bool InstanceList::undoTrashInstance()
         return true;
     }
 
+    if (!writableRoot(QFileInfo(m_trashHistory.top().path).canonicalPath()))
+        return false;
     auto top = m_trashHistory.pop();
 
     while (QDir(top.path).exists()) {
@@ -474,6 +524,13 @@ bool InstanceList::undoTrashInstance()
         qDebug() << "Moving shortcut from" << trashPath << "back to" << data.filePath;
     }
 
+    loadList();
+    for (const auto& item : m_instances) {
+        if (QFileInfo(item->instanceRoot()) == QFileInfo(top.path)) {
+            top.id = item->id();
+            break;
+        }
+    }
     m_instanceGroupIndex[top.id] = top.groupName;
     increaseGroupCount(top.groupName);
 
@@ -485,22 +542,22 @@ bool InstanceList::undoTrashInstance()
 void InstanceList::deleteInstance(const InstanceId& id)
 {
     auto inst = getInstanceById(id);
-    if (!inst) {
+    if (!inst || !isInstanceWritable(id)) {
         qWarning() << "Cannot delete instance" << id << ". No such instance is present (deleted externally?).";
         return;
     }
 
-    QString cachedGroupId = m_instanceGroupIndex[id];
-
-    if (m_instanceGroupIndex.remove(id)) {
-        decreaseGroupCount(cachedGroupId);
-        saveGroupList();
-    }
+    const auto cachedGroupId = m_instanceGroupIndex.value(id);
 
     qDebug() << "Will delete instance" << id;
     if (!FS::deletePath(inst->instanceRoot())) {
         qWarning() << "Deletion of instance" << id << "has not been completely successful...";
         return;
+    }
+
+    if (m_instanceGroupIndex.remove(id)) {
+        decreaseGroupCount(cachedGroupId);
+        saveGroupList();
     }
 
     qDebug() << "Instance" << id << "has been deleted by the launcher.";
@@ -534,8 +591,7 @@ QList<InstanceId> InstanceList::discoverInstances()
     QList<InstanceId> out;
     // Retain the ID assigned to the second copy even if the first store goes offline.
     // Store only hashes of the locations, never absolute paths in shared group data.
-    if (!m_groupsLoaded)
-        loadGroupList();
+    loadGroupList();
     bool aliasesChanged = false;
     m_prismAliasPaths.clear();
     m_instanceRoots.clear();
@@ -594,6 +650,7 @@ QList<InstanceId> InstanceList::discoverInstances()
             instanceSet.insert(descriptor.stableId);
         }
     }
+    indexGroups();
     m_instancesProbed = true;
     if (aliasesChanged)
         saveGroupList();
@@ -602,6 +659,8 @@ QList<InstanceId> InstanceList::discoverInstances()
 
 InstanceList::InstListError InstanceList::loadList()
 {
+    const auto oldGroups = m_instanceGroupIndex;
+    const auto oldCollapsed = m_collapsedGroups;
     auto existingIds = getIdMapping(m_instances);
 
     std::vector<std::unique_ptr<BaseInstance>> newList;
@@ -616,6 +675,8 @@ InstanceList::InstListError InstanceList::loadList()
             const auto canonicalExpected = QFileInfo(expectedRoot).canonicalFilePath();
             if (canonicalExisting == canonicalExpected ||
                 (canonicalExisting.isEmpty() && QDir::cleanPath(existing->instanceRoot()) == QDir::cleanPath(expectedRoot))) {
+                if (auto* ini = dynamic_cast<INISettingsObject*>(existing->m_settings.get()))
+                    ini->setStoreReadOnly(!isInstanceWritable(id));
                 existingIds.remove(id);
                 qInfo() << "Should keep and soft-reload" << id;
                 continue;
@@ -672,6 +733,28 @@ InstanceList::InstListError InstanceList::loadList()
     if (newList.size()) {
         add(newList);
     }
+    QMap<QString, QString> configs;
+    for (const auto& item : m_instances) {
+        if (auto* ini = dynamic_cast<INISettingsObject*>(item->m_settings.get())) {
+            const auto path = ini->filePath();
+            configs.insert(path, item->id());
+            if (!m_configOwners.contains(path))
+                m_configWatcher->addPath(path);
+        }
+    }
+    for (auto it = m_configOwners.cbegin(); it != m_configOwners.cend(); ++it) {
+        if (!configs.contains(it.key()))
+            m_configWatcher->removePath(it.key());
+    }
+    m_configOwners.swap(configs);
+    if (oldGroups != m_instanceGroupIndex || oldCollapsed != m_collapsedGroups) {
+        for (int i = 0; i < count(); ++i) {
+            const auto id = at(i)->id();
+            if (oldGroups.value(id) != m_instanceGroupIndex.value(id))
+                emit dataChanged(index(i), index(i), { GroupRole });
+        }
+        emit groupsChanged(QSet<QString>(m_groupNameCache.keyBegin(), m_groupNameCache.keyEnd()));
+    }
     m_dirty = false;
     updateTotalPlayTime();
     return NoError;
@@ -692,8 +775,81 @@ void InstanceList::saveNow()
     }
 }
 
+namespace {
+QString normalizedInstanceUuid(const QString& value)
+{
+    // QUuid::fromString expects separators on older Qt versions. Prism stores Id128.
+    static const QRegularExpression compact(QStringLiteral("^[0-9a-fA-F]{32}$"));
+    const auto uuid = compact.match(value).hasMatch() ? QUuid::fromRfc4122(QByteArray::fromHex(value.toLatin1()))
+                                                     : QUuid::fromString(value);
+    return uuid.isNull() ? QString() : uuid.toString(QUuid::Id128);
+}
+}  // namespace
+
 void InstanceList::add(std::vector<std::unique_ptr<BaseInstance>>& t)
 {
+    // Removed instances have already left the model, so a move retains its UUID.
+    // A manual copy discovered later must never take over a live shortcut.
+    QSet<QString> claimed;
+    QSet<QString> configs;
+    const auto withConfig = [](BaseInstance* instance, auto visit) {
+        // Do not call settings(): that also loads unrelated game settings.
+        if (auto* ini = dynamic_cast<INISettingsObject*>(instance->m_settings.get()))
+            visit(*ini);
+        else if (auto* json = dynamic_cast<JSONSettingsObject*>(instance->m_settings.get()))
+            visit(*json);
+    };
+    for (const auto& existing : m_instances) {
+        if (!existing->uuid().isEmpty())
+            claimed.insert(existing->uuid());
+        withConfig(existing.get(), [&](auto& settings) { configs.insert(QFileInfo(settings.filePath()).canonicalFilePath()); });
+    }
+    // With two offline copies and no live owner, scan order cannot establish
+    // which directory an existing shortcut was meant to launch.
+    QHash<QString, int> incoming;
+    for (const auto& instance : t) {
+        withConfig(instance.get(), [&](auto& settings) {
+            const auto path = QFileInfo(settings.filePath()).canonicalFilePath();
+            if (!path.isEmpty() && configs.contains(path)) {
+                qWarning() << "Shared instance configuration; using legacy ID for" << instance->id();
+                instance->m_ambiguousShortcutOwner = true;
+                return;
+            }
+            configs.insert(path);
+            instance->m_uuid = normalizedInstanceUuid(settings.instanceUuid());
+            if (!instance->m_uuid.isEmpty())
+                ++incoming[instance->m_uuid];
+        });
+    }
+    for (const auto& instance : t) {
+        if (instance->m_ambiguousShortcutOwner)
+            continue;
+        auto& uuid = instance->m_uuid;
+        const bool duplicate = claimed.contains(uuid);
+        if (!duplicate && incoming.value(uuid) > 1) {
+            qWarning() << "Ambiguous instance UUID; using legacy ID for" << instance->id();
+            instance->m_ambiguousShortcutOwner = true;
+            uuid.clear();
+            continue;
+        }
+        if (uuid.isEmpty() || duplicate) {
+            if (duplicate)
+                qWarning() << "Duplicate instance UUID; assigning a new identity to" << instance->id();
+            do {
+                uuid = QUuid::createUuid().toString(QUuid::Id128);
+            } while (claimed.contains(uuid) || incoming.contains(uuid) || instanceSet.contains(uuid));
+            bool saved = false;
+            withConfig(instance.get(), [&](auto& settings) { saved = settings.assignInstanceUuid(uuid, duplicate); });
+            if (!saved) {
+                qWarning() << "Cannot persist instance UUID; using legacy ID for" << instance->id();
+                instance->m_ambiguousShortcutOwner = duplicate;
+                uuid.clear();
+                continue;
+            }
+        }
+        claimed.insert(uuid);
+    }
+
     beginInsertRows(QModelIndex(), count(), static_cast<int>(count() + t.size() - 1));
     for (auto& ptr : t) {
         m_instances.push_back(std::move(ptr));
@@ -739,6 +895,29 @@ BaseInstance* InstanceList::getInstanceById(QString instId) const
     return nullptr;
 }
 
+BaseInstance* InstanceList::getInstanceByIdOrUuid(const QString& reference) const
+{
+    const bool explicitUuid = hasUuidPrefix(reference);
+    if (!explicitUuid) {
+        if (auto* instance = getInstanceById(reference))
+            return instance;
+    }
+    const auto value = explicitUuid ? reference.mid(5) : reference;
+    // QUuid::fromString also accepts braces and can ignore trailing input.
+    static const QRegularExpression syntax(QRegularExpression::anchoredPattern(
+        QStringLiteral("[0-9a-fA-F]{32}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")));
+    if (!syntax.match(value).hasMatch())
+        return nullptr;
+    const auto uuid = normalizedInstanceUuid(value);
+    if (!uuid.isEmpty()) {
+        for (const auto& instance : m_instances) {
+            if (instance->uuid() == uuid)
+                return instance.get();
+        }
+    }
+    return nullptr;
+}
+
 BaseInstance* InstanceList::getInstanceByManagedName(const QString& managed_name) const
 {
     if (managed_name.isEmpty())
@@ -779,10 +958,6 @@ void InstanceList::propertiesChanged(BaseInstance* inst)
 
 std::unique_ptr<BaseInstance> InstanceList::loadInstance(const InstanceId& id, const QString& instanceRoot)
 {
-    if (!m_groupsLoaded) {
-        loadGroupList();
-    }
-
     const auto root = instanceRoot.isEmpty() ? m_instanceRoots.value(id, m_instDir) : instanceRoot;
     auto instancePath = m_instancePaths.value(id, m_prismAliasPaths.value(id, FS::PathCombine(root, id)));
     if (m_instancePaths.contains(id)) {
@@ -798,6 +973,7 @@ std::unique_ptr<BaseInstance> InstanceList::loadInstance(const InstanceId& id, c
     auto instanceSettings = std::make_unique<INISettingsObject>(FS::PathCombine(instancePath, "instance.cfg"));
     std::unique_ptr<BaseInstance> inst;
 
+    instanceSettings->setStoreReadOnly(!isInstanceWritable(id));
     instanceSettings->registerSetting("InstanceType", "");
 
     QString inst_type = instanceSettings->get("InstanceType").toString();
@@ -842,179 +1018,195 @@ void InstanceList::decreaseGroupCount(const QString& group)
     }
 }
 
-void InstanceList::saveGroupList()
+bool InstanceList::writableRoot(const QString& root) const
 {
-    qDebug() << "Will save group list now.";
-    if (!m_instancesProbed) {
-        qDebug() << "Group saving prevented because we don't know the full list of instances yet.";
-        return;
-    }
-    WatchLock foo(m_watcher, m_instDir);
-    QString groupFileName = m_instDir + "/instgroups.json";
-    QMap<QString, QSet<QString>> reverseGroupMap;
-    for (auto iter = m_instanceGroupIndex.begin(); iter != m_instanceGroupIndex.end(); iter++) {
-        const QString& id = iter.key();
-        QString group = iter.value();
-        if (group.isEmpty())
-            continue;
-        if (!instanceSet.contains(id)) {
-            qDebug() << "Skipping saving missing instance" << id << "to groups list.";
-            continue;
+    if (root.isEmpty())
+        return false;
+    const auto* app = qobject_cast<Application*>(QCoreApplication::instance());
+    if (app && app->instanceStores()) {
+        for (const auto& store : app->instanceStores()->stores()) {
+            if (store.isPrism() && store.canonicalPath == root)
+                return store.enabled && store.writable;
         }
+    }
+    return m_instDirs.contains(root);
+}
 
-        if (!reverseGroupMap.count(group)) {
-            QSet<QString> set;
-            set.insert(id);
-            reverseGroupMap[group] = set;
-        } else {
-            QSet<QString>& set = reverseGroupMap[group];
-            set.insert(id);
-        }
-    }
-    QJsonObject toplevel;
-    toplevel.insert("formatVersion", QJsonValue(QString("1")));
-    QJsonObject groupsArr;
-    for (auto iter = reverseGroupMap.begin(); iter != reverseGroupMap.end(); iter++) {
-        auto list = iter.value();
-        auto name = iter.key();
-        QJsonObject groupObj;
-        QJsonArray instanceArr;
-        groupObj.insert("hidden", QJsonValue(m_collapsedGroups.contains(name)));
-        for (auto item : list) {
-            instanceArr.append(QJsonValue(item));
-        }
-        groupObj.insert("instances", instanceArr);
-        groupsArr.insert(name, groupObj);
-    }
-    toplevel.insert("groups", groupsArr);
-    if (!m_prismAliases.isEmpty()) {
-        auto aliases = m_prismAliases.values();
-        aliases.sort();
-        toplevel.insert("prismAliases", QJsonArray::fromStringList(aliases));
-    }
-    // empty string represents ungrouped "group"
-    if (m_collapsedGroups.contains("")) {
-        QJsonObject ungrouped;
-        ungrouped.insert("hidden", QJsonValue(true));
-        toplevel.insert("ungrouped", ungrouped);
-    }
-    QJsonDocument doc(toplevel);
-    try {
-        FS::write(groupFileName, doc.toJson());
-        qDebug() << "Group list saved.";
-    } catch (const FS::FileSystemException& e) {
-        qCritical() << "Failed to write instance group file :" << e.cause();
-    }
+bool InstanceList::isInstanceWritable(const QString& id) const
+{
+    return m_instancePaths.contains(id) || writableRoot(m_instanceRoots.value(id));
+}
+
+QString InstanceList::groupRoot(const QString& id) const
+{
+    // Vanilla providers have no Prism group file; their overrides belong to Luna.
+    return m_instancePaths.contains(id) ? m_instDir : m_instanceRoots.value(id);
+}
+
+QString InstanceList::groupMember(const QString& id) const
+{
+    return m_prismAliasPaths.contains(id) ? QFileInfo(m_prismAliasPaths.value(id)).fileName() : id;
 }
 
 void InstanceList::loadGroupList()
 {
-    qDebug() << "Will load group list now.";
-
-    QString groupFileName = m_instDir + "/instgroups.json";
-
-    // if there's no group file, fail
-    if (!QFileInfo(groupFileName).exists())
-        return;
-
-    QByteArray jsonData;
-    try {
-        jsonData = FS::read(groupFileName);
-    } catch (const FS::FileSystemException& e) {
-        qCritical() << "Failed to read instance group file :" << e.cause();
-        return;
-    }
-
-    QJsonParseError error;
-    QJsonDocument jsonDoc = QJsonDocument::fromJson(jsonData, &error);
-
-    // if the json was bad, fail
-    if (error.error != QJsonParseError::NoError) {
-        qCritical() << QString("Failed to parse instance group file: %1 at offset %2")
-                           .arg(error.errorString(), QString::number(error.offset))
-                           .toUtf8();
-        return;
-    }
-
-    // if the root of the json wasn't an object, fail
-    if (!jsonDoc.isObject()) {
-        qWarning() << "Invalid group file. Root entry should be an object.";
-        return;
-    }
-
-    QJsonObject rootObj = jsonDoc.object();
-
-    // Make sure the format version matches, otherwise fail.
-    if (rootObj.value("formatVersion").toVariant().toInt() != GROUP_FILE_FORMAT_VERSION)
-        return;
-
-    // Get the groups. if it's not an object, fail
-    if (!rootObj.value("groups").isObject()) {
-        qWarning() << "Invalid group list JSON: 'groups' should be an object.";
-        return;
-    }
-
-    m_instanceGroupIndex.clear();
-    m_groupNameCache.clear();
-
-    for (const auto& alias : rootObj.value("prismAliases").toArray()) {
-        if (alias.isString() && alias.toString().startsWith("prism-"))
-            m_prismAliases.insert(alias.toString());
-    }
-    // Iterate through all the groups.
-    QJsonObject groupMapping = rootObj.value("groups").toObject();
-    for (QJsonObject::iterator iter = groupMapping.begin(); iter != groupMapping.end(); iter++) {
-        QString groupName = iter.key();
-
-        if (iter.key().isEmpty()) {
-            qWarning() << "Redundant empty group found";
+    m_groupFiles.clear();
+    const auto watched = m_watcher->files();
+    QStringList active;
+    for (const auto& root : m_instDirs) {
+        const auto path = QDir(root).filePath("instgroups.json");
+        if (!QFileInfo::exists(path)) {
+            m_groupFiles.insert(root, QJsonObject{});
             continue;
         }
-
-        // If not an object, complain and skip to the next one.
-        if (!iter.value().isObject()) {
-            qWarning() << QString("Group '%1' in the group list should be an object").arg(groupName).toUtf8();
-            continue;
-        }
-
-        QJsonObject groupObj = iter.value().toObject();
-        if (!groupObj.value("instances").isArray()) {
-            qWarning() << QString("Group '%1' in the group list is invalid. It should contain an array called 'instances'.")
-                              .arg(groupName)
-                              .toUtf8();
-            continue;
-        }
-
-        auto hidden = groupObj.value("hidden").toBool(false);
-        if (hidden)
-            m_collapsedGroups.insert(groupName);
-
-        // Iterate through the list of instances in the group.
-        QJsonArray instancesArray = groupObj.value("instances").toArray();
-
-        for (auto value : instancesArray) {
-            m_instanceGroupIndex[value.toString()] = groupName;
-            increaseGroupCount(groupName);
+        active.append(path);
+        if (!watched.contains(path))
+            m_watcher->addPath(path);
+        try {
+            const auto file = QJsonDocument::fromJson(FS::read(path)).object();
+            if (file.value("formatVersion").toVariant().toInt() != GROUP_FILE_FORMAT_VERSION || !file.value("groups").isObject()) {
+                qWarning() << "Not overwriting invalid or unsupported group file" << path;
+                continue;
+            }
+            m_groupFiles.insert(root, file);
+            if (root == m_instDir) {
+                for (const auto& alias : file.value("prismAliases").toArray()) {
+                    if (alias.toString().startsWith("prism-"))
+                        m_prismAliases.insert(alias.toString());
+                }
+            }
+        } catch (const FS::FileSystemException& e) {
+            qWarning() << "Cannot read instance groups" << path << e.cause();
         }
     }
-
-    bool ungroupedHidden = false;
-    if (rootObj.value("ungrouped").isObject()) {
-        QJsonObject ungrouped = rootObj.value("ungrouped").toObject();
-        ungroupedHidden = ungrouped.value("hidden").toBool(false);
-    }
-    if (ungroupedHidden) {
-        // empty string represents ungrouped "group"
-        m_collapsedGroups.insert("");
+    for (const auto& path : watched) {
+        if (!active.contains(path))
+            m_watcher->removePath(path);
     }
     m_groupsLoaded = true;
-    qDebug() << "Group list loaded.";
 }
 
-void InstanceList::instanceDirContentsChanged(const QString& path)
+void InstanceList::indexGroups()
 {
-    Q_UNUSED(path);
-    emit instancesChanged();
+    m_groupNameCache.clear();
+    m_instanceGroupIndex.clear();
+    m_collapsedGroups.clear();
+    QMap<QString, QMap<QString, QString>> members;
+    for (const auto& id : instanceSet)
+        members[groupRoot(id)].insert(groupMember(id), id);
+    for (const auto& root : m_instDirs) {
+        const auto file = m_groupFiles.value(root);
+        const auto groups = file.value("groups").toObject();
+        for (auto it = groups.begin(); it != groups.end(); ++it) {
+            const auto group = it.value().toObject();
+            if (it.key().isEmpty() || !group.value("instances").isArray())
+                continue;
+            if (group.value("hidden").toBool())
+                m_collapsedGroups.insert(it.key());
+            for (const auto& value : group.value("instances").toArray()) {
+                const auto id = members[root].value(value.toString());
+                if (!id.isEmpty())
+                    m_instanceGroupIndex.insert(id, it.key());
+            }
+        }
+        if (file.value("ungrouped").toObject().value("hidden").toBool())
+            m_collapsedGroups.insert(QString());
+    }
+    for (const auto& group : std::as_const(m_instanceGroupIndex))
+        increaseGroupCount(group);
+    m_savedGroups = m_instanceGroupIndex;
+    m_savedCollapsed = m_collapsedGroups;
+}
+
+void InstanceList::saveGroupList()
+{
+    if (!m_instancesProbed)
+        return;
+    // Patch only changed memberships. Preserve Prism group icons, unknown fields,
+    // and members that were temporarily unavailable during discovery.
+    QMap<QString, QMap<QString, QString>> changes;
+    for (const auto& id : instanceSet) {
+        if (m_savedGroups.value(id) != m_instanceGroupIndex.value(id))
+            changes[groupRoot(id)].insert(groupMember(id), m_instanceGroupIndex.value(id));
+    }
+    bool failed = false;
+    const auto toggled = (m_savedCollapsed - m_collapsedGroups) | (m_collapsedGroups - m_savedCollapsed);
+    for (const auto& root : m_instDirs) {
+        if (!writableRoot(root) || !m_groupFiles.contains(root))
+            continue;
+        auto file = m_groupFiles.value(root);
+        auto groups = file.value("groups").toObject();
+        const auto updates = changes.value(root);
+        for (const auto& name : groups.keys()) {
+            auto group = groups.value(name).toObject();
+            if (!group.value("instances").isArray())
+                continue;
+            auto ids = group.value("instances").toArray();
+            const auto size = ids.size();
+            for (auto i = size; i > 0; --i) {
+                if (updates.contains(ids.at(i - 1).toString()))
+                    ids.removeAt(i - 1);
+            }
+            if (size && ids.isEmpty()) {
+                groups.remove(name);
+                continue;
+            }
+            group.insert("instances", ids);
+            if (toggled.contains(name))
+                group.insert("hidden", m_collapsedGroups.contains(name));
+            groups.insert(name, group);
+        }
+        for (auto it = updates.begin(); it != updates.end(); ++it) {
+            if (it.value().isEmpty())
+                continue;
+            auto group = groups.value(it.value()).toObject();
+            auto ids = group.value("instances").toArray();
+            ids.append(it.key());
+            group.insert("instances", ids);
+            if (!group.contains("hidden"))
+                group.insert("hidden", m_collapsedGroups.contains(it.value()));
+            groups.insert(it.value(), group);
+        }
+        if (!groups.isEmpty() || file.contains("groups"))
+            file.insert("groups", groups);
+        if (root == m_instDir && !m_prismAliases.isEmpty()) {
+            auto aliases = m_prismAliases.values();
+            aliases.sort();
+            file.insert("prismAliases", QJsonArray::fromStringList(aliases));
+        }
+        if (toggled.contains(QString()) && (root == m_instDir || file.contains("ungrouped"))) {
+            auto ungrouped = file.value("ungrouped").toObject();
+            ungrouped.insert("hidden", m_collapsedGroups.contains(QString()));
+            file.insert("ungrouped", ungrouped);
+        }
+        if (file == m_groupFiles.value(root))
+            continue;
+        if (!file.contains("formatVersion"))
+            file.insert("formatVersion", QStringLiteral("1"));
+        file.insert("groups", groups);
+        const auto path = QDir(root).filePath("instgroups.json");
+        try {
+            const auto previous = m_groupFiles.value(root);
+            if (QFileInfo(path).isSymLink() || QFileInfo::exists(path) == previous.isEmpty() ||
+                (!previous.isEmpty() && QJsonDocument::fromJson(FS::read(path)).object() != previous)) {
+                failed = true;
+                qWarning() << "Refusing to replace modified instance group file" << path;
+                continue;
+            }
+            FS::write(path, QJsonDocument(file).toJson());
+            m_groupFiles.insert(root, file);
+        } catch (const FS::FileSystemException& e) {
+            failed = true;
+            qWarning() << "Cannot save instance groups" << path << e.cause();
+        }
+    }
+    if (failed) {
+        loadGroupList();
+        indexGroups();
+        return;
+    }
+    m_savedGroups = m_instanceGroupIndex;
+    m_savedCollapsed = m_collapsedGroups;
 }
 
 void InstanceList::on_InstFolderChanged(const Setting& setting, QVariant value)
@@ -1200,15 +1392,61 @@ class InstanceStaging : public Task {
             return;
         }
 
+        // Capture the initiating channel, not whichever request happens to
+        // own a nested Qt event loop when the downloads complete.
+        m_interaction = activeUserInteraction;
+        m_window.clear();
+        if (!m_interaction && !APPLICATION->isHeadless())
+            m_window = QApplication::activeWindow();
         m_child->start();
     }
     QStringList warnings() const override { return m_child->warnings(); }
+
+   private:
+    bool confirmSaveChanges()
+    {
+        if (!m_child->updateTarget())
+            return true; // commitStagedInstance rechecks target identity.
+        auto& update = *m_child->m_update;
+        update.approvedSaves.clear();
+        const auto conflicts = InstanceOverlay::saveConflicts(update.root, m_stagingPath, m_child->obsoleteFiles());
+        for (const auto& world : conflicts) {
+            if (activeUserInteraction != m_interaction)
+                break; // Never fall back to a dialog or a different API session.
+            auto label = world;
+            label.replace(QRegularExpression(QStringLiteral("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]")), "?");
+            const auto prompt = tr("Update existing save %1 in instance %2? The pack may replace, add or delete files in this save. "
+                                   "Keep it unchanged unless you have a backup.").arg(label, m_child->originalInstanceID());
+            bool approved = false;
+            if (m_interaction) {
+                if (activeInteractionCancellation && activeInteractionCancellation())
+                    return false;
+                const auto choice = m_interaction->select(prompt, QJsonArray{ tr("Keep existing save"), tr("Allow changes to this save") });
+                if (activeInteractionCancellation && activeInteractionCancellation())
+                    return false;
+                approved = choice && *choice == 1;
+            } else if (m_window) {
+                QMessageBox box(QMessageBox::Warning, tr("Update existing save"), prompt, QMessageBox::Yes | QMessageBox::No, m_window);
+                box.setTextFormat(Qt::PlainText);
+                box.setDefaultButton(QMessageBox::No);
+                approved = box.exec() == QMessageBox::Yes;
+            }
+            if (approved)
+                update.approvedSaves.insert(world);
+        }
+        return true;
+    }
 
    private slots:
     void childSucceeded()
     {
         setAbortable(false);
         m_child->applyTemplate();
+        // Prompt once outside the watcher lock, never during a commit retry.
+        if (!confirmSaveChanges()) {
+            childAborted();
+            return;
+        }
         commitWithRetry();
     }
     void commitWithRetry()
@@ -1262,6 +1500,8 @@ class InstanceStaging : public Task {
      */
     ExponentialSeries backoff;
     QString m_stagingPath;
+    UserInteraction* m_interaction = nullptr;
+    QPointer<QWidget> m_window;
     std::unique_ptr<InstanceTask> m_child;
     QTimer m_backoffTimer;
 };
@@ -1284,6 +1524,8 @@ QString InstanceList::getStagedInstancePath()
 
 QString InstanceList::getStagedInstancePath(const QString& instanceDirectory)
 {
+    if (instanceDirectory.isEmpty() || !writableRoot(InstanceStoreRegistry::normalizePath(instanceDirectory)))
+        return {};
     const QString tempRoot = FS::PathCombine(instanceDirectory, ".tmp");
 
     QString result;
@@ -1347,7 +1589,7 @@ bool InstanceList::commitStagedInstance(const QString& path,
             !QFileInfo(QDir(destination).filePath("instance.cfg")).isFile() || instance.isSymLink() || instance.isJunction())
             return false;
     } else {
-        if (targetRoot.isEmpty() || !m_instDirs.contains(targetRoot))
+        if (!writableRoot(targetRoot) || !m_instDirs.contains(targetRoot))
             return false;
         const auto base = FS::RemoveInvalidFilenameChars(instanceName.modifiedName(), '-');
         for (int suffix = 0; suffix <= 9000; ++suffix) {
@@ -1369,7 +1611,7 @@ bool InstanceList::commitStagedInstance(const QString& path,
             lock = std::make_unique<WatchLock>(m_watcher, m_instDir);
 
         if (should_override) {
-            if (!InstanceOverlay::apply(destination, path, committing.obsoleteFiles())) {
+            if (!InstanceOverlay::apply(destination, path, committing.obsoleteFiles(), committing.m_update->approvedSaves)) {
                 qWarning() << "Failed to override" << path << "to" << destination;
                 return false;
             }
@@ -1386,16 +1628,14 @@ bool InstanceList::commitStagedInstance(const QString& path,
 
         committing.m_committedInstanceId = instID;
         instanceSet.insert(instID);
-        if (targetRoot != m_instDir)
-            m_instanceRoots.insert(instID, targetRoot);
+        m_instanceRoots.insert(instID, targetRoot);
+        saveGroupList();
 
         emit instancesChanged();
         emit instanceSelectRequest(instID);
     }
 
-    if (targetRoot == m_instDir)
-        saveGroupList();
-    else {
+    if (targetRoot != m_instDir) {
         // A destination selected in the creation dialog may not be one of
         // the watched roots yet. Reload the model immediately so the newly
         // committed instance becomes visible without waiting for a watcher.

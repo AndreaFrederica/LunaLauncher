@@ -35,6 +35,7 @@
 
 #include "Application.h"
 #include "api/LauncherApi.h"
+#include "api/LauncherApiObjects.h"
 #include "api/AsyncTaskRuntime.h"
 #include "cli/UserInteraction.h"
 #include "api/ApiTypes.h"
@@ -69,7 +70,11 @@ class McpInteraction final : public UserInteraction {
     }
     std::optional<int> select(const QString& prompt, const QJsonArray& choices) override
     {
-        const auto answer = m_ask ? m_ask(prompt, false, &choices, {}) : QJsonValue();
+        return selectWithContext(prompt, choices, {});
+    }
+    std::optional<int> selectWithContext(const QString& prompt, const QJsonArray& choices, const QJsonObject& context) override
+    {
+        const auto answer = m_ask ? m_ask(prompt, false, &choices, context) : QJsonValue();
         return answer.isDouble() ? std::optional<int>(answer.toInt()) : std::nullopt;
     }
 
@@ -112,8 +117,11 @@ bool isHighPriorityRead(const QString& operation)
 
 QString conflictKeyFor(const QString& operation, const QJsonObject& arguments)
 {
-    const auto instance = arguments.value("instance").toString().trimmed();
-    if (!instance.isEmpty()) return "instance:" + instance;
+    const auto reference = arguments.value(operation == "instance.world.copy-to" ? "targetInstance" : "instance").toString();
+    if (!reference.isEmpty()) {
+        const auto model = LauncherApiModel::InstanceObject::resolve(reference);
+        return "instance:" + (model ? LauncherApiModel::InstanceObject::referenceFor(model.get()) : reference);
+    }
     if (operation.startsWith("account.")) return "account:" + arguments.value("account").toString();
     if (operation.startsWith("settings.") || operation.startsWith("language.")) return "launcher-settings";
     if (operation.startsWith("multiplayer.")) return "multiplayer:" + arguments.value("backend").toString();

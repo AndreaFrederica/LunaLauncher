@@ -18,12 +18,12 @@ static bool isOptedOut(const ModPlatform::IndexedVersion& ver)
 }
 
 FlameTexturePackModel::FlameTexturePackModel(const BaseInstance& base)
-    : TexturePackResourceModel(base, new FlameAPI, Flame::debugName(), Flame::metaEntryBase())
+    : TexturePackResourceModel(base, new FlameAPI, Flame::debugName(), Flame::metaEntryBase(), false)
 {}
 
 ResourceAPI::SearchArgs FlameTexturePackModel::createSearchArguments()
 {
-    auto args = TexturePackResourceModel::createSearchArguments();
+    auto args = ResourcePackResourceModel::createSearchArguments();
 
     auto profile = static_cast<const MinecraftInstance&>(m_base_instance).getPackProfile();
     QString instance_minecraft_version = profile->getComponentVersion("net.minecraft");
@@ -36,7 +36,8 @@ ResourceAPI::SearchArgs FlameTexturePackModel::createSearchArguments()
 
 ResourceAPI::VersionSearchArgs FlameTexturePackModel::createVersionsArguments(const QModelIndex& entry)
 {
-    auto args = TexturePackResourceModel::createVersionsArguments(entry);
+    auto args = ResourcePackResourceModel::createVersionsArguments(entry);
+    args.resourceType = ModPlatform::ResourceType::TexturePack;
 
     // Bypass the texture pack logic, because we can't do multiple versions in the API query
     args.mcVersions = {};

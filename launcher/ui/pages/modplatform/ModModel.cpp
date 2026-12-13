@@ -82,9 +82,10 @@ ResourceAPI::SearchArgs ModModel::createSearchArguments()
     const auto searchTerm = APPLICATION->settings()->get("McModSearchEnabled").toBool()
                                 ? McMod::Index::instance().translateSearchTerm(m_search_term)
                                 : m_search_term;
-    return {
-        ModPlatform::ResourceType::Mod, m_next_search_offset, searchTerm, sort, loaders, versions, side, categories, m_filter->openSource
-    };
+    ResourceAPI::SearchArgs args{ ModPlatform::ResourceType::Mod, m_next_search_offset, searchTerm, sort, loaders, versions, side,
+                                  categories, m_filter->openSource };
+    args.excludeDisclosureTypes = m_filter->excludeDisclosureTypes;
+    return args;
 }
 
 ResourceAPI::VersionSearchArgs ModModel::createVersionsArguments(const QModelIndex& entry)

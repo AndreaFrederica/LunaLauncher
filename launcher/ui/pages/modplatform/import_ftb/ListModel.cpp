@@ -86,8 +86,10 @@ void ListModel::update()
             auto currentPath = directoryIterator.next();
             if (!wasPathAdded(currentPath)) {
                 auto modpack = parseDirectory(currentPath);
-                if (!modpack.path.isEmpty())
-                    m_modpacks.append(modpack);
+                if (modpack)
+                    m_modpacks.append(*modpack);
+                else
+                    qDebug() << "Skipping FTB instance" << currentPath << modpack.error();
             }
         }
     };

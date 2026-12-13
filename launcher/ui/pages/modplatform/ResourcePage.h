@@ -72,6 +72,7 @@ class ResourcePage : public QWidget, public BasePage {
     ResourcePage(ResourceDownloadDialog* parent, BaseInstance&);
 
     void addSortings();
+    void refreshVersionLabels();
 
    public slots:
     virtual void updateUi(const QModelIndex& index);
@@ -101,7 +102,7 @@ class ResourcePage : public QWidget, public BasePage {
 
     /** Associates regex expressions to pages in the order they're given in the map. */
     virtual QMap<QString, QString> urlHandlers() const = 0;
-    virtual void openUrl(const QUrl&);
+    virtual void openUrl(QUrl url);
 
    public:
     BaseInstance& m_baseInstance;

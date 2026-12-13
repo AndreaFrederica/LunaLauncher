@@ -56,8 +56,9 @@ JavaInstallList::JavaInstallList(QObject* parent, bool onlyManagedVersions, bool
     : BaseVersionList(parent), m_only_managed_versions(onlyManagedVersions), m_include_custom_versions(includeCustomVersions)
 {}
 
-Task::Ptr JavaInstallList::getLoadTask()
+Task::Ptr JavaInstallList::getLoadTask(bool forceReload)
 {
+    Q_UNUSED(forceReload)
     load();
     return getCurrentTask();
 }
@@ -84,7 +85,7 @@ const BaseVersion::Ptr JavaInstallList::at(int i) const
     return m_vlist.at(i);
 }
 
-bool JavaInstallList::isLoaded()
+bool JavaInstallList::isLoaded() const
 {
     return m_status == JavaInstallList::Status::Done;
 }

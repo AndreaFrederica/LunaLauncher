@@ -10,6 +10,11 @@
 #include "api/AsyncTaskRuntime.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/WorldList.h"
+#include "api/InstanceCollaboration.h"
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
+#include <atomic>
+#include <functional>
 #include "minecraft/World.h"
 #include "minecraft/auth/AccountList.h"
 #include "minecraft/auth/MinecraftAccount.h"
@@ -87,19 +92,7 @@ QJsonObject objectSchema(QJsonObject properties, QJsonArray required = {})
 
 BaseInstance* findInstance(const QString& reference)
 {
-    auto list = APPLICATION->instances();
-    auto instance = list->getInstanceById(reference);
-    if (!instance)
-        instance = list->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < list->count(); ++i) {
-            if (list->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = list->at(i);
-                break;
-            }
-        }
-    }
-    return instance;
+    return LauncherApiModel::InstanceObject::resolve(reference).get();
 }
 
 MinecraftAccountPtr findAccount(const QString& reference, int* row = nullptr)
@@ -519,18 +512,82 @@ QJsonObject selectAccountCape(LauncherApi& api, const QJsonObject& parameters, U
     return ApiResult::success(QJsonObject{ { "cape", account->accountData()->minecraftProfile.currentCape }, { "changed", true } });
 }
 
-World* findWorld(WorldList* worlds, const QString& reference)
-{
-    if (!worlds)
-        return nullptr;
-    for (size_t i = 0; i < worlds->size(); ++i) {
-        auto& world = (*worlds)[i];
-        if (world.folderName().compare(reference, Qt::CaseInsensitive) == 0 ||
-            world.name().compare(reference, Qt::CaseInsensitive) == 0 ||
-            world.container().fileName().compare(reference, Qt::CaseInsensitive) == 0)
-            return &world;
+// LauncherApi owns the session lease. Only value snapshots and disk I/O cross the
+// thread boundary; the nested API wait keeps cancellation and UI events flowing.
+class ApiWorldIo final : public Task {
+   public:
+    using Work = std::function<QJsonObject(ApiWorldIo&)>;
+    explicit ApiWorldIo(Work work) : m_work(std::move(work)) { setAbortable(true); }
+    ~ApiWorldIo() override
+    {
+        abort();
+        m_worker.waitForFinished();
     }
-    return nullptr;
+
+    bool abort() override
+    {
+        auto expected = Phase::Working;
+        return m_phase.compare_exchange_strong(expected, Phase::Cancelled) || expected == Phase::Cancelled;
+    }
+    bool cancelled() const { return m_phase == Phase::Cancelled; }
+    bool commit()
+    {
+        auto expected = Phase::Working;
+        return m_phase.compare_exchange_strong(expected, Phase::Committing);
+    }
+    bool canAbort() const override { return m_phase == Phase::Working; }
+    void guard(MinecraftInstance* instance, bool requireStopped)
+    {
+        connect(instance, &QObject::destroyed, this, [this] { abort(); });
+        if (requireStopped)
+            connect(instance, &BaseInstance::runningStatusChanged, this, [this](bool running) { if (running) abort(); });
+    }
+    QJsonObject runAndWait(LauncherApi& api, UserInteraction& interaction)
+    {
+        QString error;
+        if (api.isCancellationRequested())
+            return ApiResult::failure(tr("Aborted"));
+        if (!ApiSupport::wait(api, this, interaction, error) && m_result.isEmpty())
+            return ApiResult::failure(error);
+        return m_result;
+    }
+
+   private:
+    enum class Phase { Working, Cancelled, Committing };
+    std::atomic<Phase> m_phase{ Phase::Working };
+    Work m_work;
+    QFutureWatcher<QJsonObject> m_worker;
+    QJsonObject m_result;
+
+    void executeTask() override
+    {
+        setStatus(tr("Processing world files..."));
+        connect(&m_worker, &QFutureWatcher<QJsonObject>::finished, this, [this] {
+            if (cancelled()) {
+                emitAborted();
+                return;
+            }
+            m_result = m_worker.result();
+            if (m_result.value("ok").toBool())
+                emitSucceeded();
+            else
+                emitFailed(m_result.value("error").toString());
+        });
+        m_worker.setFuture(QtConcurrent::run([this] {
+            try {
+                return m_work(*this);
+            } catch (const std::exception& error) {
+                return ApiResult::failure(QString::fromUtf8(error.what()));
+            } catch (...) {
+                return ApiResult::failure(tr("World file operation failed."));
+            }
+        }));
+    }
+};
+
+QJsonObject ambiguousWorld()
+{
+    return ApiResult::failure(QObject::tr("Multiple worlds match this reference. Specify the exact world folder name, including case."), 2);
 }
 
 QStringList logRoots(BaseInstance* instance)
@@ -585,9 +642,9 @@ QFileInfo logFile(const QJsonObject& parameters)
     return {};
 }
 
-QJsonObject installWorldSafely(MinecraftInstance* instance, const QFileInfo& source, QString name, bool replace)
+QJsonObject installWorldSafely(ApiWorldIo& io, const QString& id, const QString& targetReference, const QString& saves, const QFileInfo& source, QString name, bool replace)
 {
-    if (instance->isRunning()) return ApiResult::failure("The target instance must be stopped.", 2);
+    if (io.cancelled()) return ApiResult::failure("Aborted");
     World world(source);
     if (!world.isValid()) return ApiResult::failure("The source is not a valid world.", 2);
     if (name.isEmpty()) name = world.name().trimmed();
@@ -595,13 +652,14 @@ QJsonObject installWorldSafely(MinecraftInstance* instance, const QFileInfo& sou
     static const QRegularExpression reserved(R"(^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$))", QRegularExpression::CaseInsensitiveOption);
     if (name.isEmpty() || name == "." || name == ".." || name.endsWith('.') || name.endsWith(' ') ||
         unsafe.match(name).hasMatch() || reserved.match(name).hasMatch()) return ApiResult::failure("Invalid world name.", 2);
-    if (!QDir().mkpath(instance->worldDir())) return ApiResult::failure("Could not create saves directory.");
-    const auto root = QFileInfo(instance->worldDir()).canonicalFilePath();
+    if (!QDir().mkpath(saves)) return ApiResult::failure("Could not create saves directory.");
+    const auto root = QFileInfo(saves).canonicalFilePath();
+    if (root.isEmpty()) return ApiResult::failure("Could not resolve saves directory.");
     const auto destination = QDir(root).filePath(name);
     const QFileInfo target(destination);
     const auto sourcePath = source.canonicalFilePath();
     const auto targetPath = target.canonicalFilePath();
-    if (target.isSymLink() || (!targetPath.isEmpty() && !targetPath.startsWith(root + '/')))
+    if (target.isSymLink() || target.isJunction() || (!targetPath.isEmpty() && !targetPath.startsWith(root + '/')))
         return ApiResult::failure("Destination is outside the saves directory or is a symbolic link.", 2);
     if (!targetPath.isEmpty() && (sourcePath == targetPath || sourcePath.startsWith(targetPath + '/')))
         return ApiResult::failure("Source and destination overlap.", 2);
@@ -611,10 +669,15 @@ QJsonObject installWorldSafely(MinecraftInstance* instance, const QFileInfo& sou
     QTemporaryDir staging(QDir(root).filePath(".api-world-XXXXXX"));
     if (!staging.isValid()) return ApiResult::failure("Could not create world staging directory.");
     const auto incoming = QDir(staging.path()).filePath("incoming");
-    if (!QDir().mkpath(incoming) || !world.install(incoming, name)) return ApiResult::failure("World staging failed; destination was preserved.");
+    if (!QDir().mkpath(incoming) || !world.install(incoming, name, [&io] { return io.cancelled(); })) return ApiResult::failure("World staging failed; destination was preserved.");
     const auto entries = QDir(incoming).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
     if (entries.size() != 1 || !World(entries.first()).isValid() || World(entries.first()).name() != name)
         return ApiResult::failure("Staged world validation failed; destination was preserved.");
+    const QFileInfo current(destination);
+    if (current.isSymLink() || current.isJunction() || current.exists() != target.exists() || current.canonicalFilePath() != targetPath ||
+        (current.exists() && !current.isDir()) || QFileInfo(saves).canonicalFilePath() != root)
+        return ApiResult::failure("Destination changed while staging the world.", 2);
+    if (!io.commit()) return ApiResult::failure("Aborted");
     const auto backup = QDir(staging.path()).filePath("previous");
     if (target.exists() && !QDir().rename(destination, backup)) return ApiResult::failure("Could not back up existing world.");
     if (!QDir().rename(entries.first().absoluteFilePath(), destination)) {
@@ -624,8 +687,101 @@ QJsonObject installWorldSafely(MinecraftInstance* instance, const QFileInfo& sou
         }
         return ApiResult::failure("World installation failed; previous world restored.");
     }
-    instance->worldList()->update();
-    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "name", name }, { "path", destination }, { "changed", true } });
+    return ApiResult::success(QJsonObject{ { "instance", id }, { "instanceReference", targetReference }, { "name", name }, { "path", destination }, { "changed", true } });
+}
+
+enum class WorldAction { List, Rename, Delete, ResetIcon, Import, Copy, CopyTo };
+
+QJsonObject runWorldAction(LauncherApi& api, UserInteraction& interaction, WorldAction action, const QJsonObject& p)
+{
+    const bool cross = action == WorldAction::CopyTo;
+    const auto reference = p.value(cross ? "targetInstance" : "instance").toString();
+    auto* target = dynamic_cast<MinecraftInstance*>(findInstance(reference));
+    auto* source = cross ? dynamic_cast<MinecraftInstance*>(findInstance(p.value("sourceInstance").toString())) : target;
+    if (action == WorldAction::Delete && !p.value("confirm").toBool())
+        return ApiResult::failure(QObject::tr("World deletion requires confirm=true."), 2);
+    if (!target || !source) {
+        if (cross) return ApiResult::failure(QObject::tr("Source or target instance was not found."), 2);
+        if (action == WorldAction::List) return ApiResult::failure(QObject::tr("Minecraft instance not found: %1").arg(reference), 2);
+        return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
+    }
+    const bool stopped = action != WorldAction::List && action != WorldAction::ResetIcon;
+    if (stopped && (target->isRunning() || source->isRunning())) {
+        if (cross) return ApiResult::failure(QObject::tr("Both instances must be stopped."), 2);
+        if (action == WorldAction::Import) return ApiResult::failure(QObject::tr("Worlds cannot be imported while the instance is running."), 2);
+        if (action == WorldAction::Copy) return ApiResult::failure(QObject::tr("Worlds cannot be copied while the instance is running."), 2);
+        return ApiResult::failure(QObject::tr("Worlds cannot be modified while the instance is running."), 2);
+    }
+    const auto id = target->id();
+    const auto sourceId = source->id();
+    const auto sourceReference = LauncherApiModel::InstanceObject::referenceFor(source);
+    const auto targetReference = LauncherApiModel::InstanceObject::referenceFor(target);
+    const auto saves = target->worldDir();
+    const auto from = source->worldDir();
+    const auto name = p.value("name").toString().trimmed();
+    const auto replace = p.value("replace").toBool();
+    if ((cross || action == WorldAction::Copy) && (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\')))
+        return ApiResult::failure(QObject::tr("Invalid destination world name."), 2);
+
+    // The outer copy-to lease protects the destination. Reserve a distinct source
+    // against concurrent deletes/launches without reporting a source modification.
+    QString sourceAccess;
+    auto& collaboration = InstanceCollaboration::instance();
+    if (source != target) {
+        const auto conflict = collaboration.begin(api.sessionId(), "instance.world.copy-to", { { "instance", sourceReference } }, sourceAccess);
+        if (!conflict.isEmpty()) return conflict;
+    }
+    QPointer<MinecraftInstance> liveTarget(target);
+    ApiWorldIo task([=](ApiWorldIo& io) -> QJsonObject {
+        if (action == WorldAction::List) {
+            QJsonArray result;
+            const auto worlds = WorldList::scanWorlds(QDir(saves));
+            for (const auto& world : worlds)
+                result.append(worldJson(world));
+            return ApiResult::success(result);
+        }
+        if (action == WorldAction::Import) {
+            const QFileInfo file(p.value("source").toString());
+            if (!file.exists() || (!file.isDir() && !file.isFile()))
+                return ApiResult::failure(QObject::tr("World source does not exist."), 2);
+            return installWorldSafely(io, id, targetReference, saves, file, name, replace);
+        }
+        auto world = WorldList::findWorld(from, p.value("world").toString());
+        if (!world && world.error() == WorldList::LookupError::Ambiguous)
+            return ambiguousWorld();
+        if (cross || action == WorldAction::Copy) {
+            if (!world || !world->isOnFS()) return ApiResult::failure(QObject::tr("Source world was not found."), 2);
+            auto result = installWorldSafely(io, id, targetReference, saves, world->container(), name, replace);
+            if (cross && result.value("ok").toBool()) {
+                auto data = result.value("data").toObject();
+                data.insert("sourceInstance", sourceId);
+                data.insert("targetInstance", id);
+                data.insert("sourceInstanceReference", sourceReference);
+                data.insert("targetInstanceReference", targetReference);
+                result.insert("data", data);
+            }
+            return result;
+        }
+        if (!io.commit()) return ApiResult::failure("Aborted");
+        if (action == WorldAction::Rename) {
+            if (!world || name.isEmpty()) return ApiResult::failure(QObject::tr("A world and non-empty name are required."), 2);
+            if (!world->rename(name)) return ApiResult::failure(QObject::tr("The world could not be renamed."));
+            return ApiResult::success(QJsonObject{ { "name", name }, { "changed", true } });
+        }
+        if (action == WorldAction::Delete) {
+            if (!world || !world->destroy()) return ApiResult::failure(QObject::tr("The world could not be deleted."));
+            return ApiResult::success(QJsonObject{ { "deleted", true } });
+        }
+        if (!world || !world->resetIcon()) return ApiResult::failure(QObject::tr("The world icon could not be removed."));
+        return ApiResult::success(QJsonObject{ { "reset", true } });
+    });
+    task.guard(target, stopped);
+    if (source != target) task.guard(source, true);
+    const auto result = task.runAndWait(api, interaction);
+    collaboration.end(sourceAccess, false);
+    if (liveTarget && action != WorldAction::List && result.value("ok").toBool())
+        liveTarget->worldList()->refreshAsync();
+    return result;
 }
 
 QJsonObject proxyInfo()
@@ -1250,19 +1406,24 @@ void registerLauncherApiDomains(LauncherApi& api)
         });
     api.registerOperation({ "instance.world.edit", "Open a world in the configured MCEdit executable.",
         objectSchema({ { "instance", stringProperty("Instance ID.") }, { "world", stringProperty("World folder name.") } }, { "instance", "world" }), "worlds", true },
-        [](const QJsonObject& p, UserInteraction&) {
-            auto instance = dynamic_cast<MinecraftInstance*>(findInstance(p.value("instance").toString()));
+        [&api](const QJsonObject& p, UserInteraction& interaction) {
+            auto* instance = dynamic_cast<MinecraftInstance*>(findInstance(p.value("instance").toString()));
             if (!instance || instance->isRunning()) return ApiResult::failure("A stopped Minecraft instance is required.", 2);
-            auto worlds = instance->worldList(); worlds->update();
-            for (const auto& world : worlds->allWorlds()) {
-                if (world.folderName() != p.value("world").toString()) continue;
-                const auto editor = APPLICATION->mcedit();
-                QString error;
-                if (!editor->check(editor->path(), error)) return ApiResult::failure(error);
-                const auto started = QProcess::startDetached(editor->getProgramPath(), { world.container().absoluteFilePath() }, editor->path());
+            const auto editor = APPLICATION->mcedit();
+            QString error;
+            const auto directory = editor->path();
+            const auto valid = editor->check(directory, error);
+            const auto program = editor->getProgramPath();
+            ApiWorldIo task([=, saves = instance->worldDir()](ApiWorldIo& io) {
+                const auto world = WorldList::findWorld(saves, p.value("world").toString(), true);
+                if (!world) return ApiResult::failure("World not found.", 2);
+                if (!valid) return ApiResult::failure(error);
+                if (!io.commit()) return ApiResult::failure("Aborted");
+                const auto started = QProcess::startDetached(program, { world->container().absoluteFilePath() }, directory);
                 return started ? ApiResult::success(QJsonObject{ { "started", true } }) : ApiResult::failure("MCEdit could not start.");
-            }
-            return ApiResult::failure("World not found.", 2);
+            });
+            task.guard(instance, true);
+            return task.runAndWait(api, interaction);
         });
     api.registerOperation({ "settings.import-prism", "Import compatible Prism Launcher settings while retaining Luna-only settings.",
         objectSchema({ { "confirm", boolProperty("Confirm overwriting matching settings.") } }, { "confirm" }), "settings", true },
@@ -1624,16 +1785,8 @@ void registerLauncherApiDomains(LauncherApi& api)
 
     api.registerOperation({ "instance.world.list", "List worlds stored in a Minecraft instance.",
                             objectSchema({ { "instance", stringProperty("Instance ID or name.") } }, { "instance" }) },
-                           [](const QJsonObject& parameters, UserInteraction&) {
-                               auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
-                               if (!instance)
-                                   return ApiResult::failure(QObject::tr("Minecraft instance not found: %1").arg(parameters.value("instance").toString()), 2);
-                               auto worlds = instance->worldList();
-                               worlds->update();
-                               QJsonArray result;
-                               for (const auto& world : worlds->allWorlds())
-                                   result.append(worldJson(world));
-                               return ApiResult::success(result);
+                           [&api](const QJsonObject& p, UserInteraction& interaction) {
+                               return runWorldAction(api, interaction, WorldAction::List, p);
                            });
 
     api.registerOperation({ "instance.world.rename", "Rename a world folder and its level name.",
@@ -1641,22 +1794,8 @@ void registerLauncherApiDomains(LauncherApi& api)
                                            { "world", stringProperty("World folder or display name.") },
                                            { "name", stringProperty("New world name.") } },
                                           { "instance", "world", "name" }) },
-                           [](const QJsonObject& parameters, UserInteraction&) {
-                               auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
-                               if (!instance)
-                                   return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
-                               if (instance->isRunning())
-                                   return ApiResult::failure(QObject::tr("Worlds cannot be modified while the instance is running."), 2);
-                               auto worlds = instance->worldList();
-                               worlds->update();
-                               auto world = findWorld(worlds.get(), parameters.value("world").toString());
-                               const auto name = parameters.value("name").toString().trimmed();
-                               if (!world || name.isEmpty())
-                                   return ApiResult::failure(QObject::tr("A world and non-empty name are required."), 2);
-                               if (!world->rename(name))
-                                   return ApiResult::failure(QObject::tr("The world could not be renamed."));
-                               worlds->update();
-                               return ApiResult::success(QJsonObject{ { "name", name }, { "changed", true } });
+                           [&api](const QJsonObject& p, UserInteraction& interaction) {
+                               return runWorldAction(api, interaction, WorldAction::Rename, p);
                            });
 
     api.registerOperation({ "instance.world.delete", "Delete a world from a Minecraft instance.",
@@ -1664,38 +1803,16 @@ void registerLauncherApiDomains(LauncherApi& api)
                                            { "world", stringProperty("World folder or display name.") },
                                            { "confirm", boolProperty("Confirm deletion.") } },
                                           { "instance", "world", "confirm" }), {}, true },
-                           [](const QJsonObject& parameters, UserInteraction&) {
-                               if (!parameters.value("confirm").toBool())
-                                   return ApiResult::failure(QObject::tr("World deletion requires confirm=true."), 2);
-                               auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
-                               if (!instance)
-                                   return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
-                               if (instance->isRunning())
-                                   return ApiResult::failure(QObject::tr("Worlds cannot be modified while the instance is running."), 2);
-                               auto worlds = instance->worldList();
-                               worlds->update();
-                               auto world = findWorld(worlds.get(), parameters.value("world").toString());
-                               if (!world || !world->destroy())
-                                   return ApiResult::failure(QObject::tr("The world could not be deleted."));
-                               worlds->update();
-                               return ApiResult::success(QJsonObject{ { "deleted", true } });
+                           [&api](const QJsonObject& p, UserInteraction& interaction) {
+                               return runWorldAction(api, interaction, WorldAction::Delete, p);
                            });
 
     api.registerOperation({ "instance.world.reset-icon", "Remove the icon associated with a world.",
                             objectSchema({ { "instance", stringProperty("Instance ID or name.") },
                                            { "world", stringProperty("World folder or display name.") } },
                                           { "instance", "world" }) },
-                           [](const QJsonObject& parameters, UserInteraction&) {
-                               auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
-                               if (!instance)
-                                   return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
-                               auto worlds = instance->worldList();
-                               worlds->update();
-                               auto world = findWorld(worlds.get(), parameters.value("world").toString());
-                               if (!world || !world->resetIcon())
-                                   return ApiResult::failure(QObject::tr("The world icon could not be removed."));
-                               worlds->update();
-                               return ApiResult::success(QJsonObject{ { "reset", true } });
+                           [&api](const QJsonObject& p, UserInteraction& interaction) {
+                               return runWorldAction(api, interaction, WorldAction::ResetIcon, p);
                            });
 
     api.registerOperation({ "instance.world.import", "Import a world directory or zip archive into a stopped Minecraft instance.",
@@ -1705,13 +1822,8 @@ void registerLauncherApiDomains(LauncherApi& api)
                                            { "replace", boolProperty("Replace an existing destination when possible.") } },
                                           { "instance", "source" }),
                             "worlds", true },
-                           [](const QJsonObject& parameters, UserInteraction&) {
-                               auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
-                               if (!instance) return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
-                               if (instance->isRunning()) return ApiResult::failure(QObject::tr("Worlds cannot be imported while the instance is running."), 2);
-                               const QFileInfo source(parameters.value("source").toString());
-                               if (!source.exists() || (!source.isDir() && !source.isFile())) return ApiResult::failure(QObject::tr("World source does not exist."), 2);
-                               return installWorldSafely(instance, source, parameters.value("name").toString().trimmed(), parameters.value("replace").toBool());
+                           [&api](const QJsonObject& p, UserInteraction& interaction) {
+                               return runWorldAction(api, interaction, WorldAction::Import, p);
                            });
 
     api.registerOperation({ "instance.world.copy", "Copy a world inside an instance to a new world name.",
@@ -1720,48 +1832,25 @@ void registerLauncherApiDomains(LauncherApi& api)
                                            { "name", stringProperty("Destination world name.") },
                                            { "replace", boolProperty("Replace an existing destination.") } },
                                           { "instance", "world", "name" }) },
-                           [](const QJsonObject& parameters, UserInteraction&) {
-                               auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
-                               if (!instance) return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
-                               if (instance->isRunning()) return ApiResult::failure(QObject::tr("Worlds cannot be copied while the instance is running."), 2);
-                               const auto name = parameters.value("name").toString().trimmed();
-                               if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\'))
-                                   return ApiResult::failure(QObject::tr("Invalid destination world name."), 2);
-                               auto worlds = instance->worldList(); worlds->update();
-                               auto source = findWorld(worlds.get(), parameters.value("world").toString());
-                               if (!source || !source->isOnFS()) return ApiResult::failure(QObject::tr("Source world was not found."), 2);
-                               return installWorldSafely(instance, source->container(), name, parameters.value("replace").toBool());
+                           [&api](const QJsonObject& p, UserInteraction& interaction) {
+                               return runWorldAction(api, interaction, WorldAction::Copy, p);
                            });
     api.registerOperation({ "instance.world.create", "Create a world from a local world template or archive.",
                             objectSchema({ { "instance", stringProperty("Instance ID or name.") }, { "template", stringProperty("Valid world directory or zip archive.") },
                                            { "name", stringProperty("New world name.") }, { "replace", boolProperty("Replace an existing world.") } },
                                           { "instance", "template", "name" }) },
-                           [&api](const QJsonObject& p, UserInteraction& i) {
-                               QJsonObject import{ { "instance", p.value("instance") }, { "source", p.value("template") }, { "name", p.value("name") }, { "replace", p.value("replace") } };
-                               return api.execute("instance.world.import", import, i);
+                           [&api](const QJsonObject& p, UserInteraction& interaction) {
+                               auto parameters = p;
+                               parameters.insert("source", p.value("template"));
+                               return runWorldAction(api, interaction, WorldAction::Import, parameters);
                            });
     api.registerOperation({ "instance.world.copy-to", "Copy a world from one Minecraft instance into another.",
                             objectSchema({ { "sourceInstance", stringProperty("Source instance ID or name.") }, { "targetInstance", stringProperty("Target instance ID or name.") },
                                            { "world", stringProperty("Source world folder or display name.") }, { "name", stringProperty("Destination world name.") },
                                            { "replace", boolProperty("Replace an existing destination.") } },
                                           { "sourceInstance", "targetInstance", "world", "name" }) },
-                           [](const QJsonObject& p, UserInteraction&) {
-                               auto source = dynamic_cast<MinecraftInstance*>(findInstance(p.value("sourceInstance").toString()));
-                               auto target = dynamic_cast<MinecraftInstance*>(findInstance(p.value("targetInstance").toString()));
-                               if (!source || !target) return ApiResult::failure(QObject::tr("Source or target instance was not found."), 2);
-                               if (source->isRunning() || target->isRunning()) return ApiResult::failure(QObject::tr("Both instances must be stopped."), 2);
-                               const auto name = p.value("name").toString().trimmed();
-                               if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\')) return ApiResult::failure(QObject::tr("Invalid destination world name."), 2);
-                               auto worlds = source->worldList(); worlds->update();
-                               auto world = findWorld(worlds.get(), p.value("world").toString());
-                               if (!world || !world->isOnFS()) return ApiResult::failure(QObject::tr("Source world was not found."), 2);
-                               auto result = installWorldSafely(target, world->container(), name, p.value("replace").toBool());
-                               if (result.value("ok").toBool()) {
-                                   auto data = result.value("data").toObject();
-                                   data.insert("sourceInstance", source->id()); data.insert("targetInstance", target->id());
-                                   result.insert("data", data);
-                               }
-                               return result;
+                           [&api](const QJsonObject& p, UserInteraction& interaction) {
+                               return runWorldAction(api, interaction, WorldAction::CopyTo, p);
                            });
 
     api.registerOperation({ "instance.world.export", "Export a world directory as a zip archive.",
@@ -1775,19 +1864,37 @@ void registerLauncherApiDomains(LauncherApi& api)
                                auto instance = dynamic_cast<MinecraftInstance*>(findInstance(parameters.value("instance").toString()));
                                if (!instance) return ApiResult::failure(QObject::tr("Minecraft instance not found."), 2);
                                if (instance->isRunning()) return ApiResult::failure(QObject::tr("Worlds cannot be exported while the instance is running."), 2);
-                               auto worlds = instance->worldList();
-                               worlds->update();
-                               auto world = findWorld(worlds.get(), parameters.value("world").toString());
-                               if (!world || !world->isOnFS()) return ApiResult::failure(QObject::tr("World directory was not found."), 2);
+                               const auto id = instance->id();
+                               const auto targetReference = LauncherApiModel::InstanceObject::referenceFor(instance);
+                               const auto saves = instance->worldDir();
                                const QFileInfo output(parameters.value("output").toString());
-                               if (output.exists() && !parameters.value("overwrite").toBool()) return ApiResult::failure(QObject::tr("Output exists; set overwrite=true."), 2);
-                               if (!output.absoluteDir().exists() && !QDir().mkpath(output.absoluteDir().absolutePath())) return ApiResult::failure(QObject::tr("Output directory could not be created."));
+                               QPointer<MinecraftInstance> live(instance);
                                QFileInfoList files;
-                               if (!MMCZip::collectFileListRecursively(world->container().absoluteFilePath(), nullptr, &files, {})) return ApiResult::failure(QObject::tr("World files could not be enumerated."));
-                               auto task = makeShared<MMCZip::ExportToZipTask>(output.absoluteFilePath(), world->container().absoluteFilePath(), files, "", true);
+                               QString folder;
+                               QString path;
+                               ApiWorldIo scan([=, &files, &folder, &path](ApiWorldIo& io) {
+                                   const auto world = WorldList::findWorld(saves, parameters.value("world").toString());
+                                   if (!world && world.error() == WorldList::LookupError::Ambiguous)
+                                       return ambiguousWorld();
+                                   if (!world || !world->isOnFS()) return ApiResult::failure(QObject::tr("World directory was not found."), 2);
+                                   if (output.exists() && !parameters.value("overwrite").toBool())
+                                       return ApiResult::failure(QObject::tr("Output exists; set overwrite=true."), 2);
+                                   if (!QDir().mkpath(output.absolutePath()))
+                                       return ApiResult::failure(QObject::tr("Output directory could not be created."));
+                                   folder = world->folderName();
+                                   path = world->container().absoluteFilePath();
+                                   if (!MMCZip::collectFileListRecursively(path, nullptr, &files, [&io](const QFileInfo&) { return io.cancelled(); }))
+                                       return ApiResult::failure(QObject::tr("World files could not be enumerated."));
+                                   return ApiResult::success(QJsonObject{});
+                               });
+                               scan.guard(instance, true);
+                               const auto result = scan.runAndWait(api, interaction);
+                               if (!result.value("ok").toBool()) return result;
+                               if (!live || live->isRunning() || api.isCancellationRequested()) return ApiResult::failure("Aborted");
+                               auto task = makeShared<MMCZip::ExportToZipTask>(output.absoluteFilePath(), path, files, "", true);
                                QString error;
-                               if (!waitForAccountTask(task.get(), interaction, &error, api)) return ApiResult::failure(error);
-                               return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "world", world->folderName() },
+                               if (!ApiSupport::wait(api, task.get(), interaction, error)) return ApiResult::failure(error);
+                               return ApiResult::success(QJsonObject{ { "instance", id }, { "instanceReference", targetReference }, { "world", folder },
                                    { "path", output.absoluteFilePath() }, { "files", files.size() }, { "changed", true } });
                            });
 

@@ -295,6 +295,15 @@ class ApiSmoke(unittest.TestCase):
     def test_05_metadata_offline_and_validation(self):
         s = self.sidecar
         self.assertTrue(any(c["uid"] == "net.minecraft" for c in s.ok("component.catalog", offline=True)))
+        index = self.root / "meta/index.json"
+        saved = index.read_bytes()
+        try:
+            index.write_text('{"formatVersion":1,"packages":false}', encoding='utf-8')
+            broken = s.execute("component.catalog", offline=True, forceReload=True)
+            self.assertFalse(broken["ok"], broken)
+            self.assertTrue(broken["error"])
+        finally:
+            index.write_bytes(saved)
         versions = s.ok("component.versions", uid="net.minecraft", offline=True)
         self.assertEqual(versions["versions"][0]["version"], "1.21.1")
         self.assertFalse(s.execute("component.versions", uid="missing.component", offline=True)["ok"])
@@ -690,6 +699,24 @@ class ApiSmoke(unittest.TestCase):
         self.assertFalse(s.execute("instance.world.copy", instance="neo-client", world="Original", name="CON", replace=True)["ok"])
         s.ok("instance.world.copy", instance="neo-client", world="Original", name="Copied", replace=True)
         self.assertTrue((world / "level.dat").exists())
+
+        def run_world(operation, **params):
+            task = s.call('launcher/execute', dict(operation='neo.task.start', parameters=dict(
+                operation='instance.world.' + operation, parameters=dict(instance='neo-client', **params))))['data']
+            deadline = time.monotonic() + 15
+            while not task['finished']:
+                self.assertLess(time.monotonic(), deadline, task)
+                time.sleep(.03)
+                task = s.ok('neo.task.status', taskId=task['taskId'])
+            return task['state']
+
+        self.assertEqual(run_world('copy', world='Original', name='Queued'), 'succeeded')
+        self.assertEqual((world.parent / 'Queued/sentinel.txt').read_text(), 'preserve me')
+        self.assertEqual(run_world('delete', world='Queued', confirm=False), 'failed')
+        self.assertTrue((world.parent / 'Queued/level.dat').exists())
+        self.assertEqual(run_world('delete', world='Queued', confirm=True), 'succeeded')
+        self.assertFalse((world.parent / 'Queued').exists())
+        self.assertTrue((world / 'level.dat').exists())
 
     def test_16_java_probe(self):
         s = self.sidecar

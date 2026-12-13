@@ -19,6 +19,8 @@
 #include <QDebug>
 #include <QFile>
 #include <QScopedValueRollback>
+#include <QFileInfo>
+#include <QUuid>
 
 INISettingsObject::INISettingsObject(QStringList paths, QObject* parent) : SettingsObject(parent)
 {
@@ -48,6 +50,48 @@ INISettingsObject::INISettingsObject(QString path, QObject* parent) : SettingsOb
 void INISettingsObject::setFilePath(const QString& filePath)
 {
     m_filePath = filePath;
+}
+
+bool INISettingsObject::assignInstanceUuid(const QString& uuid, bool copied)
+{
+    const QFileInfo file(m_filePath);
+    if (m_storeReadOnly || file.isSymLink() || (file.exists() && (!file.isWritable() || m_ini.isEmpty())))
+        return false;
+    auto updated = m_ini;
+    updated.insert("uuid", uuid);
+    // A cloned instance must not manage the original's desktop shortcuts.
+    if (copied)
+        updated.remove("shortcuts");
+    if (!updated.saveFile(m_filePath))
+        return false;
+    m_ini = std::move(updated);
+    return true;
+}
+
+bool INISettingsObject::resetCopiedIdentity()
+{
+    return assignInstanceUuid(QUuid::createUuid().toString(QUuid::Id128), true);
+}
+
+bool INISettingsObject::refreshInstanceConfig()
+{
+    INIFile loaded;
+    if (m_suspendSave || !loaded.loadFile(m_filePath) || loaded.isEmpty() || loaded == m_ini ||
+        loaded.value("uuid") != m_ini.value("uuid") || loaded.value("InstanceType") != m_ini.value("InstanceType"))
+        return false;
+    QMap<QString, QVariant> before;
+    for (const auto& id : settingIds())
+        before.insert(id, get(id));
+    m_ini = std::move(loaded);
+    bool changed = false;
+    for (auto it = before.cbegin(); it != before.cend(); ++it) {
+        const auto value = get(it.key());
+        if (it.value() != value) {
+            changed = true;
+            emit SettingChanged(*getSetting(it.key()), value);
+        }
+    }
+    return changed;
 }
 
 bool INISettingsObject::reload()
@@ -82,7 +126,7 @@ void INISettingsObject::resumeSaveWithoutFlush()
 
 void INISettingsObject::changeSetting(const Setting& setting, QVariant value)
 {
-    if (contains(setting.id())) {
+    if (!m_storeReadOnly && contains(setting.id())) {
         // valid value -> set the main config, remove all the sysnonyms
         if (value.isValid()) {
             auto list = setting.configKeys();
@@ -101,7 +145,7 @@ void INISettingsObject::changeSetting(const Setting& setting, QVariant value)
 
 void INISettingsObject::doSave()
 {
-    if (m_reloading)
+    if (m_storeReadOnly || m_reloading)
         return;
     if (m_suspendSave) {
         m_doSave = true;
@@ -115,7 +159,7 @@ void INISettingsObject::doSave()
 void INISettingsObject::resetSetting(const Setting& setting)
 {
     // if we have the setting, remove all the synonyms. ALL OF THEM
-    if (contains(setting.id())) {
+    if (!m_storeReadOnly && contains(setting.id())) {
         for (auto iter : setting.configKeys())
             m_ini.remove(iter);
         doSave();

@@ -102,7 +102,7 @@ void PrismExternalUpdater::checkForUpdates()
     checkForUpdates(true);
 }
 
-void PrismExternalUpdater::checkForUpdates(bool triggeredByUser)
+void PrismExternalUpdater::checkForUpdates(bool triggeredByUser) const
 {
     if (DesktopServices::isFlatpak()) {
         if (triggeredByUser)
@@ -116,6 +116,7 @@ void PrismExternalUpdater::checkForUpdates(bool triggeredByUser)
     progress.setCancelButton(nullptr);
     progress.adjustSize();
     if (triggeredByUser) {
+        progress.setMinimumDuration(0);
         progress.show();
     }
     QCoreApplication::processEvents();
@@ -140,6 +141,7 @@ void PrismExternalUpdater::checkForUpdates(bool triggeredByUser)
     proc.start(priv->appDir.absoluteFilePath(exe_name), args);
     auto result_start = proc.waitForStarted(5000);
     if (!result_start) {
+        progress.cancel();
         auto err = proc.error();
         qDebug() << "Failed to start updater after 5 seconds."
                  << "reason:" << err << proc.errorString();
@@ -166,6 +168,7 @@ void PrismExternalUpdater::checkForUpdates(bool triggeredByUser)
     if (proc.state() != QProcess::NotRunning) checkLoop.exec();
     const auto result_finished = !timedOut && proc.state() == QProcess::NotRunning;
     if (!result_finished) {
+        progress.cancel();
         proc.kill();
         auto err = proc.error();
         auto output = proc.readAll();
@@ -190,7 +193,7 @@ void PrismExternalUpdater::checkForUpdates(bool triggeredByUser)
     auto std_output = proc.readAllStandardOutput();
     auto std_error = proc.readAllStandardError();
 
-    progress.hide();
+    progress.cancel();
     QCoreApplication::processEvents();
 
     switch (exit_code) {
@@ -229,7 +232,7 @@ void PrismExternalUpdater::checkForUpdates(bool triggeredByUser)
                 qDebug() << "Update available:" << version_name << version_tag << release_timestamp;
                 qDebug() << "Update release notes:" << release_notes;
 
-                offerUpdate(version_name, version_tag, release_notes);
+                offerUpdate(version_name, version_tag, release_notes, triggeredByUser);
             }
             break;
         default:
@@ -291,7 +294,7 @@ void PrismExternalUpdater::setBetaAllowed(bool allowed)
     priv->settings->sync();
 }
 
-void PrismExternalUpdater::resetAutoCheckTimer()
+void PrismExternalUpdater::resetAutoCheckTimer() const
 {
     if (!DesktopServices::isFlatpak() && priv->autoCheck && priv->updateInterval > 0) {
         auto now = QDateTime::currentDateTime();
@@ -325,50 +328,40 @@ void PrismExternalUpdater::disconnectTimer()
     disconnect(&priv->updateTimer, &QTimer::timeout, this, &PrismExternalUpdater::autoCheckTimerFired);
 }
 
-void PrismExternalUpdater::autoCheckTimerFired()
+void PrismExternalUpdater::autoCheckTimerFired() const
 {
     qDebug() << "Auto update Timer fired";
     checkForUpdates(false);
 }
 
-void PrismExternalUpdater::offerUpdate(const QString& version_name, const QString& version_tag, const QString& release_notes)
+void PrismExternalUpdater::offerUpdate(const QString& version_name,
+                                       const QString& version_tag,
+                                       const QString& release_notes,
+                                       bool triggeredByUser) const
 {
-    priv->settings->beginGroup("skip");
-    auto should_skip = priv->settings->value(version_tag, false).toBool();
-    priv->settings->endGroup();
-
-    if (should_skip) {
-        auto msgBox = QMessageBox(QMessageBox::Information, tr("No Update Available"), tr("There are no new updates available."),
-                                  QMessageBox::Ok, priv->parent);
-        msgBox.setMinimumWidth(460);
-        msgBox.adjustSize();
-        msgBox.exec();
+    if (version_tag.isEmpty()) {
+        qWarning() << "Updater returned an empty version tag";
+        if (triggeredByUser)
+            QMessageBox::warning(priv->parent, tr("Update Check Error"), tr("The updater did not return a version tag."));
         return;
     }
+    const auto skipKey = QStringLiteral("skip/") + version_tag;
+    if (!triggeredByUser && priv->settings->value(skipKey, false).toBool())
+        return;
 
     UpdateAvailableDialog dlg(BuildConfig.printableVersionString(), version_name, release_notes);
+    const auto result = dlg.exec();
+    if (result == UpdateAvailableDialog::Skip)
+        priv->settings->setValue(skipKey, true);
+    else
+        priv->settings->remove(skipKey);
+    priv->settings->sync();
 
-    auto result = dlg.exec();
-    qDebug() << "offer dlg result" << result;
-    switch (result) {
-        case UpdateAvailableDialog::Install: {
-            performUpdate(version_tag);
-            return;
-        }
-        case UpdateAvailableDialog::Skip: {
-            priv->settings->beginGroup("skip");
-            priv->settings->setValue(version_tag, true);
-            priv->settings->endGroup();
-            priv->settings->sync();
-            return;
-        }
-        default: {
-            return;
-        }
-    }
+    if (result == UpdateAvailableDialog::Install)
+        performUpdate(version_tag);
 }
 
-void PrismExternalUpdater::performUpdate(const QString& version_tag)
+void PrismExternalUpdater::performUpdate(const QString& version_tag) const
 {
     if (!APPLICATION->updatesAreAllowed() || AsyncTaskRuntime::instance().hasUnfinishedTasks()) {
         QMessageBox::information(priv->parent, tr("Update deferred"), tr("Stop running games and finish background tasks before updating."));

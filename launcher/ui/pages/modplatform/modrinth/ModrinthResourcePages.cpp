@@ -85,18 +85,6 @@ ModrinthTexturePackPage::ModrinthTexturePackPage(TexturePackDownloadDialog* dial
     : TexturePackResourcePage(dialog, instance)
 {
     m_model = new TexturePackResourceModel(instance, new ModrinthAPI(), Modrinth::debugName(), Modrinth::metaEntryBase());
-    m_ui->packView->setModel(m_model);
-
-    addSortings();
-
-    // sometimes Qt just ignores virtual slots and doesn't work as intended it seems,
-    // so it's best not to connect them in the parent's constructor...
-    connect(m_ui->sortByBox, &QComboBox::currentIndexChanged, this, &ModrinthTexturePackPage::triggerSearch);
-    connect(m_ui->packView->selectionModel(), &QItemSelectionModel::currentChanged, this, &ModrinthTexturePackPage::onSelectionChanged);
-    connect(m_ui->versionSelectionBox, &QComboBox::currentIndexChanged, this, &ModrinthTexturePackPage::onVersionSelectionChanged);
-    connect(m_ui->resourceSelectionButton, &QPushButton::clicked, this, &ModrinthTexturePackPage::onResourceSelected);
-
-    m_ui->packDescription->setMetaEntry(metaEntryBase());
 }
 
 ModrinthShaderPackPage::ModrinthShaderPackPage(ShaderPackDownloadDialog* dialog, BaseInstance& instance)
@@ -160,14 +148,14 @@ auto ModrinthDataPackPage::shouldDisplay() const -> bool
 
 std::unique_ptr<ModFilterWidget> ModrinthModPage::createFilterWidget()
 {
-    return ModFilterWidget::create(&static_cast<MinecraftInstance&>(m_baseInstance), true);
+    return ModFilterWidget::create(&static_cast<MinecraftInstance&>(m_baseInstance), true, true);
 }
 
 void ModrinthModPage::prepareProviderCategories()
 {
     auto [categoriesTask, response] = ModrinthAPI::getModCategories();
     m_categoriesTask = categoriesTask;
-    connect(m_categoriesTask.get(), &Task::succeeded, [this, response]() {
+    connect(m_categoriesTask.get(), &Task::succeeded, this, [this, response]() {
         auto categories = ModrinthAPI::loadModCategories(*response);
         m_filter_widget->setCategories(categories);
     });

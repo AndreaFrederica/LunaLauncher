@@ -72,19 +72,7 @@ QJsonObject objectSchema(QJsonObject properties, QJsonArray required = {})
 
 BaseInstance* findInstance(const QString& reference)
 {
-    auto list = APPLICATION->instances();
-    auto instance = list->getInstanceById(reference);
-    if (!instance)
-        instance = list->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < list->count(); ++i) {
-            if (list->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = list->at(i);
-                break;
-            }
-        }
-    }
-    return instance;
+    return LauncherApiModel::InstanceObject::resolve(reference).get();
 }
 
 QString loaderUid(QString loader)
@@ -474,7 +462,7 @@ QJsonObject stopInstance(const QJsonObject& parameters, bool force)
     if (!instance)
         return ApiResult::failure(QObject::tr("Instance not found: %1").arg(reference), 2);
     if (!instance->isRunning())
-        return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "running", false }, { "stopped", false } });
+        return ApiResult::success(LauncherApiModel::InstanceObject::withIdentity(instance, { { "running", false }, { "stopped", false } }));
 
     bool stopped = false;
     if (auto server = dynamic_cast<ServerInstance*>(instance)) {
@@ -489,7 +477,7 @@ QJsonObject stopInstance(const QJsonObject& parameters, bool force)
     if (!stopped)
         return ApiResult::failure(force ? QObject::tr("The instance could not be killed.")
                                                : QObject::tr("The instance could not be stopped."));
-    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "running", instance->isRunning() }, { "stopped", true } });
+    return ApiResult::success(LauncherApiModel::InstanceObject::withIdentity(instance, { { "running", instance->isRunning() }, { "stopped", true } }));
 }
 
 QString instanceFolderPath(BaseInstance* instance, QString kind, QString& error)
@@ -570,11 +558,11 @@ QJsonObject setInstanceIcon(const QJsonObject& parameters)
         key = QFileInfo(name).completeBaseName();
         imported = QFileInfo(QDir(APPLICATION->icons()->getDirectory()).filePath(name)).exists();
     }
-    if (key.isEmpty() || (!imported && APPLICATION->icons()->getIcon(key).isNull()))
+    if (key.isEmpty() || (!imported && APPLICATION->icons()->getInstanceIcon(instance, key).isNull()))
         return ApiResult::failure(QObject::tr("Unknown or invalid icon: %1").arg(key), 2);
     instance->setIconKey(key);
     instance->saveNow();
-    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "icon", key } });
+    return ApiResult::success(LauncherApiModel::InstanceObject::withIdentity(instance, { { "icon", key } }));
 }
 
 QJsonObject setInstanceNotes(const QJsonObject& parameters)
@@ -584,7 +572,7 @@ QJsonObject setInstanceNotes(const QJsonObject& parameters)
         return ApiResult::failure(QObject::tr("Instance not found: %1").arg(parameters.value("instance").toString()), 2);
     instance->setNotes(parameters.value("notes").toString());
     instance->saveNow();
-    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "notes", instance->notes() } });
+    return ApiResult::success(LauncherApiModel::InstanceObject::withIdentity(instance, { { "notes", instance->notes() } }));
 }
 
 QJsonObject verifyInstance(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
@@ -615,8 +603,8 @@ QJsonObject verifyInstance(LauncherApi& api, const QJsonObject& parameters, User
         settings->set("AssetIntegrityTrusted", true);
         instance->saveNow();
     }
-    return ApiResult::success(QJsonObject{ { "id", instance->id() }, { "verified", true },
-        { "trusted", parameters.value("trust").toBool() } });
+    return ApiResult::success(LauncherApiModel::InstanceObject::withIdentity(instance, { { "verified", true },
+        { "trusted", parameters.value("trust").toBool() } }));
 }
 
 QJsonObject createInstanceShortcut(const QJsonObject& parameters)
@@ -653,7 +641,7 @@ QJsonObject createInstanceShortcut(const QJsonObject& parameters)
 
 QJsonObject iconPayload(BaseInstance* inst)
 {
-    auto icon = APPLICATION->icons()->getIcon(inst->iconKey());
+    auto icon = APPLICATION->icons()->getInstanceIcon(inst);
     if (icon.isNull()) {
         // The CLI does not initialize a desktop icon theme.
         const auto key = inst->iconKey() == "default" ? QStringLiteral("grass") : inst->iconKey();
@@ -667,8 +655,8 @@ QJsonObject iconPayload(BaseInstance* inst)
     buffer.open(QIODevice::WriteOnly);
     if (pixmap.isNull() || !pixmap.save(&buffer, "PNG"))
         return ApiResult::failure("Instance icon could not be rendered.");
-    return ApiResult::success(QJsonObject{ { "id", inst->id() }, { "icon", inst->iconKey() },
-        { "dataUrl", "data:image/png;base64," + QString::fromLatin1(bytes.toBase64()) } });
+    return ApiResult::success(LauncherApiModel::InstanceObject::withIdentity(inst, { { "icon", inst->iconKey() },
+        { "dataUrl", "data:image/png;base64," + QString::fromLatin1(bytes.toBase64()) } }));
 }
 
 QJsonObject iconLibraryPayload()
@@ -710,6 +698,9 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
     std::unique_ptr<InstanceTask> pending(task);
     if (!pending)
         return ApiResult::failure(QObject::tr("Could not create an instance task."));
+
+    if (auto* importTask = dynamic_cast<InstanceImportTask*>(task))
+        importTask->setImportInteraction(interaction);
 
     // Desktop imports enter here with the dialog's choices already on the task.
     for (const auto key : { "copyTemplateDir", "downloadGameFiles" }) {
@@ -822,8 +813,7 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
         for (int i = 0; i < APPLICATION->instances()->count(); ++i) {
             auto* instance = APPLICATION->instances()->at(i);
             if (!previousIds.contains(instance->id()) && QDir::cleanPath(instance->instanceRoot()) == QDir::cleanPath(destination)) {
-                auto updated = data;
-                updated.insert("id", instance->id());
+                auto updated = LauncherApiModel::InstanceObject::withIdentity(instance, data);
                 updated.insert("name", instance->name());
                 return ApiResult::success(updated);
             }
@@ -839,11 +829,10 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
     for (const auto& warning : wrapped->warnings()) warnings.append(warning);
     APPLICATION->instances()->saveNow();
     if (auto* instance = APPLICATION->instances()->getInstanceById(installation->committedInstanceId()))
-        return ApiResult::success(QJsonObject{ { "id", instance->id() },
-                                                       { "name", instance->name() },
+        return ApiResult::success(LauncherApiModel::InstanceObject::withIdentity(instance, { { "name", instance->name() },
                                                        { "root", instance->instanceRoot() },
                                                        { "format", "prism" },
-                                                       { "warnings", warnings } });
+                                                       { "warnings", warnings } }));
     return ApiResult::success(QJsonObject{ { "name", parameters.value(QStringLiteral("name")).toString() },
                                                    { "format", "prism" },
                                                    { "warnings", warnings } });
@@ -896,7 +885,7 @@ void registerInstanceApiOperations(LauncherApi& api)
                 if (versionId.isEmpty()) return ApiResult::failure("Provide source or versionId for the pack update.", 2);
                 const auto type = inst->getManagedPackType();
                 if (type != "flame" && type != "modrinth") return ApiResult::failure("This pack update requires an archive source.", 2);
-                const auto versions = api.execute("instance.managed-pack.versions", { { "instance", inst->id() } }, interaction);
+                const auto versions = api.execute("instance.managed-pack.versions", { { "instance", LauncherApiModel::InstanceObject::referenceFor(inst) } }, interaction);
                 if (!versions.value("ok").toBool()) return versions;
                 QJsonObject selected;
                 for (const auto& value : versions.value("data").toArray())
@@ -921,15 +910,17 @@ void registerInstanceApiOperations(LauncherApi& api)
             if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https" && !url.isLocalFile())) return ApiResult::failure("Invalid pack source.", 2);
             if (!inst || inst->isRunning()) return ApiResult::failure("Managed instance is no longer available for update.", 2);
             const auto id = inst->id();
+            const auto targetReference = LauncherApiModel::InstanceObject::referenceFor(inst);
             auto raw = new InstanceImportTask(url, nullptr, { { "pack_id", inst->getManagedPackID() },
                 { "pack_version_id", p.value("versionId").toString() }, { "original_instance_id", id } });
             raw->setName(inst->name()); raw->setGroup(APPLICATION->instances()->getInstanceGroup(id)); raw->setIcon(inst->iconKey());
+            raw->setImportInteraction(interaction);
             raw->setConfirmUpdate(false);
             auto task = APPLICATION->instances()->wrapInstanceTask(raw, QFileInfo(inst->instanceRoot()).absolutePath());
             QString error;
             if (!ApiSupport::wait(api, task, interaction, error)) return ApiResult::failure(error);
             APPLICATION->instances()->saveNow();
-            return ApiResult::success(QJsonObject{ { "instance", id }, { "updated", true } });
+            return ApiResult::success(QJsonObject{ { "instance", id }, { "instanceReference", targetReference }, { "updated", true } });
         });
     const auto instance = stringProperty("Instance ID, managed name, or display name.");
     api.registerOperation({ "instance.create", "Create a vanilla, server, or imported instance.",

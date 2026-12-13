@@ -35,6 +35,7 @@
 
 #pragma once
 
+#include <QPointer>
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QJsonObject>
@@ -43,12 +44,15 @@
 #include <memory>
 #include "InstanceTask.h"
 
+class UserInteraction;
+
 class InstanceImportTask : public InstanceTask {
     Q_OBJECT
    public:
     explicit InstanceImportTask(const QUrl& sourceUrl, QWidget* parent = nullptr, QMap<QString, QString>&& extra_info = {});
     InstanceImportTask(const QString& loaderUid, const QString& version, QWidget* parent = nullptr);
     virtual ~InstanceImportTask() = default;
+    void setImportInteraction(UserInteraction& interaction) { m_interaction = &interaction; }
     void preserveVanillaSource(bool value) { m_preserveVanillaSource = value; }
     QString vanillaSource() const { return m_vanillaSource; }
     bool abort() override;
@@ -65,7 +69,7 @@ class InstanceImportTask : public InstanceTask {
     void processModrinth();
     void processPCLPlain();
     void prepareLegacyJarMod();
-    void finishLegacyJarModEarly(const QString& error = {});
+    void finishImportEarly(const QString& error = {});
     void addPclCompatibilityWarning();
 
    private slots:
@@ -105,6 +109,7 @@ class InstanceImportTask : public InstanceTask {
     QMap<QString, QString> m_extra_info;
 
     // FIXME: nuke
-    QWidget* m_parent;
+    UserInteraction* m_interaction = nullptr;
+    QPointer<QWidget> m_parent;
     void downloadFromUrl();
 };

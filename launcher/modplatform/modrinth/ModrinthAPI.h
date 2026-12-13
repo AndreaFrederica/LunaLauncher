@@ -158,6 +158,10 @@ class ModrinthAPI : public ResourceAPI {
             facets_list.append("[\"open_source:true\"]");
         }
 
+        // Separate facet groups are ANDed: exclude every checked disclosure.
+        for (const auto& disclosure : args.excludeDisclosureTypes)
+            facets_list.append(QString("[\"disclosure_types!=%1\"]").arg(disclosure));
+
         facets_list.append(QString("[\"project_type:%1\"]").arg(resourceTypeParameter(args.type)));
 
         return QString("[%1]").arg(facets_list.join(','));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QPointer>
+#include <QSet>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -84,6 +85,8 @@ class InstanceTask : public Task, public InstanceName {
         QPointer<BaseInstance> target;
         QString root;
         QString replacementName;
+        // Exact instance-relative save roots, scoped to this bound update and its retries.
+        QSet<QString> approvedSaves{};
     };
     std::optional<Update> m_update;
     QStringList m_filesToRemove;
@@ -105,6 +108,7 @@ class InstanceTask : public Task, public InstanceName {
 
    private:
     friend class InstanceList;
+    friend class InstanceStaging;
     QString m_committedInstanceId;
     bool m_copyTemplateDir = false;
     std::optional<bool> m_downloadGameFiles;

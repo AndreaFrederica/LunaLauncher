@@ -2,6 +2,7 @@
 #include "Application.h"
 #include "FlameAPI.h"
 #include "FlameModIndex.h"
+#include "FlamePackIndex.h"
 
 #include <QHash>
 #include <list>
@@ -181,12 +182,17 @@ void FlameCheckUpdate::collectBlockedMods()
     }
 
     connect(projTask.get(), &Task::succeeded, this, [this, response, addonIds, quickSearch] {
+        auto pending = quickSearch;
+        const auto failPending = [this, &pending](const QString& reason) {
+            for (auto resource : pending)
+                emit checkFailed(resource, reason);
+        };
         QJsonParseError parse_error{};
         auto doc = QJsonDocument::fromJson(*response, &parse_error);
         if (parse_error.error != QJsonParseError::NoError) {
             qWarning() << "Error while parsing JSON response from Flame projects task at" << parse_error.offset
                        << "reason:" << parse_error.errorString();
-            qWarning() << *response;
+            failPending(parse_error.errorString());
             return;
         }
 
@@ -202,25 +208,24 @@ void FlameCheckUpdate::collectBlockedMods()
 
                 auto id = QString::number(Json::requireInteger(entry_obj, "id"));
 
-                auto resource = quickSearch.find(id).value();
+                auto resource = pending.take(id);
+                if (!resource)
+                    continue;
 
                 ModPlatform::IndexedPack pack;
-                try {
-                    setStatus(tr("Parsing API response from CurseForge for '%1'...").arg(resource->name()));
-
-                    FlameMod::loadIndexedPack(pack, entry_obj);
-                    auto recover_url = QString("%1/download/%2").arg(pack.websiteUrl, m_blocked[resource]);
-                    emit checkFailed(resource, tr("Resource has a new update available, but is not downloadable using CurseForge."),
-                                     recover_url);
-                } catch (Json::JsonException& e) {
-                    qDebug() << e.cause();
-                    qDebug() << entries;
+                setStatus(tr("Parsing API response from CurseForge for '%1'...").arg(resource->name()));
+                if (auto result = Flame::Parse::loadIndexedPack(pack, entry_obj); !result) {
+                    emit checkFailed(resource, result.error());
+                    continue;
                 }
+                auto recover_url = QString("%1/download/%2").arg(pack.websiteUrl, m_blocked[resource]);
+                emit checkFailed(resource, tr("Resource has a new update available, but is not downloadable using CurseForge."), recover_url);
             }
         } catch (Json::JsonException& e) {
-            qDebug() << e.cause();
-            qDebug() << doc;
+            failPending(e.cause());
+            return;
         }
+        failPending(tr("CurseForge did not return the requested project."));
     });
 
     connect(projTask.get(), &Task::finished, this, &FlameCheckUpdate::emitSucceeded);  // do not care much about error

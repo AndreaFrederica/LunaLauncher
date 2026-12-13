@@ -61,7 +61,7 @@ CreateShortcutDialog::CreateShortcutDialog(BaseInstance* instance, QWidget* pare
     ui->setupUi(this);
 
     InstIconKey = instance->iconKey();
-    ui->iconButton->setIcon(APPLICATION->icons()->getIcon(InstIconKey));
+    ui->iconButton->setIcon(APPLICATION->icons()->getInstanceIcon(m_instance, InstIconKey));
     ui->instNameTextBox->setPlaceholderText(instance->name());
 
     auto mInst = dynamic_cast<MinecraftInstance*>(instance);
@@ -133,7 +133,7 @@ void CreateShortcutDialog::on_iconButton_clicked()
 
     if (dlg.result() == QDialog::Accepted) {
         InstIconKey = dlg.selectedIconKey;
-        ui->iconButton->setIcon(APPLICATION->icons()->getIcon(InstIconKey));
+        ui->iconButton->setIcon(APPLICATION->icons()->getInstanceIcon(m_instance, InstIconKey));
     }
 }
 

@@ -140,22 +140,18 @@ void Technic::SolderPackInstallTask::downloadSucceeded()
 
     setStatus(tr("Extracting modpack"));
     m_filesNetJob.reset();
-    m_extractFuture = QtConcurrent::run([this]() {
-        int i = 0;
-        QString extractDir = FS::PathCombine(m_stagingPath, "minecraft");
-        FS::ensureFolderPathExists(extractDir);
-
-        while (m_modCount > i) {
-            auto path = FS::PathCombine(m_outputDir.path(), QString("%1").arg(i));
-            if (!MMCZip::extractDir(path, extractDir)) {
-                return false;
-            }
-            i++;
+    m_extractFuture = QtConcurrent::run([output = m_outputDir.path(), staging = m_stagingPath, count = m_modCount]() -> Result<> {
+        const auto extractDir = FS::PathCombine(staging, "minecraft");
+        if (!FS::ensureFolderPathExists(extractDir))
+            return std::unexpected{ tr("Failed to create directory: %1").arg(extractDir) };
+        for (int i = 0; i < count; ++i) {
+            const auto path = FS::PathCombine(output, QString::number(i));
+            TRY(MMCZip::extractDir(path, extractDir))
         }
-        return true;
+        return {};
     });
-    connect(&m_extractFutureWatcher, &QFutureWatcher<QStringList>::finished, this, &Technic::SolderPackInstallTask::extractFinished);
-    connect(&m_extractFutureWatcher, &QFutureWatcher<QStringList>::canceled, this, &Technic::SolderPackInstallTask::extractAborted);
+    connect(&m_extractFutureWatcher, &QFutureWatcher<Result<>>::finished, this, &Technic::SolderPackInstallTask::extractFinished);
+    connect(&m_extractFutureWatcher, &QFutureWatcher<Result<>>::canceled, this, &Technic::SolderPackInstallTask::extractAborted);
     m_extractFutureWatcher.setFuture(m_extractFuture);
 }
 
@@ -180,8 +176,9 @@ void Technic::SolderPackInstallTask::downloadAborted()
 
 void Technic::SolderPackInstallTask::extractFinished()
 {
-    if (!m_extractFuture.result()) {
-        emitFailed(tr("Failed to extract modpack"));
+    if (m_extractFuture.isCanceled()) return;
+    if (const auto result = m_extractFuture.result(); !result) {
+        emitFailed(tr("Failed to extract modpack: %1").arg(result.error()));
         return;
     }
     QDir extractDir(m_stagingPath);

@@ -1,4 +1,5 @@
 #include "ModrinthInstanceCreationTask.h"
+#include <algorithm>
 #include "cli/ScopedUserInteraction.h"
 
 #include "Application.h"
@@ -75,6 +76,7 @@ bool ModrinthCreationTask::updateInstance()
     if (!parseManifest(index_path, m_files, true, false))
         return false;
 
+    m_updateManifestLoaded = true;
     auto version_name = inst->getManagedPackVersionName();
     m_root_path = QFileInfo(inst->gameRoot()).fileName();
     auto version_str = !version_name.isEmpty() ? tr(" (version %1)").arg(version_name) : "";
@@ -104,32 +106,25 @@ bool ModrinthCreationTask::updateInstance()
     QFileInfo old_index_file(old_index_path);
     if (old_index_file.exists()) {
         std::vector<File> old_files;
-        parseManifest(old_index_path, old_files, false, false);
-
-        // Let's remove all duplicated, identical resources!
-        auto files_iterator = m_files.begin();
-    begin:
-        while (files_iterator != m_files.end()) {
-            auto const& file = *files_iterator;
-
-            auto old_files_iterator = old_files.begin();
-            while (old_files_iterator != old_files.end()) {
-                auto const& old_file = *old_files_iterator;
-
-                if (old_file.hash == file.hash) {
-                    qDebug() << "Removed file at" << file.path << "from list of downloads";
-                    files_iterator = m_files.erase(files_iterator);
-                    old_files_iterator = old_files.erase(old_files_iterator);
-                    goto begin;  // Sorry :c
-                }
-
-                old_files_iterator++;
-            }
-
-            files_iterator++;
-        }
+        if (!parseManifest(old_index_path, old_files, false, false)) return false;
 
         QDir old_minecraft_dir(inst->gameRoot());
+        // Equal content at a different path is a move, not an unchanged file.
+        for (auto it = m_files.begin(); it != m_files.end();) {
+            auto previous = std::find_if(old_files.begin(), old_files.end(), [&](const File& old) {
+                return old.path == it->path && !old.hash.isEmpty() && old.hash == it->hash;
+            });
+            if (previous == old_files.end()) {
+                ++it;
+                continue;
+            }
+            old_files.erase(previous);
+            const auto path = old_minecraft_dir.filePath(it->path);
+            if (QFileInfo(path).isFile() || QFileInfo(path + ".disabled").isFile())
+                it = m_files.erase(it);
+            else
+                ++it;
+        }
 
         // Some files were removed from the old version, and some will be downloaded in an updated version,
         // so we're fine removing them!
@@ -190,7 +185,7 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
     QString parent_folder(FS::PathCombine(m_stagingPath, "mrpack"));
 
     QString index_path = FS::PathCombine(m_stagingPath, "modrinth.index.json");
-    if (m_files.empty() && !parseManifest(index_path, m_files, true, true))
+    if (!m_updateManifestLoaded && !parseManifest(index_path, m_files, true, true))
         return nullptr;
 
     // Keep index file in case we need it some other time (like when changing versions)

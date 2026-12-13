@@ -36,6 +36,8 @@
 
 #pragma once
 
+#include "Result.h"
+
 #include <meta/VersionList.h>
 #include "ATLPackManifest.h"
 
@@ -114,7 +116,7 @@ class PackInstallTask : public InstanceTask {
     void installConfigs();
     void extractConfigs();
     void downloadMods();
-    bool extractMods(const QMap<QString, VersionMod>& toExtract,
+    Result<> extractMods(const QMap<QString, VersionMod>& toExtract,
                      const QMap<QString, VersionMod>& toDecomp,
                      const QMap<QString, QString>& toCopy);
     void install();
@@ -141,11 +143,11 @@ class PackInstallTask : public InstanceTask {
     Meta::Version::Ptr minecraftVersion;
     QMap<QString, Meta::Version::Ptr> componentsToInstall;
 
-    QFuture<std::optional<QStringList>> m_extractFuture;
-    QFutureWatcher<std::optional<QStringList>> m_extractFutureWatcher;
+    QFuture<Result<QStringList>> m_extractFuture;
+    QFutureWatcher<Result<QStringList>> m_extractFutureWatcher;
 
-    QFuture<bool> m_modExtractFuture;
-    QFutureWatcher<bool> m_modExtractFutureWatcher;
+    QFuture<Result<>> m_modExtractFuture;
+    QFutureWatcher<Result<>> m_modExtractFutureWatcher;
 };
 
 }  // namespace ATLauncher

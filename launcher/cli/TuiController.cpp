@@ -193,7 +193,7 @@ bool TuiController::launchInstance(LauncherApi& service)
         QTextStream(stdout) << "No instances are installed.\n";
         return true;
     }
-    const auto instanceChoices = choicesFromItems(instances, "name", "id", "id");
+    const auto instanceChoices = choicesFromItems(instances, "name", "reference", "id");
     const auto selectedInstance = m_interaction.select(tr("Instance"), instanceChoices);
     if (!selectedInstance)
         return false;
@@ -256,7 +256,7 @@ bool TuiController::manageSettings(LauncherApi& service, bool instanceScope)
             QTextStream(stdout) << "No instances are installed.\n";
             return true;
         }
-        const auto choices = choicesFromItems(instances, "name", "id", "id");
+        const auto choices = choicesFromItems(instances, "name", "reference", "id");
         const auto selected = m_interaction.select(tr("Instance"), choices);
         if (!selected)
             return false;
@@ -347,7 +347,7 @@ bool TuiController::manageInstances(LauncherApi& service)
         QTextStream(stdout) << "No instances are installed.\n";
         return true;
     }
-    const auto choices = choicesFromItems(instances, "name", "id", "id");
+    const auto choices = choicesFromItems(instances, "name", "reference", "id");
     const auto selected = m_interaction.select(tr("Instance"), choices);
     if (!selected)
         return false;
@@ -423,7 +423,7 @@ bool TuiController::manageResources(LauncherApi& service)
         QTextStream(stdout) << "No instances are installed.\n";
         return true;
     }
-    const auto instanceChoices = choicesFromItems(instances, "name", "id", "id");
+    const auto instanceChoices = choicesFromItems(instances, "name", "reference", "id");
     const auto selectedInstance = m_interaction.select(tr("Instance"), instanceChoices);
     if (!selectedInstance)
         return false;

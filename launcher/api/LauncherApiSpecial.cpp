@@ -3,6 +3,7 @@
 #include "LauncherApiSpecial.h"
 
 #include "Application.h"
+#include "api/LauncherApiObjects.h"
 #include "InstanceList.h"
 #include "api/LauncherApi.h"
 #include "api/LauncherApiSupport.h"
@@ -38,19 +39,7 @@ class NullInteraction final : public UserInteraction {
 
 MinecraftInstance* findInstance(const QString& reference)
 {
-    auto list = APPLICATION->instances();
-    auto instance = list->getInstanceById(reference);
-    if (!instance)
-        instance = list->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < list->count(); ++i) {
-            if (list->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = list->at(i);
-                break;
-            }
-        }
-    }
-    return dynamic_cast<MinecraftInstance*>(instance);
+    return dynamic_cast<MinecraftInstance*>(LauncherApiModel::InstanceObject::resolve(reference).get());
 }
 
 bool waitForTask(LauncherApi& api, Task* task, UserInteraction& interaction, QString& error)
@@ -507,7 +496,7 @@ QJsonObject installSpecialLoader(LauncherApi& api, const QJsonObject& parameters
     }
     QFile::remove(backupPath);
     instance->saveNow();
-    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "loader", loader }, { "minecraftVersion", minecraft },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "instanceReference", LauncherApiModel::InstanceObject::referenceFor(instance) }, { "loader", loader }, { "minecraftVersion", minecraft },
                                                   { "component", uid }, { "version", patch.value("version") } });
 }
 
@@ -668,7 +657,7 @@ bool install(MinecraftInstance* instance,
     LauncherApi api;
     NullInteraction interaction;
     if (findInstance(instance->id()) == instance) {
-        const QJsonObject parameters{ { "instance", instance->id() },
+        const QJsonObject parameters{ { "instance", LauncherApiModel::InstanceObject::referenceFor(instance) },
                                       { "loader", loader },
                                       { "minecraftVersion", minecraftVersion },
                                       { "loaderVersion", loaderVersion },

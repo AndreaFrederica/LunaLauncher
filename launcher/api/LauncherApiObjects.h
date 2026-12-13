@@ -10,6 +10,7 @@
 #include <QUrl>
 
 #include <memory>
+#include <utility>
 
 #include "Application.h"
 #include "BaseInstance.h"
@@ -362,10 +363,30 @@ class InstanceObject {
     InstanceObject() = default;
     explicit InstanceObject(BaseInstance* instance) : m_instance(instance) {}
 
+    static QString referenceFor(const BaseInstance* instance)
+    {
+        if (!instance)
+            return {};
+        const auto uuid = instance->uuid();
+        return uuid.isEmpty() ? instance->id() : QStringLiteral("uuid:") + uuid;
+    }
+
+    static QJsonObject withIdentity(const BaseInstance* instance, QJsonObject data)
+    {
+        if (!instance)
+            return data;
+        data.insert("id", instance->id());
+        data.insert("uuid", instance->uuid());
+        data.insert("reference", referenceFor(instance));
+        return data;
+    }
+
     static InstanceObject resolve(const QString& reference)
     {
         auto* list = APPLICATION->instances();
-        auto* instance = list->getInstanceById(reference);
+        auto* instance = list->getInstanceByIdOrUuid(reference);
+        if (InstanceList::hasUuidPrefix(reference))
+            return InstanceObject(instance);
         if (!instance)
             instance = list->getInstanceByManagedName(reference);
         if (!instance) {
@@ -389,7 +410,6 @@ class InstanceObject {
             return {};
         const auto id = instance->id();
         QJsonObject result{
-            { "id", id },
             { "name", instance->name() },
             { "type", instance->typeName() },
             { "group", APPLICATION->instances()->getInstanceGroup(id) },
@@ -466,7 +486,7 @@ class InstanceObject {
             result.insert("format", QStringLiteral("prism"));
             result.insert("vanillaCompatible", false);
         }
-        return result;
+        return withIdentity(instance, std::move(result));
     }
 
    private:

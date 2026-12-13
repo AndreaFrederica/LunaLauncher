@@ -116,7 +116,7 @@ bool ServerModLoaderPage::shouldDisplay() const { return true; }
 
 bool ServerModLoaderPage::apply()
 {
-    if (ClassicInstanceAccess::locked(m_instance->id())) return false;
+    if (ClassicInstanceAccess::locked(m_instance)) return false;
     // Save Minecraft version
     m_instance->setMinecraftVersion(m_minecraftVersionEdit->text());
 

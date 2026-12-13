@@ -413,7 +413,7 @@ void SkinManageDialog::on_userBtn_clicked()
         return;
     const auto installed = request->install(m_list, {}, m_capes.keys());
     if (!installed) {
-        CustomMessageBox::selectable(this, tr("Username not found"),
+        CustomMessageBox::selectable(this, tr("Download user skin"),
                                      tr("Unable to find the skin for '%1'\n because: %2.").arg(user, installed.error()), QMessageBox::Critical)
             ->show();
         return;

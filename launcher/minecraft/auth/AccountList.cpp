@@ -547,7 +547,7 @@ bool AccountList::loadList()
 
     // Make sure the root is an object.
     if (!jsonDoc.isObject()) {
-        qCritical() << "Invalid account list JSON: Root should be an array.";
+        qCritical() << "Invalid account list JSON: Root should be an object.";
         return false;
     }
 
@@ -771,7 +771,7 @@ void AccountList::fillQueue()
 {
     if (m_defaultAccount && m_defaultAccount->shouldRefresh()) {
         auto idToRefresh = m_defaultAccount->internalId();
-        m_refreshQueue.push_back(idToRefresh);
+        queueRefresh(idToRefresh);
         qDebug() << "AccountList: Queued default account with internal ID" << idToRefresh << "to refresh first";
     }
 
@@ -791,10 +791,8 @@ void AccountList::fillQueue()
 
 void AccountList::requestRefresh(QString accountId)
 {
-    auto index = m_refreshQueue.indexOf(accountId);
-    if (index != -1) {
-        m_refreshQueue.removeAt(index);
-    }
+    m_explicitRefreshes.insert(accountId);
+    m_refreshQueue.removeAll(accountId);
     m_refreshQueue.push_front(accountId);
     qDebug() << "AccountList: Pushed account with internal ID" << accountId << "to the front of the queue";
     if (!isActive()) {
@@ -813,24 +811,28 @@ void AccountList::queueRefresh(QString accountId)
 
 void AccountList::tryNext()
 {
-    while (m_refreshQueue.length()) {
-        auto accountId = m_refreshQueue.front();
-        m_refreshQueue.pop_front();
-        for (int i = 0; i < count(); i++) {
+    if (m_currentTask || (isActive() && !m_refreshQueue.isEmpty()))
+        return;
+    while (!m_refreshQueue.isEmpty()) {
+        const auto accountId = m_refreshQueue.takeFirst();
+        const bool requested = m_explicitRefreshes.remove(accountId);
+        for (int i = 0; i < count(); ++i) {
             auto account = at(i);
-            if (account->internalId() == accountId) {
-                m_currentTask = account->refresh();
-                if (m_currentTask) {
-                    connect(m_currentTask.get(), &Task::succeeded, this, &AccountList::authSucceeded);
-                    connect(m_currentTask.get(), &Task::failed, this, &AccountList::authFailed);
-                    m_currentTask->start();
-                    qDebug() << "RefreshSchedule: Processing account" << account->profileName() << "with internal ID"
-                             << accountId;
-                    return;
-                }
-            }
+            if (account->internalId() != accountId)
+                continue;
+            // A login may have refreshed this account while it was waiting.
+            if (!requested && !account->shouldRefresh())
+                break;
+            m_currentTask = account->refresh();
+            if (!m_currentTask)
+                break;
+            connect(m_currentTask.get(), &Task::succeeded, this, &AccountList::authSucceeded);
+            connect(m_currentTask.get(), &Task::failed, this, &AccountList::authFailed);
+            connect(m_currentTask.get(), &Task::aborted, this, [this] { authFailed(tr("Aborted")); });
+            qDebug() << "RefreshSchedule: Processing account" << account->profileName() << "with internal ID" << accountId;
+            m_currentTask->start();
+            return;
         }
-        qDebug() << "RefreshSchedule: Account with internal ID" << accountId << "not found.";
     }
     // if we get here, no account needed refreshing. Schedule refresh in an hour.
     m_refreshTimer->start(1000 * 3600);
@@ -873,6 +875,8 @@ void AccountList::endActivity()
     bool deactivating = m_activityCount == 1;
     m_activityCount--;
     if (deactivating) {
+        if (!m_refreshQueue.isEmpty() && !m_currentTask)
+            m_nextTimer->start(0);
         emit activityChanged(false);
     }
 }

@@ -37,6 +37,7 @@
 
 #include <QAbstractListModel>
 #include <QList>
+#include <QJsonObject>
 #include <QObject>
 #include <QPair>
 #include <QSet>
@@ -111,6 +112,10 @@ class InstanceList : public QAbstractListModel {
 
     /* O(n) */
     BaseInstance* getInstanceById(QString id) const;
+    // Reserve the prefix even for malformed or missing UUIDs: never resolve them as names or IDs.
+    static bool hasUuidPrefix(const QString& reference) { return reference.startsWith(QStringLiteral("uuid:"), Qt::CaseInsensitive); }
+    // Bare references retain exact legacy ID priority. Internal storage remains keyed by id().
+    BaseInstance* getInstanceByIdOrUuid(const QString& reference) const;
     /* O(n) */
     BaseInstance* getInstanceByManagedName(const QString& managed_name) const;
     QModelIndex getInstanceIndexById(const QString& id) const;
@@ -172,6 +177,7 @@ class InstanceList : public QAbstractListModel {
     QStringList getLinkedInstancesById(const QString& id) const;
 
     /** All enabled instance roots currently watched by this model. */
+    bool isInstanceWritable(const QString& id) const;
     QStringList instanceDirectories() const { return m_instDirs; }
 
    signals:
@@ -187,7 +193,6 @@ class InstanceList : public QAbstractListModel {
    private slots:
     void propertiesChanged(BaseInstance* inst);
     void providerUpdated();
-    void instanceDirContentsChanged(const QString& path);
 
    private:
     int getInstIndex(BaseInstance* inst) const;
@@ -195,7 +200,11 @@ class InstanceList : public QAbstractListModel {
     void suspendWatch();
     void resumeWatch();
     void add(std::vector<std::unique_ptr<BaseInstance>>& list);
+    bool writableRoot(const QString& root) const;
+    QString groupRoot(const QString& id) const;
+    QString groupMember(const QString& id) const;
     void loadGroupList();
+    void indexGroups();
     void saveGroupList();
     QList<InstanceId> discoverInstances();
     std::unique_ptr<BaseInstance> loadInstance(const InstanceId& id, const QString& instanceRoot = QString());
@@ -220,7 +229,13 @@ class InstanceList : public QAbstractListModel {
     QSet<QString> m_prismAliases;
     QList<QPair<QString, QString>> m_vanillaStores;
     QFileSystemWatcher* m_watcher;
+    QFileSystemWatcher* m_configWatcher;
+    QMap<QString, QString> m_configOwners;
+    QSet<QString> m_pendingConfigs;
     // FIXME: this is so inefficient that looking at it is almost painful.
+    QMap<QString, QJsonObject> m_groupFiles;
+    QMap<InstanceId, GroupId> m_savedGroups;
+    QSet<QString> m_savedCollapsed;
     QSet<QString> m_collapsedGroups;
     QMap<InstanceId, GroupId> m_instanceGroupIndex;
     QMap<InstanceId, GroupId> m_foreignGroupIndex;

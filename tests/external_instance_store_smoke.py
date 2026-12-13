@@ -3,7 +3,9 @@
 import argparse
 import json
 import tempfile
+import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from api_sidecar_smoke import Sidecar
@@ -45,6 +47,13 @@ class ExternalInstanceStoreSmoke(unittest.TestCase):
         (cls.client / "config" / "common.cfg").write_text("a=1\nb=1\n", encoding="utf-8")
         (cls.server / "config" / "common.cfg").write_text("a=1\nb=1\n", encoding="utf-8")
 
+        # Register real models before exercising transfer; avoid watcher timing.
+        for name in ("Transfer Me", "Move Me"):
+            source = cls.prism_a / name
+            source.mkdir()
+            (source / "instance.cfg").write_text(f"[General]\nInstanceType=OneSix\nname={name}\n", encoding="utf-8")
+            (source / "mmc-pack.json").write_text('{"formatVersion":1,"components":[]}', encoding="utf-8")
+
         cls.sidecar = Sidecar(ARGS.exe, cls.root / "launcher-data")
         for sid, name, path, fmt, default in (
             ("prism-a", "Prism A", cls.prism_a, "prism", True),
@@ -75,6 +84,126 @@ class ExternalInstanceStoreSmoke(unittest.TestCase):
         self.assertEqual(len(instances), 1)
         self.assertEqual(instances[0]["dialect"], "pcl")
         self.assertFalse(instances[0]["isolated"])
+
+    def test_prism_data_root_watch_and_readonly(self):
+        base = self.root / "root-watch"
+        profile = base / "Luna"
+        def snapshot():
+            return {f: f.read_bytes() for f in base.glob("Prism*/**/*") if f.is_file()}
+
+        with closing(Sidecar(ARGS.exe, profile)) as s:
+            for key in ("A", "B"):
+                launcher = base / ("Prism" + key)
+                root = launcher / "instances"
+                instance = root / key
+                instance.mkdir(parents=True)
+                cfg = instance / "instance.cfg"
+                cfg.write_text(f"[General]\nInstanceType=OneSix\nname={key}\niconKey=same-key\n", encoding="utf-8")
+                (instance / "mmc-pack.json").write_text('{"formatVersion":1,"components":[]}', encoding="utf-8")
+                groups = root / "instgroups.json"
+                groups.write_text('{"formatVersion":1,"groups":{}}', encoding="utf-8")
+                before = snapshot()
+                s.ok("instance-store.add", id=key, name=key, path=str(launcher), format="prism", enabled=True, writable=False)
+                self.assertEqual(Path(s.ok("instance.info", instance=key)["root"]).resolve(), instance.resolve())
+                for op, params in (("instance.set-notes", {"notes": "denied"}), ("instance.launch", {})):
+                    result = s.execute(op, instance=key, **params)
+                    self.assertFalse(result["ok"], result)
+                    self.assertIn("instance_read_only", str(result))
+                self.assertEqual(before, snapshot())
+            cfg.with_suffix(".new").write_text("[General]\nInstanceType=OneSix\nname=New B\n", encoding="utf-8")
+            cfg.with_suffix(".new").replace(cfg)
+            groups.write_text('{"formatVersion":1,"groups":{"External":{"instances":["B"]}}}', encoding="utf-8")
+            before = snapshot()
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                info = s.ok("instance.info", instance="B")
+                if info["name"] == "New B" and info["group"] == "External":
+                    break
+                time.sleep(.1)
+            else:
+                self.fail(str(info))
+        self.assertEqual(before, snapshot())
+
+    def test_external_prism_group_isolation_and_restart(self):
+        # Keep the class sidecar and its data-location switches out of this restart.
+        base = self.root / "group-isolation"
+        profile = base / "data"
+        roots = {"main": profile / "instances", "alpha": base / "Prism Alpha",
+                 "beta": base / "Prism Beta", "readonly": base / "Prism Read Only"}
+        folder = "Same Folder"
+        groups = {key: f"Original {key}" for key in roots}
+        readonly_uuid = "0b91ccd4c71c41d4a40565a68790c7c9"
+        for key, root in roots.items():
+            instance = root / folder
+            instance.mkdir(parents=True)
+            # A read-only store need not mint a UUID; give it an existing one.
+            identity = f"uuid={readonly_uuid}\n" if key == "readonly" else ""
+            (instance / "instance.cfg").write_text(
+                f"[General]\nInstanceType=OneSix\nname={folder}\n{identity}", encoding="utf-8")
+            (instance / "mmc-pack.json").write_text('{"formatVersion":1,"components":[]}', encoding="utf-8")
+            (root / "instgroups.json").write_text(json.dumps({
+                "formatVersion": "1", "groups": {groups[key]: {"hidden": False, "instances": [folder]}}
+            }), encoding="utf-8")
+        readonly_file = roots["readonly"] / "instgroups.json"
+        original_bytes = readonly_file.read_bytes()
+
+        def check_models(s):
+            # Neither the directory nor the display name identifies the store.
+            rows = [row for row in s.ok("instance.list") if row["name"] == folder]
+            self.assertEqual(len(rows), len(roots), rows)
+            self.assertEqual(len({row["id"] for row in rows}), len(roots))
+            self.assertEqual(len({row["uuid"] for row in rows}), len(roots))
+            by_path = {}
+            for row in rows:
+                self.assertRegex(row["uuid"], r"^[0-9a-f]{32}$")
+                self.assertEqual(row["reference"], "uuid:" + row["uuid"])
+                info = s.ok("instance.info", instance=row["reference"])
+                self.assertEqual(info["id"], row["id"])
+                self.assertEqual(info["uuid"], row["uuid"])
+                path = Path(info["root"]).resolve()
+                self.assertEqual(path.name, folder)
+                by_path[path.parent] = info
+                self.assertEqual(row["group"], info["group"])
+            self.assertEqual(set(by_path), {root.resolve() for root in roots.values()})
+            result = {key: by_path[root.resolve()]["reference"] for key, root in roots.items()}
+            self.assertEqual(result["readonly"], "uuid:" + readonly_uuid)
+            for key, root in roots.items():
+                self.assertEqual(by_path[root.resolve()]["group"], groups[key], key)
+            return result
+
+        def check_files():
+            # prismAliases may legitimately change in the main file, but group
+            # membership must use local folder names, never global alias IDs.
+            for key, root in roots.items():
+                data = json.loads((root / "instgroups.json").read_text(encoding="utf-8"))
+                members = {name: entry["instances"] for name, entry in data["groups"].items()}
+                self.assertEqual(members, {groups[key]: [folder]}, key)
+            self.assertEqual(readonly_file.read_bytes(), original_bytes)
+
+        with closing(Sidecar(ARGS.exe, profile)) as s:
+            for key in ("alpha", "beta", "readonly"):
+                s.ok("instance-store.add", id=key, name=key, path=str(roots[key]),
+                     format="prism", enabled=True, writable=key != "readonly")
+            refs = check_models(s)
+            for key in ("alpha", "beta"):
+                groups[key] = f"Updated {key}"
+                changed = s.ok("instance.group", instance=refs[key], group=groups[key])
+                self.assertEqual(changed["reference"], refs[key])
+                self.assertEqual(changed["group"], groups[key])
+                self.assertEqual(check_models(s), refs)
+                check_files()
+            denied = s.execute("instance.group", instance=refs["readonly"], group="Forbidden")
+            self.assertFalse(denied["ok"], denied)
+            self.assertEqual(check_models(s), refs)
+            check_files()
+
+        check_files()
+        with closing(Sidecar(ARGS.exe, profile)) as restarted:
+            self.assertEqual(check_models(restarted), refs)
+            denied = restarted.execute("instance.group", instance=refs["readonly"], group="-")
+            self.assertFalse(denied["ok"], denied)
+            self.assertEqual(check_models(restarted), refs)
+        check_files()
 
     def test_import_and_mmc_export_block(self):
         s = self.sidecar
@@ -145,21 +274,24 @@ class ExternalInstanceStoreSmoke(unittest.TestCase):
     def test_store_transfer_and_data_location(self):
         s = self.sidecar
         source = self.prism_a / "Transfer Me"
-        source.mkdir(parents=True)
-        (source / "instance.cfg").write_text(
-            "[General]\nInstanceType=OneSix\nname=Transfer Me\n", encoding="utf-8"
-        )
-        (source / "mmc-pack.json").write_text('{"formatVersion":1,"components":[]}', encoding="utf-8")
-        copied = s.ok("instance.store-transfer", instance="Transfer Me", targetStoreId="prism-b", mode="copy")
-        copied_path = Path(copied["destination"])
-        self.assertTrue((copied_path / "instance.cfg").is_file())
+        original = s.ok("instance.info", instance="Transfer Me")["reference"]
+        s.ok("instance.group", instance=original, group="Copy group")
+        copied = s.ok("instance.store-transfer", instance=original, targetStoreId="prism-b", mode="copy")
+        self.assertRegex(copied["reference"], r"^uuid:[a-f0-9]{32}$")
+        self.assertNotEqual(original, copied["reference"])
+        for owner in (original, copied["reference"]):
+            self.assertEqual(s.ok("instance.info", instance=owner)["group"], "Copy group")
+        self.assertEqual(Path(s.ok("instance.info", instance=original)["root"]), source)
+        self.assertEqual(Path(s.ok("instance.info", instance=copied["reference"])["root"]), Path(copied["destination"]))
+        self.assertTrue((Path(copied["destination"]) / "instance.cfg").is_file())
         move_source = self.prism_a / "Move Me"
-        move_source.mkdir(parents=True)
-        (move_source / "instance.cfg").write_text(
-            "[General]\nInstanceType=OneSix\nname=Move Me\n", encoding="utf-8"
-        )
-        (move_source / "mmc-pack.json").write_text('{"formatVersion":1,"components":[]}', encoding="utf-8")
-        moved = s.ok("instance.store-transfer", instance="Move Me", targetStoreId="prism-b", mode="move")
+        ref = s.ok("instance.info", instance="Move Me")["reference"]
+        s.ok("instance.group", instance=ref, group="Move group")
+        moved = s.ok("instance.store-transfer", instance=ref, targetStoreId="prism-b", mode="move")
+        self.assertEqual(moved["reference"], ref)
+        self.assertEqual(s.ok("instance.info", instance=ref)["group"], "Move group")
+        self.assertNotIn("Move group", json.loads((self.prism_a / "instgroups.json").read_text())["groups"])
+        self.assertEqual(Path(s.ok("instance.info", instance=ref)["root"]), Path(moved["destination"]))
         self.assertTrue(Path(moved["destination"]).is_dir())
         self.assertFalse(move_source.exists())
 

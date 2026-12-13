@@ -1,4 +1,5 @@
 #include "FlameModIndex.h"
+#include "FlamePackIndex.h"
 
 #include "FileSystem.h"
 #include "Json.h"
@@ -11,37 +12,12 @@ static FlameAPI api;
 
 void FlameMod::loadIndexedPack(ModPlatform::IndexedPack& pack, QJsonObject& obj)
 {
-    pack.addonId = Json::requireInteger(obj, "id");
-    pack.provider = ModPlatform::ResourceProvider::FLAME;
-    pack.name = Json::requireString(obj, "name");
-    pack.slug = Json::requireString(obj, "slug");
-    pack.websiteUrl = obj["links"].toObject()["websiteUrl"].toString("");
-    pack.description = obj["summary"].toString("");
-
-    QJsonObject logo = obj["logo"].toObject();
-    pack.logoName = logo["title"].toString();
-    pack.logoUrl = logo["thumbnailUrl"].toString();
-    if (pack.logoUrl.isEmpty()) {
-        pack.logoUrl = logo["url"].toString();
-    }
-
-    auto authors = obj["authors"].toArray();
-    if (!authors.isEmpty()) {
-        pack.authors.clear();
-        for (auto authorIter : authors) {
-            auto author = Json::requireObject(authorIter);
-            ModPlatform::ModpackAuthor packAuthor;
-            packAuthor.name = Json::requireString(author, "name");
-            packAuthor.url = Json::requireString(author, "url");
-            pack.authors.append(packAuthor);
-        }
-    }
-
-    pack.extraDataLoaded = false;
-    loadURLs(pack, obj);
+    // ResourceAPI still reports validation failures via JSONValidationError.
+    if (auto result = Flame::Parse::loadIndexedPack(pack, obj); !result)
+        throw Json::JsonException(result.error());
 }
 
-void FlameMod::loadURLs(ModPlatform::IndexedPack& pack, QJsonObject& obj)
+void FlameMod::loadURLs(ModPlatform::IndexedPack& pack, const QJsonObject& obj)
 {
     auto links_obj = obj["links"].toObject();
 
@@ -108,13 +84,13 @@ auto FlameMod::loadIndexedPackVersion(QJsonObject& obj, bool load_changelog) -> 
     auto versionArray = Json::requireArray(obj, "gameVersions");
 
     ModPlatform::IndexedVersion file;
+    file.side = ModPlatform::Side::NoSide;
     for (auto mcVer : versionArray) {
         auto str = mcVer.toString();
 
         if (str.contains('.'))
             file.mcVersion.append(str);
 
-        file.side = ModPlatform::Side::NoSide;
         if (auto loader = str.toLower(); loader == "neoforge")
             file.loaders |= ModPlatform::NeoForge;
         else if (loader == "forge")

@@ -1,23 +1,32 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "InstanceCollaboration.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QUuid>
 #include <algorithm>
 #include <utility>
 #include "Application.h"
 #include "BaseInstance.h"
 #include "InstanceList.h"
+#include "InstanceStore.h"
 #include "api/ApiTypes.h"
 #include "api/LauncherApiObjects.h"
 #include "settings/Setting.h"
 #include "settings/SettingsObject.h"
 
 namespace {
-QString canonicalId(const QString& reference)
+using LauncherApiModel::InstanceObject;
+
+BaseInstance* resolveInstance(const QString& reference)
 {
-    if (reference.isEmpty() || !APPLICATION_DYN || !APPLICATION->instances()) return {};
-    auto* model = LauncherApiModel::InstanceObject::resolve(reference).get();
-    return model ? model->id() : QString();
+    if (reference.isEmpty() || !APPLICATION_DYN || !APPLICATION->instances()) return nullptr;
+    return InstanceObject::resolve(reference).get();
+}
+
+QString canonicalReference(const QString& reference)
+{
+    return InstanceObject::referenceFor(resolveInstance(reference));
 }
 
 QJsonObject conflict(const QString& code, const QString& message)
@@ -25,6 +34,22 @@ QJsonObject conflict(const QString& code, const QString& message)
     auto error = ApiResult::failure(message, 2);
     error.insert("errorCode", code);
     return error;
+}
+
+QJsonObject readOnlyStore()
+{
+    return conflict("instance_read_only", InstanceCollaboration::tr("This Prism store is read-only. Copy the instance to a writable store before modifying or launching it."));
+}
+
+// Source leases and scheduler reservations do not necessarily imply a store write.
+bool reservesSourceOnly(const QString& op, const QJsonObject& p)
+{
+    return op == "instance.copy" || op == "instance.export" || op == "resource.export-list" ||
+           op == "instance.diagnostics.analyze" || op == "instance.diagnostics.prepare" || op == "instance.log.upload" ||
+           op == "instance.screenshot.upload" || op == "instance.screenshot.upload-album" || op == "java.diagnose" ||
+           op == "instance.create-shortcut" ||
+           (op == "instance.store-transfer" && p.value("mode").toString("copy").compare("copy", Qt::CaseInsensitive) == 0) ||
+           (op == "instance.world.copy-to" && !p.contains("targetInstance"));
 }
 
 QString settingField(const QString& key)
@@ -62,7 +87,8 @@ QStringList fieldsFor(const QString& op, const QJsonObject& p, bool& write)
     if (op == "instance.set-icon") return { "iconKey" };
     if (op == "instance.set-notes") return { "notes" };
     if (op.startsWith("instance.component") || op == "instance.special-loader.install") return { "components" };
-    if (op.startsWith("resource.") || op.startsWith("instance.world.")) return { "resources" };
+    if (op.startsWith("instance.world.")) return { "worlds", "resources" };
+    if (op.startsWith("resource.")) return { "resources" };
     if (op == "instance.delete" || op == "instance.store-transfer" || op == "instance.update" || op == "instance.managed-pack.update" || op == "instance.copy") return { "all" };
     if (op == "instance.launch" || op == "server.start") return { "running" };
     return { "files" };
@@ -75,6 +101,33 @@ InstanceCollaboration& InstanceCollaboration::instance()
     return shared;
 }
 
+QJsonObject InstanceCollaboration::requireWritable(const BaseInstance* instance, const QString& operation, const QJsonObject& parameters)
+{
+    if (instance && !reservesSourceOnly(operation, parameters) && !APPLICATION->instances()->isInstanceWritable(instance->id()))
+        return readOnlyStore();
+    return {};
+}
+
+QJsonObject InstanceCollaboration::checkDestination(const QString& path)
+{
+    if (path.isEmpty() || !APPLICATION_DYN || !APPLICATION->instanceStores()) return {};
+    // Resolve existing ancestors even for a new nested destination under a symlink.
+    QFileInfo ancestor(path);
+    while (!ancestor.exists()) {
+        const auto parent = ancestor.absolutePath();
+        if (parent == ancestor.absoluteFilePath()) return {};
+        ancestor.setFile(parent);
+    }
+    const auto resolved = ancestor.canonicalFilePath();
+    if (resolved.isEmpty()) return {};
+    for (const auto& store : APPLICATION->instanceStores()->stores()) {
+        if (!store.isPrism() || store.writable || store.path.isEmpty()) continue;
+        const auto relative = QDir(InstanceStoreRegistry::normalizePath(store.path)).relativeFilePath(resolved);
+        if (QDir::isRelativePath(relative) && relative != ".." && !relative.startsWith("../")) return readOnlyStore();
+    }
+    return {};
+}
+
 void InstanceCollaboration::observe()
 {
     if (!APPLICATION_DYN || !APPLICATION->instances() || m_list == APPLICATION->instances()) return;
@@ -83,7 +136,7 @@ void InstanceCollaboration::observe()
     connect(m_list, &InstanceList::dataChanged, this, [this](const QModelIndex& first, const QModelIndex& last, const QList<int>& roles) {
         if (!roles.contains(InstanceList::GroupRole)) return;
         for (int i = first.row(); i >= 0 && i <= last.row() && i < m_list->count(); ++i)
-            notify(m_list->at(i)->id(), { "group" });
+            notify(InstanceObject::referenceFor(m_list->at(i)), { "group" });
     });
     reconcile();
 }
@@ -93,7 +146,7 @@ void InstanceCollaboration::reconcile()
     QHash<QString, QPointer<BaseInstance>> models;
     for (int i = 0; i < m_list->count(); ++i) {
         auto* model = m_list->at(i);
-        const auto id = model->id();
+        const auto id = InstanceObject::referenceFor(model);
         models.insert(id, model);
         if (m_models.value(id) == model) continue;
         auto onSetting = [this, id, model](const Setting& key) {
@@ -101,11 +154,13 @@ void InstanceCollaboration::reconcile()
         };
         connect(model->settings(), &SettingsObject::SettingChanged, this, onSetting);
         connect(model->settings(), &SettingsObject::settingReset, this, onSetting);
-        connect(model, &BaseInstance::runningStatusChanged, this, [this, id] { notify(id, { "running" }); });
+        connect(model, &BaseInstance::runningStatusChanged, this, [this, id, model] {
+            if (m_models.value(id) == model) notify(id, { "running" });
+        });
     }
     if (m_models == models) return;
     for (const auto& id : m_models.keys()) {
-        if (models.contains(id)) continue;
+        if (models.contains(id) && (InstanceList::hasUuidPrefix(id) || models.value(id) == m_models.value(id))) continue;
         m_owners.remove(id);
         m_versions.remove(id);
         for (auto& seen : m_seen) seen.remove(id);
@@ -116,29 +171,36 @@ void InstanceCollaboration::reconcile()
 
 void InstanceCollaboration::notify(const QString& id, const QStringList& fields)
 {
-    ++m_revision;
-    for (const auto& field : fields) m_versions[id][field] = m_revision;
-    emit changed(id, fields, m_revision);
+    auto* model = id.isEmpty() || !APPLICATION_DYN || !APPLICATION->instances() ? nullptr : APPLICATION->instances()->getInstanceByIdOrUuid(id);
+    if (!id.isEmpty() && !model) return;
+    const auto reference = InstanceObject::referenceFor(model);
+    const auto legacyId = model ? model->id() : QString();
+    const auto revision = ++m_revision;
+    for (const auto& field : fields) m_versions[reference][field] = revision;
+    emit changedWithReference(legacyId, reference, fields, revision);
+    emit changed(legacyId, fields, revision);
 }
 
 bool InstanceCollaboration::lockedByOther(const QString& id, const QString& session) const
 {
-    const auto owner = m_owners.value(id);
+    const auto owner = m_owners.value(canonicalReference(id));
     return !owner.isEmpty() && owner != (session.isEmpty() ? QStringLiteral("classic") : session);
 }
 
 QJsonObject InstanceCollaboration::status(const QString& reference, const QString& session) const
 {
-    const auto id = canonicalId(reference);
+    auto* model = reference.isEmpty() || !APPLICATION_DYN || !APPLICATION->instances() ? nullptr : InstanceObject::resolve(reference).get();
+    const auto id = InstanceObject::referenceFor(model);
     if (id.isEmpty()) return ApiResult::failure(tr("Instance not found."), 2);
     const auto owner = m_owners.value(id);
-    return ApiResult::success(QJsonObject{ { "instance", id }, { "owner", owner }, { "locked", !owner.isEmpty() }, { "mine", owner == session } });
+    return ApiResult::success(QJsonObject{ { "instance", model->id() }, { "instanceReference", id },
+                                           { "owner", owner }, { "locked", !owner.isEmpty() }, { "mine", owner == session } });
 }
 
 QJsonObject InstanceCollaboration::lock(const QString& reference, const QString& session, bool acquire)
 {
     observe();
-    const auto id = canonicalId(reference);
+    const auto id = canonicalReference(reference);
     if (id.isEmpty() || session.isEmpty()) return ApiResult::failure(tr("Instance or session not found."), 2);
     if (lockedByOther(id, session)) return conflict("instance_locked", tr("Another session holds the instance lock."));
     if (acquire != m_owners.contains(id)) {
@@ -165,6 +227,20 @@ void InstanceCollaboration::disconnectSession(const QString& session)
 QJsonObject InstanceCollaboration::begin(const QString& session, const QString& op, const QJsonObject& p, QString& token)
 {
     token.clear();
+    const auto storeId = p.value("targetStoreId").toString().trimmed();
+    if (!storeId.isEmpty() && APPLICATION_DYN && APPLICATION->instanceStores()) {
+        const auto* store = APPLICATION->instanceStores()->find(storeId);
+        if (store && store->isPrism() && !store->writable) return readOnlyStore();
+    }
+    QString destination;
+    if (op.startsWith("instance.convert.")) destination = p.value("target").toString();
+    else if (op == "instance.create-shortcut") destination = p.value("path").toString().trimmed();
+    else if (op == "instance.world.export") destination = p.value("output").toString();
+    else if (op == "instance.export" || op == "instance.diagnostics.export") destination = p.value("output").toString().trimmed();
+    if (!destination.isEmpty()) {
+        const auto denied = checkDestination(destination);
+        if (!denied.isEmpty()) return denied;
+    }
     const bool global = op == "startup.migrate" || op == "startup.set-data-location" || op == "sync.profile.apply" ||
                         op == "instance-store.remove" || op == "instance-store.update";
     const bool list = op == "instance.list";
@@ -172,10 +248,23 @@ QJsonObject InstanceCollaboration::begin(const QString& session, const QString& 
     if (op.startsWith("settings.") && p.value("scope").toString().toLower() != "instance") return {};
     if (op.startsWith("instance.lock.")) return {};
     observe();
-    const auto id = canonicalId(p.value("instance").toString(p.value("targetInstance").toString()));
-    if (id.isEmpty() && !global && !list) return {};
+    const auto requested = op == "instance.world.copy-to" && p.contains("targetInstance")
+                                    ? p.value("targetInstance").toString()
+                                    : p.value("instance").toString(p.value("targetInstance").toString());
+    const auto* model = global || list ? nullptr : resolveInstance(requested);
+    const auto id = InstanceObject::referenceFor(model);
+    if (id.isEmpty() && !global && !list) {
+        if (InstanceList::hasUuidPrefix(requested)) return ApiResult::failure(tr("Instance not found."), 2);
+        return {};
+    }
     bool write = global;
     auto fields = global ? QStringList{ "all" } : fieldsFor(op, p, write);
+    // Even a stateless snapshot loads instance-supplied scripts with write access.
+    const bool loadsPanel = op == "instance.custom-ui.snapshot" && !p.contains("sessionId");
+    if (model && (write || loadsPanel)) {
+        const auto denied = requireWritable(model, op, p);
+        if (!denied.isEmpty()) return denied;
+    }
     if (fields.isEmpty()) return {};
     if (fields == QStringList{ "settings" } && m_models.value(id)) {
         fields.clear();
@@ -203,7 +292,7 @@ QJsonObject InstanceCollaboration::begin(const QString& session, const QString& 
         for (const auto& key : fields) {
             // A resource list describes many independent files. An unrelated
             // addition must not invalidate every other install in the queue.
-            if (key == "running" || key == "resources" || key == "files" || key == "all") continue;
+            if (key == "running" || key == "resources" || key == "worlds" || key == "files" || key == "all") continue;
             if (seen.contains(key) && seen.value(key) < m_versions.value(id).value(key))
                 return conflict("stale_write", tr("This field changed in another session. Refresh before saving."));
         }
@@ -218,7 +307,7 @@ void InstanceCollaboration::end(const QString& token, bool success)
 {
     if (token.isEmpty()) return;
     const auto access = m_active.take(token);
-    if (!success || access.session.isEmpty()) return;
+    if (!success || access.session.isEmpty() || (!access.id.isEmpty() && !m_models.value(access.id))) return;
     if (access.write) {
         QStringList missing;
         for (const auto& key : access.fields)

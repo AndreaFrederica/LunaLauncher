@@ -24,6 +24,8 @@
 
 InstanceProxyModel::InstanceProxyModel(QObject* parent) : QSortFilterProxyModel(parent)
 {
+    connect(APPLICATION->icons(), &IconList::iconUpdated, this, [this] { m_decorations.clear(); });
+    connect(this, &QAbstractItemModel::modelReset, this, [this] { m_decorations.clear(); });
     m_naturalSort.setNumericMode(true);
     m_naturalSort.setCaseSensitivity(Qt::CaseSensitivity::CaseInsensitive);
     // FIXME: use loaded translation as source of locale instead, hook this up to translation changes
@@ -32,11 +34,23 @@ InstanceProxyModel::InstanceProxyModel(QObject* parent) : QSortFilterProxyModel(
 
 QVariant InstanceProxyModel::data(const QModelIndex& index, int role) const
 {
-    QVariant data = QSortFilterProxyModel::data(index, role);
-    if (role == Qt::DecorationRole) {
-        return QVariant(APPLICATION->icons()->getIcon(data.toString()));
-    }
-    return data;
+    if (role != Qt::DecorationRole || !index.isValid())
+        return QSortFilterProxyModel::data(index, role);
+    const auto* instance = static_cast<BaseInstance*>(mapToSource(index).internalPointer());
+    if (!instance)
+        return {};
+
+    // Don't probe the filesystem on every paint. External stores aren't watched
+    // by the global IconList, so expire both hits and misses on subsequent paints.
+    const auto key = instance->iconKey();
+    const auto cacheKey = instance->instanceRoot() + QChar(QChar::Null) + key;
+    if (auto* cached = m_decorations.object(cacheKey); cached && !cached->expires.hasExpired())
+        return cached->icon;
+    const auto icon = APPLICATION->icons()->getInstanceIcon(instance, key);
+    const auto size = icon.actualSize(QSize(1024, 1024));
+    const int kib = qMax(1, (size.width() * size.height() + 255) / 256);
+    m_decorations.insert(cacheKey, new Decoration{ icon }, kib);
+    return icon;
 }
 
 bool InstanceProxyModel::lessThan(const QModelIndex& left, const QModelIndex& right) const

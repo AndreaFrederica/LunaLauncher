@@ -35,11 +35,16 @@
  */
 
 #include "IconList.h"
+#include "Application.h"
+#include "BaseInstance.h"
+#include "InstanceStore.h"
 #include "LauncherResources.h"
 #include <FileSystem.h>
 #include <QDebug>
 #include <QFileSystemWatcher>
+#include <QImageReader>
 #include <QMap>
+#include <QPixmap>
 #include <QMimeData>
 #include <QSet>
 #include <QUrl>
@@ -524,6 +529,63 @@ QIcon IconList::getIcon(const QString& key) const
             return icon;
     }
     return loadBuiltinIcon("grass");
+}
+
+QIcon IconList::getInstanceIcon(const BaseInstance* instance, const QString& overrideKey, QString* externalFile) const
+{
+    if (externalFile)
+        externalFile->clear();
+    const auto key = instance && overrideKey.isEmpty() ? instance->iconKey() : overrideKey;
+    if (!instance || key.isEmpty() || key == "default" || key == "." || key == ".." || key.contains('/') || key.contains('\\') ||
+        key.contains(':') || key.contains(QChar::Null))
+        return getIcon(key);
+
+    // The store may have assigned a synthetic ID to a duplicate directory name.
+    // Only use the actual parent of this instance, never an ID or a search across stores.
+    const QFileInfo root(instance->instanceRoot());
+    const auto* registry = APPLICATION->instanceStores();
+    const auto context = registry ? registry->contextForInstance(root.absoluteFilePath()) : LauncherDataContext{};
+    const auto& store = context.instancesRoot;
+    if (store.isEmpty() || store == QDir(APPLICATION->dataRoot()).filePath("instances"))
+        return getIcon(key);
+
+    QStringList names;
+    if (IconUtils::isIconSuffix(QFileInfo(key).suffix().toLower()))
+        names.append(key);
+    for (const auto& suffix : IconUtils::iconSuffixes())
+        names.append(key + '.' + suffix);
+
+    // Exported packs can carry their own keyed image. Prism normally stores
+    // custom icons alongside instances/, not inside Luna's IconsDir.
+    QStringList folders{ root.absoluteFilePath(), QDir(root.absoluteFilePath()).filePath("icons"), QDir(store).filePath("icons") };
+    if (!context.iconsRoot.isEmpty() && context.dataRoot != APPLICATION->dataRoot())
+        folders.append(context.iconsRoot);
+    for (const auto& folder : folders) {
+        const QFileInfo directory(folder);
+        if (!directory.isDir() || directory.isSymLink() || directory.isJunction() || directory.canonicalFilePath() != directory.absoluteFilePath())
+            continue;
+        // A store may also contain an unrelated instance literally named "icons".
+        if (folder != root.absoluteFilePath() && QFileInfo::exists(QDir(folder).filePath("instance.cfg")))
+            continue;
+        for (const auto& name : names) {
+            const QFileInfo file(QDir(folder).filePath(name));
+            if (!file.isFile() || file.isSymLink() || file.canonicalFilePath() != file.absoluteFilePath() || file.size() > 8 * 1024 * 1024)
+                continue;
+            QImageReader reader(file.absoluteFilePath());
+            const auto size = reader.size();
+            if (size.isEmpty() || qint64(size.width()) * size.height() > 16 * 1024 * 1024)
+                continue;
+            if (size.width() > MAX_SIZE || size.height() > MAX_SIZE)
+                reader.setScaledSize(size.scaled(MAX_SIZE, MAX_SIZE, Qt::KeepAspectRatio));
+            const auto image = reader.read();
+            if (image.isNull())
+                continue;
+            if (externalFile)
+                *externalFile = file.absoluteFilePath();
+            return QIcon(QPixmap::fromImage(image));
+        }
+    }
+    return getIcon(key);
 }
 
 int IconList::getIconIndex(const QString& key) const

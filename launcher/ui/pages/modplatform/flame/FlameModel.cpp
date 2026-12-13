@@ -10,9 +10,11 @@
 
 #include <Version.h>
 
+#include <QPointer>
 #include <QtMath>
 #include <list>
 #include <memory>
+#include <utility>
 
 namespace Flame {
 
@@ -115,29 +117,32 @@ void ListModel::requestLogo(QString logo, QString url)
     job->addNetAction(Net::ApiRequest::makeCached(QUrl(url), entry));
 
     auto fullPath = entry->getFullPath();
-    connect(job, &NetJob::succeeded, this, [this, logo, fullPath, job] {
-        job->deleteLater();
+    connect(job, &Task::finished, job, &QObject::deleteLater);
+    connect(job, &NetJob::succeeded, this, [this, logo, fullPath] {
         emit logoLoaded(logo, QIcon(fullPath));
-        if (m_waitingCallbacks.contains(logo)) {
-            m_waitingCallbacks.value(logo)(fullPath);
-        }
+        if (auto callback = m_waitingCallbacks.take(logo))
+            callback(fullPath);
     });
 
-    connect(job, &NetJob::failed, this, [this, logo, job] {
-        job->deleteLater();
+    connect(job, &NetJob::failed, this, [this, logo] {
+        m_waitingCallbacks.remove(logo);
         emit logoFailed(logo);
     });
 
-    job->start();
-
+    connect(job, &Task::aborted, this, [this, logo] {
+        m_waitingCallbacks.remove(logo);
+        m_loadingLogos.removeAll(logo);
+    });
     m_loadingLogos.append(logo);
+    job->start();
 }
 
 void ListModel::getLogo(const QString& logo, const QString& logoUrl, LogoCallback callback)
 {
     if (m_logoMap.contains(logo)) {
         callback(APPLICATION->metacache()->resolveEntry("FlamePacks", QString("logos/%1").arg(logo))->getFullPath());
-    } else {
+    } else if (!m_failedLogos.contains(logo)) {
+        m_waitingCallbacks.insert(logo, std::move(callback));
         requestLogo(logo, logoUrl);
     }
 }
@@ -147,14 +152,14 @@ Qt::ItemFlags ListModel::flags(const QModelIndex& index) const
     return QAbstractListModel::flags(index);
 }
 
-bool ListModel::canFetchMore([[maybe_unused]] const QModelIndex& parent) const
+bool ListModel::canFetchMore(const QModelIndex& parent) const
 {
-    return m_searchState == CanPossiblyFetchMore;
+    return !parent.isValid() && m_searchState == CanPossiblyFetchMore && !hasActiveSearchJob();
 }
 
 void ListModel::fetchMore(const QModelIndex& parent)
 {
-    if (parent.isValid())
+    if (!canFetchMore(parent))
         return;
     if (m_nextSearchOffset == 0) {
         qWarning() << "fetchMore with 0 offset is wrong...";
@@ -166,36 +171,69 @@ void ListModel::fetchMore(const QModelIndex& parent)
 void ListModel::performPaginatedSearch()
 {
     static const FlameAPI api;
-    if (m_currentSearchTerm.startsWith("#")) {
-        auto projectId = m_currentSearchTerm.mid(1);
-        if (!projectId.isEmpty()) {
-            ResourceAPI::Callback<ModPlatform::IndexedPack::Ptr> callbacks;
-
-            callbacks.on_fail = [this](QString reason, int) { searchRequestFailed(reason); };
-            callbacks.on_succeed = [this](auto& pack) { searchRequestForOneSucceeded(pack); };
-            callbacks.on_abort = [this] {
-                qCritical() << "Search task aborted by an unknown reason!";
-                searchRequestFailed("Aborted");
-            };
-            auto project = std::make_shared<ModPlatform::IndexedPack>();
-            project->addonId = projectId;
-            if (auto job = api.getProjectInfo({ project }, std::move(callbacks)); job) {
-                m_jobPtr = job;
-                m_jobPtr->start();
-            }
+    m_searchState = None;
+    const auto current = [model = QPointer<ListModel>(this), generation = ++m_searchGeneration] {
+        return model && model->m_searchGeneration == generation;
+    };
+    if (m_currentSearchTerm.startsWith('#') && m_currentSearchTerm.size() > 1) {
+        // Only fetch the project here. getProjectInfo would synchronously fetch its body too.
+        const auto id = m_currentSearchTerm.mid(1).trimmed();
+        bool valid = false;
+        const int projectId = id.toInt(&valid);
+        if (!valid || projectId <= 0) {
+            searchRequestFailed(tr("Invalid CurseForge project ID"));
             return;
         }
+        auto [job, response] = api.getProject(QString::number(projectId));
+        if (!job) {
+            searchRequestFailed(tr("Could not request CurseForge project"));
+            return;
+        }
+        connect(job.get(), &Task::succeeded, this, [this, current, response, projectId] {
+            if (!current())
+                return;
+            try {
+                auto root = Json::requireObject(QJsonDocument::fromJson(*response));
+                auto data = Json::requireObject(root, "data");
+                auto pack = std::make_shared<ModPlatform::IndexedPack>();
+                FlameMod::loadIndexedPack(*pack, data);
+                if (pack->addonId.toInt() != projectId) {
+                    searchRequestFailed(tr("Unexpected CurseForge project ID"));
+                    return;
+                }
+                searchRequestFinished({ pack });
+            } catch (const JSONValidationError& e) {
+                searchRequestFailed(e.cause());
+            }
+        });
+        connect(job.get(), &Task::failed, this, [this, current](const QString& reason) {
+            if (current())
+                searchRequestFailed(reason);
+        });
+        connect(job.get(), &Task::aborted, this, [this, current] {
+            if (current())
+                searchRequestFailed("Aborted");
+        });
+        m_jobPtr = job;
+        job->start();
+        return;
     }
     ResourceAPI::SortingMethod sort{};
     sort.index = m_currentSort + 1;
 
     ResourceAPI::Callback<QList<ModPlatform::IndexedPack::Ptr>> callbacks{};
 
-    callbacks.on_succeed = [this](auto& doc) { searchRequestFinished(doc); };
-    callbacks.on_fail = [this](QString reason, int) { searchRequestFailed(reason); };
-    callbacks.on_abort = [this] {
-        qCritical() << "Search task aborted by an unknown reason!";
-        searchRequestFailed("Aborted");
+    callbacks.on_succeed = [this, current](auto& doc) {
+        if (current())
+            searchRequestFinished(doc);
+    };
+    callbacks.on_fail = [this, current](const QString& reason, int) {
+        if (current())
+            searchRequestFailed(reason);
+    };
+    callbacks.on_abort = [this, current] {
+        if (current())
+            searchRequestFailed("Aborted");
     };
 
     std::optional<std::list<Version>> versions = std::nullopt;
@@ -208,35 +246,35 @@ void ListModel::performPaginatedSearch()
                                      std::move(callbacks));
 
     m_jobPtr = netJob;
-    m_jobPtr->start();
+    if (netJob)
+        netJob->start();
 }
 
 void ListModel::searchWithTerm(const QString& term, int sort, std::shared_ptr<ModFilterWidget::Filter> filter, bool filterChanged)
 {
-    if (m_currentSearchTerm == term && m_currentSearchTerm.isNull() == term.isNull() && m_currentSort == sort && !filterChanged) {
+    if (m_filter && m_currentSearchTerm == term && m_currentSearchTerm.isNull() == term.isNull() && m_currentSort == sort && !filterChanged) {
         return;
     }
     m_currentSearchTerm = term;
     m_currentSort = sort;
     m_filter = filter;
-    if (hasActiveSearchJob()) {
+    ++m_searchGeneration;
+    if (hasActiveSearchJob())
         m_jobPtr->abort();
-        m_searchState = ResetRequested;
-        return;
-    }
+    m_jobPtr.reset();
+    m_waitingCallbacks.clear();
+    m_searchState = None;
     beginResetModel();
     m_modpacks.clear();
     endResetModel();
-    m_searchState = None;
 
     m_nextSearchOffset = 0;
     performPaginatedSearch();
 }
 
-void Flame::ListModel::searchRequestFinished(QList<ModPlatform::IndexedPack::Ptr>& newList)
+void Flame::ListModel::searchRequestFinished(const QList<ModPlatform::IndexedPack::Ptr>& newList)
 {
-    if (hasActiveSearchJob())
-        return;
+    m_jobPtr.reset();
 
     if (newList.size() < 25) {
         m_searchState = Finished;
@@ -254,29 +292,11 @@ void Flame::ListModel::searchRequestFinished(QList<ModPlatform::IndexedPack::Ptr
     endInsertRows();
 }
 
-void Flame::ListModel::searchRequestForOneSucceeded(ModPlatform::IndexedPack::Ptr pack)
+void Flame::ListModel::searchRequestFailed(const QString& reason)
 {
+    qWarning() << "CurseForge modpack search failed:" << reason;
     m_jobPtr.reset();
-
-    beginInsertRows(QModelIndex(), m_modpacks.size(), m_modpacks.size() + 1);
-    m_modpacks.append(pack);
-    endInsertRows();
-}
-
-void Flame::ListModel::searchRequestFailed(QString reason)
-{
-    m_jobPtr.reset();
-
-    if (m_searchState == ResetRequested) {
-        beginResetModel();
-        m_modpacks.clear();
-        endResetModel();
-
-        m_nextSearchOffset = 0;
-        performPaginatedSearch();
-    } else {
-        m_searchState = Finished;
-    }
+    m_searchState = Finished;
 }
 
 }  // namespace Flame

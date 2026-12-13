@@ -36,8 +36,8 @@ class VersionList : public BaseVersionList, public BaseEntity {
 
     enum Roles { UidRole = Qt::UserRole + 100, TimeRole, RequiresRole, VersionPtrRole };
 
-    bool isLoaded() override;
-    Task::Ptr getLoadTask() override;
+    bool isLoaded() const override;
+    Task::Ptr getLoadTask(bool forceReload = false) override;
     const BaseVersion::Ptr at(int i) const override;
     int count() const override;
     void sortVersions() override;
@@ -72,7 +72,7 @@ class VersionList : public BaseVersionList, public BaseEntity {
     void setVersions(const QList<Version::Ptr>& versions);
     void merge(const VersionList::Ptr& other);
     void mergeFromIndex(const VersionList::Ptr& other);
-    void parse(const QJsonObject& obj) override;
+    [[nodiscard]] Result<> parse(const QJsonObject& obj) override;
     void addExternalRecommends(const QStringList& recommends);
     void clearExternalRecommends();
 

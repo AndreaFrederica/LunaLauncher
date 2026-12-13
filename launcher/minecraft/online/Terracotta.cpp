@@ -376,8 +376,8 @@ QString Terracotta::downloadLatest(bool useMirror)
         const QString extractPath = FS::PathCombine(tempDir.path(), "extracted");
         QDir().mkpath(extractPath);
 
-        if (!MMCZip::extractDir(archivePath, extractPath)) {
-            qWarning() << "Failed to extract Terracotta archive";
+        if (auto result = MMCZip::extractDir(archivePath, extractPath); !result) {
+            qWarning() << "Failed to extract Terracotta archive:" << result.error();
             return QString();
         }
 

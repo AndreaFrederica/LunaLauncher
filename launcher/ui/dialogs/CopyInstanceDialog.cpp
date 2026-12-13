@@ -59,7 +59,7 @@ CopyInstanceDialog::CopyInstanceDialog(BaseInstance* original, QWidget* parent)
     layout()->setSizeConstraint(QLayout::SetFixedSize);
 
     InstIconKey = original->iconKey();
-    ui->iconButton->setIcon(APPLICATION->icons()->getIcon(InstIconKey));
+    ui->iconButton->setIcon(APPLICATION->icons()->getInstanceIcon(m_original, InstIconKey));
     ui->instNameTextBox->setText(original->name());
     ui->instNameTextBox->setFocus();
 
@@ -90,7 +90,7 @@ CopyInstanceDialog::CopyInstanceDialog(BaseInstance* original, QWidget* parent)
     auto detectedFS = FS::statFS(m_original->instanceRoot()).fsType;
 
     m_cloneSupported = FS::canCloneOnFS(detectedFS);
-    m_linkSupported = FS::canLinkOnFS(detectedFS);
+    m_linkSupported = FS::canLinkOnFS(detectedFS) && APPLICATION->instances()->isInstanceWritable(m_original->id());
 
     if (m_cloneSupported) {
         ui->cloneSupportedLabel->setText(tr("Reflinks are supported on %1").arg(FS::getFilesystemTypeName(detectedFS)));
@@ -212,7 +212,7 @@ void CopyInstanceDialog::on_iconButton_clicked()
 
     if (dlg.result() == QDialog::Accepted) {
         InstIconKey = dlg.selectedIconKey;
-        ui->iconButton->setIcon(APPLICATION->icons()->getIcon(InstIconKey));
+        ui->iconButton->setIcon(APPLICATION->icons()->getInstanceIcon(m_original, InstIconKey));
     }
 }
 

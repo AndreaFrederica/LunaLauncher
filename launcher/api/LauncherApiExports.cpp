@@ -12,6 +12,7 @@
 
 #include "Application.h"
 #include "BaseInstance.h"
+#include "api/LauncherApiObjects.h"
 #include "InstanceList.h"
 #include "MMCZip.h"
 #include "api/LauncherApi.h"
@@ -29,19 +30,7 @@ using ApiSchema::objectSchema;
 
 BaseInstance* findInstance(const QString& reference)
 {
-    auto list = APPLICATION->instances();
-    auto instance = list->getInstanceById(reference);
-    if (!instance)
-        instance = list->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < list->count(); ++i) {
-            if (list->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = list->at(i);
-                break;
-            }
-        }
-    }
-    return instance;
+    return LauncherApiModel::InstanceObject::resolve(reference).get();
 }
 
 bool waitForTask(Task* task, UserInteraction& interaction, QString* error, LauncherApi& api)
@@ -75,7 +64,7 @@ QJsonObject exportInstance(const QJsonObject& parameters, UserInteraction& inter
     QString error;
     if (!waitForTask(&task, interaction, &error, api)) return ApiResult::failure(error);
 
-    return ApiResult::success(QJsonObject{ { "instance", instance->id() },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "instanceReference", LauncherApiModel::InstanceObject::referenceFor(instance) },
                                                   { "format", format },
                                                   { "path", QFileInfo(outputPath).absoluteFilePath() },
                                                   { "files", task.fileCount() },

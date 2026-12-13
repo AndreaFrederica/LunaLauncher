@@ -17,7 +17,9 @@
  */
 #pragma once
 
+#include "Handle.h"
 #include "Result.h"
+#include <archive.h>
 #include <QByteArray>
 #include <QDateTime>
 #include <QDir>
@@ -28,12 +30,11 @@
 #include <optional>
 #include <utility>
 
-struct archive;
 struct archive_entry;
 namespace MMCZip {
 class ArchiveReader {
    public:
-    using ArchivePtr = std::unique_ptr<struct archive, int (*)(struct archive*)>;
+    using ArchivePtr = Handle<struct archive, archive_read_free>;
     explicit ArchiveReader(QString fileName, QString passphrase = {})
         : m_archivePath(std::move(fileName)), m_passphrase(std::move(passphrase))
     {}
@@ -63,6 +64,9 @@ class ArchiveReader {
         QByteArray readAll(int* outStatus = nullptr);
         bool copyTo(QIODevice& output, qint64 maximumBytes = -1);
         bool skip();
+        Result<> skipResult();
+        Result<> writeFileResult(archive* out, const QString& targetFileName, std::optional<QDir> root = {}, bool notBlock = false,
+                                 const std::function<void(qint64)>& progress = {});
         bool writeFile(archive* out, const QString& targetFileName = "", bool notBlock = false);
         bool writeFile(archive* out, const QString& targetFileName, std::optional<QDir> root, bool notBlock = false,
                        const std::function<void(qint64)>& progress = {});
@@ -77,6 +81,9 @@ class ArchiveReader {
     };
 
     std::unique_ptr<File> goToFile(const QString& filename);
+    // Keep the bool callback interface for existing loaders. Result callbacks
+    // propagate the original failure instead of reducing it to an entry name.
+    Result<> parseResult(const std::function<Result<>(File*, bool&)>&);
     Result<> parse(const std::function<bool(File*)>&);
     Result<> parse(const std::function<bool(File*, bool&)>&);
 

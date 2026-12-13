@@ -1287,7 +1287,7 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
     auto process = LaunchTask::create(this);
     auto pptr = process.get();
 
-    APPLICATION->icons()->saveIcon(iconKey(), FS::PathCombine(gameRoot(), "icon.png"), "PNG");
+    APPLICATION->icons()->getInstanceIcon(this).pixmap(128, 128).save(FS::PathCombine(gameRoot(), "icon.png"), "PNG");
 
     // print a header
     {

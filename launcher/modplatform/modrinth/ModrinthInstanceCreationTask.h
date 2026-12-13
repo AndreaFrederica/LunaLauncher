@@ -55,6 +55,7 @@ class ModrinthCreationTask final : public InstanceCreationTask {
     QString m_managed_id, m_managed_version_id, m_managed_name;
 
     std::vector<File> m_files;
+    bool m_updateManifestLoaded = false;
     Task::Ptr m_task;
 
 

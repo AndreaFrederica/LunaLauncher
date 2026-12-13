@@ -1,4 +1,5 @@
 #include "AssetUpdateTask.h"
+#include "ExternalPrismCache.h"
 
 #include "BuildConfig.h"
 #include "FileSystem.h"
@@ -14,6 +15,8 @@
 #include "net/ApiRequest.h"
 
 #include <QFileInfo>
+#include <QPromise>
+#include <QtConcurrent/QtConcurrentRun>
 
 AssetUpdateTask::AssetUpdateTask(MinecraftInstance* inst, bool forceIntegrityCheck)
     : m_inst(inst), m_forceIntegrityCheck(forceIntegrityCheck)
@@ -76,6 +79,15 @@ void AssetUpdateTask::executeTask()
         // Without an index there is nothing safe to skip; repair it normally.
         m_verificationMode = AssetVerificationMode::CheckExistence;
     }
+    // A newly seeded index still needs its objects checked, including when
+    // SkipVerification was downgraded because no local index existed.
+    if (!QFileInfo::exists(entry->getFullPath()) && !assets->id.contains('/') && !assets->id.contains('\\')) {
+        const auto external = ExternalPrismCache::forInstance(m_inst->instanceRoot(), APPLICATION->instanceStores(), APPLICATION->dataRoot());
+        if (external.seed("assets/indexes/" + localPath, assets->sha1, assets->size > 0 ? assets->size : -1, metacache, entry)) {
+            assetIndexFinished();
+            return;
+        }
+    }
     auto hexSha1 = assets->sha1.toLatin1();
     qDebug() << "Asset index SHA1:" << hexSha1;
     auto dl = Net::ApiRequest::makeCached(indexUrl, entry);
@@ -130,6 +142,37 @@ void AssetUpdateTask::assetIndexFinished()
         return;
     }
 
+    const auto external = ExternalPrismCache::forInstance(m_inst->instanceRoot(), APPLICATION->instanceStores(), APPLICATION->dataRoot());
+    if (!external.hasObjects()) {
+        downloadObjects(index);
+        return;
+    }
+
+    // Large indexes can contain thousands of files. Keep all filesystem work
+    // on the worker; cache metadata, mirrors and NetJobs stay on the task thread.
+    downloadJob.reset();
+    m_seedAborted = false;
+    auto* worker = m_seedJob = new QFutureWatcher<void>(this);
+    connect(worker, &QFutureWatcher<void>::finished, this, [this, worker, index]() mutable {
+        m_seedJob = nullptr;
+        worker->deleteLater();
+        if (m_seedAborted || worker->isCanceled()) {
+            emitAborted();
+            return;
+        }
+        downloadObjects(index);
+    });
+    worker->setFuture(QtConcurrent::run([external, index](QPromise<void>& promise) {
+        for (auto object : index.objects) {
+            if (promise.isCanceled()) return;
+            if (object.size >= 0)
+                external.seed(object.getLocalPath(), object.hash, object.size);
+        }
+    }));
+}
+
+void AssetUpdateTask::downloadObjects(AssetsIndex& index)
+{
     auto job = index.getDownloadJob(m_forceIntegrityCheck || m_verificationMode == AssetVerificationMode::AlwaysVerify);
     if (job) {
         QString resourceURL = resourceUrl();
@@ -164,6 +207,11 @@ void AssetUpdateTask::assetsFailed(QString reason)
 
 bool AssetUpdateTask::abort()
 {
+    if (m_seedJob) {
+        m_seedAborted = true;
+        m_seedJob->cancel();
+        return true;
+    }
     if (downloadJob) {
         return downloadJob->abort();
     } else {

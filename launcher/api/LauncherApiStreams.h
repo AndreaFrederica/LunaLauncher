@@ -8,6 +8,7 @@
 
 class LauncherApi;
 class LaunchTask;
+class BaseInstance;
 
 // Per-session subscriptions. Both polling consumers and the native transport
 // have independent cursors into the same bounded event history.
@@ -19,7 +20,7 @@ class LauncherApiStreams {
 
    private:
     struct Subscription;
-    std::shared_ptr<Subscription> create(const QString& type, const QString& instance);
+    std::shared_ptr<Subscription> create(const QString& type, BaseInstance* instance = nullptr);
     void append(const std::shared_ptr<Subscription>& sub, QJsonObject event);
     void attachConsole(const std::shared_ptr<Subscription>& sub, LaunchTask* task);
     QJsonObject subscribeConsole(const QJsonObject& p);

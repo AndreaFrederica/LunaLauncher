@@ -372,8 +372,41 @@ void ClassicWorkflowTest::skinSyntheticProfileAndTextures()
     QCOMPARE(loop.received.size(), 2);
     profile.insert("properties", QJsonArray{ QJsonObject{ { "name", "textures" }, { "value", "!!!" } } });
     bytes = QJsonDocument(profile).toJson();
-    MinecraftProfile rejected;
-    QVERIFY(!Parsers::parseMinecraftProfileMojang(bytes, rejected));
+    MinecraftProfile rejected = parsed;
+    const auto invalid = Parsers::parseMinecraftProfileMojang(bytes, rejected);
+    QVERIFY(!invalid && invalid.error().contains("Base64"));
+    QCOMPARE(rejected.skin.data, parsed.skin.data);
+    QCOMPARE(rejected.currentCape, parsed.currentCape);
+
+    // No texture property, default model and broken texture data are distinct.
+    profile.insert("properties", QJsonArray{});
+    QVERIFY(Parsers::parseMinecraftProfileMojang(QJsonDocument(profile).toJson(), rejected));
+    QVERIFY(rejected.skin.url.isEmpty() && rejected.capes.isEmpty() && rejected.currentCape.isEmpty());
+    auto sessionWith = [&profile](const QJsonObject& map) {
+        const auto encoded = QJsonDocument(QJsonObject{ { "textures", map } }).toJson().toBase64();
+        profile.insert("properties", QJsonArray{ QJsonObject{ { "name", "textures" }, { "value", QString::fromLatin1(encoded) } } });
+        return QJsonDocument(profile).toJson();
+    };
+    QVERIFY(Parsers::parseMinecraftProfileMojang(sessionWith({}), rejected));
+    QVERIFY(rejected.skin.url.startsWith("https://textures.minecraft.net/texture/"));
+    const auto defaultUrl = rejected.skin.url;
+    QVERIFY(!Parsers::parseMinecraftProfileMojang(sessionWith({ { "SKIN", 42 } }), rejected));
+    QVERIFY(!Parsers::parseMinecraftProfileMojang(sessionWith({ { "SKIN", QJsonObject{} } }), rejected));
+    QCOMPARE(rejected.skin.url, defaultUrl);
+    const QJsonObject classicSkin{ { "url", "http://textures.minecraft.net/texture/test" } };
+    QVERIFY(Parsers::parseMinecraftProfileMojang(sessionWith({ { "SKIN", classicSkin } }), rejected));
+    QCOMPARE(rejected.skin.url, QStringLiteral("https://textures.minecraft.net/texture/test"));
+    QCOMPARE(rejected.skin.variant, QStringLiteral("CLASSIC"));
+
+    const QByteArray noSkin = R"({"id":"player","name":"Fixture","skins":[],"capes":[]})";
+    QVERIFY(Parsers::parseMinecraftProfile(noSkin, rejected));
+    QVERIFY(rejected.skin.url.isEmpty());
+    const QByteArray badSkin = R"({"id":"player","name":"Fixture","skins":[{"state":"ACTIVE"}]})";
+    QVERIFY(!Parsers::parseMinecraftProfile(badSkin, rejected));
+    MinecraftEntitlement entitlement;
+    QVERIFY(!Parsers::parseMinecraftEntitlements(R"({"items":false})", entitlement));
+    QVERIFY(Parsers::parseMinecraftEntitlements(R"({"items":[]})", entitlement));
+    QVERIFY(!entitlement.canPlayMinecraft && !entitlement.ownsMinecraft);
 }
 
 void ClassicWorkflowTest::skinClassicCapePreviewAndUrlImport()

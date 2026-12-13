@@ -45,6 +45,9 @@ QVariant PluginFolderModel::data(const QModelIndex& index, int role) const
         return QVariant();
 
     int column = index.column();
+    if (role == Qt::DecorationRole)
+        return resourceDecoration(index);
+
     if (column == FileNameColumn && role == Qt::DisplayRole)
         return at(index.row()).fileinfo().fileName();
 

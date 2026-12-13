@@ -18,12 +18,17 @@
 #include <QAbstractListModel>
 #include <QDir>
 #include <QList>
+#include <QPointer>
+#include <memory>
+#include <expected>
 #include <QMimeData>
 #include <QString>
 #include "BaseInstance.h"
 #include "minecraft/World.h"
 
 class QFileSystemWatcher;
+class Task;
+namespace ClassicInstanceAccess { class ModalWrite; }
 
 class WorldList : public QAbstractListModel {
     Q_OBJECT
@@ -44,20 +49,22 @@ class WorldList : public QAbstractListModel {
     bool empty() const { return size() == 0; }
     World& operator[](size_t index) { return m_worlds[index]; }
 
-    /// Reloads the mod list and returns true if the list changed.
+    // Synchronous settings and shortcut callers need a populated snapshot before returning.
     virtual bool update();
-
-    /// Install a world from location
-    void installWorld(QFileInfo filename);
-
-    /// Deletes the mod at the given index.
-    virtual bool deleteWorld(int index);
+    static QList<World> scanWorlds(QDir dir);
+    enum class LookupError { NotFound, Ambiguous };
+    static std::expected<World, LookupError> findWorld(const QString& root, const QString& reference, bool exactFolderOnly = false);
+    void refreshAsync();
+    QString instanceId() const { return m_instance ? m_instance->id() : QString(); }
+    std::shared_ptr<ClassicInstanceAccess::ModalWrite> acquireWrite();
+    void installWorld(const QFileInfo& filename);
+    std::unique_ptr<Task> createInstallWorldTask(const QFileInfo& filename);
+    std::unique_ptr<Task> createCopyWorldTask(int row, const QString& name);
+    std::unique_ptr<Task> createRenameWorldTask(int row, const QString& name);
+    std::unique_ptr<Task> createDeleteWorldTask(int row);
 
     /// Removes the world icon, if any
     virtual bool resetIcon(int index);
-
-    /// Deletes all the selected mods
-    virtual bool deleteWorlds(int first, int last);
 
     /// flags, mostly to support drag&drop
     virtual Qt::ItemFlags flags(const QModelIndex& index) const;
@@ -90,9 +97,16 @@ class WorldList : public QAbstractListModel {
 
    signals:
     void changed();
+    void operationFailed(const QString& reason);
+
+   private:
+    std::weak_ptr<ClassicInstanceAccess::ModalWrite> m_access;
+    void applySnapshot(QList<World> worlds);
+    quint64 m_revision = 0;
+    bool m_scanning = false;
 
    protected:
-    BaseInstance* m_instance;
+    QPointer<BaseInstance> m_instance;
     QFileSystemWatcher* m_watcher;
     bool m_isWatching;
     QDir m_dir;

@@ -49,6 +49,7 @@
 #include "RuntimeContext.h"
 #include "net/Request.h"
 
+class ExternalPrismCache;
 class Library;
 class MinecraftInstance;
 
@@ -150,7 +151,8 @@ class Library {
                                              class HttpMetaCache* cache,
                                              QStringList& failedLocalFiles,
                                              const QString& overridePath,
-                                             std::shared_ptr<SettingsObject> settings = nullptr) const;
+                                             std::shared_ptr<SettingsObject> settings = nullptr,
+                                             const ExternalPrismCache* external = nullptr) const;
 
     QString getCompatibleNative(const RuntimeContext& runtimeContext) const;
 

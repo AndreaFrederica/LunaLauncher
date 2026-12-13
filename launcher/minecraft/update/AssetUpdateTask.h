@@ -1,7 +1,9 @@
 #pragma once
+#include <QFutureWatcher>
 #include "net/NetJob.h"
 #include "tasks/Task.h"
 class MinecraftInstance;
+struct AssetsIndex;
 
 enum AssetVerificationMode {
     AlwaysVerify = 0,
@@ -14,7 +16,7 @@ class AssetUpdateTask : public Task {
     Q_OBJECT
    public:
     AssetUpdateTask(MinecraftInstance* inst, bool forceIntegrityCheck = false);
-    virtual ~AssetUpdateTask() = default;
+    ~AssetUpdateTask() override { if (m_seedJob) m_seedJob->cancel(); }
 
     void executeTask() override;
 
@@ -33,6 +35,9 @@ class AssetUpdateTask : public Task {
     bool abort() override;
 
    private:
+    void downloadObjects(AssetsIndex& index);
+    QFutureWatcher<void>* m_seedJob = nullptr;
+    bool m_seedAborted = false;
     MinecraftInstance* m_inst;
     NetJob::Ptr downloadJob;
     int m_verificationMode = CheckExistence;

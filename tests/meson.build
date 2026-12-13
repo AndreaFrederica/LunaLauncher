@@ -72,6 +72,7 @@ snapshot_test = executable('AccountSnapshot_test',
   include_directories: test_inc_with_buildconfig, dependencies: [qt_core_dep, qt_network_dep, qt_test_dep])
 test('AccountSnapshot_test', snapshot_test, args: ['-o', '-,txt'])
 test_qt_deps = [
+  libarchive_dep,
   qt_core_dep,
   qt_gui_dep,
   qt_widgets_dep,

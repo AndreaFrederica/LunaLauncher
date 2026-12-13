@@ -26,7 +26,7 @@
 #include <QRegularExpression>
 
 #include "Application.h"
-#include "Exception.h"
+#include "Json.h"
 #include "SkinList.h"
 #include "SkinModel.h"
 #include "minecraft/auth/Parsers.h"
@@ -139,13 +139,12 @@ Result<SkinImportRequest> SkinImportRequest::fromUsername(const QString& usernam
         { .url = QUrl(profileBase) },
         [download](const QByteArray& bytes) -> Result<MinecraftProfile> {
             MinecraftProfile output;
-            auto data = bytes;
-            try {
-                if (!Parsers::parseMinecraftProfileMojang(data, output) || output.skin.url.isEmpty())
-                    return std::unexpected(QCoreApplication::translate("SkinManageDialog", "failed to parse get user profile response"));
-            } catch (const Exception& error) {
-                return std::unexpected(error.cause());
-            }
+            const auto parsed = Parsers::parseMinecraftProfileMojang(bytes, output);
+            if (!parsed)
+                return std::unexpected(
+                    QCoreApplication::translate("SkinManageDialog", "Could not parse Minecraft profile: %1").arg(parsed.error()));
+            if (output.skin.url.isEmpty())
+                return std::unexpected(QCoreApplication::translate("SkinManageDialog", "No skin available for this player."));
             const QUrl texture(output.skin.url, QUrl::StrictMode);
             if (!isSkinUrl(texture))
                 return std::unexpected(QCoreApplication::translate("SkinManageDialog", "Invalid url"));
@@ -158,10 +157,8 @@ Result<SkinImportRequest> SkinImportRequest::fromUsername(const QString& usernam
     auto uuidRequest = Net::RPC::make<QString>({
         { .url = lookup },
         [profileRequest, profileBase](const QByteArray& bytes) -> Result<QString> {
-            const auto doc = QJsonDocument::fromJson(bytes);
-            if (!doc.isObject())
-                return std::unexpected(QCoreApplication::translate("SkinManageDialog", "failed to parse get user UUID response"));
-            const auto id = doc.object().value("id").toString();
+            TRY_INTO(const auto& root, Json::requireObject(bytes, "Minecraft profile lookup"))
+            TRY_INTO(const auto& id, Json::requireIsType<QString>(root, "id"))
             if (id.isEmpty())
                 return std::unexpected(QCoreApplication::translate("SkinManageDialog", "user id is empty"));
             static const QRegularExpression validId(QStringLiteral(R"(\A[0-9a-fA-F]{32}\z)"));

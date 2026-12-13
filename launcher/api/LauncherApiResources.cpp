@@ -50,19 +50,7 @@ using ApiSchema::objectSchema;
 
 BaseInstance* findInstance(const QString& reference)
 {
-    auto list = APPLICATION->instances();
-    auto instance = list->getInstanceById(reference);
-    if (!instance)
-        instance = list->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < list->count(); ++i) {
-            if (list->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = list->at(i);
-                break;
-            }
-        }
-    }
-    return instance;
+    return LauncherApiModel::InstanceObject::resolve(reference).get();
 }
 
 std::shared_ptr<ResourceFolderModel> findResourceModel(BaseInstance* instance, QString kind, const QString& world = {})
@@ -112,41 +100,6 @@ Resource* findLoadedResource(const std::shared_ptr<ResourceFolderModel>& model, 
     return nullptr;
 }
 
-QString resourceTypeName(ResourceType type)
-{
-    switch (type) {
-        case ResourceType::ZIPFILE:
-            return "archive";
-        case ResourceType::SINGLEFILE:
-            return "file";
-        case ResourceType::FOLDER:
-            return "folder";
-        case ResourceType::LITEMOD:
-            return "litemod";
-        default:
-            return "unknown";
-    }
-}
-
-QString resourceStatusName(ResourceStatus status)
-{
-    switch (status) {
-        case ResourceStatus::INSTALLED:
-            return "installed";
-        case ResourceStatus::NOT_INSTALLED:
-            return "not-installed";
-        case ResourceStatus::NO_METADATA:
-            return "no-metadata";
-        default:
-            return "unknown";
-    }
-}
-
-QJsonObject resourceInfo(const Resource& resource)
-{
-    return ApiSupport::resourceSnapshot(resource);
-}
-
 bool waitForTask(Task* task, UserInteraction& interaction, QString* error, LauncherApi* api = nullptr)
 {
     if (!task) {
@@ -164,7 +117,7 @@ QJsonObject setResourceUpdateLock(const QJsonObject& parameters)
     if (id.isEmpty() || !locked.isBool())
         return ApiResult::failure(QObject::tr("An exact resource ID and a boolean lock state are required."), 2);
 
-    const auto instance = APPLICATION->instances()->getInstanceById(parameters.value("instance").toString());
+    const auto instance = APPLICATION->instances()->getInstanceByIdOrUuid(parameters.value("instance").toString());
     if (!instance)
         return ApiResult::failure(QObject::tr("Instance not found."), 2);
     const auto model = findResourceModel(instance, parameters.value("kind").toString(), parameters.value("world").toString());
@@ -198,11 +151,11 @@ QJsonObject inspectResource(const QJsonObject& parameters)
     ApiSupport::ensureResourceModelReady(model);
     const auto reference = parameters.value("resource").toString();
     if (const auto* loaded = findLoadedResource(model, reference))
-        return ApiResult::success(resourceInfo(*loaded));
+        return ApiResult::success(ApiSupport::resourceSnapshot(*loaded, model->instDirPath()));
     const auto resource = findResource(model, reference);
     if (!resource)
         return ApiResult::failure(QObject::tr("Resource not found: %1").arg(parameters.value("resource").toString()), 2);
-    return ApiResult::success(resourceInfo(*resource));
+    return ApiResult::success(ApiSupport::resourceSnapshot(*resource, model->instDirPath()));
 }
 
 QJsonObject resourceIcon(const QJsonObject& parameters)
@@ -255,7 +208,7 @@ QJsonObject updateResources(const QJsonObject& parameters, UserInteraction& inte
     loop.exec();
     Q_UNUSED(interaction);
     return ApiResult::success(QJsonObject{ { "updated", true },
-                                                  { "instance", instance->id() },
+                                                  { "instance", instance->id() }, { "instanceReference", LauncherApiModel::InstanceObject::referenceFor(instance) },
                                                   { "kind", parameters.value("kind").toString() },
                                                   { "count", static_cast<int>(model->size()) } });
 }

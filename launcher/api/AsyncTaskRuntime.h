@@ -71,8 +71,15 @@ class AsyncTaskRuntime final : public QObject {
         QString errorCode;
         bool requiresInstance = false;
         QPointer<BaseInstance> target;
+        QPointer<BaseInstance> worldSource;
         QString instanceId;
+        QString instanceReference;
+        QString sourceInstanceId;
+        QString sourceInstanceReference;
         QString createdInstanceId;
+        QString createdInstanceReference;
+        QStringList profileBindings;
+        QHash<QString, QPointer<BaseInstance>> legacyEndpoints;
         qint64 pid = -1;
         QString deviceCode;
         QString deviceUrl;

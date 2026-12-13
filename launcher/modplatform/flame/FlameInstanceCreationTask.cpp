@@ -201,32 +201,26 @@ bool FlameCreationTask::updateInstance()
     QFileInfo old_index_file(old_index_path);
     if (old_index_file.exists()) {
         Flame::Manifest old_pack;
-        Flame::loadManifest(old_pack, old_index_path);
+        try {
+            Flame::loadManifest(old_pack, old_index_path);
+        } catch (const JSONValidationError& e) {
+            setError(tr("Invalid installed pack manifest: %1").arg(e.cause()));
+            return false;
+        }
 
         auto& old_files = old_pack.files;
 
         auto& files = m_pack.files;
 
         // Remove repeated files, we don't need to download them!
-        auto files_iterator = files.begin();
-        while (files_iterator != files.end()) {
-            auto const& file = files_iterator;
-
-            auto old_file = old_files.find(file.key());
-            if (old_file != old_files.end()) {
-                // We found a match, but is it a different version?
-                if (old_file->fileId == file->fileId) {
-                    qDebug() << "Removed file at" << file->targetFolder << "with id" << file->fileId << "from list of downloads";
-
-                    old_files.remove(file.key());
-                    files_iterator = files.erase(files_iterator);
-
-                    if (files_iterator != files.begin())
-                        files_iterator--;
-                }
+        for (auto it = files.begin(); it != files.end();) {
+            const auto previous = old_files.constFind(it.key());
+            if (previous != old_files.cend() && previous->projectId == it->projectId) {
+                old_files.remove(it.key());
+                it = files.erase(it);
+            } else {
+                ++it;
             }
-
-            files_iterator++;
         }
 
         QDir old_minecraft_dir(inst->gameRoot());
@@ -246,60 +240,62 @@ bool FlameCreationTask::updateInstance()
             fileIds.append(QString::number(file.fileId));
         }
 
-        auto [job, raw_response] = api.getFiles(fileIds);
+        if (!fileIds.isEmpty()) {
+            auto [job, raw_response] = api.getFiles(fileIds);
 
-        QEventLoop loop;
+            QEventLoop loop;
 
-        connect(job.get(), &Task::succeeded, this, [this, raw_response, fileIds, old_inst_dir, &old_files, old_minecraft_dir] {
-            // Parse the API response
-            QJsonParseError parse_error{};
-            auto doc = QJsonDocument::fromJson(*raw_response, &parse_error);
-            if (parse_error.error != QJsonParseError::NoError) {
-                qWarning() << "Error while parsing JSON response from Flame files task at" << parse_error.offset
-                           << "reason:" << parse_error.errorString();
-                qWarning() << *raw_response;
-                return;
-            }
-
-            try {
-                QJsonArray entries;
-                if (fileIds.size() == 1)
-                    entries = { Json::requireObject(Json::requireObject(doc), "data") };
-                else
-                    entries = Json::requireArray(Json::requireObject(doc), "data");
-
-                for (auto entry : entries) {
-                    auto entry_obj = Json::requireObject(entry);
-
-                    Flame::File file;
-                    // We don't care about blocked mods, we just need local data to delete the file
-                    file.version = FlameMod::loadIndexedPackVersion(entry_obj);
-                    auto id = Json::requireInteger(entry_obj, "id");
-                    old_files.insert(id, file);
+            connect(job.get(), &Task::succeeded, this, [this, raw_response, fileIds, old_inst_dir, &old_files, old_minecraft_dir] {
+                // Parse the API response
+                QJsonParseError parse_error{};
+                auto doc = QJsonDocument::fromJson(*raw_response, &parse_error);
+                if (parse_error.error != QJsonParseError::NoError) {
+                    qWarning() << "Error while parsing JSON response from Flame files task at" << parse_error.offset
+                               << "reason:" << parse_error.errorString();
+                    qWarning() << *raw_response;
+                    return;
                 }
-            } catch (Json::JsonException& e) {
-                qCritical() << e.cause() << e.what();
-            }
 
-            // Delete the files
-            for (auto& file : old_files) {
-                if (file.version.fileName.isEmpty() || file.targetFolder.isEmpty())
-                    continue;
+                try {
+                    QJsonArray entries;
+                    if (fileIds.size() == 1)
+                        entries = { Json::requireObject(Json::requireObject(doc), "data") };
+                    else
+                        entries = Json::requireArray(Json::requireObject(doc), "data");
 
-                QString relative_path(FS::PathCombine(file.targetFolder, file.version.fileName));
-                scheduleToDelete(m_parent, old_minecraft_dir, relative_path, true);
-            }
-        });
-        connect(job.get(), &Task::failed, this, [](QString reason) { qCritical() << "Failed to get files:" << reason; });
-        connect(job.get(), &Task::finished, &loop, &QEventLoop::quit);
+                    for (auto entry : entries) {
+                        auto entry_obj = Json::requireObject(entry);
 
-        m_processUpdateFileInfoJob = job;
-        job->start();
+                        Flame::File file;
+                        // We don't care about blocked mods, we just need local data to delete the file
+                        file.version = FlameMod::loadIndexedPackVersion(entry_obj);
+                        auto id = Json::requireInteger(entry_obj, "id");
+                        if (old_files.contains(id)) old_files[id].version = file.version;
+                    }
+                } catch (Json::JsonException& e) {
+                    qCritical() << e.cause() << e.what();
+                }
 
-        if (!job->isFinished())
-            loop.exec();
+                // Delete the files
+                for (auto& file : old_files) {
+                    if (file.version.fileName.isEmpty() || file.targetFolder.isEmpty())
+                        continue;
 
-        m_processUpdateFileInfoJob = nullptr;
+                    QString relative_path(FS::PathCombine(file.targetFolder, file.version.fileName));
+                    scheduleToDelete(m_parent, old_minecraft_dir, relative_path, true);
+                }
+            });
+            connect(job.get(), &Task::failed, this, [](QString reason) { qCritical() << "Failed to get files:" << reason; });
+            connect(job.get(), &Task::finished, &loop, &QEventLoop::quit);
+
+            m_processUpdateFileInfoJob = job;
+            job->start();
+
+            if (!job->isFinished())
+                loop.exec();
+
+            m_processUpdateFileInfoJob = nullptr;
+        }
     } else {
         if (APPLICATION->isHeadless()) {
             if (!headlessConfirm(tr("The old pack index is missing; updating may duplicate files. Continue?"))) {

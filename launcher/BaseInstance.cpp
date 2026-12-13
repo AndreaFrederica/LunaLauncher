@@ -362,6 +362,12 @@ bool BaseInstance::canLaunch() const
     return (!hasVersionBroken() && !isRunning());
 }
 
+bool BaseInstance::storeReadOnly() const
+{
+    const auto* ini = dynamic_cast<const INISettingsObject*>(m_settings.get());
+    return ini && ini->storeReadOnly();
+}
+
 bool BaseInstance::reloadSettings()
 {
     return m_settings->reload();
@@ -418,6 +424,7 @@ bool BaseInstance::syncInstanceDirName(const QString& newRoot) const
 void BaseInstance::registerShortcut(const ShortcutData& data)
 {
     auto currentShortcuts = shortcuts();
+    m_ambiguousShortcutOwner = false;
     currentShortcuts.append(data);
     qDebug() << "Registering shortcut for instance" << id() << "with name" << data.name << "and path" << data.filePath;
     setShortcuts(currentShortcuts);
@@ -438,6 +445,9 @@ void BaseInstance::setShortcuts(const QList<ShortcutData>& shortcuts)
 
 QList<ShortcutData> BaseInstance::shortcuts() const
 {
+    // A manually cloned config may still refer to another instance's shortcuts.
+    if (m_ambiguousShortcutOwner)
+        return {};
     auto data = m_settings->get("shortcuts").toString().toUtf8();
     QJsonParseError parseError;
     auto document = QJsonDocument::fromJson(data, &parseError);

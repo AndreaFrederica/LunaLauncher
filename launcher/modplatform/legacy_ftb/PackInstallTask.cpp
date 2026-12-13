@@ -104,13 +104,18 @@ void PackInstallTask::unzip()
 
     m_extractFuture = QtConcurrent::run(QThreadPool::globalInstance(), QOverload<QString, QString>::of(MMCZip::extractDir), archivePath,
                                         extractDir.absolutePath() + "/unzip");
-    connect(&m_extractFutureWatcher, &QFutureWatcher<QStringList>::finished, this, &PackInstallTask::onUnzipFinished);
-    connect(&m_extractFutureWatcher, &QFutureWatcher<QStringList>::canceled, this, &PackInstallTask::onUnzipCanceled);
+    connect(&m_extractFutureWatcher, &QFutureWatcher<Result<QStringList>>::finished, this, &PackInstallTask::onUnzipFinished);
+    connect(&m_extractFutureWatcher, &QFutureWatcher<Result<QStringList>>::canceled, this, &PackInstallTask::onUnzipCanceled);
     m_extractFutureWatcher.setFuture(m_extractFuture);
 }
 
 void PackInstallTask::onUnzipFinished()
 {
+    if (m_extractFuture.isCanceled()) return;
+    if (const auto result = m_extractFuture.result(); !result) {
+        emitFailed(tr("Failed to extract modpack: %1").arg(result.error()));
+        return;
+    }
     install();
 }
 

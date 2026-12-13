@@ -75,19 +75,7 @@ QString accountStateName(AccountState state)
 
 BaseInstance* findInstance(const QString& reference)
 {
-    auto list = APPLICATION->instances();
-    auto instance = list->getInstanceById(reference);
-    if (!instance)
-        instance = list->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < list->count(); ++i) {
-            if (list->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = list->at(i);
-                break;
-            }
-        }
-    }
-    return instance;
+    return LauncherApiModel::InstanceObject::resolve(reference).get();
 }
 
 MinecraftAccountPtr findAccount(const QString& reference, int* row = nullptr)
@@ -471,6 +459,7 @@ QJsonObject launchInstance(LauncherApi& api, const QJsonObject& parameters, User
         target.reset(new MinecraftTarget(MinecraftTarget::parse(parameters.value("world").toString(), true)));
 
     const auto launchedId = instance->id();
+    const auto launchedReference = LauncherApiModel::InstanceObject::referenceFor(instance);
     auto controller = new LaunchController();
     const auto profilerName = parameters.value("profiler").toString();
     if (!profilerName.isEmpty()) {
@@ -554,14 +543,14 @@ QJsonObject launchInstance(LauncherApi& api, const QJsonObject& parameters, User
     api.clearTrackedTask(controller);
     if (!wait && started) {
         controller->deleteLater();
-        return ApiResult::success(QJsonObject{ { "instance", launchedId }, { "pid", pid }, { "detached", true } });
+        return ApiResult::success(QJsonObject{ { "instance", launchedId }, { "instanceReference", launchedReference }, { "pid", pid }, { "detached", true } });
     }
     const bool ok = controller->wasSuccessful();
     const auto error = controller->failReason();
     controller->deleteLater();
     if (!ok)
         return ApiResult::failure(error.isEmpty() ? QCoreApplication::translate("OperationService", "Launch failed.") : error);
-    return ApiResult::success(QJsonObject{ { "instance", launchedId }, { "pid", pid }, { "detached", false } });
+    return ApiResult::success(QJsonObject{ { "instance", launchedId }, { "instanceReference", launchedReference }, { "pid", pid }, { "detached", false } });
 }
 
 }  // namespace

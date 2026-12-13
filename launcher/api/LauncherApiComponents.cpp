@@ -19,6 +19,7 @@
 #include <exception>
 
 #include "Application.h"
+#include "api/LauncherApiObjects.h"
 #include "InstanceList.h"
 #include "api/LauncherApi.h"
 #include "api/ApiTypes.h"
@@ -38,19 +39,7 @@ using ApiSchema::objectSchema;
 
 BaseInstance* findInstance(const QString& reference)
 {
-    auto list = APPLICATION->instances();
-    auto instance = list->getInstanceById(reference);
-    if (!instance)
-        instance = list->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < list->count(); ++i) {
-            if (list->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = list->at(i);
-                break;
-            }
-        }
-    }
-    return instance;
+    return LauncherApiModel::InstanceObject::resolve(reference).get();
 }
 
 MinecraftInstance* findMinecraftInstance(const QJsonObject& parameters, QString* error = nullptr)
@@ -194,7 +183,7 @@ QJsonObject listComponents(LauncherApi& api, const QJsonObject& parameters, User
         item.insert("index", i);
         components.append(item);
     }
-    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "components", components },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "instanceReference", LauncherApiModel::InstanceObject::referenceFor(instance) }, { "components", components },
         { "readOnly", foreign }, { "running", instance->isRunning() }, { "canInstallCustom", !foreign && !instance->isRunning() } });
 }
 
@@ -273,12 +262,9 @@ QJsonObject componentPatch(LauncherApi& api, const QJsonObject& parameters, User
     const auto document = QJsonDocument::fromJson(content, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject())
         return ApiResult::failure(QObject::tr("Invalid component JSON: %1").arg(parseError.errorString()), 2);
-    try {
-        const auto parsed = OneSixVersionFormat::versionFileFromJson(document, path.absoluteFilePath(), false);
-        if (parsed->uid != uid) return ApiResult::failure(QObject::tr("The component UID cannot be changed while editing."), 2);
-    } catch (const Exception& exception) {
-        return ApiResult::failure(exception.cause(), 2);
-    }
+    const auto parsed = OneSixVersionFormat::versionFileFromJson(document, path.absoluteFilePath(), false);
+    if (!parsed) return ApiResult::failure(parsed.error(), 2);
+    if ((*parsed)->uid != uid) return ApiResult::failure(QObject::tr("The component UID cannot be changed while editing."), 2);
     QSaveFile output(path.absoluteFilePath());
     if (!output.open(QIODevice::WriteOnly) || output.write(content) != content.size() || !output.commit())
         return ApiResult::failure(output.errorString());
@@ -487,13 +473,10 @@ QJsonObject installCustomComponent(LauncherApi& api, const QJsonObject& paramete
         const auto document = QJsonDocument::fromJson(file.readAll(), &parseError);
         if (parseError.error != QJsonParseError::NoError || !document.isObject())
             return ApiResult::failure(QObject::tr("Invalid component JSON: %1").arg(parseError.errorString()), 2);
-        try {
-            const auto parsed = OneSixVersionFormat::versionFileFromJson(document, source.absoluteFilePath(), false);
-            if (!validComponentUid(parsed->uid) || profile->getComponent(parsed->uid) || QFileInfo::exists(profile->patchFilePathForUid(parsed->uid)))
-                return ApiResult::failure(QObject::tr("The imported component UID is invalid or already installed."), 2);
-        } catch (const Exception& exception) {
-            return ApiResult::failure(exception.cause(), 2);
-        }
+        const auto parsed = OneSixVersionFormat::versionFileFromJson(document, source.absoluteFilePath(), false);
+        if (!parsed) return ApiResult::failure(parsed.error(), 2);
+        if (!validComponentUid((*parsed)->uid) || profile->getComponent((*parsed)->uid) || QFileInfo::exists(profile->patchFilePathForUid((*parsed)->uid)))
+            return ApiResult::failure(QObject::tr("The imported component UID is invalid or already installed."), 2);
         changed = profile->installComponents({ source.absoluteFilePath() });
     } else if (type == "jarmod") {
         profile->installJarMods({ source.absoluteFilePath() });
@@ -509,7 +492,7 @@ QJsonObject installCustomComponent(LauncherApi& api, const QJsonObject& paramete
     }
     if (!changed) return ApiResult::failure(QObject::tr("The custom component could not be installed."));
     profile->saveNow();
-    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "type", type },
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "instanceReference", LauncherApiModel::InstanceObject::referenceFor(instance) }, { "type", type },
         { "source", source.absoluteFilePath() }, { "changed", true } });
 }
 

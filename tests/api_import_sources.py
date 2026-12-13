@@ -8,9 +8,11 @@ import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
+import re
 from pathlib import Path
 import tempfile
 import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 import zipfile
 
@@ -134,6 +136,97 @@ def check(executable, root):
                                     'ftp://127.0.0.1/pack.zip', 'https://user:pass@modrinth.com/modpack/fixture']):
             name = f'Rejected{i}'
             finish(start(source, name), name)
+
+        # Trust must be checked before provider resolution, overrides or commit.
+        # Use only a marker file, not an executable mod.
+        custom = root / 'embedded.zip'
+        with zipfile.ZipFile(custom, 'w') as pack:
+            pack.writestr('manifest.json', json.dumps(dict(manifestType='minecraftModpack', manifestVersion=1,
+                          name='Fixture', minecraft=dict(version='1.20.1', modLoaders=[]), files=[], overrides='custom')))
+            pack.writestr('custom/mods/nested/embedded.jar', b'fixture')
+            pack.writestr('custom/config/marker.txt', 'accepted')
+        external = root / 'external.mrpack'
+        with zipfile.ZipFile(external, 'w') as pack:
+            pack.writestr('modrinth.index.json', json.dumps(dict(formatVersion=1, game='minecraft', versionId='test',
+                          name='External', dependencies=dict(minecraft='1.20.1'), files=[dict(path='mods/external.jar',
+                          hashes=dict(sha512=hashlib.sha512(b'fixture').hexdigest()), fileSize=7,
+                          downloads=['https://cdn.modrinth.com/fixture', base + '/must-not-download'])])))
+            pack.writestr('client-overrides/mods/hidden.jar', b'fixture')
+            pack.writestr('overrides/coremods/core.jar', b'fixture')
+            pack.writestr('overrides/nilmods/nil.jar', b'fixture')
+        for path, expected in [(custom, ['custom/mods/nested/embedded.jar']),
+                               (external, ['mods/external.jar', 'client-overrides/mods/hidden.jar',
+                                           'overrides/coremods/core.jar', 'overrides/nilmods/nil.jar'])]:
+            name = 'Decline-' + path.stem
+            request = start(str(path), name)
+            message = receive(request)
+            assert 'params' in message, message
+            prompt = message['params']
+            assert prompt['choices'] == ['Cancel', 'Continue'], prompt
+            assert all(file in prompt['prompt'] for file in expected), prompt
+            context = prompt['context']
+            assert context['type'] == 'untrusted-pack' and context['fileCount'] == len(expected), context
+            assert sorted(context['files']) == sorted(expected) and not context['truncated'], context
+            sidecar.call('launcher/respond', dict(interactionId=prompt['interactionId'], value=0))
+            finish(request, name)
+
+        request = start(str(custom), 'AcceptedDirect')
+        prompt = receive(request)['params']
+        assert prompt['context']['type'] == 'untrusted-pack', prompt
+        sidecar.call('launcher/respond', dict(interactionId=prompt['interactionId'], value=1))
+        finish(request, 'AcceptedDirect', 'accepted')
+
+        # NeoUI uses the queued task adapter rather than the direct MCP callback.
+        for name, choice in [('RejectedNeo', 0), ('Trusted', 1)]:
+            task = sidecar.call('launcher/execute', dict(operation='neo.task.start', parameters=dict(
+                operation='instance.import', parameters=dict(
+                source=str(custom), name=name, targetStoreId='fixture', copyTemplateDir=False, downloadGameFiles=False))))['data']
+            deadline = time.monotonic() + 30
+            answered = False
+            while not task['finished']:
+                assert time.monotonic() < deadline, task
+                if task.get('interaction'):
+                    prompt = task['interaction']
+                    assert not answered and prompt['choices'] == ['Cancel', 'Continue'], prompt
+                    assert prompt['context']['type'] == 'untrusted-pack', prompt
+                    assert 'custom/mods/nested/embedded.jar' in prompt['context']['files'], prompt
+                    sidecar.ok('neo.task.respond', taskId=task['taskId'], interactionId=prompt['interactionId'], value=choice)
+                    answered = True
+                time.sleep(.05)
+                task = sidecar.ok('neo.task.status', taskId=task['taskId'])
+            assert answered, task
+            if not choice:
+                assert task['state'] == 'cancelled' and not task['createdInstanceId'], task
+                assert not task['createdInstanceReference'], task
+                assert not (store / name).exists()
+                continue
+            assert task['state'] == 'succeeded', task
+            legacy, ref = task['createdInstanceId'], task['createdInstanceReference']
+            assert re.fullmatch(r'uuid:[0-9a-f]{32}', ref), task
+            info = sidecar.ok('instance.info', instance=legacy)
+            assert (info['id'], info['reference'], 'uuid:' + info['uuid']) == (legacy, ref, ref), info
+            created = sidecar.ok('instance.get', instance=ref)
+            dest = Path(info['root'])
+            assert created['id'] == legacy and Path(created['paths']['root']).resolve() == dest.resolve(), created
+            assert dest.resolve().parent == store.resolve()
+            assert (dest / 'minecraft/config/marker.txt').read_text() == 'accepted'
+        # The generic update confirmation must not imply trust in a new archive.
+        installed = task['createdInstanceId']
+        for key, value in {'ManagedPack': True, 'ManagedPackType': 'flame', 'ManagedPackID': '42'}.items():
+            sidecar.ok('settings.set', scope='instance', instance=installed, key=key, value=value)
+        before = sidecar.ok('instance.managed-pack.info', instance=installed)
+        marker = dest / 'minecraft/config/marker.txt'
+        marker.write_text('user change')
+        request = sidecar.start('instance.managed-pack.update', instance=installed, source=str(custom),
+                                versionId='2', confirm=True)
+        prompt = receive(request)['params']
+        assert prompt['context']['type'] == 'untrusted-pack', prompt
+        sidecar.call('launcher/respond', dict(interactionId=prompt['interactionId'], value=0))
+        result = receive(request)['result']
+        assert not result['ok'] and marker.read_text() == 'user change', result
+        assert sidecar.ok('instance.managed-pack.info', instance=installed) == before
+        assert '/must-not-download' not in hits
+        print('PASS: bundled and external pack trust, rejection before download, explicit async acceptance')
 
         # Resolving a website must not bypass the shared Store chooser.
         request = sidecar.start('instance.import', source=mr, name='NoFormat')

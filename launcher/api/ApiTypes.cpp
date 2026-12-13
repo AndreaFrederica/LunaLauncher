@@ -26,6 +26,19 @@ QJsonObject ApiOperation::toJson() const
             }
             result.insert("inputSchema", QJsonObject{ { "type", "object" }, { "properties", properties }, { "additionalProperties", false } });
         }
+        // Keep MCP tools and API discovery in sync, including compact schemas.
+        auto schema = result.value("inputSchema").toObject();
+        auto properties = schema.value("properties").toObject();
+        for (const auto key : { "instance", "sourceInstance", "targetInstance" }) {
+            auto field = properties.value(key).toObject();
+            if (field.value("type").toString() != "string")
+                continue;
+            field.insert("description", QStringLiteral("Prefer reference from instance.list (uuid:<32 hex> when available). ") +
+                                        field.value("description").toString());
+            properties.insert(key, field);
+        }
+        schema.insert("properties", properties);
+        result.insert("inputSchema", schema);
     }
     if (!capability.isEmpty())
         result.insert("capability", capability);

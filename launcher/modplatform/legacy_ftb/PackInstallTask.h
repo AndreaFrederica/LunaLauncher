@@ -1,4 +1,6 @@
 #pragma once
+
+#include "Result.h"
 #include "InstanceTask.h"
 #include "PackHelpers.h"
 #include "meta/Index.h"
@@ -37,8 +39,8 @@ class PackInstallTask : public InstanceTask {
    private: /* data */
     QNetworkAccessManager* m_network;
     bool abortable = false;
-    QFuture<std::optional<QStringList>> m_extractFuture;
-    QFutureWatcher<std::optional<QStringList>> m_extractFutureWatcher;
+    QFuture<Result<QStringList>> m_extractFuture;
+    QFutureWatcher<Result<QStringList>> m_extractFutureWatcher;
     NetJob::Ptr netJobContainer;
     QString archivePath;
 

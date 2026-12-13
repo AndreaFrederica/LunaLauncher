@@ -18,6 +18,8 @@
 
 #include "modplatform/import_ftb/PackHelpers.h"
 
+#include <QFile>
+#include <QFileInfo>
 #include <QIcon>
 #include <QImageReader>
 #include <QString>
@@ -25,6 +27,7 @@
 
 #include "FileSystem.h"
 #include "Json.h"
+#include "modplatform/ModIndex.h"
 
 namespace FTBImportAPP {
 
@@ -57,48 +60,73 @@ QIcon loadFTBIcon(const QString& imagePath)
     return QIcon(pixmap);
 }
 
-Modpack parseDirectory(QString path)
+namespace {
+Result<QJsonObject> readMetadata(const QFileInfo& info)
 {
-    Modpack modpack{ path };
-    auto instanceFile = QFileInfo(FS::PathCombine(path, "instance.json"));
-    if (!instanceFile.exists() || !instanceFile.isFile())
-        return {};
-    try {
-        auto doc = Json::requireDocument(instanceFile.absoluteFilePath(), "FTB_APP instance JSON file");
-        const auto root = doc.object();
-        modpack.uuid = Json::requireString(root, "uuid", "uuid");
-        modpack.id = Json::requireInteger(root, "id", "id");
-        modpack.versionId = Json::requireInteger(root, "versionId", "versionId");
-        modpack.name = Json::requireString(root, "name", "name");
-        modpack.version = Json::requireString(root, "version", "version");
-        modpack.mcVersion = Json::requireString(root, "mcVersion", "mcVersion");
-        modpack.jvmArgs = root["jvmArgs"].toVariant();
-        modpack.totalPlayTime = Json::requireInteger(root, "totalPlayTime", "totalPlayTime");
+    const auto path = info.absoluteFilePath();
+    if (!info.exists())
+        return std::unexpected(QStringLiteral("Missing FTB metadata: %1").arg(path));
+    if (!info.isFile())
+        return std::unexpected(QStringLiteral("FTB metadata is not a file: %1").arg(path));
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return std::unexpected(QStringLiteral("Cannot open %1: %2").arg(path, file.errorString()));
+    const auto data = file.readAll();
+    if (file.error() != QFileDevice::NoError)
+        return std::unexpected(QStringLiteral("Cannot read %1: %2").arg(path, file.errorString()));
+    return Json::requireObject(data, path);
+}
 
-        auto modLoader = Json::requireString(root, "modLoader", "modLoader");
-        if (!modLoader.isEmpty()) {
-            const auto parts = modLoader.split('-', Qt::KeepEmptyParts);
-            if (parts.size() >= 2) {
-                const auto loader = parts.first().toLower();
-                modpack.loaderVersion = parts.at(1).trimmed();
-                if (loader == "neoforge") {
-                    modpack.loaderType = ModPlatform::NeoForge;
-                } else if (loader == "forge") {
-                    modpack.loaderType = ModPlatform::Forge;
-                } else if (loader == "fabric") {
-                    modpack.loaderType = ModPlatform::Fabric;
-                } else if (loader == "quilt") {
-                    modpack.loaderType = ModPlatform::Quilt;
-                }
-            }
+QFileInfo legacyFile(const QString& path)
+{
+    const QFileInfo nested(FS::PathCombine(path, ".ftbapp", "version.json"));
+    const QFileInfo root(FS::PathCombine(path, "version.json"));
+    if (nested.isFile() || (nested.exists() && !root.isFile()))
+        return nested;
+    return root;
+}
+
+bool supportedLoader(ModPlatform::ModLoaderType type)
+{
+    // Keep in sync with the component IDs actually installed by PackInstallTask.
+    return type == ModPlatform::NeoForge || type == ModPlatform::Forge || type == ModPlatform::Fabric || type == ModPlatform::Quilt;
+}
+}  // namespace
+
+Result<Modpack> parseDirectory(const QString& path)
+{
+    if (path.isEmpty() || !QFileInfo(path).isDir())
+        return std::unexpected(QStringLiteral("Not an FTB instance directory: %1").arg(path));
+
+    Modpack modpack{ path };
+    TRY_INTO(const auto& root, readMetadata(QFileInfo(FS::PathCombine(path, "instance.json"))))
+    TRY_INTO(modpack.uuid, Json::requireIsType<QString>(root, "uuid"))
+    TRY_INTO(modpack.id, Json::requireIsType<int>(root, "id"))
+    TRY_INTO(modpack.versionId, Json::requireIsType<int>(root, "versionId"))
+    TRY_INTO(modpack.name, Json::requireIsType<QString>(root, "name"))
+    TRY_INTO(modpack.version, Json::requireIsType<QString>(root, "version"))
+    TRY_INTO(modpack.mcVersion, Json::requireIsType<QString>(root, "mcVersion"))
+    TRY_INTO(modpack.totalPlayTime, Json::requireIsType<int>(root, "totalPlayTime"))
+    modpack.jvmArgs = root["jvmArgs"].toVariant();
+
+    TRY_INTO(const auto& rawLoader, Json::requireIsType<QString>(root, "modLoader"))
+    const auto loader = rawLoader.trimmed();
+    const auto separator = loader.indexOf('-');
+    if (separator > 0) {
+        const auto type = ModPlatform::getModLoaderFromString(loader.left(separator).trimmed().toLower());
+        const auto version = loader.mid(separator + 1).trimmed();
+        if (supportedLoader(type) && !version.isEmpty()) {
+            modpack.loaderType = type;
+            modpack.loaderVersion = version;
         }
-    } catch (const Exception& e) {
-        qDebug() << "Couldn't load ftb instance json:" << e.cause();
-        return {};
     }
-    if (!modpack.loaderType.has_value()) {
-        legacyInstanceParsing(path, &modpack.loaderType, &modpack.loaderVersion);
+    // A loaderless local instance need not have either legacy file. Never
+    // silently turn malformed legacy metadata into a vanilla installation.
+    if (!modpack.loaderType && legacyFile(path).exists()) {
+        TRY(legacyInstanceParsing(path, &modpack.loaderType, &modpack.loaderVersion))
     }
+    if (!modpack.loaderType && !loader.isEmpty())
+        return std::unexpected(QStringLiteral("Invalid or unsupported FTB modLoader: %1").arg(loader));
 
     auto iconFile = QFileInfo(FS::PathCombine(path, "folder.jpg"));
     if (iconFile.exists() && iconFile.isFile()) {
@@ -109,46 +137,24 @@ Modpack parseDirectory(QString path)
     return modpack;
 }
 
-void legacyInstanceParsing(QString path, std::optional<ModPlatform::ModLoaderType>* loaderType, QString* loaderVersion)
+Result<> legacyInstanceParsing(const QString& path, std::optional<ModPlatform::ModLoaderType>* loaderType, QString* loaderVersion)
 {
-    auto versionsFile = QFileInfo(FS::PathCombine(path, ".ftbapp", "version.json"));
-    if (!versionsFile.exists() || !versionsFile.isFile()) {
-        versionsFile = QFileInfo(FS::PathCombine(path, "version.json"));
+    TRY_INTO(const auto& root, readMetadata(legacyFile(path)))
+    TRY_INTO(const auto& targets, Json::requireIsType<QJsonArray>(root, "targets", "version.json targets"))
+    for (qsizetype i = 0; i < targets.size(); ++i) {
+        const auto field = QStringLiteral("version.json targets[%1]").arg(i);
+        TRY_INTO(const auto& target, Json::requireIsType<QJsonObject>(targets.at(i), field))
+        TRY_INTO(const auto& name, Json::requireIsType<QString>(target, "name", field + ".name"))
+        TRY_INTO(const auto& version, Json::requireIsType<QString>(target, "version", field + ".version"))
+        const auto type = ModPlatform::getModLoaderFromString(name.trimmed().toLower());
+        if (!supportedLoader(type))
+            continue;
+        if (version.trimmed().isEmpty())
+            return std::unexpected(field + ".version is empty");
+        *loaderType = type;
+        *loaderVersion = version.trimmed();
+        break;
     }
-    if (!versionsFile.exists() || !versionsFile.isFile()) {
-        qDebug() << "Couldn't find ftb version json";
-        return;
-    }
-    try {
-        auto doc = Json::requireDocument(versionsFile.absoluteFilePath(), "FTB_APP version JSON file");
-        const auto root = doc.object();
-        auto targets = Json::requireArray(root, "targets", "targets");
-
-        for (auto target : targets) {
-            auto obj = Json::requireObject(target, "target");
-            auto name = Json::requireString(obj, "name", "name");
-            auto version = Json::requireString(obj, "version", "version");
-            if (name == "neoforge") {
-                *loaderType = ModPlatform::NeoForge;
-                *loaderVersion = version;
-                break;
-            } else if (name == "forge") {
-                *loaderType = ModPlatform::Forge;
-                *loaderVersion = version;
-                break;
-            } else if (name == "fabric") {
-                *loaderType = ModPlatform::Fabric;
-                *loaderVersion = version;
-                break;
-            } else if (name == "quilt") {
-                *loaderType = ModPlatform::Quilt;
-                *loaderVersion = version;
-                break;
-            }
-        }
-    } catch (const Exception& e) {
-        qDebug() << "Couldn't load ftb version json:" << e.cause();
-        return;
-    }
+    return {};
 }
 }  // namespace FTBImportAPP

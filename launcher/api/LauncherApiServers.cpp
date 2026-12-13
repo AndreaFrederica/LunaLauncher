@@ -27,7 +27,7 @@
 #include "Application.h"
 #include "BaseInstance.h"
 #include "GZip.h"
-#include "InstanceList.h"
+#include "api/LauncherApiObjects.h"
 #include "minecraft/launch/MinecraftTarget.h"
 #include "ui/pages/instance/ServerPingTask.h"
 #include "PSaveFile.h"
@@ -50,22 +50,6 @@ QJsonObject boolProperty(const QString& description)
 QJsonObject objectSchema(QJsonObject properties, QJsonArray required = {})
 {
     return ApiSupport::schema(std::move(properties), std::move(required));
-}
-
-BaseInstance* findInstance(const QString& reference)
-{
-    auto list = APPLICATION->instances();
-    auto instance = list->getInstanceById(reference);
-    if (!instance) instance = list->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < list->count(); ++i) {
-            if (list->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = list->at(i);
-                break;
-            }
-        }
-    }
-    return instance;
 }
 
 QString iconString(const nbt::value& value)
@@ -101,10 +85,11 @@ QJsonArray readServerArray(const nbt::tag_compound& root)
 QString readServers(const QJsonObject& parameters, UserInteraction&, QJsonObject& result)
 {
     const auto reference = parameters.value("instance").toString();
-    auto instance = findInstance(reference);
+    auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
     if (!instance) return "The instance does not exist.";
     const auto path = QDir(instance->gameRoot()).filePath("servers.dat");
     result["instance"] = instance->id();
+    result["instanceReference"] = LauncherApiModel::InstanceObject::referenceFor(instance);
     result["path"] = path;
     if (!QFileInfo::exists(path)) {
         result["exists"] = false;
@@ -169,7 +154,7 @@ QString pingServer(const QJsonObject& parameters, QJsonObject& result)
 QString writeServers(const QJsonObject& parameters, UserInteraction&, QJsonObject& result)
 {
     const auto reference = parameters.value("instance").toString();
-    auto instance = findInstance(reference);
+    auto instance = LauncherApiModel::InstanceObject::resolve(reference).get();
     if (!instance) return "The instance does not exist.";
     if (!parameters.value("servers").isArray()) return "servers must be an array.";
     const auto path = QDir(instance->gameRoot()).filePath("servers.dat");
@@ -215,6 +200,7 @@ QString writeServers(const QJsonObject& parameters, UserInteraction&, QJsonObjec
     }
     if (!output.commit()) return output.errorString();
     result["instance"] = instance->id();
+    result["instanceReference"] = LauncherApiModel::InstanceObject::referenceFor(instance);
     result["path"] = path;
     result["servers"] = parameters.value("servers");
     result["revision"] = QString::fromLatin1(QCryptographicHash::hash(compressed, QCryptographicHash::Sha256).toHex());
@@ -225,7 +211,7 @@ QString writeServers(const QJsonObject& parameters, UserInteraction&, QJsonObjec
 
 void registerLauncherApiServerListOperations(LauncherApi& api)
 {
-    const auto instance = stringProperty("Instance id, managed name, or display name.");
+    const auto instance = stringProperty("Instance ID, uuid:<32hex>, managed name, or display name.");
     const QJsonObject serverObject{ { "type", "object" }, { "properties", QJsonObject{
         { "name", stringProperty("Display name.") }, { "ip", stringProperty("Host or host:port.") },
         { "icon", stringProperty("Optional base64 data URI icon.") },

@@ -43,8 +43,6 @@ class InstanceCreationTask : public InstanceTask {
    protected:
     bool m_abort = false;
 
-    ShouldDeleteSaves m_shouldDeleteSaves = ShouldDeleteSaves::NotAsked;
-
    private:
     QString m_error_message;
 };

@@ -75,8 +75,8 @@ void Technic::SingleZipPackInstallTask::downloadSucceeded()
     m_packZip.reset(new MMCZip::ArchiveReader(m_archivePath));
     m_extractFuture =
         QtConcurrent::run(QThreadPool::globalInstance(), MMCZip::extractSubDir, m_packZip.get(), QString(""), extractDir.absolutePath());
-    connect(&m_extractFutureWatcher, &QFutureWatcher<QStringList>::finished, this, &Technic::SingleZipPackInstallTask::extractFinished);
-    connect(&m_extractFutureWatcher, &QFutureWatcher<QStringList>::canceled, this, &Technic::SingleZipPackInstallTask::extractAborted);
+    connect(&m_extractFutureWatcher, &QFutureWatcher<Result<QStringList>>::finished, this, &Technic::SingleZipPackInstallTask::extractFinished);
+    connect(&m_extractFutureWatcher, &QFutureWatcher<Result<QStringList>>::canceled, this, &Technic::SingleZipPackInstallTask::extractAborted);
     m_extractFutureWatcher.setFuture(m_extractFuture);
     m_filesNetJob.reset();
 }
@@ -97,8 +97,9 @@ void Technic::SingleZipPackInstallTask::downloadProgressChanged(qint64 current, 
 void Technic::SingleZipPackInstallTask::extractFinished()
 {
     m_packZip.reset();
-    if (!m_extractFuture.result()) {
-        emitFailed(tr("Failed to extract modpack"));
+    if (m_extractFuture.isCanceled()) return;
+    if (const auto result = m_extractFuture.result(); !result) {
+        emitFailed(tr("Failed to extract modpack: %1").arg(result.error()));
         return;
     }
     QDir extractDir(m_stagingPath);

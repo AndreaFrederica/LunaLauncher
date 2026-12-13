@@ -15,7 +15,6 @@
 
 #include "BaseEntity.h"
 
-#include "Exception.h"
 #include "FileSystem.h"
 #include "Json.h"
 #include "modplatform/helpers/HashUtils.h"
@@ -45,21 +44,31 @@ class ParsingValidator : public Net::Validator {
     void abort() override { m_data.clear(); }
     Result<> validate() override
     {
-        const auto fname = m_entity->localFilename();
-        try {
-            auto doc = Json::requireDocument(m_data, fname);
-            auto obj = Json::requireObject(doc, fname);
-            m_entity->parse(obj);
-            return {};
-        } catch (const Exception& e) {
-            return std::unexpected(QStringLiteral("Unable to parse %1: %2").arg(fname, e.cause()));
-        }
+        return m_entity->parseBytes(m_data, m_entity->localFilename());
     }
 
    private: /* data */
     QByteArray m_data;
     BaseEntity* m_entity;
 };
+
+Result<QByteArray> readMetadataFile(const QString& filename)
+{
+    // FS::read still throws on Luna. Keep that boundary out of metadata parsers.
+    try {
+        return FS::read(filename);
+    } catch (const FS::FileSystemException& e) {
+        return std::unexpected(e.cause());
+    }
+}
+
+Result<> BaseEntity::parseBytes(const QByteArray& data, const QString& filename)
+{
+    TRY_INTO(const auto& obj, Json::requireObject(data, filename))
+    if (auto result = parse(obj); !result)
+        return std::unexpected(QStringLiteral("Unable to parse %1: %2").arg(filename, result.error()));
+    return {};
+}
 
 QUrl BaseEntity::url() const
 {
@@ -77,12 +86,12 @@ QUrl BaseEntity::sourceUrl() const
     return QUrl(metaOverride).resolved(localFilename());
 }
 
-Task::Ptr BaseEntity::loadTask(Net::Mode mode)
+Task::Ptr BaseEntity::loadTask(Net::Mode mode, bool forceReload)
 {
     if (m_task && m_task->isRunning()) {
         return m_task;
     }
-    m_task.reset(new BaseEntityLoadTask(this, mode));
+    m_task.reset(new BaseEntityLoadTask(this, mode, forceReload));
     return m_task;
 }
 
@@ -107,7 +116,9 @@ BaseEntity::LoadStatus BaseEntity::status() const
     return m_load_status;
 }
 
-BaseEntityLoadTask::BaseEntityLoadTask(BaseEntity* parent, Net::Mode mode) : m_entity(parent), m_mode(mode) {}
+BaseEntityLoadTask::BaseEntityLoadTask(BaseEntity* parent, Net::Mode mode, bool forceReload)
+    : m_entity(parent), m_mode(mode), m_forceReload(forceReload && mode == Net::Mode::Online)
+{}
 
 void BaseEntityLoadTask::executeTask()
 {
@@ -115,47 +126,50 @@ void BaseEntityLoadTask::executeTask()
     auto hashMatches = false;
     // the file exists on disk try to load it
     if (QFile::exists(fname)) {
-        try {
+        auto loadCached = [this, &fname]() -> Result<> {
             QByteArray fileData;
-            // read local file if nothing is loaded yet
             if (m_entity->m_load_status == BaseEntity::LoadStatus::NotLoaded || m_entity->m_file_sha256.isEmpty()) {
                 setStatus(tr("Loading local file"));
-                fileData = FS::read(fname);
+                TRY_INTO(fileData, readMetadataFile(fname))
                 m_entity->m_file_sha256 = Hashing::hash(fileData, Hashing::Algorithm::Sha256);
             }
 
-            // on online the hash needs to match
-            hashMatches = m_entity->m_sha256 == m_entity->m_file_sha256;
-            if (m_mode == Net::Mode::Online && !m_entity->m_sha256.isEmpty() && !hashMatches) {
-                throw Exception("mismatched checksum");
-            }
+            const auto& expected = m_entity->m_sha256;
+            const auto& actual = m_entity->m_file_sha256;
+            if (m_mode == Net::Mode::Online && !expected.isEmpty() && expected != actual)
+                return std::unexpected(QStringLiteral("Checksum mismatch, expected sha256: %1, got: %2").arg(expected, actual));
 
-            // load local file
             if (m_entity->m_load_status == BaseEntity::LoadStatus::NotLoaded) {
-                auto doc = Json::requireDocument(fileData, fname);
-                auto obj = Json::requireObject(doc, fname);
-                m_entity->parse(obj);
+                TRY(m_entity->parseBytes(fileData, fname))
                 m_entity->m_load_status = BaseEntity::LoadStatus::Local;
             }
-
-        } catch (const Exception& e) {
-            qDebug() << QString("Unable to parse file %1: %2").arg(fname, e.cause());
-            // just make sure it's gone and we never consider it again.
+            return {};
+        };
+        if (auto result = loadCached(); !result) {
+            qWarning() << "Failed to load metadata cache" << fname << result.error();
             FS::deletePath(fname);
+            m_entity->m_file_sha256.clear();
             m_entity->m_load_status = BaseEntity::LoadStatus::NotLoaded;
+        } else {
+            hashMatches = m_entity->m_sha256 == m_entity->m_file_sha256;
         }
     }
     // if we need remote update, run the update task
     auto wasLoadedOffline = m_entity->m_load_status != BaseEntity::LoadStatus::NotLoaded && m_mode == Net::Mode::Offline;
-    // if has is not present allways fetch from remote(e.g. the main index file), else only fetch if hash doesn't match
+    // A matching hash only counts after the cached body has parsed successfully.
     auto wasLoadedRemote = m_entity->m_sha256.isEmpty() ? m_entity->m_load_status == BaseEntity::LoadStatus::Remote : hashMatches;
-    if (wasLoadedOffline || wasLoadedRemote) {
+    if (wasLoadedOffline || (wasLoadedRemote && !m_forceReload)) {
         emitSucceeded();
         return;
     }
     m_task.reset(new NetJob(QObject::tr("Download of meta file %1").arg(m_entity->localFilename()), APPLICATION->network()));
     auto url = m_entity->url();
     auto entry = APPLICATION->metacache()->resolveEntry("meta", m_entity->localFilename());
+    if (m_forceReload) {
+        // A manual refresh needs the body even when the previous validators still match.
+        entry->setETag({});
+        entry->setRemoteChangedTimestamp({});
+    }
     entry->setStale(true);
     // Metadata needs request-level URLs, HTTP cache headers and validators even
     // when the file downloader is configured to batch through a native backend.
@@ -179,10 +193,10 @@ void BaseEntityLoadTask::executeTask()
     m_task->setAskRetry(false);
     connect(m_task.get(), &Task::failed, this, &BaseEntityLoadTask::emitFailed);
     connect(m_task.get(), &Task::aborted, this, &BaseEntityLoadTask::emitAborted);
-    connect(m_task.get(), &Task::succeeded, this, &BaseEntityLoadTask::emitSucceeded);
     connect(m_task.get(), &Task::succeeded, this, [this]() {
         m_entity->m_load_status = BaseEntity::LoadStatus::Remote;
         m_entity->m_file_sha256 = m_entity->m_sha256;
+        emitSucceeded();
     });
 
     connect(m_task.get(), &Task::progress, this, &Task::setProgress);

@@ -9,6 +9,7 @@ install branch as Modrinth/CurseForge. No external downloads or user data writes
 import argparse
 import base64
 from collections import Counter
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
@@ -30,7 +31,142 @@ def png(rgb):
             + chunk(b'IDAT', zlib.compress((b'\0' + bytes(rgb) * 16) * 16)) + chunk(b'IEND', b''))
 
 
+def external_prism_icons(executable):
+    # All three stores have an identical folder, display name and icon key.
+    # Only the instance's real root can distinguish the two external covers.
+    with tempfile.TemporaryDirectory(prefix='luna-prism-icons-') as folder:
+        base = Path(folder).resolve()
+        profile = base / 'data'
+        colors = {'data': (200, 30, 30), 'alpha': (20, 175, 45), 'beta': (30, 50, 215)}
+        key = 'same-cover'
+        roots = {}
+        for name, rgb in colors.items():
+            root = base / name
+            roots[name] = root / 'instances' / 'Same'
+            roots[name].mkdir(parents=True)
+            (roots[name] / 'instance.cfg').write_text(
+                f'[General]\nInstanceType=OneSix\nname=Same\niconKey={key}\n', encoding='utf-8')
+            (roots[name] / 'mmc-pack.json').write_text('{"formatVersion":1,"components":[]}')
+            (root / 'icons').mkdir()
+            (root / 'icons' / f'{key}.png').write_bytes(png(rgb))
+        client = Sidecar(executable, profile)
+        try:
+            expected = {}
+            for name, rgb in colors.items():
+                path = base / f'{name}.png'
+                path.write_bytes(png(rgb))
+                client.ok('instance.set-icon', instance='Same', path=str(path), name=f'expected-{name}.png')
+                expected[name] = client.ok('instance.icon', instance='Same')['dataUrl']
+            assert len(set(expected.values())) == len(colors)
+            client.ok('instance.set-icon', instance='Same', icon=key)
+            for name in ('alpha', 'beta'):
+                client.ok('instance-store.add', id=name, name=name, path=str(roots[name].parent),
+                          format='prism', enabled=True, writable=name != 'beta')
+            rows = [row for row in client.ok('instance.list') if row['name'] == 'Same']
+            assert len(rows) == len(colors), rows
+            by_root = {Path(client.ok('instance.info', instance=row['id'])['root']).resolve(): row for row in rows}
+            batch = {row['id']: row for row in client.ok('instance.icons')['icons']}
+            for name, root in roots.items():
+                row = by_root[root]
+                single = client.ok('instance.icon', instance=row['reference'])
+                assert single['icon'] == row['icon'] == key, row
+                assert single['reference'] == batch[row['id']]['reference'] == row['reference'], row
+                assert single['dataUrl'] == batch[row['id']]['dataUrl'] == expected[name], name
+            # A keyed image shipped in an exported instance overrides its store.
+            local = roots['alpha'] / f'{key}.png'
+            local.write_bytes(png(colors['beta']))
+            assert client.ok('instance.icon', instance=by_root[roots['alpha']]['id'])['dataUrl'] == expected['beta']
+            local.unlink()
+            # An invalid external image must not borrow another external store's icon.
+            image = base / 'alpha/icons' / f'{key}.png'
+            image.write_bytes(b'not an image')
+            assert client.ok('instance.icon', instance=by_root[roots['alpha']]['id'])['dataUrl'] == expected['data']
+            assert client.ok('instance.icon', instance=by_root[roots['beta']]['id'])['dataUrl'] == expected['beta']
+            assert (profile / 'icons' / f'{key}.png').read_bytes() == png(colors['data'])
+            print('PASS: external Prism icons stay local to the owning instance store')
+        finally:
+            client.close()
+
+
+def custom_prism_root(executable):
+    with tempfile.TemporaryDirectory(prefix='luna-custom-prism-') as folder:
+        base = Path(folder).resolve()
+        profile, prism = base / 'Luna', base / 'External Prism'
+        store = prism / 'Library' / 'Custom Packs'
+        icons = prism / 'Artwork' / 'Custom Icons'
+        key = 'external-only-cover'
+        uuid = '7b0a197127684d66abe513c8ec5f9ac1'
+        ref = 'uuid:' + uuid
+        cover = png((23, 145, 201))
+
+        def fixture(path, icon, identity=''):
+            path.mkdir(parents=True)
+            (path / 'instance.cfg').write_text(
+                f'[General]\nInstanceType=OneSix\nname={path.name}\niconKey={icon}\n{identity}', encoding='utf-8')
+            (path / 'mmc-pack.json').write_text('{"formatVersion":1,"components":[]}', encoding='utf-8')
+
+        fixture(profile / 'instances' / 'Control', 'control')
+        (profile / 'icons').mkdir()
+        (profile / 'icons' / 'control.png').write_bytes(cover)
+        fixture(store / 'External Pack', key, f'uuid={uuid}\n')
+        icons.mkdir(parents=True)
+        (icons / f'{key}.png').write_bytes(cover)
+        # Plausible defaults must not win over the explicitly configured paths.
+        fixture(prism / 'instances' / 'Wrong Pack', key)
+        (prism / 'icons').mkdir()
+        (prism / 'icons' / f'{key}.png').write_bytes(png((210, 45, 25)))
+        (prism / 'prismlauncher.cfg').write_text(
+            '[General]\nInstanceDir=Library/Custom Packs\nIconsDir=Artwork/Custom Icons\n', encoding='utf-8')
+        (prism / 'external-only.marker').write_bytes(b'not for migration')
+
+        def snapshot():
+            return {p.relative_to(prism): p.read_bytes() for p in prism.rglob('*') if p.is_file()}
+
+        def check_store(stores):
+            entry, = [s for s in stores if s['id'] == 'custom-prism']
+            assert Path(entry['path']).resolve() == store, entry
+            assert Path(entry['dataRoot']).resolve() == prism, entry
+            assert Path(entry['iconsRoot']).resolve() == icons, entry
+            assert Path(entry['configPath']).resolve() == prism / 'prismlauncher.cfg', entry
+            assert not entry['writable'], entry
+
+        before = snapshot()
+        for restart in (False, True):
+            with closing(Sidecar(executable, profile)) as client:
+                if not restart:
+                    added = client.ok('instance-store.add', id='custom-prism', name='Custom Prism',
+                                      path=str(prism), format='prism', enabled=True, writable=False)
+                    check_store(added['stores'])
+                    updated = client.ok('instance-store.update', id='custom-prism', name='Renamed',
+                                        path=str(store), format='prism', enabled=True)
+                    check_store(updated['stores'])
+                # Reopen using only Luna's profile; never supply the Prism root again.
+                check_store(client.ok('instance-store.list')['stores'])
+                location = client.ok('startup.data-location')
+                check_store(location['instanceStores'])
+                assert Path(location['current']).resolve() == profile, location
+                status = client.ok('startup.status')
+                assert Path(status['dataRoot']).resolve() == profile, status
+                assert all(Path(m['source']).resolve() != prism for m in status['migrations']), status
+                rows = client.ok('instance.list')
+                assert not any(row['name'] == 'Wrong Pack' for row in rows), rows
+                pack, = [row for row in rows if row['name'] == 'External Pack']
+                assert pack['reference'] == ref, pack
+                info = client.ok('instance.info', instance=ref)
+                assert Path(info['root']).resolve() == store / 'External Pack', info
+                expected = client.ok('instance.icon', instance='Control')['dataUrl']
+                icon = client.ok('instance.icon', instance=ref)
+                assert icon['icon'] == key and icon['dataUrl'] == expected, icon['icon']
+            # Check after EOF as well: shutdown must not flush into the source.
+            assert snapshot() == before, 'Read-only Prism profile was modified'
+            for name in ('External Pack', 'Wrong Pack', f'{key}.png', 'external-only.marker'):
+                assert not any(profile.rglob(name)), f'Unexpected migration into Luna: {name}'
+        print('PASS: custom Prism store and icons remain linked across restart without migration')
+
+
 def main(executable):
+    external_prism_icons(executable)
+    custom_prism_root(executable)
     covers = {'green': png((24, 180, 75)), 'blue': png((40, 65, 215))}
     bundled = png((240, 60, 40))
     archive = io.BytesIO()
@@ -112,8 +248,11 @@ var api = {
                     sidecar.ok('instance.set-icon', instance='reference', path=str(path), name='reference-' + name + '.png')
                     expected[name] = sidecar.ok('instance.icon', instance='reference')['dataUrl']
 
+                store = next(entry['id'] for entry in sidecar.ok('instance-store.list')['stores']
+                             if Path(entry['path']).resolve() == (root / 'instances').resolve())
+
                 def install(project, **params):
-                    result = sidecar.ok('modpack.install', provider='js:cover-fixture', projectId=project, versionId='1', **params)
+                    result = sidecar.ok('modpack.install', provider='js:cover-fixture', targetStoreId=store, projectId=project, versionId='1', **params)
                     assert result['installed'] and len(result['instances']) == 1, result
                     instance = result['instances'][0]
                     icon = sidecar.ok('instance.icon', instance=instance)
@@ -131,7 +270,7 @@ var api = {
                 assert blue['dataUrl'] == expected['blue'] and blue['icon'] != green['icon']
                 assert sidecar.ok('instance.icon', instance=first) == green, 'Another pack overwrote the first cover'
                 _, repeat, _ = install('green', name='Second green copy')
-                assert repeat == green, 'Installing the same cover again must remain readable'
+                assert repeat['dataUrl'] == green['dataUrl'] and repeat['reference'] != green['reference']
                 print('PASS: catalog cover overrides bundled icon, persists to disk, and survives repeated installs')
 
                 count = requests['/cover/green']
@@ -146,7 +285,7 @@ var api = {
 
                 before = sidecar.ok('instance.list')
                 count = requests['/pack.zip']
-                request_id = sidecar.start('modpack.install', provider='js:cover-fixture', projectId='slow', versionId='1')
+                request_id = sidecar.start('modpack.install', provider='js:cover-fixture', targetStoreId=store, projectId='slow', versionId='1')
                 assert slow_started.wait(10), 'Cover download did not start'
                 assert sidecar.ok('task.cancel')['cancelled']
                 assert not sidecar.response(request_id, timeout=10)['result']['ok']

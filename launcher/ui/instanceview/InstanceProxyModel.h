@@ -15,7 +15,10 @@
 
 #pragma once
 
+#include <QCache>
 #include <QCollator>
+#include <QDeadlineTimer>
+#include <QIcon>
 #include <QSortFilterProxyModel>
 
 class InstanceProxyModel : public QSortFilterProxyModel {
@@ -31,4 +34,9 @@ class InstanceProxyModel : public QSortFilterProxyModel {
 
    private:
     QCollator m_naturalSort;
+    struct Decoration {
+        QIcon icon;
+        QDeadlineTimer expires{ 2000 };
+    };
+    mutable QCache<QString, Decoration> m_decorations{ 16 * 1024 };  // Approximate KiB of rendered icons.
 };

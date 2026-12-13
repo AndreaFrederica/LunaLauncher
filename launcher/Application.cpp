@@ -219,6 +219,7 @@ unsigned char qResourceFeatureZstd()
 #include "cli/CliController.h"
 #include "cli/McpServer.h"
 #include "api/AsyncTaskRuntime.h"
+#include "api/LauncherApiCore.h"
 #include "cli/TuiController.h"
 
 #define STRINGIFY(x) #x
@@ -385,7 +386,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
     parser.addOptions(
         { { { "d", "dir" }, "Use a custom path as application root (use '.' for current directory)", "directory" },
-          { { "l", "launch" }, "Launch the specified instance (by instance ID)", "instance" },
+          { { "l", "launch" }, "Launch the specified instance (by instance ID or UUID)", "instance" },
           { { "s", "server" }, "Join the specified server on launch (only valid in combination with --launch)", "address" },
           { { "w", "world" }, "Join the specified world on launch (only valid in combination with --launch)", "world" },
           { { "a", "profile" }, "Use the account specified by its profile name (only valid in combination with --launch)", "profile" },
@@ -1706,7 +1707,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         }
     }
 
-    if (qgetenv("XDG_CURRENT_DESKTOP") == "gamescope") {
+    if (DesktopServices::desktopEnvironment() == "gamescope") {
         installEventFilter(new ToolTipFilter);
     }
 
@@ -1862,7 +1863,7 @@ void Application::performMainStartupAction()
 {
     m_status = Application::Initialized;
     if (!m_instanceIdToLaunch.isEmpty()) {
-        auto inst = instances()->getInstanceById(m_instanceIdToLaunch);
+        auto inst = instances()->getInstanceByIdOrUuid(m_instanceIdToLaunch);
         if (inst) {
             MinecraftTarget::Ptr targetToJoin = nullptr;
             MinecraftAccountPtr accountToUse = nullptr;
@@ -1893,7 +1894,7 @@ void Application::performMainStartupAction()
         }
     }
     if (!m_instanceIdToShowWindowOf.isEmpty()) {
-        auto inst = instances()->getInstanceById(m_instanceIdToShowWindowOf);
+        auto inst = instances()->getInstanceByIdOrUuid(m_instanceIdToShowWindowOf);
         if (inst) {
             qDebug() << "<> Showing window of instance " << m_instanceIdToShowWindowOf;
             showInstanceWindow(inst);
@@ -1977,7 +1978,10 @@ void Application::replayClassicMessages()
 void Application::messageReceived(const QByteArray& message)
 {
     ApplicationMessage received;
-    received.parse(message);
+    if (auto parsed = received.parse(message); !parsed) {
+        qWarning() << "Ignoring invalid application message:" << parsed.error();
+        return;
+    }
 
     auto& command = received.command;
 
@@ -2020,7 +2024,7 @@ void Application::messageReceived(const QByteArray& message)
 
         InstancePtr instance;
         if (!id.isEmpty()) {
-            instance = instances()->getInstanceById(id);
+            instance = instances()->getInstanceByIdOrUuid(id);
             if (!instance) {
                 qWarning() << "Launch command requires an valid instance ID. " << id << "resolves to nothing.";
                 return;
@@ -2716,17 +2720,9 @@ QJsonArray Application::instanceStoresStatus() const
     if (!m_instanceStores)
         return result;
     for (const auto& store : m_instanceStores->stores()) {
-        QJsonObject status{ { "id", store.id },
-                                   { "name", store.name },
-                                   { "path", store.path },
-                                   { "exists", QFileInfo(store.path).isDir() },
-                                   { "format", store.isVanillaCompatible() ? QStringLiteral("vanilla-compatible") : QStringLiteral("prism") },
-                                   { "origin", store.origin == InstanceStoreOrigin::PortableDerived ? QStringLiteral("portable-derived") : QStringLiteral("user") },
-                                   { "enabled", store.enabled },
-                                   { "writable", store.writable },
-                                   { "defaultForNewInstances", store.defaultForNewInstances },
-                                   { "autoEnableWhenPortable", store.autoEnableWhenPortable } };
-        if (!QFileInfo(store.path).isDir()) {
+        const bool exists = QFileInfo(store.path).isDir();
+        auto status = LauncherApiModel::storeStatusFields(store, exists);
+        if (!exists) {
             status.insert(QStringLiteral("instanceCount"), -1);
             status.insert(QStringLiteral("scanState"), QStringLiteral("missing"));
         } else if (!store.enabled) {
@@ -2787,6 +2783,17 @@ bool Application::addOrUpdateInstanceStore(const QJsonObject& value, QString* er
         if (errorMessage) *errorMessage = tr("Unsupported instance store format: %1").arg(format);
         return false;
     }
+    store.writable = store.isPrism();
+    const auto dataRoot = value.value(QStringLiteral("dataRoot"));
+    if (store.isPrism() && !dataRoot.isUndefined()) {
+        if (!dataRoot.isString()) {
+            if (errorMessage) *errorMessage = tr("The Prism data directory must be a string.");
+            return false;
+        }
+        // An explicit association makes path the instances directory. The registry
+        // validates the pair and derives the remaining context fields.
+        store.context.dataRoot = dataRoot.toString();
+    }
     const auto requestedOrigin = value.value(QStringLiteral("origin")).toString().trimmed().toLower();
     store.origin = requestedOrigin == QStringLiteral("portable-derived") ? InstanceStoreOrigin::PortableDerived : InstanceStoreOrigin::User;
     if (store.id.isEmpty()) {
@@ -2794,17 +2801,25 @@ bool Application::addOrUpdateInstanceStore(const QJsonObject& value, QString* er
         // origin as user for newly added stores.
         store.origin = InstanceStoreOrigin::User;
     } else if (const auto* existing = m_instanceStores->find(store.id)) {
+        if (store.isPrism() && existing->isPrism() && dataRoot.isUndefined() &&
+            InstanceStoreRegistry::normalizePath(store.path) == existing->canonicalPath)
+            store.context.dataRoot = existing->context.dataRoot;
+        if (store.format == existing->format)
+            store.writable = existing->writable;
         if (!value.contains(QStringLiteral("origin")))
             store.origin = existing->origin;
         if (!value.contains(QStringLiteral("autoEnableWhenPortable")))
             store.autoEnableWhenPortable = existing->autoEnableWhenPortable;
     }
     store.enabled = value.value(QStringLiteral("enabled")).toBool(true);
-    store.writable = value.value(QStringLiteral("writable")).toBool(store.format == InstanceStoreFormat::Prism);
+    store.writable = value.value(QStringLiteral("writable")).toBool(store.writable);
     store.defaultForNewInstances = value.value(QStringLiteral("defaultForNewInstances")).toBool(false);
     if (value.contains(QStringLiteral("autoEnableWhenPortable")))
         store.autoEnableWhenPortable = value.value(QStringLiteral("autoEnableWhenPortable")).toBool(false);
-    m_instanceStores->addOrUpdate(std::move(store));
+    if (!m_instanceStores->addOrUpdate(std::move(store))) {
+        if (errorMessage) *errorMessage = tr("The Prism instance directory is invalid or unavailable.");
+        return false;
+    }
     m_instanceStores->normalize(m_rootPath, m_portable);
     QString error;
     const auto registryPath = QDir::current().filePath(QStringLiteral("instance-stores.json"));

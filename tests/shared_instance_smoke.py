@@ -176,6 +176,80 @@ class SharedInstanceSmoke(unittest.TestCase):
         if not s.process.stdin.closed:
             s.close()
 
+    def test_instance_references(self):
+        # Neither offline copy can safely claim the original UUID. Also give a
+        # real instance a missing reference as its display name to catch fallback.
+        duplicate = '123456781234423481231234567890ab'
+        missing = 'uuid:deadbeefdead4eefbeefdeadbeefdead'
+        store = self.profile / 'instances'
+        copies = ('offline-a', 'offline-b')
+        for key in copies:
+            folder = shutil.copytree(store / MAIN, store / key)
+            (folder / 'instance.cfg').write_text(
+                f'[General]\nInstanceType=OneSix\nname={key}\nuuid={duplicate}\n', encoding='utf-8')
+        (store / OTHER / 'instance.cfg').write_text(
+            f'[General]\nInstanceType=OneSix\nname={missing}\n', encoding='utf-8')
+        a, b = self.connect(primary=True), self.connect()
+        listed = {row['id']: row for row in a.ok('instance.list')}
+        self.assertEqual(listed[OTHER]['name'], missing)
+        for key in (MAIN, OTHER, *copies):
+            row = listed[key]
+            self.assertIn('uuid', row, f'instance.list missing uuid for {key}')
+            self.assertIn('reference', row, f'instance.list missing reference for {key}')
+            if key in copies:
+                self.assertEqual(row['uuid'], '')
+                self.assertEqual(row['reference'], key)
+            else:
+                self.assertRegex(row['uuid'], r'^[0-9a-f]{32}$')
+                self.assertEqual(row['reference'], 'uuid:' + row['uuid'])
+            aliases = (key, row['reference'], row['uuid']) if row['uuid'] else (key,)
+            for alias in aliases:
+                for op in ('instance.info', 'instance.get'):
+                    with self.subTest(op=op, alias=alias):
+                        obj = b.ok(op, instance=alias)
+                        for field in ('id', 'uuid', 'reference'):
+                            self.assertEqual(obj[field], row[field])
+                        root = obj['paths']['root'] if op == 'instance.get' else obj['root']
+                        self.assertEqual(Path(root).resolve(), store / key)
+
+        ref = listed[MAIN]['reference']
+        for invalid in (missing, 'uuid:' + duplicate, 'uuid:' + MAIN, 'uuid:' + '0' * 32, ref + 'junk'):
+            for op in ('instance.info', 'instance.get', 'instance.lock.acquire', 'instance.rename'):
+                with self.subTest(op=op, invalid=invalid):
+                    params = {'name': 'Wrong target'} if op == 'instance.rename' else {}
+                    result = a.execute(op, instance=invalid, **params)
+                    self.assertIs(result['ok'], False, result)
+        for key in (MAIN, OTHER, *copies):
+            self.assertEqual(self.info(b, key)['name'], listed[key]['name'])
+            self.lock(b, 'status', None, False, key)
+
+        sb = self.subscribe(b)
+        b.ok('instance.info', instance=ref)
+        a.ok('instance.rename', instance=MAIN, name='Legacy edit')
+        self.assertEqual(self.changed(b, sb, 'name')['instanceReference'], ref)
+        self.denied(b, 'instance.rename', 'stale_write', key=ref, name='Stale edit')
+        self.assertEqual(self.info(b)['name'], 'Legacy edit')
+        sa = self.subscribe(a)
+        b.ok('instance.rename', instance=ref, name='UUID edit')
+        self.assertEqual(self.changed(a, sa, 'name')['instanceReference'], ref)
+        self.assertEqual(self.info(a)['name'], 'UUID edit')
+        self.assertEqual(self.info(a)['reference'], ref)
+
+        cursor = 0
+        for owner_key, peer_key in ((ref, MAIN), (MAIN, ref)):
+            self.lock(a, 'acquire', sa['sessionId'], True, owner_key, expected=MAIN)
+            self.lock(b, 'status', sa['sessionId'], False, peer_key, expected=MAIN)
+            event = self.changed(b, sb, 'lock', cursor)
+            self.assertEqual(event['instanceReference'], ref)
+            for op in ('instance.lock.acquire', 'instance.lock.release', 'instance.set-notes'):
+                params = {'notes': 'Blocked'} if op == 'instance.set-notes' else {}
+                self.denied(b, op, 'instance_locked', key=peer_key, **params)
+            self.lock(a, 'release', None, False, peer_key, expected=MAIN)
+            unlocked = self.changed(b, sb, 'lock', event['sequence'])
+            self.assertEqual(unlocked['instanceReference'], ref)
+            cursor = unlocked['sequence']
+            self.lock(b, 'status', None, False, owner_key, expected=MAIN)
+
     def test_classic_first(self):
         host = self.classic()
         def started():
@@ -253,8 +327,8 @@ class SharedInstanceSmoke(unittest.TestCase):
         self.assertEqual(push['params']['dropped'], 0)
         return event
 
-    def denied(self, s, op, code, **params):
-        result = s.execute(op, instance=MAIN, **params)
+    def denied(self, s, op, code, *, key=MAIN, **params):
+        result = s.execute(op, instance=key, **params)
         self.assertIs(result['ok'], False, result)
         self.assertEqual(result.get('errorCode'), code, result)
 
@@ -288,9 +362,9 @@ class SharedInstanceSmoke(unittest.TestCase):
         self.denied(a, 'instance.set-notes', 'stale_write', notes='stale notes')
         self.assertEqual(self.info(a)['notes'], 'Latest notes')
 
-    def lock(self, s, action, owner, mine, key=MAIN):
+    def lock(self, s, action, owner, mine, key=MAIN, *, expected=None):
         result = s.ok('instance.lock.' + action, instance=key)
-        self.assertEqual(result['instance'], key)
+        self.assertEqual(result['instance'], expected or key)
         self.assertIs(result['locked'], bool(owner), result)
         self.assertIs(result['mine'], mine, result)
         self.assertIn('owner', result)

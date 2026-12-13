@@ -27,5 +27,9 @@ class UserInteraction {
         Q_UNUSED(context);
         return input(prompt, false);
     }
+    virtual std::optional<int> selectWithContext(const QString& prompt, const QJsonArray& choices, const QJsonObject&)
+    {
+        return select(prompt, choices);
+    }
     virtual std::optional<int> select(const QString& prompt, const QJsonArray& choices) = 0;
 };

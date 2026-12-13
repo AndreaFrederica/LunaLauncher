@@ -173,9 +173,10 @@ void ModpackListModel::performPaginatedSearch()
         versions = std::list<Version>(m_filter->versions.begin(), m_filter->versions.end());
     }
 
-    auto netJob = api.searchProjects({ ModPlatform::ResourceType::Modpack, m_nextSearchOffset, m_currentSearchTerm, sort, m_filter->loaders,
-                                       versions, ModPlatform::Side::NoSide, m_filter->categoryIds, m_filter->openSource },
-                                     std::move(callbacks));
+    ResourceAPI::SearchArgs args{ ModPlatform::ResourceType::Modpack, m_nextSearchOffset, m_currentSearchTerm, sort, m_filter->loaders,
+                                  versions, ModPlatform::Side::NoSide, m_filter->categoryIds, m_filter->openSource };
+    args.excludeDisclosureTypes = m_filter->excludeDisclosureTypes;
+    auto netJob = api.searchProjects(std::move(args), std::move(callbacks));
 
     m_jobPtr = netJob;
     m_jobPtr->start();

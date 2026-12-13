@@ -37,6 +37,8 @@
 
 #include "WorldListPage.h"
 #include "ui/ClassicInstanceAccess.h"
+#include "tasks/ConcurrentTask.h"
+#include "ui/dialogs/ProgressDialog.h"
 #include "minecraft/WorldList.h"
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui_WorldListPage.h"
@@ -56,6 +58,7 @@
 #include <QPushButton>
 #include <QSortFilterProxyModel>
 #include <QTreeView>
+#include <utility>
 #include <Qt>
 
 #include "Commandline.h"
@@ -69,6 +72,25 @@
 
 #include "Application.h"
 #include "DataPackPage.h"
+
+namespace {
+void runWorldTask(QWidget* parent, WorldList* worlds, std::unique_ptr<Task> task)
+{
+    if (!task)
+        return;
+    const auto access = worlds->acquireWrite();
+    if (!access) {
+        QMessageBox::warning(parent, QObject::tr("Worlds"), QObject::tr("Instance unavailable or locked by another session."));
+        return;
+    }
+    QString failure;
+    ProgressDialog dialog(parent);
+    QObject::connect(task.get(), &Task::failed, &dialog, [&](const QString& reason) { failure = reason; });
+    dialog.execWithTask(task.get());
+    if (!failure.isEmpty())
+        QMessageBox::warning(parent, QObject::tr("World operation failed"), failure);
+}
+}  // namespace
 
 class WorldListProxyModel : public QSortFilterProxyModel {
     Q_OBJECT
@@ -130,6 +152,9 @@ WorldListPage::WorldListPage(MinecraftInstance* inst, WorldList* worlds, QWidget
         connect(tools.get(), &Setting::SettingChanged, this, &WorldListPage::populateWorldToolsMenu);
         connect(tools.get(), &Setting::settingReset, this, &WorldListPage::populateWorldToolsMenu);
     }
+    connect(m_worlds, &WorldList::operationFailed, this, [this](const QString& reason) {
+        QMessageBox::warning(this, tr("World operation failed"), reason);
+    }, Qt::QueuedConnection);
     worldChanged();
 }
 
@@ -208,25 +233,34 @@ bool WorldListPage::eventFilter(QObject* obj, QEvent* ev)
 
 void WorldListPage::on_actionRemove_triggered()
 {
-    auto proxiedIndex = getSelectedWorld();
-
-    if (!proxiedIndex.isValid())
+    const auto rows = ui->worldTreeView->selectionModel()->selectedRows();
+    if (rows.isEmpty())
         return;
-
-    auto result = CustomMessageBox::selectable(this, tr("Confirm Deletion"),
-                                               tr("You are about to delete \"%1\".\n"
-                                                  "The world may be gone forever (A LONG TIME).\n\n"
-                                                  "Are you sure?")
-                                                   .arg(m_worlds->allWorlds().at(proxiedIndex.row()).name()),
-                                               QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-                      ->exec();
-
-    if (result != QMessageBox::Yes || ClassicInstanceAccess::locked(m_inst->id())) {
-        return;
+    auto* proxy = static_cast<QSortFilterProxyModel*>(ui->worldTreeView->model());
+    QList<QPersistentModelIndex> selected;
+    QStringList names;
+    for (const auto& row : rows) {
+        const auto index = proxy->mapToSource(row);
+        selected.append(QPersistentModelIndex(index));
+        names.append(index.data(WorldList::NameRole).toString());
     }
-    m_worlds->stopWatching();
-    m_worlds->deleteWorld(proxiedIndex.row());
-    m_worlds->startWatching();
+    if (!worldSafetyNagQuestion(tr("Delete worlds")))
+        return;
+    const auto result = CustomMessageBox::selectable(this, tr("Confirm Deletion"),
+        tr("These worlds may be gone forever. Delete the following worlds?\n\n%1").arg(names.join('\n')),
+        QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)->exec();
+    if (result != QMessageBox::Yes)
+        return;
+    auto batch = std::make_unique<ConcurrentTask>(tr("Deleting worlds"), 3);
+    for (const auto& index : std::as_const(selected)) {
+        if (!index.isValid())
+            return;
+        auto task = m_worlds->createDeleteWorldTask(index.row());
+        if (!task)
+            return;
+        batch->addTask(Task::Ptr(task.release()));
+    }
+    runWorldTask(this, m_worlds, std::move(batch));
 }
 
 void WorldListPage::on_actionView_Folder_triggered()
@@ -236,15 +270,18 @@ void WorldListPage::on_actionView_Folder_triggered()
 
 void WorldListPage::on_actionData_Packs_triggered()
 {
-    QModelIndex index = getSelectedWorld();
+    const QPersistentModelIndex index = getSelectedWorld();
 
     if (!index.isValid()) {
         return;
     }
 
-    if (!worldSafetyNagQuestion(tr("Manage Data Packs")))
+    if (!worldSafetyNagQuestion(tr("Manage Data Packs")) || !index.isValid())
         return;
 
+    const auto access = m_worlds->acquireWrite();
+    if (!access || !index.isValid())
+        return;
     const QString fullPath = m_worlds->data(index, WorldList::FolderRole).toString();
     const QString folder = FS::PathCombine(fullPath, "datapacks");
 
@@ -295,6 +332,8 @@ void WorldListPage::on_actionReset_Icon_triggered()
 
     if (m_worlds->resetIcon(proxiedIndex.row())) {
         ui->actionReset_Icon->setEnabled(false);
+    } else {
+        QMessageBox::warning(this, tr("Reset icon"), tr("Could not reset the world icon."));
     }
 }
 
@@ -309,7 +348,7 @@ QModelIndex WorldListPage::getSelectedWorld()
 
 void WorldListPage::on_actionCopy_Seed_triggered()
 {
-    QModelIndex index = getSelectedWorld();
+    const QPersistentModelIndex index = getSelectedWorld();
 
     if (!index.isValid()) {
         return;
@@ -327,13 +366,13 @@ void WorldListPage::on_actionMCEdit_triggered()
 
     const QString mceditPath = mcedit->path();
 
-    QModelIndex index = getSelectedWorld();
+    const QPersistentModelIndex index = getSelectedWorld();
 
     if (!index.isValid()) {
         return;
     }
 
-    if (!worldSafetyNagQuestion(tr("Open World in MCEdit")))
+    if (!worldSafetyNagQuestion(tr("Open World in MCEdit")) || !index.isValid() || ClassicInstanceAccess::locked(m_inst))
         return;
 
     auto fullPath = m_worlds->data(index, WorldList::FolderRole).toString();
@@ -416,7 +455,7 @@ void WorldListPage::launchWorldTool(const QString& name, QString command)
         return;
     const auto folder = world.data(WorldList::FolderRole).toString();
     // The world watcher can reset or reorder the model while the safety dialog is open.
-    if (!worldSafetyNagQuestion(name))
+    if (!worldSafetyNagQuestion(name) || ClassicInstanceAccess::locked(m_inst))
         return;
     if (!world.isValid() || world != getSelectedWorld() || world.data(WorldList::FolderRole).toString() != folder)
         return;
@@ -445,12 +484,12 @@ void WorldListPage::launchWorldTool(const QString& name, QString command)
 
 void WorldListPage::worldChanged()
 {
-    QModelIndex index = getSelectedWorld();
+    const QPersistentModelIndex index = getSelectedWorld();
     bool enable = index.isValid();
     ui->actionCopy_Seed->setEnabled(enable);
     ui->actionMCEdit->setEnabled(enable);
     ui->actionWorldTools->setEnabled(enable);
-    ui->actionRemove->setEnabled(enable);
+    ui->actionRemove->setEnabled(ui->worldTreeView->selectionModel()->hasSelection());
     ui->actionCopy->setEnabled(enable);
     ui->actionRename->setEnabled(enable);
     ui->actionData_Packs->setEnabled(enable);
@@ -469,13 +508,12 @@ void WorldListPage::on_actionAdd_triggered()
 {
     auto list = GuiUtil::browseForFiles(displayName(), tr("Select a Minecraft world zip"), tr("Minecraft World Zip File") + " (*.zip)",
                                         QString(), this->parentWidget());
-    if (!list.empty() && !ClassicInstanceAccess::locked(m_inst->id())) {
-        m_worlds->stopWatching();
-        for (auto filename : list) {
-            m_worlds->installWorld(QFileInfo(filename));
-        }
-        m_worlds->startWatching();
-    }
+    if (list.empty() || !worldSafetyNagQuestion(tr("Import worlds")))
+        return;
+    auto batch = std::make_unique<ConcurrentTask>(tr("Importing worlds"), 3);
+    for (const auto& filename : std::as_const(list))
+        batch->addTask(Task::Ptr(m_worlds->createInstallWorldTask(QFileInfo(filename)).release()));
+    runWorldTask(this, m_worlds, std::move(batch));
 }
 
 bool WorldListPage::isWorldSafe(QModelIndex)
@@ -497,61 +535,44 @@ bool WorldListPage::worldSafetyNagQuestion(const QString& actionType)
 
 void WorldListPage::on_actionCopy_triggered()
 {
-    QModelIndex index = getSelectedWorld();
-    if (!index.isValid()) {
+    const QPersistentModelIndex index = getSelectedWorld();
+    if (!index.isValid() || !worldSafetyNagQuestion(tr("Copy World")) || !index.isValid())
         return;
-    }
-
-    if (!worldSafetyNagQuestion(tr("Copy World")))
-        return;
-
-    auto worldVariant = m_worlds->data(index, WorldList::ObjectRole);
-    auto world = (World*)worldVariant.value<void*>();
     bool ok = false;
-    QString name =
-        QInputDialog::getText(this, tr("World name"), tr("Enter a new name for the copy."), QLineEdit::Normal, world->name(), &ok);
-
-    if (ok && name.length() > 0 && !ClassicInstanceAccess::locked(m_inst->id())) {
-        world->install(m_worlds->dir().absolutePath(), name);
-    }
+    const auto name = QInputDialog::getText(this, tr("World name"), tr("Enter a new name for the copy."), QLineEdit::Normal,
+                                            index.data(WorldList::NameRole).toString(), &ok);
+    if (ok && !name.trimmed().isEmpty() && index.isValid())
+        runWorldTask(this, m_worlds, m_worlds->createCopyWorldTask(index.row(), name));
 }
 
 void WorldListPage::on_actionRename_triggered()
 {
-    QModelIndex index = getSelectedWorld();
-    if (!index.isValid()) {
+    const QPersistentModelIndex index = getSelectedWorld();
+    if (!index.isValid() || !worldSafetyNagQuestion(tr("Rename World")) || !index.isValid())
         return;
-    }
-
-    if (!worldSafetyNagQuestion(tr("Rename World")))
-        return;
-
-    auto worldVariant = m_worlds->data(index, WorldList::ObjectRole);
-    auto world = (World*)worldVariant.value<void*>();
-
     bool ok = false;
-    QString name = QInputDialog::getText(this, tr("World name"), tr("Enter a new world name."), QLineEdit::Normal, world->name(), &ok);
-
-    if (ok && name.length() > 0 && !ClassicInstanceAccess::locked(m_inst->id())) {
-        world->rename(name);
-    }
+    const auto name = QInputDialog::getText(this, tr("World name"), tr("Enter a new world name."), QLineEdit::Normal,
+                                            index.data(WorldList::NameRole).toString(), &ok);
+    if (!ok || name.trimmed().isEmpty() || !index.isValid())
+        return;
+    runWorldTask(this, m_worlds, m_worlds->createRenameWorldTask(index.row(), name));
 }
 
 void WorldListPage::on_actionRefresh_triggered()
 {
-    m_worlds->update();
+    m_worlds->refreshAsync();
 }
 
 void WorldListPage::on_actionJoin_triggered()
 {
-    QModelIndex index = getSelectedWorld();
+    const QPersistentModelIndex index = getSelectedWorld();
     if (!index.isValid()) {
         return;
     }
-    auto worldVariant = m_worlds->data(index, WorldList::ObjectRole);
-    auto world = (World*)worldVariant.value<void*>();
-    if (ClassicInstanceAccess::locked(m_inst->id())) return;
-    APPLICATION->launch(m_inst, LaunchMode::Normal, std::make_shared<MinecraftTarget>(MinecraftTarget::parse(world->folderName(), true)));
+    if (ClassicInstanceAccess::locked(m_inst))
+        return;
+    const auto folder = m_worlds->allWorlds().at(index.row()).folderName();
+    APPLICATION->launch(m_inst, LaunchMode::Normal, std::make_shared<MinecraftTarget>(MinecraftTarget::parse(folder, true)));
 }
 
 #include "WorldListPage.moc"

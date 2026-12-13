@@ -42,266 +42,159 @@
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QFile>
 #include <QFileInfo>
 #include <QUrl>
-#include <memory>
+#include <utility>
 
 namespace MMCZip {
 // ours
 using FilterFunction = std::function<bool(const QString&)>;
 #if defined(LAUNCHER_APPLICATION)
-bool mergeZipFiles(ArchiveWriter& into, QFileInfo from, QSet<QString>& contained, const FilterFunction& filter = nullptr,
-                   const FilterFunction& onFile = nullptr)
+static Result<> mergeZipFiles(ArchiveWriter& into, const QFileInfo& from, QSet<QString>& contained, const FilterFunction& filter,
+                              const FilterFunction& onFile)
 {
-    ArchiveReader r(from.absoluteFilePath());
-    return r.parse([&into, &contained, &filter, &onFile, from](ArchiveReader::File* f) {
-        auto filename = f->filename();
-        if (onFile && !onFile(filename)) return false;
-        if (filter && !filter(filename)) {
-            qDebug() << "Skipping file" << filename << "from" << from.fileName() << "- filtered";
-            f->skip();
-            return true;
-        }
-        if (contained.contains(filename)) {
-            qDebug() << "Skipping already contained file" << filename << "from" << from.fileName();
-            f->skip();
-            return true;
-        }
-        contained.insert(filename);
-        if (!into.addFile(f)) {
-            qCritical() << "Failed to copy data of" << filename << "into the jar";
-            return false;
-        }
-        return true;
-    }).has_value();
+    ArchiveReader reader(from.absoluteFilePath());
+    return reader.parseResult([&](ArchiveReader::File* file, bool&) -> Result<> {
+        const auto name = file->filename();
+        if (onFile && !onFile(name))
+            return std::unexpected(QObject::tr("JAR merge cancelled at %1.").arg(name));
+        if ((filter && !filter(name)) || contained.contains(name))
+            return file->skipResult();
+        TRY(into.addFile(file));
+        contained.insert(name);
+        return {};
+    });
 }
 
-bool compressDirFiles(ArchiveWriter& zip, QString dir, QFileInfoList files)
+Result<> createModdedJar(QString sourceJarPath, QString targetJarPath, const QList<Mod*>& mods, const FilterFunction& onFile)
 {
-    QDir directory(dir);
-    if (!directory.exists())
-        return false;
-
-    for (auto e : files) {
-        auto filePath = directory.relativeFilePath(e.absoluteFilePath());
-        auto srcPath = e.absoluteFilePath();
-        if (!zip.addFile(srcPath, filePath))
-            return false;
-    }
-
-    return true;
-}
-
-// ours
-bool createModdedJar(QString sourceJarPath, QString targetJarPath, const QList<Mod*>& mods, const FilterFunction& onFile)
-{
-    ArchiveWriter zipOut(targetJarPath);
-    if (!zipOut.open()) {
+    ArchiveWriter output(targetJarPath);
+    TRY(output.open());
+    const auto fail = [&](QString error) -> Result<> {
+        if (const auto closed = output.close(); !closed)
+            error += "\n" + closed.error();
         FS::deletePath(targetJarPath);
-        qCritical() << "Failed to open the minecraft.jar for modding";
-        return false;
-    }
-    // Files already added to the jar.
-    // These files will be skipped.
-    QSet<QString> addedFiles;
-
-    // Modify the jar
-    // This needs to be done in reverse-order to ensure we respect the loading order of components
-    for (auto i = mods.crbegin(); i != mods.crend(); i++) {
-        const auto* mod = *i;
-        // do not merge disabled mods.
+        return std::unexpected(error);
+    };
+    // Later components take priority. Keep Luna's per-entry cancellation and progress callback.
+    QSet<QString> added;
+    for (auto it = mods.crbegin(); it != mods.crend(); ++it) {
+        const auto* mod = *it;
         if (!mod->enabled())
             continue;
+        const auto info = mod->fileinfo();
         if (mod->type() == ResourceType::ZIPFILE) {
-            if (!mergeZipFiles(zipOut, mod->fileinfo(), addedFiles, nullptr, onFile)) {
-                zipOut.close();
-                FS::deletePath(targetJarPath);
-                qCritical() << "Failed to add" << mod->fileinfo().fileName() << "to the jar.";
-                return false;
-            }
-        } else if (mod->type() == ResourceType::SINGLEFILE) {
-            // FIXME: buggy - does not work with addedFiles
-            auto filename = mod->fileinfo();
-            if (!zipOut.addFile(filename.absoluteFilePath(), filename.fileName())) {
-                zipOut.close();
-                FS::deletePath(targetJarPath);
-                qCritical() << "Failed to add" << mod->fileinfo().fileName() << "to the jar.";
-                return false;
-            }
-            addedFiles.insert(filename.fileName());
+            if (auto result = mergeZipFiles(output, info, added, {}, onFile); !result)
+                return fail(QObject::tr("Failed to merge %1: %2").arg(info.fileName(), result.error()));
+            continue;
+        }
+        QFileInfoList files;
+        if (mod->type() == ResourceType::SINGLEFILE) {
+            files.append(info);
         } else if (mod->type() == ResourceType::FOLDER) {
-            // untested, but seems to be unused / not possible to reach
-            // FIXME: buggy - does not work with addedFiles
-            auto filename = mod->fileinfo();
-            QString what_to_zip = filename.absoluteFilePath();
-            QDir dir(what_to_zip);
-            dir.cdUp();
-            QString parent_dir = dir.absolutePath();
-            auto files = QFileInfoList();
-            collectFileListRecursively(what_to_zip, nullptr, &files, nullptr);
-
-            for (auto e : files) {
-                if (addedFiles.contains(e.filePath()))
-                    files.removeAll(e);
-            }
-
-            if (!compressDirFiles(zipOut, parent_dir, files)) {
-                zipOut.close();
-                FS::deletePath(targetJarPath);
-                qCritical() << "Failed to add" << mod->fileinfo().fileName() << "to the jar.";
-                return false;
-            }
-            qDebug() << "Adding folder" << filename.fileName() << "from" << filename.absoluteFilePath();
+            if (!collectFileListRecursively(info.absoluteFilePath(), {}, &files, {}))
+                return fail(QObject::tr("Could not enumerate %1.").arg(info.absoluteFilePath()));
         } else {
-            // Make sure we do not continue launching when something is missing or undefined...
-            zipOut.close();
-            FS::deletePath(targetJarPath);
-            qCritical() << "Failed to add unknown mod type" << mod->fileinfo().fileName() << "to the jar.";
-            return false;
+            return fail(QObject::tr("Unknown JAR mod type for %1.").arg(info.fileName()));
+        }
+        const auto parent = info.absoluteDir();
+        for (const auto& file : std::as_const(files)) {
+            const auto name = parent.relativeFilePath(file.absoluteFilePath());
+            if (onFile && !onFile(name))
+                return fail(QObject::tr("JAR merge cancelled at %1.").arg(name));
+            if (added.contains(name))
+                continue;
+            if (const auto result = output.addFile(file.absoluteFilePath(), name); !result)
+                return fail(QObject::tr("Failed to add %1: %2").arg(name, result.error()));
+            added.insert(name);
         }
     }
-
-    if (!mergeZipFiles(zipOut, QFileInfo(sourceJarPath), addedFiles, [](const QString key) { return !key.contains("META-INF"); }, onFile)) {
-        zipOut.close();
-        FS::deletePath(targetJarPath);
-        qCritical() << "Failed to insert minecraft.jar contents.";
-        return false;
-    }
-
-    // Recompress the jar
-    if (!zipOut.close()) {
-        FS::deletePath(targetJarPath);
-        qCritical() << "Failed to finalize minecraft.jar!";
-        return false;
-    }
-    return true;
+    const auto keep = [](const QString& key) { return !key.contains("META-INF"); };
+    if (const auto result = mergeZipFiles(output, QFileInfo(sourceJarPath), added, keep, onFile); !result)
+        return fail(QObject::tr("Failed to merge %1: %2").arg(sourceJarPath, result.error()));
+    if (const auto result = output.close(); !result)
+        return fail(result.error());
+    return {};
 }
 #endif
 
-// ours
-std::optional<QStringList> extractSubDir(ArchiveReader* zip, const QString& subdir, const QString& target)
+Result<QStringList> extractSubDir(ArchiveReader* zip, const QString& subdir, const QString& target)
 {
-    auto target_top_dir = QUrl::fromLocalFile(QDir(target).absolutePath());
-    auto normalized_subdir = QDir::fromNativeSeparators(subdir);
-    while (normalized_subdir.startsWith('/'))
-        normalized_subdir.remove(0, 1);
-    if (!normalized_subdir.isEmpty() && !normalized_subdir.endsWith('/'))
-        normalized_subdir += '/';
+    if (!zip)
+        return std::unexpected(QObject::tr("Missing archive reader."));
+    const QDir root(target);
+    const auto rootUrl = QUrl::fromLocalFile(root.absolutePath());
+    auto prefix = QDir::fromNativeSeparators(subdir);
+    while (prefix.startsWith('/'))
+        prefix.remove(0, 1);
+    if (!prefix.isEmpty() && !prefix.endsWith('/'))
+        prefix += '/';
 
+    TRY(zip->collectFiles());
     QStringList extracted;
-
-    qDebug() << "Extracting subdir" << subdir << "from" << zip->getZipName() << "to" << target;
-    if (!zip->collectFiles()) {
-        qWarning() << "Failed to enumerate files in archive";
-        return std::nullopt;
-    }
-    if (zip->getFiles().isEmpty()) {
-        qDebug() << "Extracting empty archives seems odd...";
+    if (zip->getFiles().isEmpty())
         return extracted;
+    auto writer = ArchiveWriter::openDiskWriter();
+    if (!writer)
+        return std::unexpected(QObject::tr("Could not create disk writer for %1: %2").arg(target, writer.error()));
+    QStringList created;
+    const auto parsed = zip->parseResult([&](ArchiveReader::File* file, bool&) -> Result<> {
+        const auto name = FS::RemoveInvalidPathChars(file->filename());
+        if (!name.startsWith(prefix))
+            return file->skipResult();
+        const auto relative = QDir::fromNativeSeparators(name.mid(prefix.size()));
+        if (relative.isEmpty() && file->isDirectory())
+            return file->skipResult();
+        const auto path = QDir::cleanPath(root.absoluteFilePath(relative));
+        if (relative.isEmpty() || QDir::isAbsolutePath(relative) || relative.split('/').contains("..") ||
+            !rootUrl.isParentOf(QUrl::fromLocalFile(path)))
+            return std::unexpected(QObject::tr("Archive entry %1 is outside %2.").arg(name, target));
+        if (file->isFile() && !QFileInfo::exists(path))
+            created.append(path);
+        if (const auto result = file->writeFileResult(writer->get(), path, root); !result)
+            return std::unexpected(QObject::tr("Failed to extract %1 to %2: %3").arg(name, path, result.error()));
+        extracted.append(file->isDirectory() && relative.endsWith('/') ? path + '/' : path);
+        return {};
+    });
+    const auto closed = ArchiveWriter::finishDiskWriter(*writer);
+    if (!parsed || !closed) {
+        for (const auto& path : std::as_const(created))
+            QFile::remove(path);
+        return std::unexpected(QObject::tr("Failed to extract %1: %2").arg(zip->getZipName(), !parsed ? parsed.error() : closed.error()));
     }
-
-    auto extPtr = ArchiveWriter::createDiskWriter();
-    auto ext = extPtr.get();
-
-    if (!zip->parse([&normalized_subdir, &target, &target_top_dir, ext, &extracted](ArchiveReader::File* f) {
-            QString file_name = f->filename();
-            file_name = FS::RemoveInvalidPathChars(file_name);
-            if (!normalized_subdir.isEmpty() && !file_name.startsWith(normalized_subdir)) {
-                f->skip();
-                return true;
-            }
-
-            auto relative_file_name = QDir::fromNativeSeparators(file_name.mid(normalized_subdir.size()));
-            auto original_name = relative_file_name;
-            if (relative_file_name.split('/').contains(QStringLiteral(".."))) {
-                qWarning() << "Archive entry escapes the extraction directory:" << original_name;
-                return false;
-            }
-
-            // Fix subdirs/files ending with a / getting transformed into absolute paths
-            if (relative_file_name.startsWith('/'))
-                relative_file_name = relative_file_name.mid(1);
-
-            // Fix weird "folders with a single file get squashed" thing
-            QString sub_path;
-            if (relative_file_name.contains('/') && !relative_file_name.endsWith('/')) {
-                sub_path = relative_file_name.section('/', 0, -2) + '/';
-                relative_file_name = relative_file_name.split('/').last();
-            }
-            QString target_file_path;
-            if (relative_file_name.isEmpty()) {
-                target_file_path = target + '/';
-            } else {
-                target_file_path = FS::PathCombine(target_top_dir.toLocalFile(), sub_path, relative_file_name);
-                if (relative_file_name.endsWith('/') && !target_file_path.endsWith('/'))
-                    target_file_path += '/';
-            }
-
-            if (!target_top_dir.isParentOf(QUrl::fromLocalFile(target_file_path))) {
-                qWarning() << "Extracting" << relative_file_name << "was cancelled, because it was effectively outside of the target path"
-                           << target;
-                return false;
-            }
-            if ((!sub_path.isEmpty() && !FS::ensureFolderPathExists(FS::PathCombine(target, sub_path))) ||
-                !f->writeFile(ext, target_file_path, target)) {
-                qWarning() << "Failed to extract file" << original_name << "to" << target_file_path;
-                return false;
-            }
-
-            extracted.append(target_file_path);
-
-            qDebug() << "Extracted file" << relative_file_name << "to" << target_file_path;
-            return true;
-        })) {
-        qWarning() << "Failed to parse file" << zip->getZipName();
-        FS::removeFiles(extracted);
-        return std::nullopt;
-    }
-
     return extracted;
 }
 
-// ours
-std::optional<QStringList> extractDir(QString fileCompressed, QString dir)
+Result<QStringList> extractDir(QString fileCompressed, QString dir)
 {
-    // check if this is a minimum size empty zip file...
-    QFileInfo fileInfo(fileCompressed);
-    if (fileInfo.size() == 22) {
-        return QStringList();
-    }
-    ArchiveReader zip(fileCompressed);
-    return extractSubDir(&zip, "", dir);
+    return extractDir(fileCompressed, {}, dir);
 }
 
-// ours
-std::optional<QStringList> extractDir(QString fileCompressed, QString subdir, QString dir)
+Result<QStringList> extractDir(QString fileCompressed, QString subdir, QString dir)
 {
-    // check if this is a minimum size empty zip file...
-    QFileInfo fileInfo(fileCompressed);
-    if (fileInfo.size() == 22) {
-        return QStringList();
-    }
     ArchiveReader zip(fileCompressed);
     return extractSubDir(&zip, subdir, dir);
 }
 
-// ours
-bool extractFile(QString fileCompressed, QString file, QString target)
+Result<> extractFile(QString fileCompressed, QString file, QString target)
 {
-    // check if this is a minimum size empty zip file...
-    QFileInfo fileInfo(fileCompressed);
-    if (fileInfo.size() == 22) {
-        return true;
-    }
     ArchiveReader zip(fileCompressed);
-    auto f = zip.goToFile(file);
-    if (!f) {
-        return false;
-    }
-    auto extPtr = ArchiveWriter::createDiskWriter();
-    auto ext = extPtr.get();
-
-    return f->writeFile(ext, target);
+    bool found = false;
+    const auto destination = QFileInfo(target).absoluteFilePath();
+    TRY(zip.parseResult([&](ArchiveReader::File* entry, bool& stop) -> Result<> {
+        if (entry->filename() != file)
+            return entry->skipResult();
+        found = stop = true;
+        auto writer = ArchiveWriter::openDiskWriter();
+        if (!writer)
+            return std::unexpected(QObject::tr("Could not create disk writer for %1: %2").arg(target, writer.error()));
+        TRY(entry->writeFileResult(writer->get(), destination, QFileInfo(destination).absoluteDir()));
+        return ArchiveWriter::finishDiskWriter(*writer);
+    }));
+    if (!found)
+        return std::unexpected(QObject::tr("Entry %1 not found in %2.").arg(file, fileCompressed));
+    return {};
 }
 
 bool collectFileListRecursively(const QString& rootDir, const QString& subDir, QFileInfoList* files, FilterFileFunction excludeFilter)

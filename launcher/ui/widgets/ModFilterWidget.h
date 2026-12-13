@@ -64,12 +64,14 @@ class ModFilterWidget : public QTabWidget {
         ModPlatform::Side side;
         bool hideInstalled;
         QStringList categoryIds;
-        bool openSource;
+        bool openSource = false;
+        QStringList excludeDisclosureTypes;
 
         bool operator==(const Filter& other) const
         {
             return hideInstalled == other.hideInstalled && side == other.side && loaders == other.loaders && versions == other.versions &&
-                   releases == other.releases && categoryIds == other.categoryIds && openSource == other.openSource;
+                   releases == other.releases && categoryIds == other.categoryIds && openSource == other.openSource &&
+                   excludeDisclosureTypes == other.excludeDisclosureTypes;
         }
         bool operator!=(const Filter& other) const { return !(*this == other); }
 
@@ -91,8 +93,9 @@ class ModFilterWidget : public QTabWidget {
         }
     };
 
-    static std::unique_ptr<ModFilterWidget> create(MinecraftInstance* instance, bool extended);
-    virtual ~ModFilterWidget();
+    static std::unique_ptr<ModFilterWidget> create(MinecraftInstance* instance, bool extended, bool supportsDisclosures = false);
+    ~ModFilterWidget() override;
+    void setLoaderVersionOnly(bool only);
 
     auto getFilter() -> std::shared_ptr<Filter>;
     auto changed() const -> bool { return m_filter_changed; }
@@ -104,7 +107,7 @@ class ModFilterWidget : public QTabWidget {
     void setCategories(const QList<ModPlatform::Category>&);
 
    private:
-    ModFilterWidget(MinecraftInstance* instance, bool extendedSupport);
+    ModFilterWidget(MinecraftInstance* instance, bool extended, bool supportsDisclosures);
 
     void loadVersionList();
     void prepareBasicFilter();
@@ -127,6 +130,7 @@ class ModFilterWidget : public QTabWidget {
     std::shared_ptr<Filter> m_filter;
     bool m_filter_changed = false;
 
+    Task::Ptr m_versionTask;
     Meta::VersionList::Ptr m_version_list;
     VersionProxyModel* m_versions_proxy = nullptr;
 

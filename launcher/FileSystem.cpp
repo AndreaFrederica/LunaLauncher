@@ -43,6 +43,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QDirIterator>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -50,7 +51,10 @@
 #include <QTextStream>
 #include <QUrl>
 #include <QtNetwork>
+#include <algorithm>
+#include <memory>
 #include <system_error>
+#include <utility>
 
 #include "DesktopServices.h"
 #include "PSaveFile.h"
@@ -523,98 +527,99 @@ void create_link::runPrivileged(const QString& offset)
     m_path_results.clear();
     m_links_to_make.clear();
 
-    bool gotResults = false;
-
     make_link_list(offset);
-
-    QString serverName = BuildConfig.LAUNCHER_APP_BINARY_NAME + "_filelink_server" + StringUtils::getRandomAlphaNumeric();
-
-    connect(&m_linkServer, &QLocalServer::newConnection, this, [this, &gotResults]() {
-        qDebug() << "Client connected, sending out pairs";
-        // construct block of data to send
-        QByteArray block;
-        QDataStream out(&block, QIODevice::WriteOnly);
-
-        qint32 blocksize = quint32(sizeof(quint32));
-        for (auto link : m_links_to_make) {
-            blocksize += quint32(link.src.size());
-            blocksize += quint32(link.dst.size());
-        }
-        qDebug() << "About to write block of size:" << blocksize;
-        out << blocksize;
-
-        out << quint32(m_links_to_make.length());
-        for (auto link : m_links_to_make) {
-            out << link.src;
-            out << link.dst;
-        }
-
-        QLocalSocket* clientConnection = m_linkServer.nextPendingConnection();
-        connect(clientConnection, &QLocalSocket::disconnected, clientConnection, &QLocalSocket::deleteLater);
-
-        connect(clientConnection, &QLocalSocket::readyRead, this, [&, clientConnection]() {
-            QDataStream in;
-            quint32 blockSize = 0;
-            in.setDevice(clientConnection);
-
-            qDebug() << "Reading path results from client";
-            qDebug() << "bytes available" << clientConnection->bytesAvailable();
-
-            // Relies on the fact that QDataStream serializes a quint32 into
-            // sizeof(quint32) bytes
-            if (clientConnection->bytesAvailable() < (int)sizeof(quint32))
-                return;
-            qDebug() << "reading block size";
-            in >> blockSize;
-
-            qDebug() << "blocksize is" << blockSize;
-            qDebug() << "bytes available" << clientConnection->bytesAvailable();
-            if (clientConnection->bytesAvailable() < blockSize || in.atEnd())
-                return;
-
-            quint32 numResults;
-            in >> numResults;
-            qDebug() << "numResults" << numResults;
-
-            for (quint32 i = 0; i < numResults; i++) {
-                FS::LinkResult result;
-                in >> result.src;
-                in >> result.dst;
-                in >> result.err_msg;
-                qint32 err_value;
-                in >> err_value;
-                result.err_value = err_value;
-                if (result.err_value) {
-                    qDebug() << "privileged link fail" << result.src << "to" << result.dst << "code" << result.err_value << result.err_msg;
-                    emit linkFailed(result.src, result.dst, result.err_msg, result.err_value);
-                } else {
-                    qDebug() << "privileged link success" << result.src << "to" << result.dst;
-                    m_linked++;
-                    emit fileLinked(result.src, result.dst);
-                }
-                m_path_results.append(result);
-            }
-            gotResults = true;
-            qDebug() << "results received, closing connection";
-            clientConnection->close();
-        });
-
-        qint64 byteswritten = clientConnection->write(block);
-        bool bytesflushed = clientConnection->flush();
-        qDebug() << "block flushed" << byteswritten << bytesflushed;
-    });
-
-    qDebug() << "Listening on pipe" << serverName;
+    const auto serverName = BuildConfig.LAUNCHER_APP_BINARY_NAME + "_filelink_server" + StringUtils::getRandomAlphaNumeric();
     if (!m_linkServer.listen(serverName)) {
-        qDebug() << "Unable to start local pipe server on" << serverName << ":" << m_linkServer.errorString();
+        qWarning() << "Unable to start local pipe server:" << m_linkServer.errorString();
+        emit finishedPrivileged(false);
         return;
     }
 
-    ExternalLinkFileProcess* linkFileProcess = new ExternalLinkFileProcess(serverName, m_useHardLinks, this);
-    connect(linkFileProcess, &ExternalLinkFileProcess::processExited, this, [this, &gotResults]() { emit finishedPrivileged(gotResults); });
-    connect(linkFileProcess, &ExternalLinkFileProcess::finished, linkFileProcess, &QObject::deleteLater);
+    // Both callbacks outlive this stack frame. Completion is reported only after
+    // the helper thread has finished and a whole response has been decoded.
+    auto received = std::make_shared<bool>(false);
+    auto* helper = new ExternalLinkFileProcess(serverName, m_useHardLinks, this);
+    connect(&m_linkServer, &QLocalServer::newConnection, helper, [this, received, helper] {
+        auto* socket = m_linkServer.nextPendingConnection();
+        if (!socket)
+            return;
+        m_linkServer.close();
+        connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+        connect(socket, &QLocalSocket::readyRead, helper, [this, socket, received] {
+            // The legacy helper's length counts QString characters, not encoded
+            // bytes. Roll back partial reads rather than consuming a split frame.
+            QDataStream in(socket);
+            in.startTransaction();
+            quint32 size = 0, count = 0;
+            in >> size >> count;
+            if (in.status() == QDataStream::Ok && count != m_links_to_make.size()) {
+                in.abortTransaction();
+                socket->close();
+                return;
+            }
+            QList<LinkResult> results;
+            for (quint32 i = 0; i < count && in.status() == QDataStream::Ok; ++i) {
+                LinkResult result{};
+                qint32 error = 0;
+                in >> result.src >> result.dst >> result.err_msg >> error;
+                result.err_value = error;
+                results.append(result);
+            }
+            if (!in.commitTransaction()) {
+                if (in.status() != QDataStream::ReadPastEnd)
+                    socket->close();
+                return;
+            }
+            m_path_results = std::move(results);
+            for (const auto& result : std::as_const(m_path_results)) {
+                if (result.err_value) {
+                    emit linkFailed(result.src, result.dst, result.err_msg, result.err_value);
+                } else {
+                    ++m_linked;
+                    emit fileLinked(result.src, result.dst);
+                }
+            }
+            *received = true;
+            socket->close();
+        });
 
-    linkFileProcess->start();
+        QByteArray block;
+        QDataStream out(&block, QIODevice::WriteOnly);
+        out << quint32(0) << quint32(m_links_to_make.size());
+        for (const auto& link : std::as_const(m_links_to_make))
+            out << link.src << link.dst;
+        out.device()->seek(0);
+        out << quint32(block.size() - sizeof(quint32));
+        if (socket->write(block) != block.size())
+            socket->close();
+        else
+            socket->flush();
+    });
+    connect(helper, &QThread::finished, this, [this, helper, received] {
+        helper->wait();
+        m_linkServer.close();
+        helper->deleteLater();
+        emit finishedPrivileged(*received);
+    });
+    helper->start();
+}
+
+bool create_link::runPrivilegedAndWait(const QString& offset)
+{
+    QEventLoop loop;
+    bool completed = false;
+    bool received = false;
+    connect(this, &create_link::finishedPrivileged, &loop, [&](bool ok) {
+        received = ok;
+        completed = true;
+        loop.quit();
+    });
+    runPrivileged(offset);
+    if (!completed)
+        loop.exec();
+    return received && std::none_of(m_path_results.cbegin(), m_path_results.cend(), [](const LinkResult& result) {
+        return result.err_value != 0;
+    });
 }
 
 void ExternalLinkFileProcess::runLinkFile()
@@ -626,7 +631,7 @@ void ExternalLinkFileProcess::runLinkFile()
     params += " -H " + QVariant(m_useHardLinks).toString();
 
 #if defined Q_OS_WIN32
-    SHELLEXECUTEINFO ShExecInfo;
+    SHELLEXECUTEINFO ShExecInfo{};
 
     fileLinkExe = fileLinkExe + ".exe";
 
@@ -647,7 +652,10 @@ void ExternalLinkFileProcess::runLinkFile()
     ShExecInfo.nShow = SW_HIDE;
     ShExecInfo.hInstApp = NULL;
 
-    ShellExecuteEx(&ShExecInfo);
+    if (!ShellExecuteEx(&ShExecInfo) || !ShExecInfo.hProcess) {
+        qWarning() << "Could not start file link helper:" << GetLastError();
+        return;
+    }
 
     WaitForSingleObject(ShExecInfo.hProcess, INFINITE);
     CloseHandle(ShExecInfo.hProcess);

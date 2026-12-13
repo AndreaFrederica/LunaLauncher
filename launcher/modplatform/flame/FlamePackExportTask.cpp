@@ -379,33 +379,26 @@ void FlamePackExportTask::getProjectsInfo()
             for (auto entry : entries) {
                 auto entryObj = Json::requireObject(entry);
 
-                try {
-                    setStatus(tr("Parsing API response from CurseForge for '%1'...").arg(Json::requireString(entryObj, "name")));
+                ModPlatform::IndexedPack pack;
+                FlameMod::loadIndexedPack(pack, entryObj);
+                setStatus(tr("Parsing API response from CurseForge for '%1'...").arg(pack.name));
+                for (auto key : resolvedFiles.keys()) {
+                    auto val = resolvedFiles.value(key);
+                    if (val.addonId == pack.addonId) {
+                        val.name = pack.name;
+                        val.slug = pack.slug;
+                        QStringList authors;
+                        for (auto author : pack.authors)
+                            authors << author.name;
 
-                    ModPlatform::IndexedPack pack;
-                    FlameMod::loadIndexedPack(pack, entryObj);
-                    for (auto key : resolvedFiles.keys()) {
-                        auto val = resolvedFiles.value(key);
-                        if (val.addonId == pack.addonId) {
-                            val.name = pack.name;
-                            val.slug = pack.slug;
-                            QStringList authors;
-                            for (auto author : pack.authors)
-                                authors << author.name;
-
-                            val.authors = authors.join(", ");
-                            resolvedFiles[key] = val;
-                        }
+                        val.authors = authors.join(", ");
+                        resolvedFiles[key] = val;
                     }
-
-                } catch (Json::JsonException& e) {
-                    qDebug() << e.cause();
-                    qDebug() << entries;
                 }
             }
-        } catch (Json::JsonException& e) {
-            qDebug() << e.cause();
-            qDebug() << doc;
+        } catch (const Json::JsonException& e) {
+            emitFailed(e.cause());
+            return;
         }
         buildZip();
     });
@@ -450,6 +443,7 @@ void FlamePackExportTask::buildZip()
     setProgress(4, 5);
 
     auto zipTask = makeShared<MMCZip::ExportToZipTask>(m_options.output, m_gameRoot, files, "overrides/", true);
+    zipTask->omitInstanceIdentity();
     zipTask->addExtraFile("manifest.json", generateIndex());
     zipTask->addExtraFile("modlist.html", generateHTML());
     for (const auto& entry : rootExtraFiles) {

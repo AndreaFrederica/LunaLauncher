@@ -32,3 +32,16 @@ enum class GpuLaunchPreference { Default, NvidiaOptimus, WindowsGraphicsSettings
 GpuLaunchPreference gpuLaunchPreference();
 #endif
 }  // namespace HardwareInfo
+
+#ifdef Q_OS_MACOS
+namespace MacOSHardwareInfo {
+enum class MemoryPressureLevel : uint8_t {
+    Normal = 1,
+    Warning = 2,
+    Critical = 4,
+};
+
+MemoryPressureLevel memoryPressureLevel();
+QString memoryPressureLevelName();
+}  // namespace MacOSHardwareInfo
+#endif

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "api/ApiTypes.h"
+#include "api/InstanceCollaboration.h"
 #include "api/LauncherApi.h"
 #include "api/LauncherApiCore.h"
+#include "api/LauncherApiObjects.h"
 #include "api/LauncherApiSupport.h"
 
 #include <QCoreApplication>
@@ -11,11 +13,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QUuid>
 #include <QtConcurrentRun>
 #include <functional>
 #include <utility>
@@ -26,6 +30,7 @@
 #include "FileSystem.h"
 #include "InstanceList.h"
 #include "InstanceStore.h"
+#include "settings/INISettingsObject.h"
 #include "LauncherResources.h"
 #include "SyncProfile.h"
 #include "VanillaCompatibleProvider.h"
@@ -36,7 +41,34 @@
 #include "meta/Version.h"
 #include "minecraft/OneSixVersionFormat.h"
 
+QJsonObject LauncherApiModel::storeStatusFields(const InstanceStore& store, bool exists)
+{
+    QJsonObject status{ { "id", store.id },
+                        { "name", store.name },
+                        { "path", store.path },
+                        { "exists", exists },
+                        { "format", store.isVanillaCompatible() ? QStringLiteral("vanilla-compatible") : QStringLiteral("prism") },
+                        { "origin", store.origin == InstanceStoreOrigin::PortableDerived ? QStringLiteral("portable-derived") : QStringLiteral("user") },
+                        { "enabled", store.enabled },
+                        { "writable", store.writable },
+                        { "defaultForNewInstances", store.defaultForNewInstances },
+                        { "autoEnableWhenPortable", store.autoEnableWhenPortable } };
+    if (store.isPrism()) {
+        const auto& context = store.context;
+        status.insert("dataRoot", context.dataRoot);
+        status.insert("configPath", context.configPath);
+        status.insert("instancesRoot", context.instancesRoot);
+        status.insert("iconsRoot", context.iconsRoot);
+        status.insert("javaRoot", context.javaRoot);
+        status.insert("librariesRoot", context.librariesRoot);
+        status.insert("assetsRoot", context.assetsRoot);
+        status.insert("metadataRoot", context.metadataRoot);
+    }
+    return status;
+}
+
 namespace {
+using LauncherApiModel::InstanceObject;
 using ApiResult::failure;
 using ApiResult::success;
 
@@ -101,23 +133,26 @@ QJsonObject fileWork(LauncherApi& api, UserInteraction& interaction, const QStri
     return task.result();
 }
 
+// Store scans run off-thread and may also discover instances not yet loaded.
+QHash<QString, QString> vanillaReferences()
+{
+    QHash<QString, QString> references;
+    auto* list = APPLICATION->instances();
+    for (int i = 0; i < list->count(); ++i) {
+        if (const auto* instance = dynamic_cast<const VanillaInstance*>(list->at(i)))
+            references.insert(instance->id(), InstanceObject::referenceFor(instance));
+    }
+    return references;
+}
+
 // Mirror Application::instanceStoresStatus's compact scan on a registry snapshot.
-QJsonObject storeStatus(const QList<InstanceStore>& stores)
+QJsonObject storeStatus(const QList<InstanceStore>& stores, const QHash<QString, QString>& references)
 {
     QJsonArray result;
     for (const auto& store : stores) {
-        QJsonObject status{ { "id", store.id },
-                            { "name", store.name },
-                            { "path", store.path },
-                            { "exists", QFileInfo(store.path).isDir() },
-                            { "format", store.isVanillaCompatible() ? QStringLiteral("vanilla-compatible") : QStringLiteral("prism") },
-                            { "origin", store.origin == InstanceStoreOrigin::PortableDerived ? QStringLiteral("portable-derived")
-                                                                                             : QStringLiteral("user") },
-                            { "enabled", store.enabled },
-                            { "writable", store.writable },
-                            { "defaultForNewInstances", store.defaultForNewInstances },
-                            { "autoEnableWhenPortable", store.autoEnableWhenPortable } };
-        if (!QFileInfo(store.path).isDir()) {
+        const bool exists = QFileInfo(store.path).isDir();
+        auto status = LauncherApiModel::storeStatusFields(store, exists);
+        if (!exists) {
             status.insert(QStringLiteral("instanceCount"), -1);
             status.insert(QStringLiteral("scanState"), QStringLiteral("missing"));
         } else if (!store.enabled) {
@@ -127,6 +162,7 @@ QJsonObject storeStatus(const QList<InstanceStore>& stores)
             QJsonArray foreignInstances;
             for (const auto& instance : VanillaCompatibleProvider::scan(store.id, store.path)) {
                 foreignInstances.append(QJsonObject{ { "id", instance.stableId },
+                                                     { "reference", references.value(instance.stableId, instance.stableId) },
                                                      { "name", instance.name },
                                                      { "root", instance.root },
                                                      { "dialect", instance.dialect },
@@ -159,7 +195,7 @@ QJsonObject listStores(LauncherApi& api, UserInteraction& interaction)
 {
     const auto* registry = APPLICATION->instanceStores();
     const auto stores = registry ? registry->stores() : QList<InstanceStore>{};
-    return fileWork(api, interaction, "instance-store.list", [stores] { return storeStatus(stores); });
+    return fileWork(api, interaction, "instance-store.list", [stores, refs = vanillaReferences()] { return storeStatus(stores, refs); });
 }
 
 QJsonObject upsertStore(LauncherApi& api, UserInteraction& interaction, const QJsonObject& parameters)
@@ -180,12 +216,12 @@ QJsonObject removeStore(LauncherApi& api, UserInteraction& interaction, const QJ
 
 QJsonObject transfer(LauncherApi& api, UserInteraction& interaction, const QJsonObject& parameters)
 {
-    const auto instanceId = parameters.value("instance").toString();
+    const auto requested = parameters.value("instance").toString();
     const auto targetStoreId = parameters.value("targetStoreId").toString();
     const auto mode = parameters.value("mode").toString("copy").toLower();
     if ((parameters.contains("mode") && !parameters.value("mode").isString()) || (mode != "copy" && mode != "move"))
         return failure(tr("Store transfer mode must be copy or move."), 2);
-    auto* instance = APPLICATION->instances()->getInstanceById(instanceId);
+    auto* instance = InstanceObject::resolve(requested).get();
     auto* targetStore = APPLICATION->instanceStores()->find(targetStoreId);
     if (!instance || !targetStore)
         return failure(tr("The instance or target store does not exist."), 2);
@@ -212,6 +248,8 @@ QJsonObject transfer(LauncherApi& api, UserInteraction& interaction, const QJson
     if (!temporary.isValid())
         return failure(tr("Could not create the target store."), 2);
     const auto staging = temporary.filePath("payload");
+    const auto sourceId = instance->id();
+    const auto sourceReference = InstanceObject::referenceFor(instance);
     const QPointer<BaseInstance> original(instance);
     const auto copyFiles = [source, staging] {
         FS::copy copier(source, staging);
@@ -230,12 +268,23 @@ QJsonObject transfer(LauncherApi& api, UserInteraction& interaction, const QJson
         return copied;
     // A background copy may outlive either original model entry.
     const auto* currentStore = APPLICATION->instanceStores()->find(targetStoreId);
-    if (!original || original.data() != APPLICATION->instances()->getInstanceById(instanceId) || original->isRunning() ||
+    if (!original || original.data() != APPLICATION->instances()->getInstanceByIdOrUuid(sourceReference) || original->isRunning() ||
         QFileInfo(original->instanceRoot()).canonicalFilePath() != source || !currentStore || !currentStore->isPrism() ||
         !currentStore->enabled || !currentStore->writable || QFileInfo(currentStore->path).canonicalFilePath() != targetRoot ||
         QFileInfo(destination).absoluteDir().canonicalPath() != targetRoot || !QFileInfo(QDir(staging).filePath("instance.cfg")).isFile()) {
         FS::deletePath(staging);
         return failure(tr("The instance or target store changed during transfer."), 2);
+    }
+    INISettingsObject stagedConfig(QDir(staging).filePath("instance.cfg"));
+    if (!move) {
+        if (!stagedConfig.resetCopiedIdentity())
+            return failure(tr("Could not write the new instance identity."), 2);
+    } else if (!original->uuid().isEmpty()) {
+        // Reject an externally replaced configuration before deleting the source.
+        const auto stored = stagedConfig.instanceUuid();
+        if (stored.compare(original->uuid(), Qt::CaseInsensitive) != 0 &&
+            QUuid::fromString(stored).toString(QUuid::Id128) != original->uuid())
+            return failure(tr("The instance identity changed during transfer."), 2);
     }
     if (!QDir().rename(staging, destination)) {
         FS::deletePath(staging);
@@ -243,11 +292,29 @@ QJsonObject transfer(LauncherApi& api, UserInteraction& interaction, const QJson
     }
     if (move && !FS::deletePath(source))
         return failure(tr("The instance was copied, but the source could not be removed."), 2);
-    APPLICATION->instances()->loadList();
-    return success(QJsonObject{ { "source", source }, { "destination", destination }, { "mode", mode } });
+    auto* list = APPLICATION->instances();
+    const auto group = list->getInstanceGroup(sourceId);
+    if (move) list->setInstanceGroup(sourceId, {});
+    list->loadList();
+    // A second store with the same folder name can change either legacy ID.
+    // Do not reuse model pointers across reload or guess IDs from directory names.
+    QJsonObject result{ { "source", source }, { "destination", destination }, { "mode", mode },
+                        { "sourceInstance", sourceId }, { "sourceInstanceReference", sourceReference } };
+    const auto destinationRoot = QFileInfo(destination).canonicalFilePath();
+    for (int i = 0; !destinationRoot.isEmpty() && i < list->count(); ++i) {
+        const auto* transferred = list->at(i);
+        if (QFileInfo(transferred->instanceRoot()).canonicalFilePath() != destinationRoot)
+            continue;
+        list->setInstanceGroup(transferred->id(), group);
+        result.insert("instance", transferred->id());
+        result.insert("instanceReference", InstanceObject::referenceFor(transferred));
+        result.insert("targetInstanceReference", InstanceObject::referenceFor(transferred));
+        return success(InstanceObject::withIdentity(transferred, std::move(result)));
+    }
+    return success(result);
 }
 
-QJsonObject vanillaInstances(const QList<InstanceStore>& stores, const QString& storeId)
+QJsonObject vanillaInstances(const QList<InstanceStore>& stores, const QString& storeId, const QHash<QString, QString>& references)
 {
     QJsonArray instances;
     for (const auto& store : stores) {
@@ -255,6 +322,7 @@ QJsonObject vanillaInstances(const QList<InstanceStore>& stores, const QString& 
             continue;
         for (const auto& instance : VanillaCompatibleProvider::scan(store.id, store.path))
             instances.append(QJsonObject{ { "id", instance.stableId },
+                                          { "reference", references.value(instance.stableId, instance.stableId) },
                                           { "storeId", instance.storeId },
                                           { "name", instance.name },
                                           { "root", instance.root },
@@ -276,21 +344,12 @@ QJsonObject vanillaInstances(const QList<InstanceStore>& stores, const QString& 
 QJsonObject provenance(const QJsonObject& parameters)
 {
     const auto reference = parameters.value("instance").toString();
-    const auto* instance = APPLICATION->instances()->getInstanceById(reference);
-    if (!instance)
-        instance = APPLICATION->instances()->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < APPLICATION->instances()->count(); ++i) {
-            if (APPLICATION->instances()->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = APPLICATION->instances()->at(i);
-                break;
-            }
-        }
-    }
+    const auto* instance = InstanceObject::resolve(reference).get();
     const auto* vanilla = dynamic_cast<const VanillaInstance*>(instance);
     if (!vanilla)
         return failure(tr("The selected instance is not a vanilla-compatible external instance."), 2);
     return success(QJsonObject{ { "instance", vanilla->id() },
+                                { "instanceReference", InstanceObject::referenceFor(vanilla) },
                                 { "root", vanilla->instanceRoot() },
                                 { "provenance", vanilla->descriptor().provenance.toJson() },
                                 { "lunaChanges", lunaChangesFor(vanilla->descriptor()) } });
@@ -430,13 +489,37 @@ QJsonObject installLoader(LauncherApi& api, UserInteraction& interaction, const 
     });
 }
 
-QJsonObject saveProfile(const QString& dataRoot, const QJsonObject& parameters)
+// Persisted endpoints are IDs, not display names. Do not rebind an offline
+// instance to a similarly named one, or fall back from a stale UUID to its old ID.
+void refreshBindings(SyncProfile& profile)
+{
+    const auto refresh = [](QString& key, QString& legacyId) {
+        if (const auto* instance = APPLICATION->instances()->getInstanceByIdOrUuid(key)) {
+            legacyId = instance->id();
+            key = InstanceObject::referenceFor(instance);
+        }
+    };
+    refresh(profile.clientInstanceId, profile.legacyClientId);
+    refresh(profile.serverInstanceId, profile.legacyServerId);
+    if (profile.legacyServerIds.size() != profile.serverInstanceIds.size())
+        profile.legacyServerIds = profile.serverInstanceIds;
+    for (qsizetype i = 0; i < profile.serverInstanceIds.size(); ++i)
+        refresh(profile.serverInstanceIds[i], profile.legacyServerIds[i]);
+}
+
+QJsonObject saveProfile(LauncherApi& api, UserInteraction& interaction, const QJsonObject& parameters)
 {
     QString error;
-    const auto profile = SyncProfile::fromJson(parameters.value("profile").toObject(), &error);
-    if (!error.isEmpty() || profile.id.isEmpty() || !SyncEngine::saveProfile(dataRoot, profile, &error))
+    auto profile = SyncProfile::fromJson(parameters.value("profile").toObject(), &error);
+    if (!error.isEmpty() || profile.id.isEmpty())
         return failure(error, 2);
-    return success(QJsonObject{ { "profile", profile.toJson() } });
+    refreshBindings(profile);
+    return fileWork(api, interaction, "sync.profile.save", [root = APPLICATION->dataRoot(), profile] {
+        QString error;
+        if (!SyncEngine::saveProfile(root, profile, &error))
+            return failure(error, 2);
+        return success(QJsonObject{ { "profile", profile.toJson() } });
+    });
 }
 
 QJsonObject listProfiles(const QString& dataRoot)
@@ -445,7 +528,7 @@ QJsonObject listProfiles(const QString& dataRoot)
     const auto directory = QDir(dataRoot).filePath(QStringLiteral("sync-profiles"));
     for (const auto& file : QDir(directory).entryInfoList({ QStringLiteral("*.json") }, QDir::Files | QDir::Readable, QDir::Name)) {
         QString error;
-        const auto profile = SyncEngine::loadProfile(dataRoot, file.baseName(), &error);
+        const auto profile = SyncEngine::loadProfile(dataRoot, file.completeBaseName(), &error);
         if (error.isEmpty() && !profile.id.isEmpty())
             profiles.append(profile.toJson());
     }
@@ -476,14 +559,23 @@ QJsonObject syncProfile(LauncherApi& api, UserInteraction& interaction, SyncActi
         profile = SyncEngine::loadProfile(dataRoot, parameters.value("id").toString(), &error);
     if (!error.isEmpty() || profile.id.isEmpty())
         return failure(error.isEmpty() ? QObject::tr("A valid sync profile is required.") : error, 2);
+    refreshBindings(profile);
     auto clientRoot = parameters.value("clientRoot").toString();
     auto serverRoot = parameters.value("serverRoot").toString();
-    auto* clientInstance = APPLICATION->instances()->getInstanceById(profile.clientInstanceId);
+    auto* clientInstance = APPLICATION->instances()->getInstanceByIdOrUuid(profile.clientInstanceId);
     const auto serverIds = profile.serverInstanceIds.isEmpty() ? QStringList{ profile.serverInstanceId } : profile.serverInstanceIds;
+    const bool preview = action == SyncAction::Plan;
     if (clientRoot.isEmpty()) {
         if (!clientInstance)
             return failure(tr("The sync profile references an instance that is not loaded."), 2);
+        if (!preview) {
+            const auto denied = InstanceCollaboration::requireWritable(clientInstance);
+            if (!denied.isEmpty()) return denied;
+        }
         clientRoot = clientInstance->gameRoot();
+    } else if (!preview) {
+        const auto denied = InstanceCollaboration::checkDestination(clientRoot);
+        if (!denied.isEmpty()) return denied;
     }
 
     // Resolve bindings on the launcher thread. Preserve server order and carry
@@ -491,16 +583,23 @@ QJsonObject syncProfile(LauncherApi& api, UserInteraction& interaction, SyncActi
     const bool single = !serverRoot.isEmpty();
     QStringList roots;
     if (single) {
+        if (!preview) {
+            const auto denied = InstanceCollaboration::checkDestination(serverRoot);
+            if (!denied.isEmpty()) return denied;
+        }
         roots.append(serverRoot);
     } else {
         for (const auto& serverId : serverIds) {
-            const auto* server = APPLICATION->instances()->getInstanceById(serverId);
+            const auto* server = APPLICATION->instances()->getInstanceByIdOrUuid(serverId);
             if (!server)
                 return failure(tr("The sync profile references an instance that is not loaded: %1").arg(serverId), 2);
+            if (!preview) {
+                const auto denied = InstanceCollaboration::requireWritable(server);
+                if (!denied.isEmpty()) return denied;
+            }
             roots.append(server->gameRoot());
         }
     }
-    const bool preview = action == SyncAction::Plan;
     return fileWork(api, interaction, preview ? "sync.profile.plan" : "sync.profile.apply",
                     [profile, dataRoot, clientRoot, roots, single, preview]() mutable {
                         QString error;
@@ -528,11 +627,14 @@ void registerLauncherApiStores(LauncherApi& api)
 {
     api.registerOperation({ "instance-store.list", "List configured Prism and vanilla-compatible instance stores.", objectSchema({}) },
                           [&api](const QJsonObject&, UserInteraction& interaction) { return listStores(api, interaction); });
+    const auto dataRoot = stringProperty("Optional Prism launcher data directory. When supplied, path is the instances directory. "
+                                         "Omit to preserve an existing association only if path is unchanged.");
     api.registerOperation(
         { "instance-store.add", "Add an instance store.",
           objectSchema({ { "id", stringProperty("Optional stable store ID.") },
                          { "name", stringProperty("Display name.") },
                          { "path", stringProperty("Store path.") },
+                         { "dataRoot", dataRoot },
                          { "format", stringProperty("prism or vanilla-compatible.") },
                          { "enabled", boolProperty("Enable the store.") },
                          { "writable", boolProperty("Allow writes.") },
@@ -545,6 +647,7 @@ void registerLauncherApiStores(LauncherApi& api)
           objectSchema({ { "id", stringProperty("Stable store ID.") },
                          { "name", stringProperty("Display name.") },
                          { "path", stringProperty("Store path.") },
+                         { "dataRoot", dataRoot },
                          { "format", stringProperty("prism or vanilla-compatible.") },
                          { "enabled", boolProperty("Enable the store.") },
                          { "writable", boolProperty("Allow writes.") },
@@ -556,7 +659,7 @@ void registerLauncherApiStores(LauncherApi& api)
                             objectSchema({ { "id", stringProperty("Stable store ID.") } }, { "id" }) },
                           [&api](const QJsonObject& p, UserInteraction& interaction) { return removeStore(api, interaction, p); });
     api.registerOperation({ "instance.store-transfer", "Copy or move a Prism instance to another configured Prism instance store.",
-                            objectSchema({ { "instance", stringProperty("Instance ID.") },
+                            objectSchema({ { "instance", stringProperty("Instance ID, uuid:<32hex>, managed name, or display name.") },
                                            { "targetStoreId", stringProperty("Destination Prism store ID.") },
                                            { "mode", stringProperty("copy or move.") } },
                                          { "instance", "targetStoreId" }) },
@@ -567,10 +670,10 @@ void registerLauncherApiStores(LauncherApi& api)
                               const auto stores = APPLICATION->instanceStores()->stores();
                               const auto storeId = p.value("storeId").toString();
                               return fileWork(api, interaction, "vanilla-instance.list",
-                                              [stores, storeId] { return vanillaInstances(stores, storeId); });
+                                              [stores, storeId, refs = vanillaReferences()] { return vanillaInstances(stores, storeId, refs); });
                           });
     api.registerOperation({ "vanilla-instance.provenance", "Read every detected launcher/source signature for an external instance.",
-                            objectSchema({ { "instance", stringProperty("Loaded instance ID or display name.") } }, { "instance" }) },
+                            objectSchema({ { "instance", stringProperty("Loaded instance ID, uuid:<32hex>, managed name, or display name.") } }, { "instance" }) },
                           [](const QJsonObject& p, UserInteraction&) { return provenance(p); });
     api.registerOperation(
         { "external-launchers.list-recognizers", "List built-in and installed launcher provenance recognizers.", objectSchema({}) },
@@ -614,13 +717,21 @@ void registerLauncherApiStores(LauncherApi& api)
     api.registerOperation({ "sync.profile.save", "Save a client/server synchronization profile.",
                             objectSchema({ { "profile", QJsonObject{ { "type", "object" } } } }, { "profile" }) },
                           [&api](const QJsonObject& p, UserInteraction& interaction) {
-                              return fileWork(api, interaction, "sync.profile.save",
-                                              [root = APPLICATION->dataRoot(), p] { return saveProfile(root, p); });
+                              return saveProfile(api, interaction, p);
                           });
     api.registerOperation({ "sync.profile.list", "List saved client/server synchronization profiles.", objectSchema({}) },
                           [&api](const QJsonObject&, UserInteraction& interaction) {
-                              return fileWork(api, interaction, "sync.profile.list",
-                                              [root = APPLICATION->dataRoot()] { return listProfiles(root); });
+                              const auto result = fileWork(api, interaction, "sync.profile.list",
+                                                           [root = APPLICATION->dataRoot()] { return listProfiles(root); });
+                              if (!result.value("ok").toBool())
+                                  return result;
+                              QJsonArray profiles;
+                              for (const auto& item : result.value("data").toObject().value("profiles").toArray()) {
+                                  auto profile = SyncProfile::fromJson(item.toObject());
+                                  refreshBindings(profile);
+                                  profiles.append(profile.toJson());
+                              }
+                              return success(QJsonObject{ { "profiles", profiles } });
                           });
     api.registerOperation({ "sync.profile.remove", "Remove a saved synchronization profile.",
                             objectSchema({ { "id", stringProperty("Saved profile ID.") } }, { "id" }) },

@@ -212,7 +212,7 @@ void ClassicWorkflowTest::worldToolsSelectionAndExecution()
     QVERIFY(menu->actions().at(1)->isSeparator());
     QVERIFY(menu->actions().last()->isEnabled());
     QVERIFY(!tools->isEnabled());
-    QCOMPARE(worlds->rowCount(), 2);
+    QTRY_COMPARE(worlds->rowCount(), 2);
     QCOMPARE(worlds->index(0, 0).data(WorldList::NameRole).toString(), QStringLiteral("Zulu"));
     view->sortByColumn(WorldList::NameColumn, Qt::AscendingOrder);
     auto* selection = view->selectionModel();

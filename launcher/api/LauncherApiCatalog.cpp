@@ -11,6 +11,8 @@
 #include <QDateTime>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScopeGuard>
+#include <QPointer>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -18,6 +20,8 @@
 
 #include "Application.h"
 #include "DesktopServices.h"
+#include "api/InstanceCollaboration.h"
+#include "api/LauncherApiObjects.h"
 #include "InstanceList.h"
 #include "LauncherResources.h"
 #include "ResourceDownloadTask.h"
@@ -624,8 +628,10 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     }
     if (operation == "resource.versions") return ApiResult::success(versions);
     if (!selected) return ApiResult::failure("The selected version was not found or does not match the filters.", 2);
-    const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
+    const auto instance = APPLICATION->instances()->getInstanceByIdOrUuid(p.value("instance").toString());
     if (!instance) return ApiResult::failure("Instance ID not found.", 2);
+    const auto instanceId = instance->id();
+    const auto instanceReference = LauncherApiModel::InstanceObject::referenceFor(instance);
     const bool runningResourceWarning = instance->isRunning() && (kind == "resourcepacks" || kind == "texturepacks" || kind == "shaderpacks");
     if (instance->isRunning() && !runningResourceWarning)
         return ApiResult::failure("Stop the instance before installing resources.", 2);
@@ -647,7 +653,7 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
             return ApiResult::failure(error);
         if (api.isCancellationRequested())
             return ApiResult::failure("The task was cancelled.");
-        return api.execute("instance.world.import", { { "instance", instance->id() },
+        return api.execute("instance.world.import", { { "instance", instanceReference },
                                                        { "source", staged.dir().absoluteFilePath(name) },
                                                        { "replace", p.value("replace").toBool() } }, interaction);
     }
@@ -660,7 +666,8 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
     // ResourceFolderModel watches this directory; avoid starting a second
     // asynchronous refresh while a headless sidecar may be shutting down.
     auto result = versionJson(*selected);
-    result.insert("instance", instance->id());
+    result.insert("instance", instanceId);
+    result.insert("instanceReference", instanceReference);
     result.insert("path", model->dir().absoluteFilePath(name));
     result.insert("dependenciesInstalled", false);
     if (runningResourceWarning)
@@ -678,7 +685,14 @@ struct UpdateItem {
     QString destination() const { return version.fileName + (disabled ? ".disabled" : ""); }
 };
 struct UpdatePlan {
-    QString id, instance, kind, world, root, indexRoot;
+    QString id, instance, instanceReference, kind, world, root, indexRoot;
+    QPointer<BaseInstance> target;
+
+    bool stillCurrent() const
+    {
+        return target && APPLICATION->instances()->getInstanceByIdOrUuid(instanceReference) == target.data();
+    }
+
     QDateTime expires;
     QList<UpdateItem> items;
 };
@@ -714,7 +728,7 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
 {
     state.prune();
     if (state.plans.size() >= 16) return ApiResult::failure("Discard an existing update plan before creating another (limit 16).", 2);
-    const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
+    const auto instance = APPLICATION->instances()->getInstanceByIdOrUuid(p.value("instance").toString());
     if (!instance) return ApiResult::failure("Instance ID not found.", 2);
     const auto kind = p.value("kind").toString();
     const auto model = resourceModel(instance, kind, p.value("world").toString());
@@ -744,7 +758,9 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
     const auto entries = model->indexDir().entryInfoList({ "*.pw.toml" }, QDir::Files, QDir::Name);
     UpdatePlan plan;
     plan.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    plan.target = instance;
     plan.instance = instance->id();
+    plan.instanceReference = LauncherApiModel::InstanceObject::referenceFor(instance);
     plan.kind = kind;
     plan.world = p.value("world").toString();
     plan.root = QFileInfo(model->dir().absolutePath()).canonicalFilePath();
@@ -845,20 +861,20 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
         if (!indexedFiles.contains(file.fileName())) skipped.append(QJsonObject{ { "fileName", file.fileName() }, { "reason", "no-supported-metadata" } });
     plan.expires = QDateTime::currentDateTimeUtc().addSecs(600);
     state.plans.insert(plan.id, plan);
-    return ApiResult::success(QJsonObject{ { "planId", plan.id }, { "instance", plan.instance }, { "kind", kind },
+    return ApiResult::success(QJsonObject{ { "planId", plan.id }, { "instance", plan.instance }, { "instanceReference", plan.instanceReference }, { "kind", kind },
         { "expiresAt", plan.expires.toString(Qt::ISODate) }, { "filters", p }, { "updates", updates }, { "skipped", skipped },
         { "dependenciesInstalled", false } });
 }
 
 QString validateUpdate(LauncherApi& api, const UpdatePlan& plan, const UpdateItem& item, ResourceFolderModel& model)
 {
-    const auto instance = APPLICATION->instances()->getInstanceById(plan.instance);
-    if (!instance || instance->isRunning()) return "The instance is missing or running.";
+    if (!plan.stillCurrent() || plan.target->isRunning()) return "The instance is missing or running.";
     if (QFileInfo(model.dir().absolutePath()).canonicalFilePath() != plan.root ||
         QFileInfo(model.indexDir().absolutePath()).canonicalFilePath() != plan.indexRoot) return "Resource directories changed since the update check.";
     if (fingerprint(api, model.dir().filePath(item.oldName)) != item.fileHash ||
         fingerprint(api, model.indexDir().filePath(item.indexName)) != item.indexHash) return "Resource or metadata changed since the update check.";
-    // Fingerprinting processes events, so read the current lock after it returns.
+    // Fingerprinting processes events: recheck both the live target and its lock.
+    if (!plan.stillCurrent() || plan.target->isRunning()) return "The instance changed during the update check.";
     const auto current = Metadata::get(model.indexDir(), item.indexName);
     if (!current.isValid()) return "Resource metadata is no longer available.";
     if (current.lockUpdate) return "Resource updates are locked.";
@@ -893,7 +909,16 @@ QJsonObject applyUpdates(LauncherApi& api, UpdatePlans& state, const QJsonObject
         items.append(item);
     }
     if (!selection.isEmpty()) return ApiResult::failure("Unknown update item ID.", 2);
-    const auto instance = APPLICATION->instances()->getInstanceById(plan.instance);
+    if (!plan.stillCurrent()) return ApiResult::failure("The update target changed; check again.", 2);
+    // Apply takes a plan ID, not a caller-supplied instance. Acquire the same
+    // lease as direct resource writes using the identity captured by check.
+    auto& shared = InstanceCollaboration::instance();
+    QString access;
+    const auto denied = shared.begin(api.sessionId(), "resource.updates.apply", { { "instance", plan.instanceReference } }, access);
+    if (!denied.isEmpty()) return denied;
+    bool changed = false;
+    const auto lease = qScopeGuard([&] { shared.end(access, changed); });
+    const auto instance = plan.target.data();
     const auto model = resourceModel(instance, plan.kind, plan.world);
     if (!model) return ApiResult::failure("The instance or resource directory is unavailable.", 2);
     for (const auto& item : items) {
@@ -963,6 +988,7 @@ QJsonObject applyUpdates(LauncherApi& api, UpdatePlans& state, const QJsonObject
         result.insert("enabled", !item.disabled);
         if (!error.isEmpty()) result.insert("error", error);
         if (installed) {
+            changed = true;
             result.insert("path", model->dir().filePath(item.destination()));
             if (plan.kind == "shaderpacks") {
                 const auto oldConfig = model->dir().filePath((item.disabled ? item.oldName.chopped(9) : item.oldName) + ".txt");
@@ -978,9 +1004,9 @@ QJsonObject applyUpdates(LauncherApi& api, UpdatePlans& state, const QJsonObject
         { "cancelled", api.isCancellationRequested() }, { "dependenciesInstalled", false } });
 }
 
-bool loadMetadata(LauncherApi& api, Meta::BaseEntity& entity, bool offline, UserInteraction& interaction, QString& error)
+bool loadMetadata(LauncherApi& api, Meta::BaseEntity& entity, bool offline, UserInteraction& interaction, QString& error, bool forceReload)
 {
-    if (!offline) return wait(api, entity.loadTask(Net::Mode::Online), interaction, error);
+    if (!offline) return wait(api, entity.loadTask(Net::Mode::Online, forceReload), interaction, error);
     // Upstream's Offline task may fetch missing files. The API's offline flag
     // explicitly promises no network access, including when a cache is missing.
     QFile file(QDir("meta").filePath(entity.localFilename()));
@@ -988,13 +1014,11 @@ bool loadMetadata(LauncherApi& api, Meta::BaseEntity& entity, bool offline, User
     QJsonParseError parseError;
     const auto document = QJsonDocument::fromJson(file.readAll(), &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) { error = "Invalid offline metadata JSON."; return false; }
-    try {
-        entity.parse(document.object());
-        entity.setLoadStatus(Meta::BaseEntity::LoadStatus::Local);
-    } catch (const Exception& exception) {
-        error = exception.cause();
+    if (const auto parsed = entity.parse(document.object()); !parsed) {
+        error = parsed.error();
         return false;
     }
+    entity.setLoadStatus(Meta::BaseEntity::LoadStatus::Local);
     return true;
 }
 
@@ -1003,8 +1027,9 @@ QJsonObject metadata(LauncherApi& api, const QJsonObject& p, UserInteraction& in
     auto index = APPLICATION->metadataIndex();
     QString error;
     const auto offline = p.value("offline").toBool();
+    const bool forceReload = !offline && p.value("forceReload").toBool();
     if (catalog) {
-        if (!loadMetadata(api, *index, offline, interaction, error)) return ApiResult::failure(error);
+        if (!loadMetadata(api, *index, offline, interaction, error, forceReload)) return ApiResult::failure(error);
         QJsonArray entries;
         for (const auto& list : index->lists()) entries.append(QJsonObject{ { "uid", list->uid() }, { "name", list->name() } });
         return ApiResult::success(entries);
@@ -1021,12 +1046,12 @@ QJsonObject metadata(LauncherApi& api, const QJsonObject& p, UserInteraction& in
     // metadata endpoint had a complete list.
     const auto* provider = Meta::findProviderForUid(uid);
     if (!provider) {
-        if (!loadMetadata(api, *index, offline, interaction, error)) return ApiResult::failure(error);
+        if (!loadMetadata(api, *index, offline, interaction, error, forceReload)) return ApiResult::failure(error);
     }
     auto list = index->get(uid);
     if (provider && !offline) {
-        if (!wait(api, list->getLoadTask(), interaction, error)) return ApiResult::failure(error);
-    } else if (!loadMetadata(api, *list, offline, interaction, error)) {
+        if (!wait(api, list->getLoadTask(forceReload), interaction, error)) return ApiResult::failure(error);
+    } else if (!loadMetadata(api, *list, offline, interaction, error, forceReload)) {
         return ApiResult::failure(error);
     }
     QJsonArray versions;
@@ -1055,14 +1080,14 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
         });
     api.registerOperation({ "java.versions", "Read downloadable Java packages for a provider version, including checksums and platform compatibility. Use component.versions to list provider versions.",
         schema({ { "uid", string("Java provider UID from java.catalog.") }, { "version", string("Provider version from component.versions.") },
-            { "offline", boolean() }, { "allPlatforms", boolean() } }, { "uid", "version" }), "java" },
+            { "offline", boolean() }, { "forceReload", boolean() }, { "allPlatforms", boolean() } }, { "uid", "version" }), "java" },
         [&api](const QJsonObject& p, UserInteraction& interaction) {
             const auto uid = p.value("uid").toString(), version = p.value("version").toString();
             if (!QStringList{ "net.minecraft.java", "net.adoptium.java", "com.azul.java", "com.ibm.java" }.contains(uid) || !identifier(version))
                 return ApiResult::failure("Invalid Java provider or version.", 2);
             const auto entity = APPLICATION->metadataIndex()->get(uid, version);
             QString error;
-            if (!loadMetadata(api, *entity, p.value("offline").toBool(), interaction, error)) return ApiResult::failure(error);
+            if (!loadMetadata(api, *entity, p.value("offline").toBool(), interaction, error, p.value("forceReload").toBool())) return ApiResult::failure(error);
             if (!entity->data()) return ApiResult::failure("Java metadata has no runtime data.");
             QJsonArray result;
             const auto platform = SysInfo::getSupportedJavaArchitecture();
@@ -1273,10 +1298,10 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
             return ApiResult::success(QJsonObject{ { "complete", complete }, { "cancelled", api.isCancellationRequested() },
                 { "items", results }, { "maxDepth", maxDepth }, { "maxItems", maxItems }, { "includeOptional", includeOptional } });
         });
-    api.registerOperation({ "component.catalog", "List Minecraft metadata component identifiers.", schema({ { "offline", boolean() } }), "components" },
+    api.registerOperation({ "component.catalog", "List Minecraft metadata component identifiers.", schema({ { "offline", boolean() }, { "forceReload", boolean() } }), "components" },
         [&api](const QJsonObject& p, UserInteraction& i) { return metadata(api, p, i, true); });
     api.registerOperation({ "component.versions", "List Minecraft or loader versions and requirements for version selection.",
         schema({ { "uid", string("Component UID, such as net.minecraft or net.fabricmc.fabric-loader.") }, { "minecraftVersion", string("Optional Minecraft version filter.") },
-            { "offline", boolean() } }, { "uid" }), "components" },
+            { "offline", boolean() }, { "forceReload", boolean() } }, { "uid" }), "components" },
         [&api](const QJsonObject& p, UserInteraction& i) { return metadata(api, p, i, false); });
 }

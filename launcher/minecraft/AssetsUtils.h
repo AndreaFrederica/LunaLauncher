@@ -27,7 +27,7 @@ struct AssetObject {
     Net::Request::Ptr getDownloadAction(bool verifyIntegrity = false);
 
     QString hash;
-    qint64 size;
+    qint64 size = -1;
 };
 
 struct AssetsIndex {

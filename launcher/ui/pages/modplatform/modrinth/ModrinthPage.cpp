@@ -55,6 +55,7 @@
 
 #include <QComboBox>
 #include <QKeyEvent>
+#include <QPointer>
 #include <QPushButton>
 
 ModrinthPage::ModrinthPage(NewInstanceDialog* dialog, QWidget* parent)
@@ -81,6 +82,7 @@ ModrinthPage::ModrinthPage(NewInstanceDialog* dialog, QWidget* parent)
 
     m_search_timer.setTimerType(Qt::TimerType::CoarseTimer);
     m_search_timer.setSingleShot(true);
+    connect(m_ui->searchEdit, &QLineEdit::textEdited, this, [this] { m_search_timer.start(350); });
 
     connect(&m_search_timer, &QTimer::timeout, this, &ModrinthPage::triggerSearch);
 
@@ -124,16 +126,11 @@ void ModrinthPage::openedImpl()
 bool ModrinthPage::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == m_ui->searchEdit && event->type() == QEvent::KeyPress) {
-        auto* keyEvent = reinterpret_cast<QKeyEvent*>(event);
-        if (keyEvent->key() == Qt::Key_Return) {
-            this->triggerSearch();
+        auto* keyEvent = static_cast<QKeyEvent*>(event);
+        if (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter) {
+            triggerSearch();
             keyEvent->accept();
             return true;
-        } else {
-            if (m_search_timer.isActive())
-                m_search_timer.stop();
-
-            m_search_timer.start(350);
         }
     }
     return QObject::eventFilter(watched, event);
@@ -143,26 +140,30 @@ void ModrinthPage::onSelectionChanged(QModelIndex curr, [[maybe_unused]] QModelI
 {
     m_ui->versionSelectionBox->clear();
 
-    if (!curr.isValid()) {
-        if (isOpened) {
-            m_dialog->setSuggestedPack();
-        }
+    m_current.reset();
+    if (isOpened)
+        m_dialog->setSuggestedPack();
+    if (!curr.isValid())
         return;
-    }
 
     m_current = m_model->data(curr, Qt::UserRole).value<ModPlatform::IndexedPack::Ptr>();
-    auto name = m_current->name;
+    if (!m_current)
+        return;
+    const auto isCurrent = [page = QPointer<ModrinthPage>(this), pack = m_current, curr] {
+        return page && page->m_current == pack && page->m_ui->packView->currentIndex() == curr;
+    };
 
     if (!m_current->extraDataLoaded) {
         qDebug() << "Loading modrinth modpack information";
         ResourceAPI::Callback<ModPlatform::IndexedPack::Ptr> callbacks;
 
-        auto id = m_current->addonId;
-        callbacks.on_fail = [this](QString reason, int) {
+        callbacks.on_fail = [this, isCurrent](QString reason, int) {
+            if (!isCurrent())
+                return;
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->exec();
         };
-        callbacks.on_succeed = [this, id, curr](auto& pack) {
-            if (id != m_current->addonId) {
+        callbacks.on_succeed = [this, curr, isCurrent](auto& pack) {
+            if (!isCurrent()) {
                 return;  // wrong request?
             }
 
@@ -188,10 +189,9 @@ void ModrinthPage::onSelectionChanged(QModelIndex curr, [[maybe_unused]] QModelI
 
         ResourceAPI::Callback<QVector<ModPlatform::IndexedVersion>> callbacks{};
 
-        auto addonId = m_current->addonId;
         // Use default if no callbacks are set
-        callbacks.on_succeed = [this, curr, addonId](auto& doc) {
-            if (addonId != m_current->addonId) {
+        callbacks.on_succeed = [this, curr, isCurrent](auto& doc) {
+            if (!isCurrent()) {
                 return;  // wrong request
             }
 
@@ -223,7 +223,9 @@ void ModrinthPage::onSelectionChanged(QModelIndex curr, [[maybe_unused]] QModelI
 
             suggestCurrent();
         };
-        callbacks.on_fail = [this](QString reason, int) {
+        callbacks.on_fail = [this, isCurrent](QString reason, int) {
+            if (!isCurrent())
+                return;
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->exec();
         };
 
@@ -233,13 +235,8 @@ void ModrinthPage::onSelectionChanged(QModelIndex curr, [[maybe_unused]] QModelI
         m_job2->start();
 
     } else {
-        for (auto version : m_current->versions) {
-            if (!version.version.contains(version.version))
-                m_ui->versionSelectionBox->addItem(QString("%1 - %2").arg(version.version, version.version_number),
-                                                   QVariant(version.fileId));
-            else
-                m_ui->versionSelectionBox->addItem(version.version, QVariant(version.fileId));
-        }
+        for (const auto& version : m_current->versions)
+            m_ui->versionSelectionBox->addItem(version.getVersionDisplayString(), QVariant(version.fileId));
 
         suggestCurrent();
     }
@@ -315,7 +312,7 @@ void ModrinthPage::suggestCurrent()
         return;
     }
 
-    if (m_selectedVersion.isEmpty()) {
+    if (!m_current || m_selectedVersion.isEmpty()) {
         m_dialog->setSuggestedPack();
         return;
     }
@@ -329,7 +326,10 @@ void ModrinthPage::suggestCurrent()
             m_dialog->setSuggestedPack(m_current->name, ver.version, new InstanceImportTask(ver.downloadUrl, this, std::move(extra_info)));
             QString editedLogoName = "modrinth_" + m_current->logoName;
             m_model->getLogo(m_current->logoName, m_current->logoUrl,
-                             [this, editedLogoName](QString logo) { m_dialog->setSuggestedIconFromFile(logo, editedLogoName); });
+                             [page = QPointer<ModrinthPage>(this), pack = m_current, editedLogoName](QString logo) {
+                                 if (page && page->isOpened && page->m_current == pack)
+                                     page->m_dialog->setSuggestedIconFromFile(logo, editedLogoName);
+                             });
 
             break;
         }
@@ -338,6 +338,7 @@ void ModrinthPage::suggestCurrent()
 
 void ModrinthPage::triggerSearch()
 {
+    m_search_timer.stop();
     m_ui->packView->selectionModel()->setCurrentIndex({}, QItemSelectionModel::SelectionFlag::ClearAndSelect);
     m_ui->packView->clearSelection();
     m_ui->packDescription->clear();
@@ -369,7 +370,7 @@ QString ModrinthPage::getSerachTerm() const
 
 void ModrinthPage::createFilterWidget()
 {
-    auto widget = ModFilterWidget::create(nullptr, true);
+    auto widget = ModFilterWidget::create(nullptr, true, true);
     m_filterWidget.swap(widget);
     auto old = m_ui->splitter->replaceWidget(0, m_filterWidget.get());
     // because we replaced the widget we also need to delete it
@@ -382,7 +383,7 @@ void ModrinthPage::createFilterWidget()
     connect(m_filterWidget.get(), &ModFilterWidget::filterChanged, this, &ModrinthPage::triggerSearch);
     auto [categoriesTask, response] = ModrinthAPI::getModCategories();
     m_categoriesTask = categoriesTask;
-    connect(m_categoriesTask.get(), &Task::succeeded, [this, response]() {
+    connect(m_categoriesTask.get(), &Task::succeeded, this, [this, response]() {
         auto categories = ModrinthAPI::loadCategories(*response, "modpack");
         m_filterWidget->setCategories(categories);
     });

@@ -76,7 +76,7 @@ bool ServerSettingsPage::shouldDisplay() const { return true; }
 
 bool ServerSettingsPage::apply()
 {
-    if (ClassicInstanceAccess::locked(m_instance->id())) return false;
+    if (ClassicInstanceAccess::locked(m_instance)) return false;
     m_instance->setExecutablePath(m_exePathEdit->text());
     if (m_argsEdit->isModified()) {
         m_instance->setArguments(QProcess::splitCommand(m_argsEdit->text()));

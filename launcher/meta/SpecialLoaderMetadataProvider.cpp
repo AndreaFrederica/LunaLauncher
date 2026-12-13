@@ -85,16 +85,16 @@ Task::Ptr SpecialLoaderMetadataProvider::loadVersionTask(Version* version) const
             task->fail(error);
             return;
         }
+        if (!profile.contains("formatVersion"))
+            profile.insert("formatVersion", 1);
         profile.insert("uid", version->uid());
         profile.insert("version", version->version());
         profile.insert("name", loader == QLatin1String("legacyfabric") ? QStringLiteral("Legacy Fabric") : QStringLiteral("LabyMod"));
         profile.insert("type", "release");
         profile.insert("releaseTime", QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
         profile.insert("requires", QJsonArray{ QJsonObject{ { "uid", "net.minecraft" }, { "equals", minecraft } } });
-        try {
-            version->parse(profile);
-        } catch (const std::exception& e) {
-            task->fail(QString::fromUtf8(e.what()));
+        if (auto result = version->parse(profile); !result) {
+            task->fail(result.error());
             return;
         }
         task->succeed();

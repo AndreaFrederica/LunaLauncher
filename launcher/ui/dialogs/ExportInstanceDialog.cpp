@@ -36,6 +36,7 @@
  */
 
 #include "ExportInstanceDialog.h"
+#include "ui/ClassicInstanceAccess.h"
 #include <BaseInstance.h>
 #include <MMCZip.h>
 #include <QFileDialog>
@@ -104,6 +105,15 @@ void SaveIcon(BaseInstance* m_instance)
 {
     auto iconKey = m_instance->iconKey();
     auto iconList = APPLICATION->icons();
+    QString externalFile;
+    iconList->getInstanceIcon(m_instance, iconKey, &externalFile);
+    if (!externalFile.isEmpty()) {
+        // QFile::copy never overwrites a bundled image or a pre-existing file.
+        const auto target = FS::PathCombine(m_instance->instanceRoot(), QFileInfo(externalFile).fileName());
+        if (externalFile != target)
+            QFile::copy(externalFile, target);
+        return;
+    }
     auto mmcIcon = iconList->icon(iconKey);
     if (!mmcIcon || mmcIcon->isBuiltIn()) {
         return;
@@ -143,7 +153,14 @@ void ExportInstanceDialog::doExport()
         return;
     }
 
-    SaveIcon(m_instance);
+    const auto denied = InstanceCollaboration::checkDestination(output);
+    if (!denied.isEmpty()) {
+        QMessageBox::warning(this, tr("Export instance"), denied.value("error").toString());
+        return;
+    }
+
+    if (!ClassicInstanceAccess::locked(m_instance->id()))
+        SaveIcon(m_instance);
 
     auto files = QFileInfoList();
     if (!MMCZip::collectFileListRecursively(m_instance->instanceRoot(), nullptr, &files,
@@ -154,6 +171,7 @@ void ExportInstanceDialog::doExport()
     }
 
     auto task = makeShared<MMCZip::ExportToZipTask>(output, m_instance->instanceRoot(), files, "", true);
+    task->omitInstanceIdentity();
 
     connect(task.get(), &Task::failed, this,
             [this, output](QString reason) { CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show(); });
@@ -167,7 +185,8 @@ void ExportInstanceDialog::doExport()
 
 void ExportInstanceDialog::done(int result)
 {
-    m_proxyModel->saveBlockedPathsToFile(ignoreFileName());
+    if (!ClassicInstanceAccess::locked(m_instance->id()))
+        m_proxyModel->saveBlockedPathsToFile(ignoreFileName());
     if (result == QDialog::Accepted) {
         doExport();
         return;

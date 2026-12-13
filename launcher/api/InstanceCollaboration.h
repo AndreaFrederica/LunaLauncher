@@ -15,6 +15,8 @@ class InstanceCollaboration final : public QObject {
     Q_OBJECT
 public:
     static InstanceCollaboration& instance();
+    static QJsonObject requireWritable(const BaseInstance* instance, const QString& operation = {}, const QJsonObject& parameters = {});
+    static QJsonObject checkDestination(const QString& path);
     void observe();
     qint64 revision() const { return m_revision; }
     bool lockedByOther(const QString& id, const QString& session = {}) const;
@@ -26,6 +28,7 @@ public:
     void notify(const QString& id, const QStringList& fields);
 
 signals:
+    void changedWithReference(const QString& instanceId, const QString& reference, const QStringList& fields, qint64 revision);
     void changed(const QString& instanceId, const QStringList& fields, qint64 revision);
 
 private:

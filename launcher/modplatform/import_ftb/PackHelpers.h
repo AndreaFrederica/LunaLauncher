@@ -22,6 +22,7 @@
 #include <QMetaType>
 #include <QString>
 #include <QVariant>
+#include "Result.h"
 #include "modplatform/ResourceAPI.h"
 
 namespace FTBImportAPP {
@@ -48,8 +49,8 @@ struct Modpack {
 
 using ModpackList = QList<Modpack>;
 
-Modpack parseDirectory(QString path);
-void legacyInstanceParsing(QString path, std::optional<ModPlatform::ModLoaderType>* loaderType, QString* loaderVersion);
+Result<Modpack> parseDirectory(const QString& path);
+Result<> legacyInstanceParsing(const QString& path, std::optional<ModPlatform::ModLoaderType>* loaderType, QString* loaderVersion);
 }  // namespace FTBImportAPP
 
 // We need it for the proxy model

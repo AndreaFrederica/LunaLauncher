@@ -115,6 +115,9 @@ class BaseInstance : public QObject {
     /// The instance's ID. The ID SHALL be determined by LAUNCHER internally. The ID IS guaranteed to
     /// be unique.
     virtual QString id() const;
+    // Empty until the model has verified a unique, persisted shortcut identity.
+    bool storeReadOnly() const;
+    QString uuid() const { return m_uuid; }
 
     void setMinecraftRunning(bool running);
     void setRunning(bool running);
@@ -310,6 +313,8 @@ class BaseInstance : public QObject {
     QString m_rootDir;
     friend class InstanceList;
     QString m_storeInstanceId;
+    QString m_uuid;
+    bool m_ambiguousShortcutOwner = false;
     std::unique_ptr<SettingsObject> m_settings;
     // InstanceFlags m_flags;
     bool m_isRunning = false;

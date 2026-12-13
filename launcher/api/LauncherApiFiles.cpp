@@ -4,6 +4,7 @@
 #include "api/LauncherApiSupport.h"
 #include "Application.h"
 #include "InstanceList.h"
+#include "api/InstanceCollaboration.h"
 #include "FileSystem.h"
 #include "CustomUiRuntime.h"
 #include <QUuid>
@@ -53,7 +54,7 @@ QString boundedPath(BaseInstance* instance, QString relative)
 QString revision(const QByteArray& bytes) { return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()); }
 QJsonObject fileOperation(const QString& action, const QJsonObject& p)
 {
-    const auto instance = APPLICATION->instances()->getInstanceById(p.value("instance").toString());
+    const auto instance = APPLICATION->instances()->getInstanceByIdOrUuid(p.value("instance").toString());
     if (!instance) return ApiResult::failure("Instance ID not found.", 2);
     const auto path = boundedPath(instance, p.value("path").toString());
     if (path.isEmpty()) return ApiResult::failure("Path must stay inside the instance, without symbolic links.", 2);
@@ -131,7 +132,7 @@ void registerLauncherApiFiles(LauncherApi& api)
     api.registerOperation({ "instance.custom-ui.open", "Load JSON and bounded QuickJS panels into a session without creating widgets. Scripts can modify instance files/settings.",
         schema({ { "instance", string("Installed Minecraft instance ID.") } }, { "instance" }), "files", true },
         [panels](const QJsonObject& p, UserInteraction&) {
-            auto instance = dynamic_cast<MinecraftInstance*>(APPLICATION->instances()->getInstanceById(p.value("instance").toString()));
+            auto instance = dynamic_cast<MinecraftInstance*>(APPLICATION->instances()->getInstanceByIdOrUuid(p.value("instance").toString()));
             if (!instance) return ApiResult::failure("Minecraft instance not found.", 2);
             if (instance->isRunning()) return ApiResult::failure("Stop the instance before loading panel scripts.", 2);
             for (auto it = panels->begin(); it != panels->end(); ++it) {
@@ -181,6 +182,10 @@ void registerLauncherApiFiles(LauncherApi& api)
                 if (!runtime) return ApiResult::failure("Custom UI session not found.", 2);
                 if (action == "close") { panels->remove(id); return ApiResult::success(); }
                 if (!runtime->valid()) { panels->remove(id); return ApiResult::failure("The instance was removed.", 2); }
+                if (action != "snapshot") {
+                    const auto denied = InstanceCollaboration::requireWritable(runtime->instance());
+                    if (!denied.isEmpty()) return denied;
+                }
                 bool ok = true;
                 if (action == "call") {
                     const auto value = runtime->bridge(p.value("method").toString(), p.value("arguments").toArray(), ok);

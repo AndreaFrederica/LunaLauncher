@@ -198,7 +198,7 @@ QByteArray getWorldGenDataFromFS(const QFileInfo& file)
     return getDatDataFromFS(file, "data/minecraft/world_gen_settings.dat");
 }
 
-bool putLevelDatDataToFS(const QFileInfo& file, QByteArray& data)
+static bool writeCompressedLevelDat(const QFileInfo& file, const QByteArray& compressed)
 {
     auto fullFilePath = getLevelDatFromFS(file);
     if (fullFilePath.isNull()) {
@@ -206,10 +206,6 @@ bool putLevelDatDataToFS(const QFileInfo& file, QByteArray& data)
     }
     PSaveFile f(fullFilePath);
     if (!f.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    QByteArray compressed;
-    if (!GZip::zip(data, compressed)) {
         return false;
     }
     if (f.write(compressed) != compressed.size()) {
@@ -290,9 +286,12 @@ void World::readFromZip(const QFileInfo& file)
     });
 }
 
-bool World::install(const QString& to, const QString& name)
+bool World::install(const QString& to, const QString& name, const std::function<bool()>& cancelled)
 {
-    auto finalPath = FS::PathCombine(to, FS::DirNameFromString(m_actualName, to));
+    const auto folder = FS::DirNameFromString(m_actualName, to);
+    if (folder.isEmpty() || (cancelled && cancelled()))
+        return false;
+    auto finalPath = FS::PathCombine(to, folder);
     if (!FS::ensureFolderPathExists(finalPath)) {
         return false;
     }
@@ -302,9 +301,14 @@ bool World::install(const QString& to, const QString& name)
         ok = MMCZip::extractSubDir(&zip, m_containerOffsetPath, finalPath).has_value();
     } else if (m_containerFile.isDir()) {
         QString from = m_containerFile.filePath();
-        ok = FS::copy(from, finalPath)();
+        FS::copy copy(from, finalPath);
+        if (cancelled)
+            copy.matcher([&cancelled](const QString&) { return cancelled(); });
+        ok = copy();
     }
 
+    if (cancelled && cancelled())
+        return false;
     if (ok && !name.isEmpty() && m_actualName != name) {
         QFileInfo finalPathInfo(finalPath);
         World newWorld(finalPathInfo);
@@ -328,6 +332,7 @@ bool World::rename(const QString& newName)
         return false;
     }
 
+    const auto original = data;
     auto worldData = parseLevelDat(data);
     if (!worldData) {
         return false;
@@ -345,15 +350,18 @@ bool World::rename(const QString& newName)
     auto& dataCompound = val.as<nbt::tag_compound>();
     dataCompound.put("LevelName", nbt::value_initializer(newName.toUtf8().data()));
     data = serializeLevelDat(worldData.get());
-    if (data.isEmpty() || !putLevelDatDataToFS(m_containerFile, data))
+    QByteArray compressed;
+    if (data.isEmpty() || !GZip::zip(data, compressed) || !writeCompressedLevelDat(m_containerFile, compressed))
         return false;
 
     QDir parentDir(m_containerFile.absoluteFilePath());
     parentDir.cdUp();
-    QFile container(m_containerFile.absoluteFilePath());
     const auto dirName = FS::DirNameFromString(newName, parentDir.absolutePath());
-    if (!container.rename(parentDir.absoluteFilePath(dirName)))
+    if (dirName.isEmpty() || !parentDir.rename(m_containerFile.fileName(), dirName)) {
+        if (!writeCompressedLevelDat(m_containerFile, original))
+            qWarning() << "Could not restore level.dat after failed world rename:" << m_containerFile.absoluteFilePath();
         return false;
+    }
 
     m_actualName = newName;
     m_containerFile = QFileInfo(parentDir.absoluteFilePath(dirName));
@@ -522,6 +530,9 @@ bool World::destroy()
     if (FS::trash(m_containerFile.filePath()))
         return true;
 
+    // Never recurse into the target of a linked save when trash is unavailable.
+    if (m_containerFile.isSymLink() || m_containerFile.isJunction())
+        return QFile::remove(m_containerFile.absoluteFilePath());
     if (m_containerFile.isDir()) {
         QDir d(m_containerFile.filePath());
         return d.removeRecursively();

@@ -18,6 +18,7 @@
 #include "Application.h"
 #include "DesktopServices.h"
 #include "InstanceStore.h"
+#include "api/InstanceCollaboration.h"
 
 InstanceStoresPage::InstanceStoresPage(QWidget* parent) : QWidget(parent)
 {
@@ -118,6 +119,8 @@ void InstanceStoresPage::updateInstanceStore(const QString& id, const QJsonObjec
         QString error;
         if (!APPLICATION->addOrUpdateInstanceStore(store, &error))
             QMessageBox::critical(this, tr("Instance Stores"), error);
+        else
+            InstanceCollaboration::instance().notify({}, { "storeAccess" });
         refreshInstanceStores();
         return;
     }
@@ -131,15 +134,26 @@ void InstanceStoresPage::addInstanceStore()
     QMessageBox formatBox(this);
     formatBox.setWindowTitle(tr("Instance directory format"));
     formatBox.setText(tr("Choose the directory format."));
+    auto* associate = new QCheckBox(tr("Link this instance directory to a separate Prism data directory"), &formatBox);
+    formatBox.setCheckBox(associate);
     auto* prism = formatBox.addButton(tr("Prism"), QMessageBox::AcceptRole);
+    auto* readOnly = formatBox.addButton(tr("Prism (read-only)"), QMessageBox::ActionRole);
     auto* vanilla = formatBox.addButton(tr("Vanilla/PCL/HMCL"), QMessageBox::ActionRole);
     formatBox.addButton(QMessageBox::Cancel);
     formatBox.exec();
-    if (formatBox.clickedButton() != prism && formatBox.clickedButton() != vanilla)
+    if (formatBox.clickedButton() != prism && formatBox.clickedButton() != readOnly && formatBox.clickedButton() != vanilla)
         return;
     const bool isVanilla = formatBox.clickedButton() == vanilla;
+    QJsonObject store{ { "path", FS::NormalizePath(path) }, { "format", isVanilla ? "vanilla-compatible" : "prism" },
+                       { "enabled", true }, { "writable", formatBox.clickedButton() != readOnly } };
+    if (!isVanilla && associate->isChecked()) {
+        const auto dataRoot = QFileDialog::getExistingDirectory(this, tr("Select Prism data directory"));
+        if (dataRoot.isEmpty())
+            return;
+        store.insert("dataRoot", FS::NormalizePath(dataRoot));
+    }
     QString error;
-    if (!APPLICATION->addOrUpdateInstanceStore(QJsonObject{ { "path", FS::NormalizePath(path) }, { "format", isVanilla ? QStringLiteral("vanilla-compatible") : QStringLiteral("prism") }, { "enabled", true }, { "writable", true } }, &error)) {
+    if (!APPLICATION->addOrUpdateInstanceStore(store, &error)) {
         QMessageBox::critical(this, tr("Instance Stores"), error);
         return;
     }

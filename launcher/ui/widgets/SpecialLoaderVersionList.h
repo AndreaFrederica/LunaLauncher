@@ -38,8 +38,8 @@ class SpecialLoaderVersionList final : public BaseVersionList {
    public:
     explicit SpecialLoaderVersionList(QString loader, QString minecraftVersion, QObject* parent = nullptr);
 
-    Task::Ptr getLoadTask() override;
-    bool isLoaded() override { return m_loaded; }
+    Task::Ptr getLoadTask(bool forceReload = false) override;
+    bool isLoaded() const override { return m_loaded; }
     const BaseVersion::Ptr at(int i) const override { return m_versions.at(i); }
     int count() const override { return m_versions.size(); }
     QVariant data(const QModelIndex& index, int role) const override;

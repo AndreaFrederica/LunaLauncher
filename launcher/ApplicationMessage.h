@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Result.h"
+
 #include <QByteArray>
 #include <QHash>
 #include <QString>
@@ -8,6 +10,6 @@ struct ApplicationMessage {
     QString command;
     QHash<QString, QString> args;
 
-    QByteArray serialize();
-    void parse(const QByteArray& input);
+    QByteArray serialize() const;
+    Result<> parse(const QByteArray& input);
 };

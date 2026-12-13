@@ -246,12 +246,15 @@ void Flame::FileResolvingTask::getFlameProjects()
 
     auto step_progress = std::make_shared<TaskStepProgress>();
     connect(m_task.get(), &Task::succeeded, this, [this, response, step_progress] {
+        const auto fail = [this, step_progress](const QString& reason) {
+            step_progress->state = TaskStepState::Failed;
+            propagateStepProgress(*step_progress);
+            emitFailed(reason);
+        };
         QJsonParseError parse_error{};
         auto doc = QJsonDocument::fromJson(*response, &parse_error);
         if (parse_error.error != QJsonParseError::NoError) {
-            qWarning() << "Error while parsing JSON response from Modrinth projects task at" << parse_error.offset
-                       << "reason:" << parse_error.errorString();
-            qWarning() << *response;
+            fail(parse_error.errorString());
             return;
         }
 
@@ -276,8 +279,8 @@ void Flame::FileResolvingTask::getFlameProjects()
                 }
             }
         } catch (Json::JsonException& e) {
-            qDebug() << e.cause();
-            qDebug() << doc;
+            fail(e.cause());
+            return;
         }
         step_progress->state = TaskStepState::Succeeded;
         propagateStepProgress(*step_progress);

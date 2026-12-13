@@ -2,6 +2,7 @@
 #include "JSONSettingsObject.h"
 
 #include "settings/Setting.h"
+#include <QFileInfo>
 
 #include <QDebug>
 #include <QFile>
@@ -145,11 +146,26 @@ void JSONSettingsObject::resetSetting(const Setting& setting)
     doSave();
 }
 
-void JSONSettingsObject::doSave()
+bool JSONSettingsObject::assignInstanceUuid(const QString& uuid, bool copied)
+{
+    const QFileInfo file(m_filePath);
+    if (file.isSymLink() || (file.exists() && (!m_loaded || !file.isWritable())))
+        return false;
+    const auto previous = m_values;
+    m_values.insert("uuid", uuid);
+    if (copied)
+        m_values.remove("shortcuts");
+    if (doSave())
+        return true;
+    m_values = previous;
+    return false;
+}
+
+bool JSONSettingsObject::doSave()
 {
     if (m_suspendSave) {
         m_doSave = true;
-        return;
+        return false;
     }
 
     // The instance directory already exists. QFile reports an actionable
@@ -172,7 +188,7 @@ void JSONSettingsObject::doSave()
         file.setDirectWriteFallback(true);
         if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit()) {
             m_loaded = true;
-            return;
+            return true;
         }
         atomicError = file.errorString();
     }
@@ -190,7 +206,7 @@ void JSONSettingsObject::doSave()
         direct.close();
         if (flushed) {
             m_loaded = true;
-            return;
+            return true;
         }
         directError = direct.errorString();
     } else {
@@ -198,6 +214,7 @@ void JSONSettingsObject::doSave()
     }
     qWarning() << "Could not write JSON settings file" << m_filePath
                << "atomic:" << atomicError << "direct:" << directError;
+    return false;
 }
 
 QVariant JSONSettingsObject::coerceValue(const QVariant& value, const Setting& setting) const

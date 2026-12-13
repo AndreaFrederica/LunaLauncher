@@ -42,19 +42,7 @@ using ApiSchema::objectSchema;
 // The legacy schema omits an empty required array and publishes boolean defaults.
 BaseInstance* findInstance(const QString& reference)
 {
-    auto list = APPLICATION->instances();
-    auto instance = list->getInstanceById(reference);
-    if (!instance)
-        instance = list->getInstanceByManagedName(reference);
-    if (!instance) {
-        for (int i = 0; i < list->count(); ++i) {
-            if (list->at(i)->name().compare(reference, Qt::CaseInsensitive) == 0) {
-                instance = list->at(i);
-                break;
-            }
-        }
-    }
-    return instance;
+    return LauncherApiModel::InstanceObject::resolve(reference).get();
 }
 
 std::shared_ptr<ResourceFolderModel> findResourceModel(BaseInstance* instance, QString kind, const QString& world = {})
@@ -120,9 +108,10 @@ QJsonObject listResources(const QJsonObject& parameters)
 
     const bool includeIcons = parameters.value("includeIcons").toBool(true);
     ApiSupport::ensureResourceModelReady(model, includeIcons);
+    const auto instancePath = model->instDirPath();
     QJsonArray resources;
     for (const auto* resource : model->allResources())
-        resources.append(ApiSupport::resourceSnapshot(*resource, includeIcons));
+        resources.append(ApiSupport::resourceSnapshot(*resource, instancePath, includeIcons));
     return ApiResult::success(resources);
 }
 
@@ -165,7 +154,7 @@ QJsonObject installResource(LauncherApi& api, const QTemporaryDir& downloads, co
     }
     if (!model->installResource(localPath))
         return ApiResult::failure(QCoreApplication::translate("OperationService", "The resource could not be installed."));
-    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "kind", kind }, { "fileName", QFileInfo(localPath).fileName() } });
+    return ApiResult::success(QJsonObject{ { "instance", instance->id() }, { "instanceReference", LauncherApiModel::InstanceObject::referenceFor(instance) }, { "kind", kind }, { "fileName", QFileInfo(localPath).fileName() } });
 }
 
 QJsonObject setResourceEnabled(const QJsonObject& parameters, bool enabled)

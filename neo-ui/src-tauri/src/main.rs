@@ -447,10 +447,9 @@ fn main() {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<AppState>() {
                     if let Ok(mut guard) = state.0.lock() {
-                        if let Some(mut sidecar) = guard.take() {
-                            let _ = sidecar.child.kill();
-                            let _ = sidecar.child.wait();
-                        }
+                        // EOF releases just our session. The original child may now
+                        // also own a Classic window or other attached clients.
+                        drop(guard.take());
                     }
                 }
             }

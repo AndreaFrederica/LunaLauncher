@@ -95,7 +95,7 @@ void ResourcePackPage::downloadResourcePacks()
 
 void ResourcePackPage::downloadDialogFinished(int result)
 {
-    if (result) {
+    if (result && canModifyResources()) {
         auto tasks = new ConcurrentTask("Download Resource Pack", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(tasks, &Task::failed, [this, tasks](QString reason) {
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
@@ -179,7 +179,7 @@ void ResourcePackPage::updateResourcePacks()
         return;
     }
 
-    if (update_dialog.exec()) {
+    if (update_dialog.exec() && canModifyResources()) {
         auto tasks = new ConcurrentTask("Download Resource Packs", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(tasks, &Task::failed, [this, tasks](QString reason) {
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
@@ -227,7 +227,7 @@ void ResourcePackPage::deleteResourcePackMetadata()
             return;
     }
 
-    m_model->deleteMetadata(selection);
+    if (canModifyResources()) m_model->deleteMetadata(selection);
 }
 
 void ResourcePackPage::changeResourcePackVersion()

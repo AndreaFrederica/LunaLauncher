@@ -1,6 +1,8 @@
 #include "AccessibleInstanceView.h"
+#include "InstanceList.h"
 #include "AccessibleInstanceView_p.h"
 #include "InstanceView.h"
+#include "ui/ClassicInstanceAccess.h"
 
 #ifndef QT_NO_ACCESSIBILITY
 
@@ -756,7 +758,8 @@ void AccessibleInstanceViewItem::setText(QAccessible::Text /*t*/, const QString&
 {
     if (!isValid() || !(m_index.flags() & Qt::ItemIsEditable))
         return;
-    view->model()->setData(m_index, text);
+    if (!ClassicInstanceAccess::locked(m_index.data(InstanceList::InstanceIDRole).toString()))
+        view->model()->setData(m_index, text);
 }
 
 bool AccessibleInstanceViewItem::isValid() const

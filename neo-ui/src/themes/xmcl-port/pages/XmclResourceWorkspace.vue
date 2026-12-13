@@ -13,6 +13,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { useInstanceRefresh } from '../../../common/launcher-session';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { onResourceChanged } from '../../../common/runtime/resource-events';
@@ -28,6 +29,8 @@ const { locking, lockError, setLock } = useUpdateLock(() => props.instance, () =
 const stopEvents = onResourceChanged(payload => {
   if (matchesLock(payload, props.instance, props.kind)) void loadLocal();
 });
+useInstanceRefresh(() => props.instance, ['resources', 'files'], loadLocal, () => {},
+  () => view.value === 'local' && !locking.value);
 async function refreshLocal() {
   try {
     await props.execute('resource.update', { instance: props.instance, kind: props.kind });

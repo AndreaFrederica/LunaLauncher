@@ -44,6 +44,8 @@ if (typeof window !== 'undefined' && window.self === window.top && isTauri()) {
 
   const bridge = {
     apiVersion: 1,
+    instanceChanges: Object.freeze({ watch: client.instanceChanges.watch, refresh: client.instanceChanges.refresh, lock: client.instanceChanges.lock,
+      onConflict: client.instanceChanges.onConflict }),
     execute: client.execute,
     catalog: () => client.request('launcher/catalog', {}),
     respond: client.respond,

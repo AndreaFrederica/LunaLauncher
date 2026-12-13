@@ -37,6 +37,9 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QHash>
+#include <QSet>
+#include <QVariant>
 #include <QSystemTrayIcon>
 #include <QToolButton>
 
@@ -47,6 +50,7 @@
 
 #include "QObjectPtr.h"
 
+class QLabel;
 class QPushButton;
 class PageContainer;
 class InstanceWindow : public QMainWindow, public BasePageContainer {
@@ -81,6 +85,20 @@ class InstanceWindow : public QMainWindow, public BasePageContainer {
 
    private:
     void updateButtons();
+    void updateAccess();
+    void syncEditors(const QStringList& fields);
+    void reloadEditor(BasePage* page);
+    bool savePages(bool closing);
+    bool hasDrafts() const;
+
+    QHash<BasePage*, QVariantList> m_loaded;
+    QSet<BasePage*> m_conflicts;
+    QSet<BasePage*> m_disabledByAccess;
+    QLabel* m_notice = nullptr;
+    QPushButton* m_reload = nullptr;
+    QPushButton* m_overwrite = nullptr;
+    bool m_applying = false;
+    qint64 m_revision = 0;
 
    private:
     LaunchTask* m_proc = nullptr;

@@ -36,10 +36,12 @@
  */
 
 #include "MinecraftSettingsWidget.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "modplatform/ModIndex.h"
 #include "ui_MinecraftSettingsWidget.h"
 
 #include <QFileDialog>
+#include <QScopedValueRollback>
 #include <QMessageBox>
 #include "Application.h"
 #include "BuildConfig.h"
@@ -107,7 +109,9 @@ MinecraftSettingsWidget::MinecraftSettingsWidget(MinecraftInstance* instance, QW
     } else {
         m_ui->latestMCVersionGroupBox->setVisible(!dynamic_cast<VanillaInstance*>(m_instance));
         connect(m_instance->settings()->getSetting("UseLatestMinecraftVersion").get(), &Setting::SettingChanged, this,
-                [this](const Setting&, const QVariant& value) { m_ui->latestMCVersionGroupBox->setChecked(value.toBool()); });
+                [this](const Setting&, const QVariant& value) {
+                    if (!m_coordinated) m_ui->latestMCVersionGroupBox->setChecked(value.toBool());
+                });
         m_javaSettings = new JavaSettingsWidget(m_instance, this);
         m_ui->javaScrollArea->setWidget(m_javaSettings);
 
@@ -148,6 +152,8 @@ MinecraftSettingsWidget::MinecraftSettingsWidget(MinecraftInstance* instance, QW
         connect(m_ui->worldJoinButton, &QAbstractButton::toggled, m_ui->worldsCb, &QWidget::setEnabled);
 
         connect(m_ui->globalDataPacksGroupBox, &QGroupBox::toggled, this, [this](bool value) {
+            if (!canWriteSettings()) return;
+            QScopedValueRollback<bool> writing(m_writing, true);
             m_instance->settings()->set("GlobalDataPacksEnabled", value);
             if (!value)
                 m_instance->settings()->reset("GlobalDataPacksPath");
@@ -156,6 +162,8 @@ MinecraftSettingsWidget::MinecraftSettingsWidget(MinecraftInstance* instance, QW
         connect(m_ui->dataPacksPathBrowse, &QPushButton::clicked, this, &MinecraftSettingsWidget::selectDataPacksFolder);
 
         connect(m_ui->loaderGroup, &QGroupBox::toggled, this, [this](bool value) {
+            if (!canWriteSettings()) return;
+            QScopedValueRollback<bool> writing(m_writing, true);
             m_instance->settings()->set("OverrideModDownloadLoaders", value);
             if (value)
                 saveSelectedLoaders();
@@ -207,6 +215,17 @@ MinecraftSettingsWidget::MinecraftSettingsWidget(MinecraftInstance* instance, QW
 MinecraftSettingsWidget::~MinecraftSettingsWidget()
 {
     delete m_ui;
+}
+
+void MinecraftSettingsWidget::coordinateRefresh()
+{
+    m_coordinated = true;
+    if (m_javaSettings) m_javaSettings->coordinateRefresh();
+}
+
+bool MinecraftSettingsWidget::canWriteSettings() const
+{
+    return !m_conflict && (!m_instance || !ClassicInstanceAccess::locked(m_instance->id()));
 }
 
 void MinecraftSettingsWidget::loadSettings()
@@ -298,6 +317,7 @@ void MinecraftSettingsWidget::loadSettings()
         // HACK: if we change enable state of child widgets while it's unchecked this creates inconsistency
         m_ui->serverJoinGroupBox->setChecked(true);
 
+        m_ui->serverJoinAddress->clear();
         if (auto server = settings->get("JoinServerOnLaunchAddress").toString(); !server.isEmpty()) {
             m_ui->serverJoinAddress->setText(server);
             m_ui->serverJoinAddressButton->setChecked(true);
@@ -396,6 +416,8 @@ void MinecraftSettingsWidget::loadSettings()
 
 void MinecraftSettingsWidget::saveSettings()
 {
+    if (!canWriteSettings()) return;
+    QScopedValueRollback<bool> writing(m_writing, true);
     if (m_vanillaDirectoryMode && !m_instance->isRunning())
         m_instance->settings()->set("VanillaGameDirectoryMode", m_vanillaDirectoryMode->currentData());
     SettingsObject* settings;
@@ -638,6 +660,8 @@ bool MinecraftSettingsWidget::isQuickPlaySupported()
 
 void MinecraftSettingsWidget::saveSelectedLoaders()
 {
+    if (!canWriteSettings()) return;
+    QScopedValueRollback<bool> writing(m_writing, true);
     QStringList loaders;
 
     if (m_ui->neoForge->isChecked())
@@ -666,6 +690,8 @@ void MinecraftSettingsWidget::saveSelectedLoaders()
 
 void MinecraftSettingsWidget::saveDataPacksPath()
 {
+    if (!canWriteSettings()) return;
+    QScopedValueRollback<bool> writing(m_writing, true);
     if (QDir::separator() != '/')
         m_ui->dataPacksPathEdit->setText(m_ui->dataPacksPathEdit->text().replace(QDir::separator(), '/'));
 
@@ -676,7 +702,7 @@ void MinecraftSettingsWidget::selectDataPacksFolder()
 {
     QString path = QFileDialog::getExistingDirectory(this, tr("Select Global Data Packs Folder"), m_instance->gameRoot());
 
-    if (path.isEmpty())
+    if (path.isEmpty() || !canWriteSettings())
         return;
 
     // if it's inside the instance dir, set path relative to .minecraft
@@ -689,7 +715,7 @@ void MinecraftSettingsWidget::selectDataPacksFolder()
         path = QDir(m_instance->gameRoot()).relativeFilePath(path);
 
     m_ui->dataPacksPathEdit->setText(path);
-    m_instance->settings()->set("GlobalDataPacksPath", path);
+    saveDataPacksPath();
 }
 
 void MinecraftSettingsWidget::onAssetModeChanged(int index)
@@ -701,9 +727,12 @@ void MinecraftSettingsWidget::onAssetModeChanged(int index)
 
 void MinecraftSettingsWidget::triggerVerifyAssets()
 {
-    if (!m_instance)
+    if (!m_instance || !canWriteSettings())
         return;
 
+    ClassicInstanceAccess::ModalWrite access(m_instance->id());
+    if (!access) return;
+    QScopedValueRollback<bool> writing(m_writing, true);
     saveSettings();
 
     auto* settings = m_instance->settings();

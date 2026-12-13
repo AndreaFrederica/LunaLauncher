@@ -111,6 +111,7 @@
 </template>
 
 <script setup lang="ts">
+import { useInstanceRefresh } from '../../../../common/launcher-session';
 import { computed, inject, provide, ref, toRef, watch } from 'vue';
 import { resourceWindowHostKey } from '../../composables/resource-window-host';
 import { useI18n } from 'vue-i18n';
@@ -159,10 +160,7 @@ const catalogKinds = new Set(['mods', 'resourcepacks', 'shaderpacks', 'datapacks
 const catalogKind = computed(() => catalogKinds.has(props.kind) ? ({ texturepacks: 'resourcepacks' } as Record<string, string>)[props.kind] || props.kind : '');
 const downloadOpen = ref(false);
 const resourceWindowHost = inject(resourceWindowHostKey, undefined);
-let resourceSubscription = '';
-let unlistenResourceStream: (() => void) | undefined;
 let unlistenResourceSignal: (() => void) | undefined;
-let resourceSubscriptionGeneration = 0;
 let resourceReloadTimer: ReturnType<typeof setTimeout> | undefined;
 let resourceRequestToken = 0;
 let reloadPending = false;
@@ -173,6 +171,8 @@ watch(locking, active => {
   }
 });
 let themeResourceActive = false;
+useInstanceRefresh(() => props.instance, ['resources', 'files'], scheduleResourceReload, () => {},
+  () => themeResourceActive && !locking.value);
 async function openDownload() {
   try {
     if (resourceWindowHost) { await resourceWindowHost(props.instance, catalogKind.value); return; }
@@ -188,39 +188,6 @@ async function openDownload() {
 function scheduleResourceReload() {
   if (resourceReloadTimer) clearTimeout(resourceReloadTimer);
   resourceReloadTimer = setTimeout(() => void load(), 250);
-}
-
-async function subscribeResources() {
-  const generation = ++resourceSubscriptionGeneration;
-  try {
-    const subscription: any = await props.execute('instance.resources.subscribe', { instance: props.instance });
-    if (!themeResourceActive || generation !== resourceSubscriptionGeneration) {
-      if (subscription?.subscriptionId) void props.execute('event.unsubscribe', { subscriptionId: subscription.subscriptionId }).catch(() => {});
-      return;
-    }
-    resourceSubscription = String(subscription?.subscriptionId || '');
-    if (!resourceSubscription) return;
-    const unlisten = await launcher.onStream((batch: any) => {
-      if (!batch || batch.subscriptionId !== resourceSubscription) return;
-      for (const event of batch.events || []) {
-        if (event.kind === 'resource.changed') scheduleResourceReload();
-      }
-    });
-    if (!themeResourceActive || generation !== resourceSubscriptionGeneration) unlisten();
-    else unlistenResourceStream = unlisten;
-  } catch {
-    // Resource changes are an enhancement; manual refresh still works.
-  }
-}
-
-async function unsubscribeResources() {
-  resourceSubscriptionGeneration++;
-  unlistenResourceStream?.();
-  unlistenResourceStream = undefined;
-  if (!resourceSubscription) return;
-  const subscriptionId = resourceSubscription;
-  resourceSubscription = '';
-  try { await props.execute('event.unsubscribe', { subscriptionId }); } catch { /* Already gone. */ }
 }
 
 function onDownloadInstalled() {
@@ -541,15 +508,9 @@ watch(() => [props.instance, props.kind], () => {
   resetResources();
   if (themeResourceActive) void load();
 });
-watch(() => props.instance, () => {
-  if (!themeResourceActive) return;
-  void unsubscribeResources();
-  void subscribeResources();
-});
 useThemeResource('pcl', () => {
   themeResourceActive = true;
   void load();
-  void subscribeResources();
   unlistenResourceSignal = onResourceChanged(payload => {
     if (payload.source === 'update-lock') {
       if (matchesLock(payload, props.instance, props.kind)) {
@@ -566,7 +527,6 @@ useThemeResource('pcl', () => {
     resetResources();
     unlistenResourceSignal?.();
     unlistenResourceSignal = undefined;
-    void unsubscribeResources();
   };
 });
 

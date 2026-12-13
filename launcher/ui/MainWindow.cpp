@@ -50,6 +50,7 @@
 #include "InstanceImportTask.h"
 #include <QInputDialog>
 #include "MainWindow.h"
+#include "ClassicInstanceAccess.h"
 #include "minecraft/online/Terracotta.h"
 #include "minecraft/online/YukariConnect.h"
 #include "ui_MainWindow.h"
@@ -200,6 +201,26 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
         ui->instanceToolBar->insertSeparator(ui->actionLaunchInstance);
 
+        m_instanceLock = new QAction(QIcon::fromTheme("object-locked"), tr("Lock instance"), this);
+        m_instanceLock->setObjectName(QStringLiteral("actionLockInstance"));
+        m_instanceLock->setCheckable(true);
+        ui->instanceToolBar->insertActionBefore(ui->actionEditInstance, m_instanceLock);
+        auto& collaboration = InstanceCollaboration::instance();
+        collaboration.observe();
+        connect(m_instanceLock, &QAction::triggered, this, [this](bool acquire) {
+            if (!m_selectedInstance) return;
+            const auto result = InstanceCollaboration::instance().lock(m_selectedInstance->id(), ClassicInstanceAccess::session, acquire);
+            updateInstanceLock();
+            if (!result.value("ok").toBool())
+                QMessageBox::warning(this, tr("Instance lock"), result.value("error").toString());
+        });
+        connect(&collaboration, &InstanceCollaboration::changed, this, [this](const QString& id, const QStringList& fields) {
+            if (id.isEmpty() || !m_selectedInstance || id != m_selectedInstance->id()) return;
+            if (fields.contains("lock")) updateInstanceLock();
+            if (fields.contains("name")) renameButton->setText(m_selectedInstance->name());
+            if (fields.contains("iconKey")) updateInstanceToolIcon(m_selectedInstance->iconKey());
+        });
+
         // restore the instance toolbar settings
         const auto setting_name = QString("WideBarVisibility_%1").arg(ui->instanceToolBar->objectName());
         instanceToolbarSetting = APPLICATION->settings()->getOrRegisterSetting(setting_name);
@@ -333,6 +354,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         // do not show ugly blue border on the mac
         view->setAttribute(Qt::WA_MacShowFocusRect, false);
         connect(delegate, &ListViewDelegate::textChanged, this, [this](QString before, QString after) {
+            if (!m_selectedInstance || ClassicInstanceAccess::locked(m_selectedInstance->id())) return;
+            ClassicInstanceAccess::ModalWrite access(m_selectedInstance->id());
+            if (!access) return;
             if (auto newRoot = askToUpdateInstanceDirName(m_selectedInstance, before, after, this); !newRoot.isEmpty()) {
                 auto oldID = m_selectedInstance->id();
                 auto newID = QFileInfo(newRoot).fileName();
@@ -529,6 +553,7 @@ void MainWindow::retranslateUi()
     }
 
     ui->retranslateUi(this);
+    if (m_instanceLock) updateInstanceLock();
 
     MinecraftAccountPtr defaultAccount = APPLICATION->accounts()->defaultAccount();
     if (defaultAccount) {
@@ -626,6 +651,7 @@ void MainWindow::showInstanceContextMenu(const QPoint& pos)
 
         actions.prepend(ui->actionChangeInstIcon);
         actions.prepend(ui->actionRenameInstance);
+        actions.prepend(m_instanceLock);
 
         // add header
         actions.prepend(actionSep);
@@ -637,9 +663,9 @@ void MainWindow::showInstanceContextMenu(const QPoint& pos)
         QAction* actionEnhancedOffline = new QAction(tr("Launch Enhanced Offline"), this);
         actionEnhancedOffline->setToolTip(
             tr("Launch with the cached UUID, profile and textures through the local Yggdrasil service."));
-        actionEnhancedOffline->setEnabled(instance && instance->canLaunch() && !instance->traits().contains("server"));
+        actionEnhancedOffline->setEnabled(instance && !ClassicInstanceAccess::locked(instance->id()) && instance->canLaunch() && !instance->traits().contains("server"));
         connect(actionEnhancedOffline, &QAction::triggered, this, [instance] {
-            if (instance)
+            if (instance && !ClassicInstanceAccess::locked(instance->id()))
                 APPLICATION->launch(instance, LaunchMode::Normal, nullptr, nullptr, QString(), true);
         });
         const auto launchIndex = actions.indexOf(ui->actionLaunchInstance);
@@ -651,13 +677,14 @@ void MainWindow::showInstanceContextMenu(const QPoint& pos)
         QAction* actionVerifyAssets = new QAction(tr("Verify asset integrity..."), this);
         connect(actionVerifyAssets, &QAction::triggered, this, &MainWindow::on_actionVerifyAssets_triggered);
         actions.append(actionSep2);
+        actionVerifyAssets->setEnabled(!ClassicInstanceAccess::locked(instance->id()));
         actions.append(actionVerifyAssets);
 
         // Keep physical Store migration discoverable from the desktop UI.
         // The source is copied transactionally and the original is retained;
         // the CLI/API additionally exposes an explicit move mode.
         QAction* actionTransfer = new QAction(tr("Copy to another instance directory..."), this);
-        actionTransfer->setEnabled(instance && !instance->isRunning() && QFileInfo::exists(QDir(instance->instanceRoot()).filePath("instance.cfg")));
+        actionTransfer->setEnabled(instance && !ClassicInstanceAccess::locked(instance->id()) && !instance->isRunning() && QFileInfo::exists(QDir(instance->instanceRoot()).filePath("instance.cfg")));
         connect(actionTransfer, &QAction::triggered, this, [this, instance] {
             if (!instance) return;
             QStringList labels;
@@ -681,7 +708,7 @@ void MainWindow::showInstanceContextMenu(const QPoint& pos)
             const auto row = labels.indexOf(selected);
             if (row < 0) return;
             const auto store = APPLICATION->instanceStores()->find(ids.at(row));
-            if (!store) return;
+            if (!store || ClassicInstanceAccess::locked(instance->id())) return;
             const auto source = QFileInfo(instance->instanceRoot()).absoluteFilePath();
             const auto destination = QDir(store->path).filePath(QFileInfo(source).fileName());
             if (QFileInfo::exists(destination)) {
@@ -705,6 +732,7 @@ void MainWindow::showInstanceContextMenu(const QPoint& pos)
         actions.append(actionTransfer);
         if (instance && instance->traits().contains(QStringLiteral("vanilla-compatible"))) {
             QAction* actionConvert = new QAction(tr("Convert to Prism copy..."), this);
+            actionConvert->setEnabled(!ClassicInstanceAccess::locked(instance->id()));
             connect(actionConvert, &QAction::triggered, this, [this, instance] {
                 QStringList labels;
                 QStringList ids;
@@ -732,7 +760,7 @@ void MainWindow::showInstanceContextMenu(const QPoint& pos)
                 bool groupAccepted = false;
                 const auto group = QInputDialog::getText(this, tr("Convert instance"), tr("Group (optional):"), QLineEdit::Normal,
                                                          QString(), &groupAccepted).trimmed();
-                if (!groupAccepted) return;
+                if (!groupAccepted || ClassicInstanceAccess::locked(instance->id())) return;
 
                 QJsonObject parameters{
                     { "source", instance->instanceRoot() },
@@ -836,7 +864,7 @@ void MainWindow::updateLaunchButton()
         launchMenu->clear();
     else
         launchMenu = new QMenu(this);
-    if (m_selectedInstance)
+    if (m_selectedInstance && !ClassicInstanceAccess::locked(m_selectedInstance->id()))
         m_selectedInstance->populateLaunchMenu(launchMenu);
     ui->actionLaunchInstance->setMenu(launchMenu);
 }
@@ -1186,11 +1214,11 @@ void MainWindow::instanceFromInstanceTask(InstanceTask* rawTask, const QString& 
 
 void MainWindow::on_actionCopyInstance_triggered()
 {
-    if (!m_selectedInstance)
+    if (!m_selectedInstance || ClassicInstanceAccess::locked(m_selectedInstance->id()))
         return;
 
     CopyInstanceDialog copyInstDlg(m_selectedInstance, this);
-    if (!copyInstDlg.exec())
+    if (!copyInstDlg.exec() || !m_selectedInstance || ClassicInstanceAccess::locked(m_selectedInstance->id()))
         return;
 
     auto copyTask = new InstanceCopyTask(m_selectedInstance, copyInstDlg.getChosenOptions());
@@ -1381,6 +1409,10 @@ void MainWindow::processURLs(QList<QUrl> urls)
 
         qDebug() << "Adding resource" << localFileName << "to" << dlg.selectedInstanceKey;
 
+        if (ClassicInstanceAccess::locked(dlg.selectedInstanceKey)) {
+            QMessageBox::warning(this, tr("Instance locked"), tr("Another session has locked this instance."));
+            continue;
+        }
         auto inst = APPLICATION->instances()->getInstanceById(dlg.selectedInstanceKey);
         auto minecraftInst = dynamic_cast<MinecraftInstance*>(inst);
         if (!minecraftInst) {
@@ -1435,9 +1467,11 @@ void MainWindow::on_actionChangeInstIcon_triggered()
     if (!m_selectedInstance)
         return;
 
+    const auto id = m_selectedInstance->id();
+    if (ClassicInstanceAccess::locked(id)) return;
     IconPickerDialog dlg(this);
     dlg.execWithSelection(m_selectedInstance->iconKey());
-    if (dlg.result() == QDialog::Accepted) {
+    if (dlg.result() == QDialog::Accepted && m_selectedInstance && m_selectedInstance->id() == id && !ClassicInstanceAccess::locked(id)) {
         m_selectedInstance->setIconKey(dlg.selectedIconKey);
         auto icon = APPLICATION->icons()->getIcon(dlg.selectedIconKey);
         ui->actionChangeInstIcon->setIcon(icon);
@@ -1489,9 +1523,22 @@ void MainWindow::on_actionChangeInstGroup_triggered()
     QString dst = QInputDialog::getItem(this, tr("Group name"), tr("Enter a new group name."), groups, index, true, &ok);
     dst = dst.simplified();
 
-    if (ok) {
+    if (ok && !ClassicInstanceAccess::locked(instId)) {
         APPLICATION->instances()->setInstanceGroup(instId, dst);
     }
+}
+
+bool MainWindow::groupWritable(const QString& group)
+{
+    auto* list = APPLICATION->instances();
+    for (int i = 0; i < list->count(); ++i) {
+        const auto id = list->at(i)->id();
+        if (list->getInstanceGroup(id) == group && ClassicInstanceAccess::locked(id)) {
+            QMessageBox::warning(this, tr("Instance locked"), tr("This group contains an instance locked by another session."));
+            return false;
+        }
+    }
+    return true;
 }
 
 void MainWindow::deleteGroup(QString group)
@@ -1500,7 +1547,7 @@ void MainWindow::deleteGroup(QString group)
 
     const int reply = QMessageBox::question(this, tr("Delete group"), tr("Are you sure you want to delete the group '%1'?").arg(group),
                                             QMessageBox::Yes | QMessageBox::No);
-    if (reply == QMessageBox::Yes)
+    if (reply == QMessageBox::Yes && groupWritable(group))
         APPLICATION->instances()->deleteGroup(group);
 }
 
@@ -1521,7 +1568,8 @@ void MainWindow::renameGroup(QString group)
         return;
     }
 
-    APPLICATION->instances()->renameGroup(group, name);
+    if (groupWritable(group))
+        APPLICATION->instances()->renameGroup(group, name);
 }
 
 void MainWindow::undoTrashInstance()
@@ -1642,6 +1690,7 @@ void MainWindow::editInstance(BaseInstance* instance)
     if (!instance)
         return;
 
+    if (ClassicInstanceAccess::locked(instance->id())) return;
     if (instance->canEdit()) {
         APPLICATION->showInstanceWindow(instance);
     } else {
@@ -1654,7 +1703,7 @@ void MainWindow::editInstance(BaseInstance* instance)
 
 void MainWindow::on_actionVerifyAssets_triggered()
 {
-    if (!m_selectedInstance)
+    if (!m_selectedInstance || ClassicInstanceAccess::locked(m_selectedInstance->id()))
         return;
 
     auto* mcInst = dynamic_cast<MinecraftInstance*>(m_selectedInstance);
@@ -1665,6 +1714,8 @@ void MainWindow::on_actionVerifyAssets_triggered()
         return;
     }
 
+    ClassicInstanceAccess::ModalWrite access(mcInst->id());
+    if (!access) return;
     auto* instSettings = mcInst->settings();
     const bool hadOverride = instSettings->get("OverrideAssetVerification").toBool();
     const int savedMode = instSettings->get("AssetVerificationMode").toInt();
@@ -1802,7 +1853,7 @@ void MainWindow::on_actionAbout_triggered()
 
 void MainWindow::on_actionDeleteInstance_triggered()
 {
-    if (!m_selectedInstance) {
+    if (!m_selectedInstance || ClassicInstanceAccess::locked(m_selectedInstance->id())) {
         return;
     }
 
@@ -1834,6 +1885,7 @@ void MainWindow::on_actionDeleteInstance_triggered()
     if (!checkLinkedInstances(id, this, tr("Deleting")))
         return;
 
+    if (ClassicInstanceAccess::locked(id)) return;
     if (APPLICATION->instances()->trashInstance(id)) {
         ui->actionUndoTrashInstance->setEnabled(APPLICATION->instances()->trashedSomething());
     } else {
@@ -1882,7 +1934,7 @@ void MainWindow::on_actionExportInstanceFlamePack_triggered()
 
 void MainWindow::on_actionRenameInstance_triggered()
 {
-    if (m_selectedInstance) {
+    if (m_selectedInstance && !ClassicInstanceAccess::locked(m_selectedInstance->id())) {
         view->edit(view->currentIndex());
     }
 }
@@ -1900,6 +1952,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
     // Save the window state and geometry.
     APPLICATION->settings()->set("MainWindowState", QString::fromUtf8(saveState().toBase64()));
     APPLICATION->settings()->set("MainWindowGeometry", QString::fromUtf8(saveGeometry().toBase64()));
+    InstanceCollaboration::instance().disconnectSession(ClassicInstanceAccess::session);
     instanceToolbarSetting->set(QString::fromUtf8(ui->instanceToolBar->getVisibilityState().toBase64()));
     if (m_serverToolBar && serverToolbarSetting) {
         serverToolbarSetting->set(QString::fromUtf8(m_serverToolBar->getVisibilityState().toBase64()));
@@ -1945,14 +1998,15 @@ void MainWindow::instanceActivated(QModelIndex index)
 
 void MainWindow::on_actionLaunchInstance_triggered()
 {
-    if (m_selectedInstance && !m_selectedInstance->isRunning()) {
+    if (m_selectedInstance && !ClassicInstanceAccess::locked(m_selectedInstance->id()) && !m_selectedInstance->isRunning()) {
         APPLICATION->launch(m_selectedInstance);
     }
 }
 
 void MainWindow::activateInstance(BaseInstance* instance)
 {
-    APPLICATION->launch(instance);
+    if (instance && !ClassicInstanceAccess::locked(instance->id()))
+        APPLICATION->launch(instance);
 }
 
 void MainWindow::on_actionKillInstance_triggered()
@@ -1968,7 +2022,8 @@ void MainWindow::on_actionCreateInstanceShortcut_triggered()
         return;
 
     CreateShortcutDialog shortcutDlg(m_selectedInstance, this);
-    if (!shortcutDlg.exec())
+    const auto id = m_selectedInstance->id();
+    if (!shortcutDlg.exec() || ClassicInstanceAccess::locked(id))
         return;
     shortcutDlg.createShortcut();
 }
@@ -2005,7 +2060,6 @@ void MainWindow::instanceChanged(const QModelIndex& current, [[maybe_unused]] co
     if (m_selectedInstance) {
         ui->instanceToolBar->setEnabled(true);
         setInstanceActionsEnabled(true);
-        ui->actionLaunchInstance->setEnabled(m_selectedInstance->canLaunch());
 
         ui->actionKillInstance->setEnabled(m_selectedInstance->isRunning());
         ui->actionExportInstance->setEnabled(m_selectedInstance->canExport());
@@ -2013,8 +2067,6 @@ void MainWindow::instanceChanged(const QModelIndex& current, [[maybe_unused]] co
         m_statusLeft->setText(m_selectedInstance->getStatusbarDescription());
         updateStatusCenter();
         updateInstanceToolIcon(m_selectedInstance->iconKey());
-
-        updateLaunchButton();
 
         APPLICATION->settings()->set("SelectedInstance", m_selectedInstance->id());
         if (m_serverPreviewWidget) {
@@ -2245,13 +2297,27 @@ void MainWindow::updateMultiplayerFeatureVisibility()
 // Actions that also require other conditions (e.g. a running instance) won't be changed.
 void MainWindow::setInstanceActionsEnabled(bool enabled)
 {
-    ui->actionEditInstance->setEnabled(enabled);
-    ui->actionChangeInstGroup->setEnabled(enabled);
+    updateInstanceLock();
     ui->actionViewSelectedInstFolder->setEnabled(enabled);
     ui->actionExportInstance->setEnabled(enabled);
-    ui->actionDeleteInstance->setEnabled(enabled);
-    ui->actionCopyInstance->setEnabled(enabled);
-    ui->actionCreateInstanceShortcut->setEnabled(enabled);
+}
+
+void MainWindow::updateInstanceLock()
+{
+    const auto id = m_selectedInstance ? m_selectedInstance->id() : QString();
+    const bool other = !id.isEmpty() && ClassicInstanceAccess::locked(id);
+    const bool writable = !id.isEmpty() && !other;
+    const bool mine = writable && ClassicInstanceAccess::owned(id);
+    m_instanceLock->setChecked(mine);
+    m_instanceLock->setEnabled(writable);
+    m_instanceLock->setText(other ? tr("Locked by another session") : mine ? tr("Unlock instance") : tr("Lock instance"));
+    for (auto* action : { ui->actionEditInstance, ui->actionChangeInstGroup, ui->actionDeleteInstance, ui->actionRenameInstance,
+                          ui->actionChangeInstIcon, ui->actionCreateInstanceShortcut, ui->actionCopyInstance })
+        action->setEnabled(writable);
+    renameButton->setEnabled(writable);
+    changeIconButton->setEnabled(writable);
+    ui->actionLaunchInstance->setEnabled(writable && m_selectedInstance->canLaunch());
+    if (m_selectedInstance) updateLaunchButton();
 }
 
 void MainWindow::refreshCurrentInstance()

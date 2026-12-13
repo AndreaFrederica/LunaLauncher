@@ -34,6 +34,10 @@ class LauncherApi final : public QObject {
 
     explicit LauncherApi(QObject* parent = nullptr);
     ~LauncherApi() override;
+    QString sessionId() const { return m_sessionId; }
+    // Nested task adapters borrow the originating transport's identity.
+    void setSessionId(const QString& id) { m_sessionId = id; m_ownsSession = false; }
+    void disconnectSession();
 
     QJsonObject execute(const QString& operation, const QJsonObject& parameters, UserInteraction& interaction);
     QJsonArray describe() const;
@@ -74,6 +78,9 @@ class LauncherApi final : public QObject {
     QStringList m_taskOrder;
     QList<QPointer<Task>> m_activeTasks;
     std::unique_ptr<LauncherApiStreams> m_streams;
+    QString m_sessionId;
+    bool m_ownsSession = true;
+    bool m_disconnected = false;
     int m_executeDepth = 0;
     bool m_cancelRequested = false;
 };

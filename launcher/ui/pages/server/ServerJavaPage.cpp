@@ -3,6 +3,7 @@
  *  Copyright (C) 2025 AndreaFrederica <andreafrederica@outlook.com>
 */
 #include "ServerJavaPage.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "server/ServerInstance.h"
 #include "ui/widgets/JavaSettingsWidget.h"
 #include <QVBoxLayout>
@@ -12,6 +13,7 @@ ServerJavaPage::ServerJavaPage(ServerInstance *instance, QWidget *parent)
 {
     auto layout = new QVBoxLayout(this);
     m_javaWidget = new JavaSettingsWidget(instance, this);
+    m_javaWidget->coordinateRefresh();
     layout->addWidget(m_javaWidget);
     layout->setContentsMargins(0, 0, 0, 0);
 }
@@ -26,6 +28,7 @@ bool ServerJavaPage::shouldDisplay() const { return true; }
 
 bool ServerJavaPage::apply()
 {
+    if (ClassicInstanceAccess::locked(m_instance->id())) return false;
     m_javaWidget->saveSettings();
     return true;
 }

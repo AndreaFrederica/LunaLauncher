@@ -95,7 +95,7 @@ void PluginFolderPage::removeItems(const QItemSelection& selection)
         if (response != QMessageBox::Yes)
             return;
     }
-    m_model->deleteResources(selection.indexes());
+    if (canModifyResources()) m_model->deleteResources(selection.indexes());
 }
 
 void PluginFolderPage::downloadPlugins()
@@ -140,7 +140,7 @@ void PluginFolderPage::downloadPlugins()
 
 void PluginFolderPage::downloadDialogFinished(int result)
 {
-    if (result) {
+    if (result && canModifyResources()) {
         auto tasks = new ConcurrentTask(tr("Download Plugins"), APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(tasks, &Task::failed, [this, tasks](QString reason) {
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
@@ -179,7 +179,7 @@ void PluginFolderPage::downloadDialogFinished(int result)
 void PluginFolderPage::deletePluginMetadata()
 {
     auto selection = m_filterModel->mapSelectionToSource(ui->treeView->selectionModel()->selection()).indexes();
-    m_model->deleteMetadata(selection);
+    if (canModifyResources()) m_model->deleteMetadata(selection);
 }
 
 void PluginFolderPage::exportPluginMetadata()

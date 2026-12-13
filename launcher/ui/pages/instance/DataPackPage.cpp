@@ -78,7 +78,7 @@ void DataPackPage::downloadDataPacks()
 
 void DataPackPage::downloadDialogFinished(int result)
 {
-    if (result) {
+    if (result && canModifyResources()) {
         auto tasks = new ConcurrentTask(tr("Download Data Packs"), APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(tasks, &Task::failed, [this, tasks](QString reason) {
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
@@ -162,7 +162,7 @@ void DataPackPage::updateDataPacks()
         return;
     }
 
-    if (update_dialog.exec()) {
+    if (update_dialog.exec() && canModifyResources()) {
         auto tasks = new ConcurrentTask("Download Data Packs", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(tasks, &Task::failed, [this, tasks](QString reason) {
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
@@ -210,7 +210,7 @@ void DataPackPage::deleteDataPackMetadata()
             return;
     }
 
-    m_model->deleteMetadata(selection);
+    if (canModifyResources()) m_model->deleteMetadata(selection);
 }
 
 void DataPackPage::changeDataPackVersion()
@@ -235,7 +235,7 @@ void DataPackPage::changeDataPackVersion()
 
     ResourceDownload::DataPackDownloadDialog mdownload(this, m_model, m_instance);
     mdownload.setResourceMetadata(resource.metadata());
-    if (mdownload.exec()) {
+    if (mdownload.exec() && canModifyResources()) {
         auto tasks = new ConcurrentTask("Download Data Packs", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(tasks, &Task::failed, [this, tasks](QString reason) {
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();

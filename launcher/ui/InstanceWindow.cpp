@@ -38,6 +38,16 @@
  */
 
 #include "InstanceWindow.h"
+#include "ClassicInstanceAccess.h"
+#include <QAbstractButton>
+#include <QComboBox>
+#include <QGroupBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QScopedValueRollback>
+#include <QTextEdit>
+#include <QTreeWidget>
 #include "Application.h"
 
 #include <QCloseEvent>
@@ -51,6 +61,30 @@
 #include "InstancePageProvider.h"
 
 #include "icons/IconList.h"
+
+namespace {
+// Compare editor values, not focus, enabled state, current tab or undo history.
+// Include spin-box line edits and an in-progress environment variable editor.
+QVariantList editorValues(BasePage* page)
+{
+    auto* form = dynamic_cast<QWidget*>(page);
+    QVariantList values;
+    for (auto* edit : form->findChildren<QLineEdit*>()) values << edit->text();
+    for (auto* edit : form->findChildren<QPlainTextEdit*>()) values << edit->toPlainText();
+    for (auto* edit : form->findChildren<QTextEdit*>()) values << edit->toPlainText();
+    for (auto* box : form->findChildren<QGroupBox*>())
+        if (box->isCheckable()) values << box->isChecked();
+    for (auto* button : form->findChildren<QAbstractButton*>())
+        if (button->isCheckable()) values << button->isChecked();
+    for (auto* combo : form->findChildren<QComboBox*>()) values << combo->currentIndex();
+    for (auto* tree : form->findChildren<QTreeWidget*>()) {
+        for (int row = 0; row < tree->topLevelItemCount(); ++row)
+            for (int col = 0; col < tree->columnCount(); ++col)
+                values << tree->topLevelItem(row)->text(col);
+    }
+    return values;
+}
+}  // namespace
 
 InstanceWindow::InstanceWindow(BaseInstance* instance, QWidget* parent) : QMainWindow(parent), m_instance(instance)
 {
@@ -85,6 +119,42 @@ InstanceWindow::InstanceWindow(BaseInstance* instance, QWidget* parent) : QMainW
         horizontalLayout->addWidget(btnHelp);
         connect(btnHelp, &QPushButton::clicked, m_container, &PageContainer::help);
 
+        m_notice = new QLabel(this);
+        m_notice->setObjectName(QStringLiteral("instanceCollaborationNotice"));
+        m_notice->setWordWrap(true);
+        m_notice->setTextFormat(Qt::PlainText);
+        horizontalLayout->addWidget(m_notice, 1);
+        m_reload = new QPushButton(tr("Reload"), this);
+        m_overwrite = new QPushButton(tr("Keep mine"), this);
+        horizontalLayout->addWidget(m_reload);
+        horizontalLayout->addWidget(m_overwrite);
+        connect(m_reload, &QPushButton::clicked, this, [this] {
+            const auto revision = m_revision;
+            if (QMessageBox::question(this, tr("Reload changes"), tr("Discard your edits on the conflicting pages and reload them?"),
+                                      QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes ||
+                revision != m_revision || m_doNotSave) return;
+            const auto conflicts = m_conflicts;
+            for (auto* page : conflicts) reloadEditor(page);
+            updateAccess();
+        });
+        connect(m_overwrite, &QPushButton::clicked, this, [this] {
+            const auto revision = m_revision;
+            if (QMessageBox::warning(this, tr("Overwrite external changes"),
+                                     tr("Save your versions of the conflicting pages, replacing external changes on those pages?"),
+                                     QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes ||
+                revision != m_revision || m_doNotSave || ClassicInstanceAccess::locked(instanceId())) return;
+            QScopedValueRollback<bool> applying(m_applying, true);
+            const auto conflicts = m_conflicts;
+            for (auto* page : conflicts) {
+                if (ClassicInstanceAccess::locked(instanceId())) break;
+                if (auto* form = dynamic_cast<InstanceSettingsPage*>(page)) form->setConflict(false);
+                if (!page->apply()) break;
+                if (m_loaded.contains(page)) m_loaded[page] = editorValues(page);
+                m_conflicts.remove(page);
+            }
+            updateAccess();
+        });
+
         auto spacer = new QSpacerItem(40, 20, QSizePolicy::Expanding, QSizePolicy::Minimum);
         horizontalLayout->addSpacerItem(spacer);
 
@@ -94,7 +164,9 @@ InstanceWindow::InstanceWindow(BaseInstance* instance, QWidget* parent) : QMainW
         m_launchButton->setPopupMode(QToolButton::MenuButtonPopup);
         m_launchButton->setMinimumWidth(80);  // HACK!!
         horizontalLayout->addWidget(m_launchButton);
-        connect(m_launchButton, &QPushButton::clicked, this, [this] { APPLICATION->launch(m_instance); });
+        connect(m_launchButton, &QToolButton::clicked, this, [this] {
+            if (m_conflicts.isEmpty() && !ClassicInstanceAccess::locked(instanceId())) APPLICATION->launch(m_instance);
+        });
 
         m_killButton = new QPushButton(this);
         m_killButton->setText(tr("&Kill"));
@@ -145,7 +217,130 @@ InstanceWindow::InstanceWindow(BaseInstance* instance, QWidget* parent) : QMainW
         }
     }
 
+    auto& collaboration = InstanceCollaboration::instance();
+    collaboration.observe();
+    for (auto* page : m_container->getPages()) {
+        if (dynamic_cast<InstanceSettingsPage*>(page) || dynamic_cast<NotesPage*>(page) ||
+            dynamic_cast<ServerSettingsPage*>(page) || dynamic_cast<ServerJavaPage*>(page) || dynamic_cast<ServerModLoaderPage*>(page))
+            m_loaded.insert(page, editorValues(page));
+    }
+    connect(&collaboration, &InstanceCollaboration::changed, this,
+            [this](const QString& id, const QStringList& fields, qint64 revision) {
+                if (m_doNotSave || id.isEmpty() || id != instanceId()) return;
+                m_revision = revision;
+                if (fields.contains("lock")) updateAccess();
+                if (fields.contains("name")) setWindowTitle(tr("Console window for ") + m_instance->name());
+                if (fields.contains("iconKey")) setWindowIcon(APPLICATION->icons()->getIcon(m_instance->iconKey()));
+                if (!m_applying) syncEditors(fields);
+            });
+    for (auto* java : m_container->findChildren<JavaSettingsWidget*>()) {
+        connect(java, &JavaSettingsWidget::inheritedHeapChanged, this, [this] {
+            if (!m_doNotSave && !m_applying) syncEditors({ "setting:OverrideMemory" });
+        });
+    }
+    connect(APPLICATION, &Application::globalSettingsAboutToOpen, this, [this] {
+        auto* page = m_container->getPage("settings");
+        if (!page || m_doNotSave || m_conflicts.contains(page) || ClassicInstanceAccess::locked(instanceId())) return;
+        QScopedValueRollback<bool> applying(m_applying, true);
+        if (editorValues(page) != m_loaded.value(page) && page->apply()) m_loaded[page] = editorValues(page);
+    });
+    connect(APPLICATION, &Application::globalSettingsApplied, this, [this] {
+        if (!m_doNotSave) syncEditors({ "settings" });
+    });
+    updateAccess();
     show();
+}
+
+void InstanceWindow::reloadEditor(BasePage* page)
+{
+    QScopedValueRollback<bool> applying(m_applying, true);
+    if (auto* settings = dynamic_cast<InstanceSettingsPage*>(page)) settings->loadSettings();
+    else if (auto* notes = dynamic_cast<NotesPage*>(page)) notes->reloadNotes();
+    else if (auto* server = dynamic_cast<ServerSettingsPage*>(page)) server->load();
+    else if (auto* java = dynamic_cast<ServerJavaPage*>(page)) java->load();
+    else if (auto* loader = dynamic_cast<ServerModLoaderPage*>(page)) loader->load();
+    else if (auto* servers = dynamic_cast<ServersPage*>(page)) servers->reloadServers();
+    if (m_loaded.contains(page)) m_loaded[page] = editorValues(page);
+    m_conflicts.remove(page);
+}
+
+void InstanceWindow::syncEditors(const QStringList& fields)
+{
+    const bool all = fields.contains("all") || fields.isEmpty();
+    const bool notes = all || fields.contains("notes");
+    // Metadata changes also carry the aggregate "settings" field.
+    bool settings = all || (fields.contains("settings") && !notes && !fields.contains("name") && !fields.contains("iconKey"));
+    bool specific = false;
+    bool server = false;
+    bool loader = false;
+    bool java = false;
+    for (const auto& field : fields) {
+        if (!field.startsWith("setting:")) continue;
+        const auto key = field.mid(8);
+        if (key == "lastLaunchTime" || key == "totalTimePlayed" || key == "lastTimePlayed" || key == "shortcuts" ||
+            key == "Profiler" || key == "linkedInstances" || key.startsWith("ManagedPack")) {
+            if (!specific && !all) settings = false;
+            continue;
+        }
+        settings = specific = true;
+        if (key == "ServerModLoaderType" || key == "ServerPluginLoaderType" || key == "ServerMinecraftVersion") loader = true;
+        else if (key == "ExecutablePath" || key == "Arguments" || key == "WorkingDir" || key == "StopCommand" ||
+                 key == "AuthlibInjectorEnabled" || key == "AuthlibInjectorApiUrl") server = true;
+        else java = true;
+    }
+    if (!notes && !settings) return;
+    const auto previous = m_conflicts;
+    for (auto* page : m_loaded.keys()) {
+        if (dynamic_cast<NotesPage*>(page) ? !notes : !settings) continue;
+        if (specific && !all) {
+            if (!loader && dynamic_cast<ServerModLoaderPage*>(page)) continue;
+            if (!server && dynamic_cast<ServerSettingsPage*>(page)) continue;
+            if (!java && dynamic_cast<ServerJavaPage*>(page)) continue;
+        }
+        if (auto* form = dynamic_cast<InstanceSettingsPage*>(page); form && form->writingSettings()) continue;
+        if (editorValues(page) == m_loaded.value(page)) reloadEditor(page);
+        else m_conflicts.insert(page);
+    }
+    if (previous != m_conflicts) updateAccess();
+}
+
+bool InstanceWindow::hasDrafts() const
+{
+    for (auto it = m_loaded.cbegin(); it != m_loaded.cend(); ++it)
+        if (editorValues(it.key()) != it.value()) return true;
+    return false;
+}
+
+void InstanceWindow::updateAccess()
+{
+    const bool locked = ClassicInstanceAccess::locked(instanceId());
+    for (auto* page : m_container->getPages()) {
+        auto* widget = dynamic_cast<QWidget*>(page);
+        // servers.dat has a five-second delayed writer outside the usual apply path.
+        if (auto* servers = dynamic_cast<ServersPage*>(page); locked && servers && servers->pausePendingSave())
+            m_conflicts.insert(page);
+        if (auto* form = dynamic_cast<InstanceSettingsPage*>(page)) form->setConflict(m_conflicts.contains(page));
+        if (!widget || page->id() == "console") continue;
+        if (locked || m_conflicts.contains(page)) {
+            if (!widget->testAttribute(Qt::WA_ForceDisabled)) {
+                m_disabledByAccess.insert(page);
+                widget->setEnabled(false);
+            }
+        } else if (m_disabledByAccess.remove(page)) {
+            widget->setEnabled(true);
+        }
+    }
+    QStringList names;
+    for (auto* page : m_conflicts) names << page->displayName();
+    QStringList notices;
+    if (locked) notices << tr("Locked by another session. Editing is disabled.");
+    if (!names.isEmpty()) notices << tr("External changes conflict with your unsaved edits: %1.").arg(names.join(", "));
+    m_notice->setText(notices.join(' '));
+    m_notice->setVisible(!notices.isEmpty());
+    m_reload->setVisible(!names.isEmpty());
+    m_overwrite->setVisible(!names.isEmpty());
+    m_overwrite->setEnabled(!locked);
+    updateButtons();
 }
 
 void InstanceWindow::on_instanceStatusChanged(BaseInstance::Status, BaseInstance::Status newStatus)
@@ -158,7 +353,8 @@ void InstanceWindow::on_instanceStatusChanged(BaseInstance::Status, BaseInstance
 
 void InstanceWindow::updateButtons()
 {
-    m_launchButton->setEnabled(m_instance->canLaunch());
+    const bool writable = !ClassicInstanceAccess::locked(instanceId()) && m_conflicts.isEmpty();
+    m_launchButton->setEnabled(writable && m_instance->canLaunch());
     m_killButton->setEnabled(m_instance->isRunning());
 
     QMenu* launchMenu = m_launchButton->menu();
@@ -166,7 +362,7 @@ void InstanceWindow::updateButtons()
         launchMenu->clear();
     else
         launchMenu = new QMenu(this);
-    m_instance->populateLaunchMenu(launchMenu);
+    if (writable) m_instance->populateLaunchMenu(launchMenu);
     m_launchButton->setMenu(launchMenu);
 }
 
@@ -186,12 +382,8 @@ void InstanceWindow::runningStateChanged(bool running)
 
 void InstanceWindow::closeEvent(QCloseEvent* event)
 {
-    bool proceed = true;
-    if (!m_doNotSave) {
-        proceed &= m_container->prepareToClose();
-    }
-
-    if (!proceed) {
+    if (!m_doNotSave && !savePages(true)) {
+        event->ignore();
         return;
     }
 
@@ -203,7 +395,29 @@ void InstanceWindow::closeEvent(QCloseEvent* event)
 
 bool InstanceWindow::saveAll()
 {
-    return m_container->saveAll();
+    return savePages(false);
+}
+
+bool InstanceWindow::savePages(bool closing)
+{
+    if (m_doNotSave || m_applying) return false;
+    if (ClassicInstanceAccess::locked(instanceId()) || !m_conflicts.isEmpty()) {
+        if (!closing) return false;
+        if (!hasDrafts() && m_conflicts.isEmpty()) return true;
+        return QMessageBox::warning(this, tr("Unsaved changes"), tr("Changes cannot be saved. Close and discard your edits?"),
+                                    QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Discard;
+    }
+    QScopedValueRollback<bool> applying(m_applying, true);
+    // Preserve PageContainer order and close semantics, but never write a
+    // clean form back over values received from another session.
+    for (auto* page : m_container->getPages()) {
+        if (m_doNotSave || ClassicInstanceAccess::locked(instanceId())) return false;
+        if (m_loaded.contains(page) && editorValues(page) == m_loaded.value(page)) continue;
+        if (!page->apply()) return false;
+        if (m_loaded.contains(page)) m_loaded[page] = editorValues(page);
+    }
+    if (closing && selectedPage()) selectedPage()->closed();
+    return true;
 }
 
 QString InstanceWindow::instanceId()
@@ -228,9 +442,5 @@ BasePage* InstanceWindow::selectedPage() const
 
 bool InstanceWindow::requestClose()
 {
-    if (m_container->prepareToClose()) {
-        close();
-        return true;
-    }
-    return false;
+    return close();
 }

@@ -3,6 +3,7 @@
  *  Copyright (C) 2025 AndreaFrederica <andreafrederica@outlook.com>
 */
 #include "ServerModLoaderPage.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "server/ServerInstance.h"
 #include <QVBoxLayout>
 #include <QFormLayout>
@@ -115,6 +116,7 @@ bool ServerModLoaderPage::shouldDisplay() const { return true; }
 
 bool ServerModLoaderPage::apply()
 {
+    if (ClassicInstanceAccess::locked(m_instance->id())) return false;
     // Save Minecraft version
     m_instance->setMinecraftVersion(m_minecraftVersionEdit->text());
 

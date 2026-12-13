@@ -68,6 +68,7 @@
 </template>
 
 <script setup lang="ts">
+import { useInstanceDraft } from '../../../common/launcher-session';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import EfButton from '../components/EfButton.vue';
@@ -110,6 +111,8 @@ const actionOpen = ref(false);
 const actionTarget = ref<any>(null);
 const actionKind = ref<'' | 'rename' | 'copy' | 'group'>('');
 const actionValue = ref('');
+useInstanceDraft(() => actionTarget.value?.id, () => actionOpen.value && !!actionKind.value,
+  () => { actionKind.value = ''; actionOpen.value = false; }, () => JSON.stringify([actionKind.value, actionValue.value]));
 const actionTitle = computed(() => actionKind.value ? '编辑实例' : '实例操作');
 
 const { t } = useI18n();

@@ -16,6 +16,8 @@
 #include "Application.h"
 #include "HardwareInfo.h"
 #include "api/AsyncTaskRuntime.h"
+#include "api/InstanceCollaboration.h"
+#include "VanillaInstance.h"
 #include "InstanceList.h"
 #include "api/LauncherApiSupport.h"
 #include "api/LauncherApiDomains.h"
@@ -35,6 +37,7 @@ struct LauncherApiStreams::Subscription {
     qsizetype bytes = 0;
     QObject context;
     std::unique_ptr<QObject> taskContext;
+    std::shared_ptr<QObject> instanceFiles;
 };
 
 namespace {
@@ -67,6 +70,201 @@ QString boundedLogPath(BaseInstance* instance, const QString& requested)
     }
     return {};
 }
+// One set of native watches for all sessions. Never instantiate resource models
+// or walk the game tree: only inspect known roots and direct patch JSON files.
+class InstanceFileChanges final : public QObject {
+    enum Field { Anchor = 0, Resources = 1, Components = 2 };
+    using Paths = QHash<QString, int>;
+    QFileSystemWatcher watcher;
+    QTimer timer;
+    QHash<QString, QPointer<BaseInstance>> models;
+    QHash<QString, Paths> pathsById;
+    QHash<QString, QSet<QString>> idsByPath;
+    QHash<QString, int> pending;
+    QSet<QString> refresh, rearm;
+    bool listDirty = false;
+    using ComponentStamp = QHash<QString, QPair<QDateTime, qint64>>;
+    QHash<QString, ComponentStamp> published;
+
+    static ComponentStamp stamp(const Paths& paths)
+    {
+        ComponentStamp result;
+        for (auto it = paths.cbegin(); it != paths.cend(); ++it) {
+            if (!(it.value() & Components)) continue;
+            const QFileInfo file(it.key());
+            result.insert(it.key(), { file.lastModified(), file.size() });
+        }
+        return result;
+    }
+
+    static Paths pathsFor(BaseInstance* model)
+    {
+        Paths paths;
+        auto add = [&paths](const QString& path, Field field, bool file = false) {
+            if (path.isEmpty()) return;
+            const QFileInfo info(path);
+            if (info.isSymLink() || info.isJunction() || !(file ? info.isFile() : info.isDir())) return;
+            paths[info.absoluteFilePath()] |= field;
+        };
+        const QDir root(model->instanceRoot());
+        const QDir game(model->gameRoot());
+        add(root.absolutePath(), Anchor);
+        add(game.absolutePath(), Anchor);
+        add(model->modsRoot(), Resources);
+        if (auto* client = dynamic_cast<MinecraftInstance*>(model)) {
+            for (const auto name : { "coremods", "nilmods", "resourcepacks", "texturepacks", "shaderpacks", "saves",
+                                     "custom-models", "schematics", "config/yes_steve_model/custom" })
+                add(game.filePath(name), Resources);
+            add(game.filePath("config"), Anchor);
+            add(game.filePath("config/yes_steve_model"), Anchor);
+            const auto packs = QFileInfo(client->dataPacksDir()).absoluteFilePath();
+            if (isInsidePath(game.absolutePath(), packs)) add(packs, Resources);
+            add(client->jarModsDir(), Resources);
+            if (auto* vanilla = dynamic_cast<VanillaInstance*>(client)) {
+                // componentRoot() materializes a temporary profile; observe the original instead.
+                const auto json = vanilla->descriptor().layout.versionJson;
+                add(QFileInfo(json).absolutePath(), Anchor);
+                add(json, Components, true);
+            } else {
+                add(root.filePath("mmc-pack.json"), Components, true);
+                const QDir patches(root.filePath("patches"));
+                add(patches.absolutePath(), Components);
+                if (paths.contains(patches.absolutePath())) {
+                    for (const auto& file : patches.entryList({ "*.json" }, QDir::Files | QDir::NoSymLinks, QDir::NoSort))
+                        add(patches.filePath(file), Components, true);
+                }
+            }
+        } else {
+            add(game.filePath("plugins"), Resources);
+        }
+        return paths;
+    }
+
+    int updatePaths(const QString& id, const Paths& next)
+    {
+        int changes = Anchor;
+        const auto previous = pathsById.take(id);
+        for (auto it = previous.cbegin(); it != previous.cend(); ++it) {
+            if (next.contains(it.key())) continue;
+            changes |= it.value();
+            auto owners = idsByPath.find(it.key());
+            if (owners != idsByPath.end() && owners->remove(id) && owners->isEmpty()) {
+                idsByPath.erase(owners);
+                watcher.removePath(it.key());
+            }
+        }
+        for (auto it = next.cbegin(); it != next.cend(); ++it) {
+            if (previous.contains(it.key())) continue;
+            changes |= it.value();
+            auto& owners = idsByPath[it.key()];
+            if (owners.isEmpty()) watcher.addPath(it.key());
+            owners.insert(id);
+        }
+        if (!next.isEmpty()) pathsById.insert(id, next);
+        return changes;
+    }
+
+    void reconcile()
+    {
+        auto* list = APPLICATION_DYN ? APPLICATION->instances() : nullptr;
+        if (!list) return;
+        QHash<QString, QPointer<BaseInstance>> next;
+        for (int i = 0; i < list->count(); ++i) {
+            auto* model = list->at(i);
+            const auto id = model->id();
+            next.insert(id, model);
+            if (models.value(id) != model) updatePaths(id, pathsFor(model));
+        }
+        for (const auto& id : models.keys()) {
+            if (next.contains(id)) continue;
+            updatePaths(id, {});
+            pending.remove(id);
+            refresh.remove(id);
+            published.remove(id);
+        }
+        models.swap(next);
+    }
+
+    void changed(const QString& path)
+    {
+        const auto owners = idsByPath.value(path);
+        for (const auto& id : owners) {
+            const int field = pathsById.value(id).value(path);
+            pending[id] |= field;
+            if (field != Resources || !QFileInfo::exists(path)) refresh.insert(id);
+        }
+        // A fixed window bounds latency even during continuous downloads.
+        if (!timer.isActive()) timer.start();
+    }
+
+    void flush()
+    {
+        if (std::exchange(listDirty, false)) reconcile();
+        auto batch = std::exchange(pending, {});
+        const auto alreadyPublished = std::exchange(published, {});
+        const auto dirty = std::exchange(refresh, {});
+        for (const auto& id : dirty) {
+            if (auto* model = models.value(id).data()) batch[id] |= updatePaths(id, pathsFor(model));
+        }
+        // QFileSystemWatcher drops paths on deletion/atomic replacement. The
+        // replacement may not have existed yet when fileChanged was delivered.
+        for (const auto& path : std::exchange(rearm, QSet<QString>{}))
+            if (idsByPath.contains(path)) watcher.addPath(path);
+        for (auto it = batch.cbegin(); it != batch.cend(); ++it) {
+            if (!models.value(it.key())) continue;
+            QStringList fields;
+            if (it.value() & Resources) fields << "resources";
+            if ((it.value() & Components) && (!alreadyPublished.contains(it.key()) ||
+                alreadyPublished.value(it.key()) != stamp(pathsById.value(it.key()))))
+                fields << "components";
+            if (!fields.isEmpty()) InstanceCollaboration::instance().notify(it.key(), fields);
+        }
+    }
+
+   public:
+    InstanceFileChanges()
+    {
+        timer.setSingleShot(true);
+        timer.setInterval(100);
+        connect(&timer, &QTimer::timeout, this, &InstanceFileChanges::flush);
+        if (auto* list = APPLICATION_DYN ? APPLICATION->instances() : nullptr) {
+            const auto schedule = [this] {
+                listDirty = true;
+                if (!timer.isActive()) timer.start();
+            };
+            connect(list, &QAbstractItemModel::rowsInserted, this, schedule);
+            connect(list, &QAbstractItemModel::rowsRemoved, this, schedule);
+            connect(list, &QAbstractItemModel::modelReset, this, schedule);
+        }
+        connect(&watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString& path) {
+            if (!QFileInfo::exists(path)) rearm.insert(path);
+            changed(path);
+        });
+        connect(&watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString& path) {
+            rearm.insert(path);
+            changed(path);
+        });
+        connect(&InstanceCollaboration::instance(), &InstanceCollaboration::changed, this,
+                [this](const QString& id, const QStringList& fields, qint64) {
+                    if (fields.contains("list")) {
+                        listDirty = false;
+                        reconcile();
+                    }
+                    // A completed API write already advanced the editor's version.
+                    // Ignore its filesystem echo only if the component set still matches.
+                    if (fields.contains("components") && models.value(id)) {
+                        published.insert(id, stamp(pathsFor(models.value(id).data())));
+                        if (!timer.isActive()) timer.start();
+                    }
+                    if (fields.contains("setting:GlobalDataPacksPath") || fields.contains("setting:VanillaGameDirectoryMode")) {
+                        refresh.insert(id);
+                        if (!timer.isActive()) timer.start();
+                    }
+                });
+        reconcile();
+    }
+};
+
 QJsonObject subscriptionJson(const QString& id, const QString& type, const QString& instance)
 {
     return { { "subscriptionId", id }, { "type", type }, { "instance", instance } };
@@ -88,7 +286,7 @@ void LauncherApiStreams::append(const std::shared_ptr<Subscription>& sub, QJsonO
 {
     event.insert("sequence", ++sub->sequence);
     event.insert("subscriptionId", sub->id);
-    event.insert("instance", sub->instance);
+    if (!event.contains("instance")) event.insert("instance", sub->instance);
     const auto size = QJsonDocument(event).toJson(QJsonDocument::Compact).size();
     sub->events.append({ event, size });
     sub->bytes += size;
@@ -151,6 +349,29 @@ QJsonObject LauncherApiStreams::subscribeConsole(const QJsonObject& p)
     });
     attachConsole(sub, instance->getLaunchTask());
     return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
+}
+
+QJsonObject LauncherApiStreams::subscribeChanges(const QString& sessionId)
+{
+    auto sub = create("instance-changes", {});
+    if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
+    auto& collaboration = InstanceCollaboration::instance();
+    collaboration.observe();
+    static std::weak_ptr<InstanceFileChanges> shared;
+    auto files = shared.lock();
+    if (!files) {
+        files = std::make_shared<InstanceFileChanges>();
+        shared = files;
+    }
+    sub->instanceFiles = files;
+    QObject::connect(&collaboration, &InstanceCollaboration::changed, &sub->context,
+        [this, weak = std::weak_ptr<Subscription>(sub)](const QString& id, const QStringList& fields, qint64 revision) {
+            if (const auto sub = weak.lock())
+                append(sub, { { "kind", "instance.changed" }, { "instance", id },
+                              { "fields", QJsonArray::fromStringList(fields) }, { "revision", revision } });
+        });
+    return ApiResult::success(QJsonObject{ { "subscriptionId", sub->id }, { "revision", collaboration.revision() },
+                                           { "sessionId", sessionId } });
 }
 
 QJsonObject LauncherApiStreams::subscribeLifecycle()
@@ -240,20 +461,35 @@ QJsonObject LauncherApiStreams::subscribeMultiplayerLog(const QJsonObject& p)
     return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
 }
 
-QJsonObject LauncherApiStreams::subscribeTasks(const QJsonObject& p)
+QJsonObject LauncherApiStreams::subscribeTasks(const QJsonObject& p, const QString& sessionId)
 {
     auto sub = create("neo-tasks", QString());
     if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     const auto wanted = p.value("taskId").toString().trimmed();
     const auto runtime = &AsyncTaskRuntime::instance();
-    auto forward = [this, weak = std::weak_ptr<Subscription>(sub), wanted](const QJsonObject& snapshot) {
+    // Resolve both replay and live events with the server-side session. The
+    // process-wide signal is public; a task filter is not proof of ownership.
+    const auto forward = [this, weak = std::weak_ptr<Subscription>(sub), wanted](const QJsonObject& snapshot) {
         const auto sub = weak.lock();
-        if (!sub) return;
-        if (!wanted.isEmpty() && snapshot.value("taskId").toString() != wanted) return;
+        if (!sub || (!wanted.isEmpty() && snapshot.value("taskId").toString() != wanted)) return;
         append(sub, { { "kind", "task.snapshot" }, { "task", snapshot } });
     };
-    QObject::connect(runtime, &AsyncTaskRuntime::taskChanged, &sub->context, forward);
-    const auto tasks = runtime->snapshots();
+    QObject::connect(runtime, &AsyncTaskRuntime::taskChanged, &sub->context,
+        [runtime, sessionId, wanted, forward](const QJsonObject& snapshot) {
+            const auto id = snapshot.value("taskId").toString();
+            if (id.isEmpty() || (!wanted.isEmpty() && id != wanted)) return;
+            const auto result = runtime->status(id, sessionId);
+            if (result.value("ok").toBool()) {
+                forward(result.value("data").toObject());
+                return;
+            }
+            // Synthetic or already pruned record: only retain public progress.
+            QJsonObject progress;
+            for (const auto key : { "taskId", "state", "progress", "total", "finished" })
+                if (snapshot.contains(key)) progress.insert(key, snapshot.value(key));
+            forward(progress);
+        });
+    const auto tasks = runtime->snapshots(sessionId);
     for (const auto& task : tasks)
         forward(task.toObject());
     return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance));
@@ -480,6 +716,8 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
             changed();
             return ApiResult::success(subscriptionJson(sub->id, sub->type, {}));
         });
+    api.registerOperation({ "instance.changes.subscribe", "Observe instance changes after the returned collaboration revision.",
+        schema({}), "streams" }, [this, &api](const QJsonObject&, UserInteraction&) { return subscribeChanges(api.sessionId()); });
     api.registerOperation({ "instance.lifecycle.subscribe", "Observe future launch completions across all instances without replaying old failures.",
         schema({}), "streams" }, [this](const QJsonObject&, UserInteraction&) { return subscribeLifecycle(); });
     api.registerOperation({ "instance.console.subscribe", "Subscribe to launch state and console output, including future launches.",
@@ -491,7 +729,7 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
         [this](const QJsonObject& p, UserInteraction&) { return subscribeMultiplayerLog(p); });
     api.registerOperation({ "neo.task.subscribe", "Replay current task snapshots and push later Neo task updates.",
         schema({ { "taskId", string("Optional task UUID to watch; omit for all tasks.") } }), "streams" },
-        [this](const QJsonObject& p, UserInteraction&) { return subscribeTasks(p); });
+        [this, &api](const QJsonObject& p, UserInteraction&) { return subscribeTasks(p, api.sessionId()); });
     api.registerOperation({ "runtime.memory.subscribe", "Push current physical memory usage in MiB.",
         schema({}), "streams" },
         [this](const QJsonObject&, UserInteraction&) { return subscribeMemory({}); });

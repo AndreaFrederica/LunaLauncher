@@ -61,6 +61,9 @@ class ServersPage : public QMainWindow, public BasePage {
 
     void openedImpl() override;
     void closedImpl() override;
+    bool pausePendingSave();
+    void reloadServers();
+    bool apply() override;
 
     virtual QString displayName() const override { return tr("Servers"); }
     virtual QIcon icon() const override { return QIcon::fromTheme("server"); }

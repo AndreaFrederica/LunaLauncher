@@ -4,6 +4,7 @@
  */
 
 #include "CustomUIPanelPage.h"
+#include "ui/ClassicInstanceAccess.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -229,6 +230,7 @@ void CustomUIPanelPage::loadState()
 
 bool CustomUIPanelPage::saveState() const
 {
+    if (ClassicInstanceAccess::locked(m_instance->id())) return false;
     const auto path = stateFilePath();
     FS::ensureFolderPathExists(QFileInfo(path).absolutePath());
 
@@ -740,6 +742,7 @@ void CustomUIPanelPage::addControl(QWidget* parent, QVBoxLayout* layout, const Q
         rowLayout->addWidget(label);
         rowLayout->addWidget(combo, 1);
         connect(combo, &QComboBox::currentIndexChanged, this, [this, combo](int) {
+            if (ClassicInstanceAccess::locked(m_instance->id())) return;
             const auto profileId = combo->currentData().toString();
             m_instance->settings()->set("UseAccountForInstance", !profileId.isEmpty());
             m_instance->settings()->set("InstanceAccountId", profileId);
@@ -1003,7 +1006,7 @@ bool CustomUIPanelPage::executeActionObject(const QJsonObject& action, const QSt
 
     if (name == "setInstanceSetting") {
         const auto setting = action.value("setting").toString();
-        if (setting.isEmpty() || !m_instance->settings()->getSetting(setting))
+        if (ClassicInstanceAccess::locked(m_instance->id()) || setting.isEmpty() || !m_instance->settings()->getSetting(setting))
             return false;
         const auto settingValue = action.contains("value") ? action.value("value") : value;
         return m_instance->settings()->set(setting, settingValue.toVariant());
@@ -1366,7 +1369,7 @@ bool CustomUIPanelPage::openInstanceFolder(const QString& userPath, bool create)
 
     QFileInfo target(resolved);
     if (!target.exists()) {
-        if (!create || !FS::ensureFolderPathExists(resolved))
+        if (!create || ClassicInstanceAccess::locked(m_instance->id()) || !FS::ensureFolderPathExists(resolved))
             return false;
         target.refresh();
     }
@@ -1379,7 +1382,7 @@ bool CustomUIPanelPage::openInstanceFolder(const QString& userPath, bool create)
 
 bool CustomUIPanelPage::setModEnabledByName(const QString& modName, bool enabled)
 {
-    if (modName.isEmpty())
+    if (modName.isEmpty() || ClassicInstanceAccess::locked(m_instance->id()))
         return false;
     if (m_instance->isRunning()) {
         qWarning() << "[CustomUIPanel] Refused to change mod state while game is running:" << modName;
@@ -1699,7 +1702,7 @@ JSValue CustomUIPanelPage::jsSetInstanceSetting(JSContext* ctx, JSValueConst thi
 {
     Q_UNUSED(thisVal);
     auto* self = static_cast<CustomUIPanelPage*>(JS_GetContextOpaque(ctx));
-    if (!self || argc < 2)
+    if (!self || ClassicInstanceAccess::locked(self->m_instance->id()) || argc < 2)
         return JS_NewBool(ctx, false);
     const char* raw = JS_ToCString(ctx, argv[0]);
     if (!raw)
@@ -1781,7 +1784,7 @@ JSValue CustomUIPanelPage::jsFsWriteFile(JSContext* ctx, JSValueConst thisVal, i
 {
     Q_UNUSED(thisVal);
     auto* self = static_cast<CustomUIPanelPage*>(JS_GetContextOpaque(ctx));
-    if (!self || argc < 2) {
+    if (!self || ClassicInstanceAccess::locked(self->m_instance->id()) || argc < 2) {
         return JS_NewBool(ctx, false);
     }
 
@@ -1854,7 +1857,7 @@ JSValue CustomUIPanelPage::jsFsMkdir(JSContext* ctx, JSValueConst thisVal, int a
 {
     Q_UNUSED(thisVal);
     auto* self = static_cast<CustomUIPanelPage*>(JS_GetContextOpaque(ctx));
-    if (!self || argc < 1) {
+    if (!self || ClassicInstanceAccess::locked(self->m_instance->id()) || argc < 1) {
         return JS_NewBool(ctx, false);
     }
 
@@ -1885,7 +1888,7 @@ JSValue CustomUIPanelPage::jsFsRm(JSContext* ctx, JSValueConst thisVal, int argc
 {
     Q_UNUSED(thisVal);
     auto* self = static_cast<CustomUIPanelPage*>(JS_GetContextOpaque(ctx));
-    if (!self || argc < 1) {
+    if (!self || ClassicInstanceAccess::locked(self->m_instance->id()) || argc < 1) {
         return JS_NewBool(ctx, false);
     }
 

@@ -36,6 +36,7 @@
  */
 
 #include "JavaSettingsWidget.h"
+#include "ui/ClassicInstanceAccess.h"
 
 #include <QFileDialog>
 #include <QFileInfo>
@@ -94,16 +95,16 @@ JavaSettingsWidget::JavaSettingsWidget(BaseInstance* instance, QWidget* parent)
         SettingsObject* settings = m_instance->settings();
 
         connect(settings->getSetting("OverrideJavaLocation").get(), &Setting::SettingChanged, m_ui->javaInstallationGroupBox,
-                [this, settings] { m_ui->javaInstallationGroupBox->setChecked(settings->get("OverrideJavaLocation").toBool()); });
+                [this, settings] { if (!m_coordinated) m_ui->javaInstallationGroupBox->setChecked(settings->get("OverrideJavaLocation").toBool()); });
         connect(settings->getSetting("JavaPath").get(), &Setting::SettingChanged, m_ui->javaInstallationGroupBox,
-                [this, settings] { m_ui->javaPathTextBox->setText(settings->get("JavaPath").toString()); });
+                [this, settings] { if (!m_coordinated) m_ui->javaPathTextBox->setText(settings->get("JavaPath").toString()); });
 
         connect(m_ui->javaDownloadBtn, &QPushButton::clicked, this, [this] {
             auto javaDialog = new Java::InstallDialog({}, m_instance, this);
             javaDialog->exec();
         });
         connect(m_ui->javaPathTextBox, &QLineEdit::textChanged, this, [this](const QString& newValue) {
-            if (m_instance->settings()->get("JavaPath").toString() != newValue) {
+            if (!m_coordinated && !ClassicInstanceAccess::locked(m_instance->id()) && m_instance->settings()->get("JavaPath").toString() != newValue) {
                 m_instance->settings()->set("AutomaticJava", false);
             }
         });
@@ -119,9 +120,13 @@ JavaSettingsWidget::JavaSettingsWidget(BaseInstance* instance, QWidget* parent)
     // Read both limits after the API has finished applying the override gate.
     auto refreshHeap = new QTimer(this);
     refreshHeap->setSingleShot(true);
-    connect(refreshHeap, &QTimer::timeout, this, &JavaSettingsWidget::loadHeapSettings);
+    connect(refreshHeap, &QTimer::timeout, this, [this] {
+        if (!m_coordinated) loadHeapSettings();
+        else if (!m_instance->settings()->get("OverrideMemory").toBool()) emit inheritedHeapChanged();
+    });
     auto observe = [this, refreshHeap](SettingsObject* source, bool inherited) {
         auto changed = [this, refreshHeap, inherited](const Setting& setting) {
+            if (m_coordinated && !inherited) return;
             if (inherited && m_instance->settings()->get("OverrideMemory").toBool()) return;
             if (setting.id() == "MinMemAlloc" || setting.id() == "MaxMemAlloc" || setting.id() == "OverrideMemory")
                 refreshHeap->start(0);
@@ -298,6 +303,7 @@ void JavaSettingsWidget::loadHeapSettings()
 
 void JavaSettingsWidget::saveSettings()
 {
+    if (m_instance && ClassicInstanceAccess::locked(m_instance->id())) return;
     SettingsObject* settings;
 
     if (m_instance != nullptr)
@@ -377,6 +383,8 @@ void JavaSettingsWidget::saveSettings()
         settings->set("OverrideJavaLocation", javaInstall);
 
     if (javaInstall) {
+        if (m_instance && m_coordinated && settings->get("JavaPath").toString() != m_ui->javaPathTextBox->text())
+            settings->set("AutomaticJava", false);
         settings->set("JavaPath", m_ui->javaPathTextBox->text());
         settings->set("IgnoreJavaCompatibility", m_ui->skipCompatibilityCheckBox->isChecked());
     } else {

@@ -55,6 +55,42 @@ async function run() {
     return;
   }
   if (config.bundle === 'probe-a') {
+    if (config.shared) {
+      // Use the injected production bridge and its shared dashboard, not a mock
+      // transport or a manual refresh. The other writer is a separate MCP process.
+      const instance = 'neo-client';
+      const wait = async (ready, label) => {
+        const deadline = Date.now() + 20000;
+        while (!ready()) {
+          check(Date.now() < deadline, 'Timed out: ' + label);
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+      };
+      const changes = [];
+      let conflict;
+      const unwatch = luna.instanceChanges.watch(change => changes.push(change));
+      const off = luna.instanceChanges.onConflict((code, id) => { conflict = {code, id}; });
+      const name = () => luna.runtime.getSnapshot().instances.find(item => item.id === instance)?.name;
+      await luna.runtime.start();
+      await wait(() => changes.some(c => c.fields.includes('all')) && !!name(), 'initial snapshot');
+      await ok('instance.info', {instance});
+      await report({stage: 'peer-ready'});
+      await wait(() => name() === 'MCP edit' && changes.some(c => c.instance === instance && c.fields.includes('name')), 'remote rename');
+      const stale = await luna.execute('instance.rename', {instance, name: 'Stale edit'});
+      check(!stale.ok && conflict?.code === 'stale_write' && conflict.id === instance, 'Stale editor not protected');
+      await luna.instanceChanges.refresh(instance);
+      await ok('instance.rename', {instance, name: 'NeoUI edit'});
+      await report({stage: 'peer-readback'});
+      const locks = () => changes.filter(c => c.instance === instance && c.fields.includes('lock')).length;
+      await wait(() => locks() > 0, 'peer lock');
+      const denied = await luna.execute('instance.set-notes', {instance, notes: 'blocked'});
+      check(!denied.ok && conflict?.code === 'instance_locked', 'Lock not enforced');
+      await report({stage: 'peer-locked'});
+      await wait(() => locks() > 1, 'disconnect unlock');
+      await ok('instance.set-notes', {instance, notes: 'unlocked'});
+      unwatch(); off(); luna.runtime.dispose();
+      await report({stage: 'peer-verified'});
+    }
     const defaults = await luna.webUiSettings();
     check(defaults.rememberLastUi && defaults.startupUi === 'builtin', 'Incorrect settings defaults');
     const settings = await luna.updateWebUiSettings({rememberLastUi: false, startupUi: 'data/probe-a', additionalDirectories: [config.extra], showManagerOnStart: true});
@@ -119,7 +155,7 @@ window.addEventListener('load', async () => {
   const $ = id => document.getElementById(id);
   try {
     await wait(() => !$('refresh').disabled && document.querySelector('.instance-card'));
-    check(document.querySelector('.instance-card h3').textContent === 'Web UI fixture', 'Deck did not render real instance');
+    check(document.querySelector('.instance-card h3').textContent === __EXPECTED_NAME__, 'Deck did not render the persisted instance name');
     check(getComputedStyle(document.querySelector('.sidebar')).backgroundColor === 'rgb(35, 46, 43)', 'Deck stylesheet missing');
     check(document.documentElement.scrollWidth <= innerWidth, 'Deck has horizontal overflow');
     const icon = document.querySelector('.instance-icon');
@@ -176,14 +212,14 @@ def temporary_profile(directory=None):
         yield temporary.name
     finally:
         # Windows can briefly retain WebView/Qt file handles after taskkill.
-        for attempt in range(30):
+        for attempt in range(100):
             try:
                 temporary.cleanup()
                 break
             except OSError as error:
                 if not isinstance(error, PermissionError) and getattr(error, 'winerror', None) not in (5, 32, 145):
                     raise
-                if attempt == 29:
+                if attempt == 99:
                     raise
                 time.sleep(0.2)
 
@@ -249,7 +285,7 @@ def main():
                 for name in ('marker.txt', '图标.txt'):
                     (directory / 'assets' / name).write_text('fixture', encoding='utf-8')
                 config = {'report': f'http://127.0.0.1:{server.server_port}/', 'profile': profile.as_posix(),
-                          'bundle': directory.name, 'mode': mode, 'extra': str(extra)}
+                          'bundle': directory.name, 'mode': mode, 'extra': str(extra), 'shared': os.name == 'nt'}
                 (directory / 'assets/probe.js').write_text(PROBE.replace('__CONFIG__', json.dumps(config)), encoding='utf-8')
 
             def start(selection=None):
@@ -263,8 +299,18 @@ def main():
             def stop(process):
                 if process.poll() is None:
                     if os.name == 'nt':
-                        subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+                        # Let Tauri close the sidecar and WebView before removing the
+                        # profile. A forced tree kill can race an exiting renderer
+                        # (taskkill returns 128 even though the host is gone).
+                        subprocess.run(['taskkill', '/PID', str(process.pid)],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        try:
+                            process.wait(timeout=8)
+                        except subprocess.TimeoutExpired:
+                            result = subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                            if result.returncode and process.poll() is None:
+                                result.check_returncode()
                     else:
                         process.terminate()
                     process.wait(timeout=15)
@@ -293,6 +339,20 @@ def main():
             bundle('probe-b', 'switch')
             process = start('data/probe-a')
             try:
+                if os.name == 'nt':
+                    from api_sidecar_smoke import Sidecar
+                    await_stage(process, 'peer-ready')
+                    peer = Sidecar(cli, profile)
+                    try:
+                        peer.ok('instance.rename', instance='neo-client', name='MCP edit')
+                        await_stage(process, 'peer-readback')
+                        assert peer.ok('instance.info', instance='neo-client')['name'] == 'NeoUI edit'
+                        assert peer.ok('instance.lock.acquire', instance='neo-client')['mine']
+                        await_stage(process, 'peer-locked')
+                    finally:
+                        peer.close()
+                    await_stage(process, 'peer-verified')
+                    print('PASS: live WebView and MCP sync, stale writes, lock and disconnect', flush=True)
                 await_stage(process, 'switched')
                 wait_until(lambda: selected() == 'builtin', process, 'return to embedded UI')
                 print('PASS: external assets, API/events, pending-login guard, manager, live switching and backend continuity', flush=True)
@@ -328,7 +388,8 @@ def main():
             index = deck / 'index.html'
             index.write_text(index.read_text(encoding='utf-8').replace('</body>',
                 '<script src="./smoke-probe.js"></script></body>'), encoding='utf-8')
-            (deck / 'smoke-probe.js').write_text(DECK_PROBE.replace('__REPORT__',
+            (deck / 'smoke-probe.js').write_text(DECK_PROBE.replace(
+                '__EXPECTED_NAME__', json.dumps('NeoUI edit' if os.name == 'nt' else 'Web UI fixture')).replace('__REPORT__',
                 json.dumps(f'http://127.0.0.1:{server.server_port}/')), encoding='utf-8')
             process = start('data/luna-deck')
             try:

@@ -48,8 +48,7 @@ class InstanceSettingsPage : public MinecraftSettingsWidget, public BasePage {
    public:
     explicit InstanceSettingsPage(MinecraftInstance* instance, QWidget* parent = nullptr) : MinecraftSettingsWidget(instance, parent)
     {
-        connect(APPLICATION, &Application::globalSettingsAboutToOpen, this, &InstanceSettingsPage::saveSettings);
-        connect(APPLICATION, &Application::globalSettingsApplied, this, &InstanceSettingsPage::loadSettings);
+        coordinateRefresh();
     }
     ~InstanceSettingsPage() override {}
     QString displayName() const override { return tr("Settings"); }
@@ -57,6 +56,7 @@ class InstanceSettingsPage : public MinecraftSettingsWidget, public BasePage {
     QString id() const override { return "settings"; }
     bool apply() override
     {
+        if (!canWriteSettings()) return false;
         saveSettings();
         return true;
     }

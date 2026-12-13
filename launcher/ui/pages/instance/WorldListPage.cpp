@@ -36,6 +36,7 @@
  */
 
 #include "WorldListPage.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "minecraft/WorldList.h"
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui_WorldListPage.h"
@@ -220,7 +221,7 @@ void WorldListPage::on_actionRemove_triggered()
                                                QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
                       ->exec();
 
-    if (result != QMessageBox::Yes) {
+    if (result != QMessageBox::Yes || ClassicInstanceAccess::locked(m_inst->id())) {
         return;
     }
     m_worlds->stopWatching();
@@ -468,7 +469,7 @@ void WorldListPage::on_actionAdd_triggered()
 {
     auto list = GuiUtil::browseForFiles(displayName(), tr("Select a Minecraft world zip"), tr("Minecraft World Zip File") + " (*.zip)",
                                         QString(), this->parentWidget());
-    if (!list.empty()) {
+    if (!list.empty() && !ClassicInstanceAccess::locked(m_inst->id())) {
         m_worlds->stopWatching();
         for (auto filename : list) {
             m_worlds->installWorld(QFileInfo(filename));
@@ -510,7 +511,7 @@ void WorldListPage::on_actionCopy_triggered()
     QString name =
         QInputDialog::getText(this, tr("World name"), tr("Enter a new name for the copy."), QLineEdit::Normal, world->name(), &ok);
 
-    if (ok && name.length() > 0) {
+    if (ok && name.length() > 0 && !ClassicInstanceAccess::locked(m_inst->id())) {
         world->install(m_worlds->dir().absolutePath(), name);
     }
 }
@@ -531,7 +532,7 @@ void WorldListPage::on_actionRename_triggered()
     bool ok = false;
     QString name = QInputDialog::getText(this, tr("World name"), tr("Enter a new world name."), QLineEdit::Normal, world->name(), &ok);
 
-    if (ok && name.length() > 0) {
+    if (ok && name.length() > 0 && !ClassicInstanceAccess::locked(m_inst->id())) {
         world->rename(name);
     }
 }
@@ -549,6 +550,7 @@ void WorldListPage::on_actionJoin_triggered()
     }
     auto worldVariant = m_worlds->data(index, WorldList::ObjectRole);
     auto world = (World*)worldVariant.value<void*>();
+    if (ClassicInstanceAccess::locked(m_inst->id())) return;
     APPLICATION->launch(m_inst, LaunchMode::Normal, std::make_shared<MinecraftTarget>(MinecraftTarget::parse(world->folderName(), true)));
 }
 

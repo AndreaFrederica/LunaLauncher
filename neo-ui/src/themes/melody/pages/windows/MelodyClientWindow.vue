@@ -56,6 +56,7 @@
   </MelodyModernWindow>
 </template>
 <script setup lang="ts">
+import { useInstanceEditorChanges, useInstanceDraft } from '../../../../common/launcher-session';
 import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
 import { onMounted, onUnmounted, provide, ref } from 'vue';
@@ -76,6 +77,7 @@ const emit = defineEmits<{ close: []; browse: [uid: string] }>();
 provide(resourceWindowHostKey, (_instance, kind) => emit('browse', `resource:${kind}`));
 const confirmRemove = ref(false);
 const renameOpen = ref(false), newName = ref('');
+useInstanceDraft(() => props.instanceId, () => renameOpen.value, () => { renameOpen.value = false; }, () => newName.value);
 let disposed = false;
 const consoleLines = ref<string[]>([]), consoleState = ref('未连接');
 let subscription = '', unlistenStream: (() => void) | undefined;
@@ -94,6 +96,10 @@ const settings = ref<any[]>([]);
 const componentError = ref('');
 const notes = ref('');
 const logFiles = ref<any[]>([]);
+useInstanceEditorChanges(() => props.instanceId, {
+  instance, details, notes, components, settings, icon, logFiles,
+  active: () => !loading.value && !refreshing.value,
+});
 const fileLog = ref('');
 
 const execute = melodyExecute;
@@ -106,7 +112,7 @@ async function workspaceAction(operation: string) {
 async function rename() {
   if (!newName.value.trim()) return;
   try { await execute('instance.rename', { instance: props.instanceId, name: newName.value.trim() }); renameOpen.value = false; await refresh(); notifyMelodyInstancesChanged(); }
-  catch (e) { error.value = String(e); renameOpen.value = false; }
+  catch (e) { error.value = String(e); }
 }
 async function action(operation: string, parameters: Record<string, unknown> = {}) {
   try { await execute(operation, parameters); await refresh(); notifyMelodyInstancesChanged(); }

@@ -37,9 +37,11 @@ launcher_logic_sources = [
   'api/LauncherApiServers.h',
   'api/LauncherApiCustomUi.cpp',
   'api/LauncherApiCustomUi.h',
+  'api/InstanceCollaboration.cpp',
   'api/AsyncTaskRuntime.cpp',
   'api/ResourceInstallTask.cpp',
   'api/InstanceExportTask.cpp',
+  'api/InstanceCollaboration.h',
   'api/AsyncTaskRuntime.h',
   'api/ResourceInstallTask.h',
   'api/InstanceExportTask.h',
@@ -1195,6 +1197,7 @@ launcher_qrc_sources = [
 
 launcher_moc_headers = [
   'ui/themes/AppearanceService.h',
+  'api/InstanceCollaboration.h',
   'api/AsyncTaskRuntime.h',
   'api/ResourceInstallTask.h',
   'api/InstanceExportTask.h',

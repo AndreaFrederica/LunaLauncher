@@ -53,6 +53,7 @@
 
 #include "QObjectPtr.h"
 #include "VersionPage.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "meta/JsonFormat.h"
 #include "tasks/SequentialTask.h"
 #include "ui/dialogs/InstallLoaderDialog.h"
@@ -364,6 +365,7 @@ void VersionPage::on_actionRemove_triggered()
             return;
     }
     // FIXME: use actual model, not reloading.
+    if (ClassicInstanceAccess::locked(m_inst->id())) return;
     if (!m_profile->remove(index)) {
         QMessageBox::critical(this, tr("Error"), tr("Couldn't remove file"));
     }
@@ -376,7 +378,7 @@ void VersionPage::on_actionAdd_to_Minecraft_jar_triggered()
 {
     auto list = GuiUtil::browseForFiles("jarmod", tr("Select jar mods"), tr("Minecraft.jar mods") + " (*.zip *.jar)",
                                         APPLICATION->settings()->get("CentralModsDir").toString(), this->parentWidget());
-    if (!list.empty()) {
+    if (!list.empty() && !ClassicInstanceAccess::locked(m_inst->id())) {
         m_profile->installJarMods(list);
     }
     updateButtons();
@@ -386,7 +388,7 @@ void VersionPage::on_actionReplace_Minecraft_jar_triggered()
 {
     auto jarPath = GuiUtil::browseForFile("jar", tr("Select jar"), tr("Minecraft.jar replacement") + " (*.jar)",
                                           APPLICATION->settings()->get("CentralModsDir").toString(), this->parentWidget());
-    if (!jarPath.isEmpty()) {
+    if (!jarPath.isEmpty() && !ClassicInstanceAccess::locked(m_inst->id())) {
         m_profile->installCustomJar(jarPath);
     }
     updateButtons();
@@ -397,7 +399,7 @@ void VersionPage::on_actionImport_Components_triggered()
     QStringList list = GuiUtil::browseForFiles("component", tr("Select components"), tr("Components") + " (*.json)",
                                                APPLICATION->settings()->get("CentralModsDir").toString(), this->parentWidget());
 
-    if (!list.isEmpty()) {
+    if (!list.isEmpty() && !ClassicInstanceAccess::locked(m_inst->id())) {
         if (!m_profile->installComponents(list)) {
             QMessageBox::warning(this, tr("Failed to import components"),
                                  tr("Some components could not be imported. Check logs for details"));
@@ -412,7 +414,7 @@ void VersionPage::on_actionAdd_Agents_triggered()
     QStringList list = GuiUtil::browseForFiles("agent", tr("Select agents"), tr("Java agents") + " (*.jar)",
                                                APPLICATION->settings()->get("CentralModsDir").toString(), this->parentWidget());
 
-    if (!list.isEmpty())
+    if (!list.isEmpty() && !ClassicInstanceAccess::locked(m_inst->id()))
         m_profile->installAgents(list);
 
     updateButtons();
@@ -457,6 +459,7 @@ void VersionPage::on_actionChange_version_triggered()
         vselect.setExactIfPresentFilter(BaseVersionList::ParentVersionRole, minecraft);
         if (!vselect.exec() || !vselect.selectedVersion())
             return;
+        if (ClassicInstanceAccess::locked(m_inst->id())) return;
         const auto selected = std::dynamic_pointer_cast<SpecialLoaderVersion>(vselect.selectedVersion());
         if (!selected)
             return;
@@ -503,6 +506,7 @@ void VersionPage::on_actionChange_version_triggered()
     if (!vselect.exec() || !vselect.selectedVersion())
         return;
 
+    if (ClassicInstanceAccess::locked(m_inst->id())) return;
     qDebug() << "Change" << uid << "to" << vselect.selectedVersion()->descriptor();
 
     // Foreign HMCL/PCL instances keep their authoritative version metadata in
@@ -607,6 +611,8 @@ void VersionPage::on_actionDownload_All_triggered()
 
 void VersionPage::on_actionInstall_Loader_triggered()
 {
+    ClassicInstanceAccess::ModalWrite access(m_inst->id());
+    if (!access) return;
     InstallLoaderDialog dialog(m_inst->getPackProfile().get(), QString(), this);
     dialog.exec();
     m_container->refreshContainer();
@@ -621,7 +627,7 @@ void VersionPage::on_actionAdd_Empty_triggered()
         blacklist.push_back(comp->getID());
     }
     compdialog.setBlacklist(blacklist);
-    if (compdialog.exec()) {
+    if (compdialog.exec() && !ClassicInstanceAccess::locked(m_inst->id())) {
         qDebug() << "name:" << compdialog.name();
         qDebug() << "uid:" << compdialog.uid();
         m_profile->installEmpty(compdialog.uid(), compdialog.name());
@@ -733,6 +739,7 @@ void VersionPage::on_actionRevert_triggered()
     if (response != QMessageBox::Yes)
         return;
 
+    if (ClassicInstanceAccess::locked(m_inst->id())) return;
     if (!m_profile->revertToBase(version)) {
         // TODO: some error box here
     }

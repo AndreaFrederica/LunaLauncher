@@ -34,6 +34,7 @@
  */
 
 #include <iostream>
+#include <csignal>
 #include <QWidget>
 
 #include <QMessageBox>
@@ -63,9 +64,11 @@ int main(int argc, char* argv[])
 #endif
 
     bool headless = false;
+    bool mcp = false;
     for (int i = 1; i < argc; ++i) {
         const QByteArray argument(argv[i]);
         if (argument == "--cli" || argument == "--mcp" || argument == "--tui") {
+            mcp = argument == "--mcp";
             headless = true;
             break;
         }
@@ -81,7 +84,18 @@ int main(int argc, char* argv[])
         return 2;
     }
 #endif
-    if (headless && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+    // Qt chooses its platform once. A desktop MCP owner may receive a later
+    // Classic activation; keep explicit platform selections and headless CI.
+    bool desktop = true;
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    desktop = !qEnvironmentVariableIsEmpty("DISPLAY") || !qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY");
+#endif
+#ifdef SIGPIPE
+    // The original stdio client can disappear while other sessions still run.
+    if (mcp)
+        std::signal(SIGPIPE, SIG_IGN);
+#endif
+    if (headless && (!mcp || !desktop) && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
     // Register resources before constructing Application. ThemeManager is

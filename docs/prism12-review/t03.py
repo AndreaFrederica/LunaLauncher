@@ -188,15 +188,20 @@ def classic(exe, profile, report):
             replay = page(a,old)['nextCursor']
             b = Sidecar(exe,profile)
             try:
-                try: reply = b.response(b.send('ping'),5)
-                except (AssertionError,BrokenPipeError):
-                    assert b.process.poll() is not None
-                    report['second_client_exit_before_ping_reply'] = b.process.returncode
-                else:
-                    report['second_client_ping'] = reply.get('result') == {}
-                    report['second_headless'] = b.ok('startup.status')['headless']
+                assert b.call('ping') == {}
+                report['second_client_ping'] = True
+                report['second_headless'] = b.ok('startup.status')['headless']
+                assert report['second_headless'] is False
+                assert not b.ok('event.subscriptions')
+                assert not b.execute('event.poll', subscriptionId=old)['ok']
+                peer = subscribe(b, taskId=tid)
+                assert peer != old
+                current = page(b,peer)
+                assert [e['task']['taskId'] for e in current['events']] == [tid]
+                assert page(a,old)['nextCursor'] == replay
+                remove(b,peer)
             finally:
-                if b.process.poll() is None: b.close()
+                b.close()
             assert page(a,old)['nextCursor'] == replay
         with attached(exe,profile) as c:
             assert not c.ok('event.subscriptions')

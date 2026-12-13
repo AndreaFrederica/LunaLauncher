@@ -7,14 +7,13 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
-#include <QQueue>
 #include <QSet>
 #include <QStringList>
-#include <QTemporaryDir>
 #include <QTimer>
 
 #include "tasks/Task.h"
 
+class BaseInstance;
 class UserInteraction;
 
 /**
@@ -31,12 +30,15 @@ class AsyncTaskRuntime final : public QObject {
    public:
     static AsyncTaskRuntime& instance();
 
-    QJsonObject start(const QString& operation, const QJsonObject& parameters, UserInteraction& interaction);
-    QJsonObject status(const QString& taskId) const;
-    QJsonArray snapshots() const;
-    QJsonObject list() const;
-    QJsonObject cancel(const QString& taskId);
-    QJsonObject respond(const QJsonObject& parameters);
+    QJsonObject start(const QString& operation, const QJsonObject& parameters, UserInteraction& interaction, const QString& sessionId);
+    // An absent viewer is always public, including restored history.
+    QJsonObject status(const QString& taskId, const QString& sessionId = {}) const;
+    QJsonArray snapshots(const QString& sessionId = {}) const;
+    QJsonObject list(const QString& sessionId = {}) const;
+    QJsonObject cancel(const QString& taskId, const QString& sessionId);
+    QJsonObject respond(const QJsonObject& parameters, const QString& sessionId);
+    void disconnectSession(const QString& sessionId);
+    static const QStringList& operations();
     bool hasUnfinishedTasks() const {
         for (const auto& record : m_records) if (!record.finished) return true;
         return false;
@@ -50,13 +52,13 @@ class AsyncTaskRuntime final : public QObject {
    private:
     enum class StopReason { NotRequested, User, Deadline };
 
-    struct Pending {
-        QString id;
-    };
-
     struct Record {
         QString id;
         QString operation;
+        QString owner;
+        QString writeToken;
+        bool dispatching = false;
+        bool finishing = false;
         QJsonObject parameters;
         QSet<QString> reads;
         QSet<QString> writes;
@@ -66,6 +68,9 @@ class AsyncTaskRuntime final : public QObject {
         QString state = "queued";
         QString status;
         QString error;
+        QString errorCode;
+        bool requiresInstance = false;
+        QPointer<BaseInstance> target;
         QString instanceId;
         QString createdInstanceId;
         qint64 pid = -1;
@@ -81,8 +86,7 @@ class AsyncTaskRuntime final : public QObject {
         qint64 queuedAt = 0;
         qint64 startedAt = 0;
         qint64 finishedAt = 0;
-        QPointer<Task> task;
-        Task::Ptr holder;
+        Task::Ptr task{};
         QSet<QString> instancesBefore;
         QTimer* deadline = nullptr;
     };
@@ -93,14 +97,15 @@ class AsyncTaskRuntime final : public QObject {
     bool canAcquire(const Record& record) const;
     void acquire(const Record& record);
     void release(const Record& record);
+    void dispatch(const QString& id);
     void startRecord(const Record& record);
+    void watchTask(const QString& id, const Task::Ptr& task, const QString& status = {});
     void armDeadline(const QString& id);
-    QJsonObject stop(const QString& taskId, StopReason reason);
+    QJsonObject stop(const QString& taskId, StopReason reason, const QString& viewer = {});
     void finish(const QString& taskId, bool success, const QString& error = {}, const QString& instanceId = {});
     void emitChanged(const Record& record);
-    QJsonObject snapshot(const Record& record) const;
+    QJsonObject snapshot(const Record& record, const QString& sessionId = {}) const;
     void addResourceKeys(Record& record) const;
-    QString conflictKeyFor(const QString& operation, const QJsonObject& parameters) const;
     int deadlineFor(const QString& operation) const;
     void loadJournal();
     void saveJournal() const;
@@ -108,10 +113,10 @@ class AsyncTaskRuntime final : public QObject {
 
     QHash<QString, Record> m_records;
     QStringList m_order;
-    QQueue<Pending> m_pending;
+    QStringList m_pending;
+    bool m_pumping = false;
     QHash<QString, int> m_readerCounts;
     QSet<QString> m_writers;
     int m_active = 0;
-    QTemporaryDir m_temp;
     QTimer* m_tick = nullptr;
 };

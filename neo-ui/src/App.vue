@@ -66,7 +66,7 @@ import { neoUiPreferences, persistNeoUiPreferences } from './neo-ui-preferences'
 import { useNeoDialogs } from './composables/useNeoDialogs';
 import { isContinueConfirmation } from './common/continueConfirmation';
 import { flattenTaskItems, taskActiveItems, taskProgressStats, taskRowsEqual } from './themes/pcl/composables/useTaskProgress';
-import { useLauncherSessionStore } from './common/launcher-session';
+import { useLauncherSessionStore, useInstanceEditorChanges } from './common/launcher-session';
 import { recordRuntimeDebug } from './common/runtime/runtime-debug';
 import { useThemeRuntime } from './common/runtime/theme-runtime';
 const { t } = useI18n();
@@ -322,6 +322,15 @@ async function finishStartupSetup(){
 function settingScope(){return scope.value==='instance' ? {scope:'instance',instance:selected.value.id} : {scope:'launcher'};}
 let resourceRequest=0;
 let refreshGeneration=0;
+useInstanceEditorChanges(() => selected.value?.id, {
+  details: instanceDetails, notes, components, logFiles,
+  active: () => page.value === 'manage' && !busy.value && !dialog.value,
+});
+useInstanceEditorChanges(() => selected.value?.id, {
+  settings,
+  active: () => !busy.value && !dialog.value && (page.value === 'manage' ||
+    (scope.value === 'instance' && ['settings', 'pcl-settings'].includes(page.value))),
+});
 async function loadResources(refreshToken = refreshGeneration){const request=++resourceRequest;const id=selected.value.id,kind=resourceKind.value;resourceError.value='';resourcesLoading.value=true;try{const data=await call('resource.list',{instance:id,kind,includeIcons:false});if(request===resourceRequest&&refreshToken===refreshGeneration){if(!Array.isArray(data))throw new Error(t('app.resourceFormatError'));if(replaceArrayIfChanged(resources,data))recordRuntimeDebug('store','app.resources','resource list patched',{instance:id,kind,count:data.length});}}catch(e){if(request===resourceRequest&&refreshToken===refreshGeneration)resourceError.value=message(e);}finally{if(request===resourceRequest&&refreshToken===refreshGeneration)resourcesLoading.value=false;}}
 async function loadLogFiles(refreshToken = refreshGeneration){try{const files=await call('instance.log.list',{instance:selected.value.id});if(refreshToken===refreshGeneration&&replaceArrayIfChanged(logFiles,Array.isArray(files)?files:[]))recordRuntimeDebug('store','app.logs','log file list patched',{count:files?.length||0});}catch(e){if(refreshToken===refreshGeneration)error.value=message(e);}}
 async function refresh(){const refreshToken=++refreshGeneration;recordRuntimeDebug('refresh','App','refresh requested',{page:page.value,token:refreshToken});error.value='';try{if(page.value==='accounts'){const value=await call('account.list');if(refreshToken===refreshGeneration)launcherSession.replaceAccounts(value);}else if(page.value==='settings' || page.value==='pcl-settings'){const [value,accountValue]=await Promise.all([call('settings.list',settingScope()),call('account.list')]);if(refreshToken===refreshGeneration){if(Array.isArray(value)&&!sameSnapshot(settings.value,value))replaceArrayIfChanged(settings,value);if(Array.isArray(accountValue))launcherSession.replaceAccounts(accountValue);}}else if(page.value==='manage'){await loadResources(refreshToken);await loadComponents(refreshToken);await loadLogFiles(refreshToken);if(selected.value){const value=await call('settings.list',{scope:'instance',instance:selected.value.id});if(refreshToken===refreshGeneration&&Array.isArray(value)&&!sameSnapshot(settings.value,value))replaceArrayIfChanged(settings,value);}}else {const value=await call('instance.list');if(refreshToken!==refreshGeneration)return;launcherSession.replaceInstances(value);await launcherSession.refreshIcons();if(refreshToken!==refreshGeneration)return;const accountValue=await call('account.list');if(refreshToken!==refreshGeneration)return;launcherSession.replaceAccounts(accountValue);if(isPclShell.value){const remembered=rememberedInstanceId();const rememberedInstance=instances.value.find((item:any)=>String(item.id)===remembered);if(!selected.value)launcherSession.selectInstance(rememberedInstance || instances.value[0] || null);if(selected.value)rememberInstance(selected.value);else clearRememberedInstance();}if(!launchInFlight && !['launched','failed','cancelled'].includes(launchUiState.value))setLaunchState(instances.value.length ? (selected.value ? 'launch' : 'disabled') : 'download');}recordRuntimeDebug('refresh','App','refresh completed',{page:page.value,token:refreshToken});}catch(e){if(refreshToken===refreshGeneration){error.value=message(e);recordRuntimeDebug('error','App','refresh failed',message(e));}}}
@@ -354,7 +363,7 @@ function openPclCreate(uid?:string,version?:string){createMode.value='vanilla';c
 function openGlobalSearch(){globalSearch.value='';searchShown.value=true;}
 function openSearchResult(instance:any){searchShown.value=false;void openInstance(instance);}
 function xmclTab(tab:string){if(busy.value)return;if(tab==='home'){page.value='manage';return;}if(tab==='mods'||tab==='resourcepacks'||tab==='shaderpacks'){resourceKind.value=tab;page.value='manage';void loadResources();return;}if(tab==='save'){page.value='manage';return;}if(tab==='settings'){scope.value='instance';page.value='settings';void refresh();}}
-async function run(op:string,p:Record<string,unknown>={}){if(busy.value)return;busy.value=true;error.value='';notice.value='';device.value=null;try{await call(op,p);notice.value=t('app.operationDone');await refresh();}catch(e){error.value=message(e);}finally{busy.value=false;status.value='';device.value=null;taskSnapshot.value=null;taskCenterOpen.value=false;}}
+async function run(op:string,p:Record<string,unknown>={}){if(busy.value)return;busy.value=true;error.value='';notice.value='';device.value=null;try{await call(op,p);if(op==='instance.set-notes' && selected.value?.id===p.instance)notes.value=String(p.notes ?? '');notice.value=t('app.operationDone');await refresh();}catch(e){error.value=message(e);}finally{busy.value=false;status.value='';device.value=null;taskSnapshot.value=null;taskCenterOpen.value=false;}}
 async function create(value: NeoCreationDraft & { type?: string; url?: string; fileName?: string; sha1?: string; minecraftVersion?: string }){
  const p:any={...value};for(const k of Object.keys(p))if(!p[k])delete p[k];
  let operation=value.type==='import'?'instance.import':'instance.create';

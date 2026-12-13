@@ -9,6 +9,7 @@ import type {
   StreamBatch,
   StreamReplay,
 } from './types';
+import { createInstanceChanges } from './instance-changes';
 import { formatError } from '../common/formatError';
 
 type QueueEntry = {
@@ -48,6 +49,7 @@ const TASK_CONTROL = new Set([
   'task.status',
   'task.cancel',
   'api.describe',
+  'instance.changes.subscribe',
   'event.poll',
   'event.subscriptions',
   'event.unsubscribe',
@@ -127,6 +129,11 @@ export function createLunaClient(options: ClientOptions): LunaClient {
           parameters: entry.parameters,
         });
         record(entry.operation, startedAt);
+        instanceChanges.report(result, entry.parameters);
+        if (entry.operation === 'api.batch' && Array.isArray(result.data?.results)) {
+          const steps = entry.parameters.operations as Array<{ parameters?: Record<string, unknown> }>;
+          result.data.results.forEach((item: ApiResult, index: number) => instanceChanges.report(item, steps[index]?.parameters ?? {}));
+        }
         entry.resolve(result);
       } catch (error) {
         record(entry.operation, startedAt);
@@ -253,6 +260,12 @@ export function createLunaClient(options: ClientOptions): LunaClient {
           after = cursor;
         }
       } catch {
+        if (replay.disconnected && !closed) {
+          closed = true;
+          unlisten();
+          replay.disconnected();
+          return;
+        }
         delay = 1000; // Retry from the last delivered sequence, not the last notification.
       } finally {
         polling = false;
@@ -260,7 +273,13 @@ export function createLunaClient(options: ClientOptions): LunaClient {
       }
     }
     const unlisten = await transport.listen<StreamBatch>('launcher-stream', batch => {
-      if (closed || batch?.subscriptionId !== subscriptionId) return;
+      if (closed || (batch?.subscriptionId && batch.subscriptionId !== subscriptionId)) return;
+      if (replay.disconnected && (batch.kind === 'instance.changed' || batch.events?.some(event => event.sequence == null))) {
+        if (batch.dropped) void recover();
+        handler(batch);
+        return;
+      }
+      if (batch.subscriptionId !== subscriptionId) return;
       const events = batch.events || [];
       target = Math.max(target, Number(batch.nextCursor || 0), Number(events[events.length - 1]?.sequence || 0));
       if (!ready || polling) return;
@@ -283,7 +302,9 @@ export function createLunaClient(options: ClientOptions): LunaClient {
     return transport.listen<{ message?: string }>('launcher-exit', handler);
   }
 
+  const instanceChanges = createInstanceChanges({ execute, invalidate, onStream, onExit });
   return {
+    instanceChanges,
     execute,
     request: (method, parameters = {}) => request(method, parameters),
     respond,

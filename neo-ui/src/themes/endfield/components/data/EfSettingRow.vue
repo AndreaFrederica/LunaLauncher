@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+import { useInstanceDraft } from '../../../../common/launcher-session';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { settingMetadata } from '../../../../settings-schema';
@@ -55,7 +56,7 @@ import EfInput from '../EfInput.vue';
 import EfSelect from '../EfSelect.vue';
 
 type ApiSetting = { key: string; type?: string; value: unknown; default?: unknown; isDefault?: boolean; redacted?: boolean; surface?: string; category?: string; minimum?: number; maximum?: number };
-const props = withDefaults(defineProps<{ setting: ApiSetting; busy: boolean }>(), {});
+const props = withDefaults(defineProps<{ instanceId?: string; setting: ApiSetting; busy: boolean }>(), {});
 const emit = defineEmits<{ save: [key: string, value: unknown]; reset: [key: string] }>();
 const { t, te } = useI18n();
 
@@ -88,8 +89,12 @@ const options = computed(() => {
   return [];
 });
 
-watch(() => props.setting, setting => {
-  draft.value = setting.redacted ? '' : kind.value === 'structured' ? JSON.stringify(setting.value, null, 2) : setting.value;
+const baseline = ref<any>();
+useInstanceDraft(() => props.instanceId, () => draft.value !== baseline.value, () => { draft.value = baseline.value; }, () => draft.value);
+watch([() => props.instanceId, () => props.setting], ([id, setting], [oldId, old]) => {
+  const clean = !id || id !== oldId || setting.key !== old?.key || draft.value === baseline.value;
+  baseline.value = setting.redacted ? '' : kind.value === 'structured' ? JSON.stringify(setting.value, null, 2) : setting.value;
+  if (clean) draft.value = baseline.value;
 }, { immediate: true });
 
 function save() {

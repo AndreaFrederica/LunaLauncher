@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "LauncherApi.h"
+#include "InstanceCollaboration.h"
+#include "AsyncTaskRuntime.h"
+#include <QUuid>
 
 #include <algorithm>
 #include <cmath>
@@ -71,8 +74,19 @@ QString validateInput(const QJsonValue& value, const QJsonObject& schema, const 
 
 }  // namespace
 
-LauncherApi::LauncherApi(QObject* parent) : QObject(parent)
+LauncherApi::LauncherApi(QObject* parent) : QObject(parent), m_sessionId(QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
+    const auto target = objectSchema({ { "instance", stringProperty("Instance ID.") } }, { "instance" });
+    registerOperation({ "instance.lock.status", "Read the optional exclusive editing lock.", target, "instances" },
+        [this](const QJsonObject& p, UserInteraction&) { return InstanceCollaboration::instance().status(p.value("instance").toString(), sessionId()); });
+    for (const bool acquire : { true, false }) {
+        registerOperation({ acquire ? "instance.lock.acquire" : "instance.lock.release",
+                            acquire ? "Acquire an exclusive instance editing lock for this connection." : "Release this connection's editing lock.",
+                            target, "instances", true },
+            [this, acquire](const QJsonObject& p, UserInteraction&) {
+                return InstanceCollaboration::instance().lock(p.value("instance").toString(), sessionId(), acquire);
+            });
+    }
     registerLauncherApiStartup(*this);
     registerLauncherApiSettings(*this);
     registerLauncherApiStores(*this);
@@ -141,7 +155,19 @@ LauncherApi::LauncherApi(QObject* parent) : QObject(parent)
         });
 }
 
-LauncherApi::~LauncherApi() = default;
+LauncherApi::~LauncherApi()
+{
+    if (m_ownsSession && !m_disconnected && APPLICATION_DYN && !QCoreApplication::closingDown())
+        InstanceCollaboration::instance().disconnectSession(m_sessionId);
+}
+
+void LauncherApi::disconnectSession()
+{
+    if (m_disconnected || !m_ownsSession) return;
+    m_disconnected = true;
+    InstanceCollaboration::instance().disconnectSession(m_sessionId);
+    AsyncTaskRuntime::instance().disconnectSession(m_sessionId);
+}
 
 QJsonObject LauncherApi::execute(const QString& operation, const QJsonObject& parameters, UserInteraction& interaction)
 {
@@ -158,7 +184,13 @@ QJsonObject LauncherApi::execute(const QString& operation, const QJsonObject& pa
         return result;
     }
     const auto validation = validateInput(parameters, it->metadata.inputSchema);
-    auto result = validation.isEmpty() ? it->handler(parameters, interaction) : ApiResult::failure(validation, 2);
+    QString access;
+    auto& shared = InstanceCollaboration::instance();
+    auto result = validation.isEmpty() ? shared.begin(sessionId(), operation, parameters, access) : ApiResult::failure(validation, 2);
+    if (result.isEmpty()) {
+        result = it->handler(parameters, interaction);
+        shared.end(access, result.value("ok").toBool());
+    }
     if (!result.contains("apiVersion"))
         result.insert("apiVersion", 1);
     result.insert("operation", operation);

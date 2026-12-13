@@ -52,6 +52,12 @@ class MinecraftSettingsWidget : public QWidget {
 
     void loadSettings();
     void saveSettings();
+    bool writingSettings() const { return m_writing; }
+    void setConflict(bool conflict) { m_conflict = conflict; }
+    bool canWriteSettings() const;
+
+   protected:
+    void coordinateRefresh();
 
    private:
     void openGlobalSettings();
@@ -64,6 +70,10 @@ class MinecraftSettingsWidget : public QWidget {
     void onAssetModeChanged(int index);
     void triggerVerifyAssets();
 
+   private:
+    bool m_coordinated = false;
+    bool m_writing = false;
+    bool m_conflict = false;
     MinecraftInstance* m_instance;
     Ui::MinecraftSettingsWidget* m_ui;
     JavaSettingsWidget* m_javaSettings = nullptr;

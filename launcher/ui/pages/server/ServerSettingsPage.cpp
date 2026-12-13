@@ -3,6 +3,7 @@
  *  Copyright (C) 2025 AndreaFrederica <andreafrederica@outlook.com>
 */
 #include "ServerSettingsPage.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "Commandline.h"
 #include <QProcess>
 #include "server/ServerInstance.h"
@@ -75,6 +76,7 @@ bool ServerSettingsPage::shouldDisplay() const { return true; }
 
 bool ServerSettingsPage::apply()
 {
+    if (ClassicInstanceAccess::locked(m_instance->id())) return false;
     m_instance->setExecutablePath(m_exePathEdit->text());
     if (m_argsEdit->isModified()) {
         m_instance->setArguments(QProcess::splitCommand(m_argsEdit->text()));

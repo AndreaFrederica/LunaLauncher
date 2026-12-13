@@ -34,13 +34,19 @@
  */
 
 #include "NotesPage.h"
+#include "ui/ClassicInstanceAccess.h"
 #include <QTabBar>
 #include "ui_NotesPage.h"
 
 NotesPage::NotesPage(BaseInstance* inst, QWidget* parent) : QWidget(parent), ui(new Ui::NotesPage), m_inst(inst)
 {
     ui->setupUi(this);
-    ui->noteEditor->setText(m_inst->notes());
+    reloadNotes();
+}
+
+void NotesPage::reloadNotes()
+{
+    ui->noteEditor->setPlainText(m_inst->notes());
 }
 
 NotesPage::~NotesPage()
@@ -50,7 +56,9 @@ NotesPage::~NotesPage()
 
 bool NotesPage::apply()
 {
-    m_inst->setNotes(ui->noteEditor->toPlainText());
+    if (ClassicInstanceAccess::locked(m_inst->id())) return false;
+    if (ui->noteEditor->toPlainText() != m_inst->notes())
+        m_inst->setNotes(ui->noteEditor->toPlainText());
     return true;
 }
 

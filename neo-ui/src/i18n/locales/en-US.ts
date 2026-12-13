@@ -1,4 +1,5 @@
 export default {
+  instanceConflict: { select: 'Select an instance first', lock: 'Lock for editing', unlock: 'Release lock', locked: 'Locked', unlocked: 'Shared editing', instance_busy: 'A conflicting operation is running. Refresh after it finishes.', refresh: 'Discard instance drafts and refresh', stale_write: 'This instance changed elsewhere. Keep a copy of your edits, then refresh and try again.', instance_locked: 'Another session has locked this instance. Refresh after it is unlocked and try again.' },
   preLoadCommand: 'Pre-load command', preLoadCommandHint: 'Runs before loading Minecraft metadata',
   keybindings: {
     fileThreads: 'File processing thread limit',

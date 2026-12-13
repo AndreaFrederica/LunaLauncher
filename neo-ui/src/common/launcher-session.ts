@@ -4,6 +4,12 @@
  */
 export {
   useLauncherSessionStore,
+  useInstanceRefresh,
+  useInstanceEditorChanges,
+  useInstanceDraft,
+  useSettingsDraft,
+  refreshInstance,
+  instanceLock,
   type LauncherSessionInstance,
   type LauncherSessionAccount,
 } from './runtime/launcher-runtime';

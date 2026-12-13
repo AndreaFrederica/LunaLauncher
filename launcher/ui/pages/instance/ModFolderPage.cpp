@@ -175,7 +175,7 @@ void ModFolderPage::removeItems(const QItemSelection& selection)
             m_model->setResourceEnabled(affected, EnableAction::DISABLE);
         }
     }
-    m_model->deleteResources(indexes);
+    if (canModifyResources()) m_model->deleteResources(indexes);
 }
 
 void ModFolderPage::downloadMods()
@@ -234,7 +234,7 @@ void ModFolderPage::downloadMods()
 
 void ModFolderPage::downloadDialogFinished(int result)
 {
-    if (result) {
+    if (result && canModifyResources()) {
         auto tasks = new ConcurrentTask(tr("Download Mods"), APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(tasks, &Task::failed, [this, tasks](QString reason) {
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
@@ -334,7 +334,7 @@ void ModFolderPage::updateMods(bool includeDeps, std::optional<QStringList> rele
         return;
     }
 
-    if (update_dialog.exec()) {
+    if (update_dialog.exec() && canModifyResources()) {
         auto tasks = new ConcurrentTask("Download Mods", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(tasks, &Task::failed, [this, tasks](QString reason) {
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
@@ -412,7 +412,7 @@ void ModFolderPage::deleteModMetadata()
             return;
     }
 
-    m_model->deleteMetadata(selection);
+    if (canModifyResources()) m_model->deleteMetadata(selection);
 }
 
 void ModFolderPage::changeModVersion()

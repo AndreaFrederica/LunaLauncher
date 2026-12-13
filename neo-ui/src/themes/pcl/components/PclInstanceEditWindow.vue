@@ -24,6 +24,7 @@
 </template>
 
 <script setup lang="ts">
+import { useInstanceEditorChanges } from '../../../common/launcher-session';
 import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
@@ -42,6 +43,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: []; changed: [] }>();
 const settings = ref<any[]>([]);
+useInstanceEditorChanges(() => props.instance?.id, { settings });
 
 const position = reactive({ x: 150 + Math.max(0, props.index) * 34, y: 82 + Math.max(0, props.index) * 28 });
 

@@ -1,4 +1,5 @@
 #include "ServerPreviewWidget.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "MotdRenderer.h"
 #include "Application.h"
 #include "ui/pages/instance/ServerPingTask.h"
@@ -175,7 +176,7 @@ void ServerEntryWidget::updateUI(bool isOnline, int players, const QString &motd
 
 void ServerEntryWidget::saveIconToDisk(const QByteArray &iconData)
 {
-    if (!m_instance) return;
+    if (!m_instance || ClassicInstanceAccess::locked(m_instance->id())) return;
 
     QString serversDatPath = FS::PathCombine(m_instance->gameRoot(), "servers.dat");
     try {
@@ -280,7 +281,7 @@ void ServerEntryWidget::leaveEvent(QEvent *event)
 
 void ServerEntryWidget::mouseDoubleClickEvent(QMouseEvent *event)
 {
-    if (m_instance) {
+    if (m_instance && !ClassicInstanceAccess::locked(m_instance->id())) {
         APPLICATION->launch(m_instance, LaunchMode::Normal, std::make_shared<MinecraftTarget>(m_target));
     }
     QWidget::mouseDoubleClickEvent(event);

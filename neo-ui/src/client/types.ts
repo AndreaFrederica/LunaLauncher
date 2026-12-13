@@ -4,6 +4,7 @@ export type ApiResult<T = unknown> = {
   ok: boolean;
   data?: T;
   error?: string;
+  errorCode?: string;
   operation?: string;
   exitCode?: number;
   apiVersion?: number;
@@ -132,9 +133,11 @@ export interface StreamBatch {
 export interface StreamReplay {
   subscriptionId: string;
   recover: () => Promise<void>;
+  disconnected?: () => void;
 }
 
 export interface LunaClient {
+  instanceChanges: ReturnType<typeof import('./instance-changes').createInstanceChanges>;
   execute<T = unknown>(operation: string, parameters?: Record<string, unknown>): Promise<ApiResult<T>>;
   request<T = unknown>(method: string, parameters?: Record<string, unknown>): Promise<T>;
   respond(parameters: Record<string, unknown>): Promise<unknown>;

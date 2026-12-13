@@ -67,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import { useInstanceDraft } from '../../../../common/launcher-session';
 import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { launcher } from '../../../../boot/launcher-api';
@@ -138,7 +139,16 @@ const { t } = useI18n();
 const section = ref('launch');
 const instanceStoreWorkspace = ref<InstanceType<typeof InstanceStoreWorkspace> | null>(null);
 const error = ref(''), notice = ref('');
+const isInstance = computed(() => props.scope.scope === 'instance');
 const drafts = reactive<Record<string, any>>({});
+useInstanceDraft(() => isInstance.value ? String(props.scope.instance || '') : undefined,
+  () => props.settings.some(row => drafts[row.key] !== undefined && drafts[row.key] !== row.value),
+  () => {
+    for (const row of props.settings) {
+      if (row.redacted) delete drafts[row.key];
+      else drafts[row.key] = row.value;
+    }
+  }, () => JSON.stringify(drafts));
 const languages = ref<any[]>([]), languageId = ref(''), useSystemLocale = ref(false), languagesLoading = ref(false);
 const runtimeInfo = ref<any>({});
 const updateState = ref<any>({}), updateCheck = ref<any>({}), updateChecked = ref(false), updateChecking = ref(false);
@@ -147,7 +157,6 @@ const proxyTestUrl = ref('https://api.minecraftservices.com/'), proxyTestResult 
 const cacheState = ref<any>({}), cacheRoutes = ref<any[]>([]), cacheBusy = ref(false), cacheError = ref('');
 const onlineBackends = ref<any[]>([]), onlineBusy = ref(false);
 
-const isInstance = computed(() => props.scope.scope === 'instance');
 watch(() => props.initialSection, value => { if (value && value !== section.value) section.value = value; }, { immediate: true });
 const launcherGroups: PclNavGroup[] = [
   { label: t('pcl.auto2.k2305ee3ca3'), items: [

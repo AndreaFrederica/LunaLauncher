@@ -137,7 +137,7 @@
     </section>
 
     <section v-else-if="section === 'settings'">
-      <EfSettingsList :settings="instanceSettings" :busy="busy" scope="instance" @save="saveSetting" @reset="resetSetting" />
+      <EfSettingsList :instance-id="instance.id" :settings="instanceSettings" :busy="busy" scope="instance" @save="saveSetting" @reset="resetSetting" />
     </section>
 
     <section v-else-if="section === 'provenance'">
@@ -153,6 +153,7 @@
 </template>
 
 <script setup lang="ts">
+import { useInstanceEditorChanges, useInstanceRefresh, useInstanceDraft } from '../../../common/launcher-session';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import EfButton from '../components/EfButton.vue';
 import EfCard from '../components/EfCard.vue';
@@ -210,6 +211,16 @@ const logFiles = ref<any[]>([]);
 const logFile = ref('');
 const fileLog = ref('');
 const instanceSettings = ref<any[]>([]);
+useInstanceDraft(() => props.instance?.id, () => notes.value !== (details.value?.notes ?? ''),
+  () => { notes.value = details.value?.notes ?? ''; }, () => notes.value);
+useInstanceEditorChanges(() => props.instance?.id, {
+  details, notes, components, settings: instanceSettings, logFiles,
+  active: () => !props.busy,
+  componentsActive: () => section.value === 'components',
+  settingsActive: () => section.value === 'settings',
+});
+useInstanceRefresh(() => props.instance?.id, ['resources', 'files'], loadResources, () => {},
+  () => section.value === 'resources' && !locking.value);
 const servers = ref<any[]>([]);
 const serverRevision = ref('');
 const serverForm = ref({ name: '', ip: '' });
@@ -348,7 +359,9 @@ async function readLog() {
 }
 async function saveNotes() {
   try {
-    await props.execute('instance.set-notes', { instance: props.instance.id, notes: notes.value });
+    const instance = props.instance.id, saved = notes.value;
+    await props.execute('instance.set-notes', { instance, notes: saved });
+    if (props.instance.id === instance) details.value = { ...details.value, notes: saved };
     emit('toast', 'success', '备注已保存');
     emit('changed');
   } catch { /* shell toast */ }

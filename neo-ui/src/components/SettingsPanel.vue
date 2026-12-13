@@ -25,13 +25,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { useSettingsDraft } from '../common/launcher-session';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { settingMetadata } from '../settings-schema';
 import { settingCategoryOrder } from '../settings-categories';
 
 type ApiSetting = { key: string; type?: string; value: unknown; default?: unknown; isDefault?: boolean; redacted?: boolean; surface?: string; category?: string };
-const props = defineProps<{ settings: ApiSetting[]; busy: boolean; scope?: string; category?: string }>();
+const props = defineProps<{ instanceId?: string; settings: ApiSetting[]; busy: boolean; scope?: string; category?: string }>();
 const { t } = useI18n();
 const emit = defineEmits<{ save: [key: string, value: unknown]; reset: [key: string]; 'update:category': [category: string] }>();
 const search = ref<any>(''), category = ref<any>('all'), validation = ref<any>('');
@@ -46,7 +47,7 @@ const activeCategory = computed(() => props.category ?? category.value);
 function selectCategory(value: string) { if (props.category === undefined) category.value = value; emit('update:category', value); }
 const categoryOptions = computed(() => { const present = new Set(props.settings.map(categoryOf)); return [{ label: t('settings.categories.all'), value: 'all' }, ...settingCategoryOrder.filter(id => present.has(id)).map(id => ({ label: t(`settings.categories.${id}`), value: id }))]; });
 const visible = computed(() => { const query = search.value.trim().toLowerCase(); return props.settings.filter(setting => (activeCategory.value === 'all' || categoryOf(setting) === activeCategory.value) && (!query || `${setting.key} ${metadata(setting).label}`.toLowerCase().includes(query))); });
-watch(() => props.settings, items => { draft.value = Object.fromEntries(items.map(setting => [setting.key, setting.redacted ? '' : isStructured(setting) ? JSON.stringify(setting.value, null, 2) : setting.value])); }, { immediate: true });
+useSettingsDraft(props, draft, isStructured);
 function save(setting: ApiSetting) { validation.value = ''; let value: unknown = draft.value[setting.key]; try { if (isStructured(setting)) value = JSON.parse(String(value || '')); if (kind(setting) === 'number' && !Number.isFinite(Number(value))) throw new Error(t('neo.auto2.k7db3bc0d41')); emit('save', setting.key, value); } catch (error) { validation.value = error instanceof Error ? error.message : String(error); } }
 </script>
 

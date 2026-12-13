@@ -50,7 +50,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { useSettingsDraft } from '../../../../common/launcher-session';
+import { computed, ref } from 'vue';
 import { settingMetadata } from '../../../../settings-schema';
 import { settingCategoryOrder } from '../../../../settings-categories';
 import EfButton from '../EfButton.vue';
@@ -61,7 +62,7 @@ import EfSelect from '../EfSelect.vue';
 import EfSearchBox from '../controls/EfSearchBox.vue';
 
 type ApiSetting = { key: string; type?: string; value: unknown; default?: unknown; isDefault?: boolean; redacted?: boolean; surface?: string; category?: string };
-const props = withDefaults(defineProps<{ settings: ApiSetting[]; busy: boolean; scope?: string }>(), { scope: 'launcher' });
+const props = withDefaults(defineProps<{ instanceId?: string; settings: ApiSetting[]; busy: boolean; scope?: string }>(), { scope: 'launcher' });
 const emit = defineEmits<{ save: [key: string, value: unknown]; reset: [key: string] }>();
 
 const search = ref('');
@@ -104,12 +105,7 @@ const visible = computed(() => {
     (!query || `${setting.key} ${metadata(setting).label}`.toLowerCase().includes(query)),
   );
 });
-watch(() => props.settings, items => {
-  draft.value = Object.fromEntries(items.map(setting => [
-    setting.key,
-    setting.redacted ? '' : isStructured(setting) ? JSON.stringify(setting.value, null, 2) : setting.value,
-  ]));
-}, { immediate: true });
+useSettingsDraft(props, draft, isStructured);
 
 function save(setting: ApiSetting) {
   validation.value = '';

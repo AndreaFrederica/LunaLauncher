@@ -46,6 +46,7 @@
 #include "BaseInstance.h"
 #include "InstanceList.h"
 #include "InstanceView.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "VanillaInstance.h"
 
 // Origin: Qt
@@ -445,9 +446,11 @@ void ListViewDelegate::setModelData(QWidget* editor, QAbstractItemModel* model, 
     text = text.trimmed();
     // Prevent instance names longer than 128 chars
     text.truncate(128);
-    if (text.size() != 0) {
+    const auto id = index.data(InstanceList::InstanceIDRole).toString();
+    if (!text.isEmpty() && !ClassicInstanceAccess::locked(id)) {
         emit textChanged(model->data(index).toString(), text);
-        model->setData(index, text);
+        if (!ClassicInstanceAccess::locked(id) && index.data(InstanceList::InstanceIDRole).toString() == id)
+            model->setData(index, text);
     }
 }
 
@@ -455,6 +458,7 @@ QWidget* ListViewDelegate::createEditor(QWidget* parent,
                                         [[maybe_unused]] const QStyleOptionViewItem& option,
                                         [[maybe_unused]] const QModelIndex& index) const
 {
+    if (ClassicInstanceAccess::locked(index.data(InstanceList::InstanceIDRole).toString())) return nullptr;
     auto editor = new NoReturnTextEdit(parent);
     connect(editor, &NoReturnTextEdit::editingDone, this, &ListViewDelegate::editingDone);
     return editor;

@@ -1,4 +1,5 @@
 export default {
+  instanceConflict: { select: '请先选择一个实例', lock: '独占编辑', unlock: '释放独占锁', locked: '已锁定', unlocked: '允许协作编辑', instance_busy: '此实例有冲突操作正在运行。请等操作结束后刷新。', refresh: '放弃该实例草稿并刷新', stale_write: '实例已在其他窗口更改。请先保留未保存的编辑，刷新后再试。', instance_locked: '其他会话已锁定此实例。请等待解锁，刷新后再试。' },
   preLoadCommand: '预加载命令', preLoadCommandHint: '在读取 Minecraft 元数据前执行',
   keybindings: {
     fileThreads: '文件处理线程上限',

@@ -101,7 +101,7 @@
               <EfButton icon="refresh" :disabled="busy" @click="loadMemory">刷新</EfButton>
             </div>
           </EfCard>
-          <EfSettingRow v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
+          <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
         </template>
 
         <template v-else-if="active === 'java'">
@@ -138,7 +138,7 @@
             </article>
           </div>
           <pre v-if="javaDiagnostic" class="ef-settings-log">{{ javaDiagnostic }}</pre>
-          <EfSettingRow v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
+          <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
         </template>
 
         <template v-else-if="active === 'network'">
@@ -154,7 +154,7 @@
             </div>
             <p v-if="proxyResult" class="ef-hint">{{ proxyResult }}</p>
           </EfCard>
-          <EfSettingRow v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
+          <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
         </template>
 
         <template v-else-if="active === 'paths'">
@@ -168,7 +168,7 @@
               <EfButton size="sm" icon="folder_open" :disabled="busy" @click="openPath(runtimeInfo.root || runtimeInfo.programRoot)">打开</EfButton>
             </div>
           </EfCard>
-          <EfSettingRow v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
+          <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
         </template>
 
         <template v-else-if="active === 'instance-stores'">
@@ -188,7 +188,7 @@
             <EfButton variant="red" icon="delete_sweep" :disabled="busy" @click="clearCache">清理缓存</EfButton>
           </div>
           <CacheEntriesPanel :version="`${cache.httpEntries}:${cache.resourceEntries}:${cache.artifactEntries}`" :execute="props.execute" @changed="loadCache" />
-          <EfSettingRow v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
+          <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
         </template>
 
         <template v-else-if="active === 'language'">
@@ -198,7 +198,7 @@
               <EfButton variant="accent" :disabled="busy || !language" @click="saveLanguage">应用语言</EfButton>
             </div>
           </EfCard>
-          <EfSettingRow v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
+          <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
         </template>
 
         <template v-else-if="active === 'update'">
@@ -213,7 +213,7 @@
               <EfButton variant="accent" icon="system_update" :disabled="busy" @click="applyUpdate">安装更新</EfButton>
             </div>
           </EfCard>
-          <EfSettingRow v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
+          <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
         </template>
 
         <template v-else-if="active === 'about'">
@@ -242,7 +242,7 @@
               <EfButton variant="accent" icon="group" :disabled="busy" @click="emit('accounts')">打开账户页</EfButton>
             </div>
           </EfCard>
-          <EfSettingRow v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
+          <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
         </template>
 
         <template v-else-if="active === 'logs'">
@@ -253,7 +253,7 @@
             </div>
             <p class="ef-hint">日志目录：{{ runtimeInfo.logs || runtimeInfo.dataRoot || '—' }}</p>
           </EfCard>
-          <EfSettingRow v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
+          <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
         </template>
 
         <template v-else-if="active === 'feedback'">
@@ -269,7 +269,7 @@
 
         <template v-else>
           <div v-if="rows.length" class="ef-settings-list">
-            <EfSettingRow v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
+            <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
           </div>
           <EfEmpty v-else title="这一分类没有可调设置" description="后端还没有返回这个分类的设置项。" icon="tune" />
         </template>
@@ -279,6 +279,7 @@
 </template>
 
 <script setup lang="ts">
+import { useInstanceEditorChanges } from '../../../common/launcher-session';
 import CacheEntriesPanel from '../../../components/CacheEntriesPanel.vue';
 import { readCacheStatus, formatCacheSize } from '../../../common/cacheStatus';
 import { formatError } from '../../../common/formatError';
@@ -355,6 +356,9 @@ const instanceCategories: Category[] = [
 const scope = ref<'launcher' | 'instance'>('launcher');
 const active = ref('appearance');
 const instanceSettings = ref<any[]>([]);
+useInstanceEditorChanges(() => props.selected?.id, {
+  settings: instanceSettings, active: () => scope.value === 'instance' && !props.busy,
+});
 const memory = ref({ totalMiB: 0, usedMiB: 0 });
 const memoryMax = ref(4096);
 const javaRuntimes = ref<any[]>([]);

@@ -250,6 +250,8 @@ class MainWindow : public QMainWindow {
     void setSelectedInstanceById(const QString& id);
     void updateStatusCenter();
     void setInstanceActionsEnabled(bool enabled);
+    void updateInstanceLock();
+    bool groupWritable(const QString& group);
     void updateTerracottaStatus(const TerracottaTypes::StateResponse& state);
     void updateYukariConnectStatus(const YukariConnectTypes::StateResponse& state);
     void updateMultiplayerFeatureVisibility();
@@ -272,6 +274,7 @@ class MainWindow : public QMainWindow {
     QLabel* m_statusYukariConnect = nullptr;
     LabeledToolButton* changeIconButton = nullptr;
     LabeledToolButton* renameButton = nullptr;
+    QAction* m_instanceLock = nullptr;
     QToolButton* helpMenuButton = nullptr;
     KonamiCode* secretEventFilter = nullptr;
 

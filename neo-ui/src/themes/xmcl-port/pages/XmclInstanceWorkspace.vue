@@ -16,6 +16,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { useInstanceDraft } from '../../../common/launcher-session';
 import { computed, provide, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import XmclHomeGrid from './XmclHomeGrid.vue';
@@ -49,7 +50,11 @@ const workspaceSections = computed(() => {
   return sections;
 });
 const resourceKinds=[{label:t('resource.kinds.mods'),value:'mods'},{label:t('resource.kinds.resourcepacks'),value:'resourcepacks'},{label:t('resource.kinds.shaderpacks'),value:'shaderpacks'},{label:t('resource.kinds.datapacks'),value:'datapacks'},{label:t('resource.kinds.schematics'),value:'schematics'}]; const actions=[{op:'rename',label:t('xmcl.instance.rename'),icon:'edit'},{op:'copy',label:t('xmcl.instance.copy'),icon:'content_copy'},{op:'group',label:t('xmcl.instance.group'),icon:'folder'},{op:'update',label:t('xmcl.instance.update'),icon:'system_update'},{op:'verify',label:t('xmcl.instance.verify'),icon:'verified'},{op:'stop',label:t('xmcl.instance.stop'),icon:'stop'}];
-watch(()=>props.notes,v=>localNotes.value=v);
+useInstanceDraft(() => props.instance?.id, () => localNotes.value !== props.notes,
+  () => { localNotes.value = props.notes; }, () => localNotes.value);
+watch([() => props.instance?.id, () => props.notes], ([id, value], [previousId, previous]) => {
+  if (id !== previousId || localNotes.value === previous) localNotes.value = value;
+});
 watch(()=>props.initialSection,v=>{if(v) section.value=v;});
 watch(()=>props.initialResourceKind,v=>{if(v) resourceKind.value=v || 'mods';});
 function goResource(kind:string){if(kind==='save'){section.value='overview';return;}resourceKind.value=kind;section.value='resources';}

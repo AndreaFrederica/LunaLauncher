@@ -36,6 +36,7 @@
  */
 
 #include "ServersPage.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "Application.h"
 #include <QPersistentModelIndex>
 #include <QPointer>
@@ -158,7 +159,7 @@ class ServersModel : public QAbstractListModel {
     enum Roles {
         ServerPtrRole = Qt::UserRole,
     };
-    explicit ServersModel(const QString& path, QObject* parent = 0) : QAbstractListModel(parent)
+    ServersModel(const QString& path, const QString& instanceId, QObject* parent) : QAbstractListModel(parent), m_instanceId(instanceId)
     {
         m_path = path;
         m_watcher = new QFileSystemWatcher(this);
@@ -419,6 +420,23 @@ class ServersModel : public QAbstractListModel {
         endResetModel();
     }
 
+    bool pausePendingSave()
+    {
+        if (m_dirty) {
+            m_paused = true;
+            m_saveTimer.stop();
+        }
+        return m_paused;
+    }
+
+    bool commitPendingSave()
+    {
+        if (!m_paused) return true;
+        m_paused = false;
+        saveNow();
+        return !pausePendingSave();
+    }
+
     void saveNow()
     {
         if (saveIsScheduled()) {
@@ -473,13 +491,15 @@ class ServersModel : public QAbstractListModel {
     void dirChanged(const QString& path)
     {
         qDebug() << "Changed:" << path;
-        load();
+        if (!m_paused) load();
     }
     void fileChanged(const QString& path) { qDebug() << "Changed:" << path; }
 
    private slots:
     void save_internal()
     {
+        // Both the delayed save and the page destructor can run after a lock change.
+        if (m_paused || ClassicInstanceAccess::locked(m_instanceId)) return;
         cancelSave();
         QString path = serversPath();
         qDebug() << "Server list about to be saved to" << path;
@@ -516,6 +536,7 @@ class ServersModel : public QAbstractListModel {
     void cancelSave()
     {
         m_dirty = false;
+        m_paused = false;
         m_saveTimer.stop();
     }
 
@@ -552,6 +573,8 @@ class ServersModel : public QAbstractListModel {
     bool m_locked = false;
     bool m_observed = false;
     bool m_dirty = false;
+    bool m_paused = false;
+    QString m_instanceId;
     QString m_path;
     QList<Server> m_servers;
     QFileSystemWatcher* m_watcher = nullptr;
@@ -564,7 +587,7 @@ ServersPage::ServersPage(BaseInstance* inst, QWidget* parent) : QMainWindow(pare
 {
     ui->setupUi(this);
     m_inst = inst;
-    m_model = new ServersModel(inst->gameRoot(), this);
+    m_model = new ServersModel(inst->gameRoot(), inst->id(), this);
     ui->serversView->setIconSize(QSize(64, 64));
     ui->serversView->setModel(m_model);
     ui->serversView->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -598,6 +621,21 @@ ServersPage::~ServersPage()
 {
     m_model->saveNow();
     delete ui;
+}
+
+bool ServersPage::pausePendingSave()
+{
+    return m_model->pausePendingSave();
+}
+
+void ServersPage::reloadServers()
+{
+    m_model->load();
+}
+
+bool ServersPage::apply()
+{
+    return !ClassicInstanceAccess::locked(m_inst->id()) && m_model->commitPendingSave();
 }
 
 void ServersPage::retranslate()
@@ -746,7 +784,7 @@ void ServersPage::on_actionRemove_triggered()
                                      QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
             ->exec();
 
-    if (response != QMessageBox::Yes)
+    if (response != QMessageBox::Yes || ClassicInstanceAccess::locked(m_inst->id()))
         return;
 
     m_model->removeRow(currentServer);
@@ -768,6 +806,7 @@ void ServersPage::on_actionMove_Down_triggered()
 
 void ServersPage::on_actionJoin_triggered()
 {
+    if (ClassicInstanceAccess::locked(m_inst->id())) return;
     const auto& address = m_model->at(currentServer)->m_address;
     APPLICATION->launch(m_inst, LaunchMode::Normal, std::make_shared<MinecraftTarget>(MinecraftTarget::parse(address, false)));
 }

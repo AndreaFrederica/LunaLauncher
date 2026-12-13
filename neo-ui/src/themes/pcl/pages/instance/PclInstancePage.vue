@@ -162,6 +162,7 @@
 </template>
 
 <script setup lang="ts">
+import { useInstanceDraft } from '../../../../common/launcher-session';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclButton from '../../components/PclButton.vue';
@@ -258,7 +259,11 @@ const resourceKind = computed(() => ({
   yesstevemodels: 'yesstevemodels', customplayermodels: 'customplayermodels', schematics: 'schematics',
 } as Record<string, string>)[section.value] || '');
 const localNotes = ref(props.notes);
-watch(() => props.notes, value => { localNotes.value = value; });
+useInstanceDraft(() => props.instance?.id, () => localNotes.value !== props.notes,
+  () => { localNotes.value = props.notes; }, () => localNotes.value);
+watch([() => props.instance?.id, () => props.notes], ([id, value], [previousId, previous]) => {
+  if (id !== previousId || localNotes.value === previous) localNotes.value = value;
+});
 
 function select(id: string) {
   section.value = id;

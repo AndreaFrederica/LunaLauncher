@@ -18,7 +18,7 @@
     "typecheck": "quasar prepare && vue-tsc --noEmit",
     "typecheck:strict": "python scripts/vue_typecheck_warnings.py --project tsconfig.strict.json",
     "typecheck:strict:fail": "pnpm typecheck:strict",
-    "test:client": "node --test tests/client-contract.test.mjs"
+    "test:client": "node --test tests/client-contract.test.mjs tests/instance-changes.test.mjs"
   },
   "dependencies": {
     "@quasar/extras": "^1.16.15",

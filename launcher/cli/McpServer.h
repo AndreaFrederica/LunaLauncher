@@ -9,7 +9,9 @@
 #include <QQueue>
 #include <QThreadPool>
 
+class Application;
 class QEventLoop;
+class QLocalServer;
 class QLocalSocket;
 
 #include "api/LauncherApi.h"
@@ -19,14 +21,15 @@ class McpServer final : public QObject {
 
    public:
     explicit McpServer(QObject* parent = nullptr);
-    static void listenForNeoUi(const QString& instanceId, QObject* owner);
+    ~McpServer() override;
+    static QLocalServer* listenForNeoUi(const QString& instanceId, Application* owner);
     static bool attachToClassic(const QString& instanceId, QObject* owner);
 
    public slots:
     void start();
 
-   private slots:
-
+   signals:
+    void stdioClosed();
 
    private:
     void consumeInput(const QByteArray& bytes);
@@ -49,9 +52,9 @@ class McpServer final : public QObject {
     QJsonValue requestInteraction(const QString& prompt, bool secret, const QJsonArray* choices, const QJsonObject& context = {});
     void disconnectInput();
 
-    QObject* m_notifier = nullptr;
     QByteArray m_input;
     bool m_disconnected = false;
+    int m_dispatchDepth = 0;
     bool m_discardingLine = false;
     struct PendingOperation {
         QJsonValue id;

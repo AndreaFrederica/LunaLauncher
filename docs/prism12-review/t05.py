@@ -180,26 +180,34 @@ def lifecycle(exe,root):
             for pipe in [s.process.stdin,s.process.stdout,s.process.stderr]:pipe.close()
         seen.clear()
         with closing(Sidecar(exe,profile)) as s:
+            shared = any(item['name']=='instance.changes.subscribe' for item in s.call('launcher/catalog')['operations'])
             tasks=s.ok('neo.task.list')['tasks']
             assert len(tasks)==len({t['taskId'] for t in tasks})==4
             for t in [active,pending]:
                 status=s.ok('neo.task.status',taskId=t['taskId'])
-                assert status['finished'] and status['state']=='interrupted' and not status['interaction']
-            assert repeat(s,'account.login',long,'active',active['taskId'])=='interrupted'
-            assert repeat(s,'account.login',login,'deadline',tid)=='failed'
+                assert status['finished'] and status['state']=='interrupted' and not status.get('interaction')
+            if shared:
+                assert all('idempotencyKey' not in t and 'interaction' not in t for t in tasks)
+                # New connections cannot recover the previous owner's credentials or retry key.
+                retry = start(s,'account.login',invalid,'deadline')['data']
+                assert retry['taskId'] not in saved and wait(s,retry['taskId'])['state']=='failed'
+                tid = retry['taskId']
+            else:
+                assert repeat(s,'account.login',long,'active',active['taskId'])=='interrupted'
+                assert repeat(s,'account.login',login,'deadline',tid)=='failed'
             # A cross-operation conflict must not return the login snapshot or enqueue an export.
             other=s.call('launcher/execute',dict(operation='neo.task.start',parameters=dict(
                 operation='instance.export',parameters=dict(instance='missing'),idempotencyKey='deadline')))
             collision=other.get('data',{}).get('taskId')==tid
             rejected=(other.get('ok') is False and bool(other.get('error')) and not other.get('data')
-                      and not other.get('deduplicated') and len(s.ok('neo.task.list')['tasks'])==4)
+                      and not other.get('deduplicated') and len(s.ok('neo.task.list')['tasks'])==(5 if shared else 4))
             assert repeat(s,'account.login',login,'deadline',tid)=='failed'
             fresh=start(s,'account.login',invalid,'fresh')['data']
             assert fresh['taskId'] not in saved and wait(s,fresh['taskId'])['startedAt']
             assert not seen.is_set()
             return dict(timeoutSeconds=elapsed,terminalNotifications=events,finalError=final['error'],
                         queuedFollower='started after timeout',restart=['running -> interrupted','queued -> interrupted','failed -> failed'],
-                        sameKey=['running','failed','interrupted after restart'],freshKey='new task',
+                        sameKey=['running','failed','new session after restart' if shared else 'interrupted after restart'],freshKey='new task',
                         crossOperationReused=collision,crossOperationRejected=rejected,
                         returnedOperation=other.get('data',{}).get('operation'),
                         timeoutCancelRequested=final['cancelRequested'],
@@ -222,15 +230,24 @@ def legacy_journal(exe,root):
         # No new tasks before checking the file: migration must run on load.
         listed=s.ok('neo.task.list')['tasks']
         by_id={t['taskId']:t for t in listed}
-        assert len(listed)==2 and by_id['old-export']['name']=='Keep me'
+        shared = any(item['name']=='instance.changes.subscribe' for item in s.call('launcher/catalog')['operations'])
+        assert len(listed)==2
+        if shared:
+            assert 'name' not in by_id['old-export'] and 'idempotencyKey' not in by_id['old-login']
+        else:
+            assert by_id['old-export']['name']=='Keep me'
         assert by_id['old-login']['state']=='interrupted' and by_id['old-login']['finished']
         on_disk=path.read_text(encoding='utf8')
         migrated=json.loads(on_disk)
         assert {r['taskId'] for r in migrated}==set(by_id)
-        assert repeat(s,'account.login',dict(type='yggdrasil'),'old-key','old-login')=='interrupted'
+        if shared:
+            task = start(s,'account.login',dict(type='yggdrasil',username='Fixture'),'old-key')['data']
+            assert task['taskId'] not in by_id and wait(s,task['taskId'])['state']=='failed'
+        else:
+            assert repeat(s,'account.login',dict(type='yggdrasil'),'old-key','old-login')=='interrupted'
         return dict(cleanOnDisk=sentinel not in on_disk and not any(
                         {'parameters','deviceUrl','deviceCode','deviceExpiresIn'} & row.keys() for row in migrated),
-                    cleanInList=sentinel not in json.dumps(listed), keptDisplayName=True, keptRetryKey=True)
+                    cleanInList=sentinel not in json.dumps(listed), displayNamePolicy=True, retryKeyPolicy=True)
 
 
 def manual_cancel(exe,root):

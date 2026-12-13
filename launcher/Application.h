@@ -45,6 +45,9 @@
 #include <QFlag>
 #include <QIcon>
 #include <QMutex>
+#include <QPointer>
+#include <QSet>
+#include <atomic>
 #include <QUrl>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -56,6 +59,8 @@
 
 class LaunchController;
 class LocalPeer;
+class McpServer;
+class QLocalServer;
 class InstanceWindow;
 class MainWindow;
 class ViewLogWindow;
@@ -150,7 +155,7 @@ class Application : public QApplication {
 
     Status status() const { return m_status; }
 
-    bool isHeadless() const { return m_cliOptions.isHeadless(); }
+    bool isHeadless() const { return m_cliOptions.isHeadless() && !m_classicActive; }
 
     const QMap<QString, std::shared_ptr<BaseProfilerFactory>>& profilers() const { return m_profilers; }
 
@@ -272,6 +277,10 @@ class Application : public QApplication {
    private:
     void addRunningInstance();
     void subRunningInstance();
+    friend class McpServer;
+    McpServer* createMcpSession();
+    void checkMcpIdle();
+    void replayClassicMessages();
     bool shouldExitNow() const;
 
    private:
@@ -335,12 +344,20 @@ class Application : public QApplication {
 
     // main window, if any
     MainWindow* m_mainWindow = nullptr;
+    QPointer<MainWindow> m_closedMainWindow;
 
     // log window, if any
     ViewLogWindow* m_viewLogWindow = nullptr;
 
     // peer launcher instance connector - used to implement single instance launcher and signalling
     LocalPeer* m_peerInstance = nullptr;
+    QLocalServer* m_mcpListener = nullptr;
+    QSet<McpServer*> m_mcpSessions;
+    bool m_exitWhenIdle = false;
+    bool m_drainingMcp = false;
+    std::atomic_bool m_classicActive{ false };
+    bool m_openingMainWindow = false;
+    QList<QByteArray> m_pendingClassicMessages;
 
     SetupWizard* m_setupWizard = nullptr;
 

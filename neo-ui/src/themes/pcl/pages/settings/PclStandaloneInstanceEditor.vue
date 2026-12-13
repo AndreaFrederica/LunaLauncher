@@ -50,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import { useInstanceEditorChanges } from '../../../../common/launcher-session';
 import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
 import { onMounted, onUnmounted, ref } from 'vue';
@@ -76,6 +77,10 @@ const settings = ref<any[]>([]);
 const componentError = ref('');
 const notes = ref('');
 const logFiles = ref<any[]>([]);
+useInstanceEditorChanges(() => props.instanceId, {
+  instance, details, notes, components, settings, icon, logFiles,
+  active: () => !loading.value && !refreshing.value,
+});
 const fileLog = ref('');
 const consoleLines = ref<string[]>([]);
 const consoleState = ref(t('pcl.standalone.disconnected'));

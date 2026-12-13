@@ -55,8 +55,13 @@ class JavaSettingsWidget : public QWidget {
     explicit JavaSettingsWidget(BaseInstance* instance, QWidget* parent = nullptr);
     ~JavaSettingsWidget() override;
 
+    // An InstanceWindow refreshes the whole form after checking its draft.
+    void coordinateRefresh() { m_coordinated = true; }
     void loadSettings();
     void saveSettings();
+
+   signals:
+    void inheritedHeapChanged();
 
    private slots:
     void onJavaBrowse();
@@ -72,6 +77,7 @@ class JavaSettingsWidget : public QWidget {
     void onJavaDetectMajor(int major);
     QMap<int, QLineEdit*> m_pinnedJavaEdits;
     QMap<int, QString> m_loadedPinnedPaths;
+    bool m_coordinated = false;
     BaseInstance* m_instance;
     Ui::JavaSettingsWidget* m_ui;
     unique_qobject_ptr<JavaCommon::TestCheck> m_checker;

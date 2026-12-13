@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "ManagedPackPage.h"
+#include "ui/ClassicInstanceAccess.h"
 #include <QDesktopServices>
 #include <QLineEdit>
 #include <QUrl>
@@ -129,7 +130,9 @@ ManagedPackPage::ManagedPackPage(BaseInstance* inst, InstanceWindow* instance_wi
         QDesktopServices::openUrl(url);
     });
 
-    connect(ui->urlLine, &QLineEdit::textChanged, this, [this](QString text) { m_inst->settings()->set("ManagedPackURL", text); });
+    connect(ui->urlLine, &QLineEdit::textEdited, this, [this](const QString& text) {
+        if (!ClassicInstanceAccess::locked(m_inst->id())) m_inst->settings()->set("ManagedPackURL", text);
+    });
 }
 
 ManagedPackPage::~ManagedPackPage()
@@ -515,6 +518,8 @@ void FlameManagedPackPage::updateFromFile()
 
 void ManagedPackPage::updatePack(const QUrl& url, QString versionID, QString versionName)
 {
+    ClassicInstanceAccess::ModalWrite access(m_inst->id());
+    if (!access) return;
     QMap<QString, QString> extra_info;
     // NOTE: Don't use 'm_pack.id' here, since we didn't completely parse all the metadata for the pack, including this field.
     extra_info.insert("pack_id", m_inst->getManagedPackID());

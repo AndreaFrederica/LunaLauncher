@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { affects } from './instance-changes';
 import type { LauncherEvent, LauncherInstance, LunaClient } from './types';
 
 export type LauncherAccount = Record<string, any>;
@@ -81,12 +82,15 @@ function initialState(): LauncherSessionState {
   };
 }
 
-export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'> & Partial<Pick<LunaClient, 'invalidate'>>, options: SessionOptions = {}): LunaSession {
+export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'> & Partial<Pick<LunaClient, 'invalidate' | 'instanceChanges'>>, options: SessionOptions = {}): LunaSession {
   const state = options.state ?? initialState();
   const listeners = new Set<(snapshot: LauncherSessionSnapshot) => void>();
   let refreshPromise: Promise<void> | undefined;
   let startPromise: Promise<void> | undefined;
   let stopEvents: (() => void) | undefined;
+  let stopChanges: (() => void) | undefined;
+  let includeAccounts = false;
+  let snapshotRetry: ReturnType<typeof setTimeout> | undefined;
   let iconRequest = 0;
   let iconsRequested = false;
   let generation = 0;
@@ -217,8 +221,11 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
     notify();
   }
 
-  async function refresh(): Promise<void> {
+  function refresh() { return refreshLists(true); }
+
+  async function refreshLists(accountsRequested: boolean): Promise<void> {
     if (options.enabled && !options.enabled()) return;
+    includeAccounts ||= accountsRequested;
     if (refreshPromise) {
       // A different window may have invalidated the lists during this read.
       if (reading) refreshAgain = true;
@@ -238,17 +245,17 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
           try {
             const [instances, accounts] = await Promise.all([
               client.execute<LauncherInstance[]>('instance.list'),
-              client.execute<LauncherAccount[]>('account.list'),
+              includeAccounts ? client.execute<LauncherAccount[]>('account.list') : undefined,
             ]);
             if (current !== generation || refreshAgain) continue;
             if (!instances.ok || !Array.isArray(instances.data)) throw new Error(instances.error || 'instance.list');
-            if (!accounts.ok || !Array.isArray(accounts.data)) throw new Error(accounts.error || 'account.list');
+            if (accounts && (!accounts.ok || !Array.isArray(accounts.data))) throw new Error(accounts.error || 'account.list');
             replaceInstances(instances.data);
             if (current !== generation) return;
-            replaceAccounts(accounts.data);
+            if (accounts?.data) replaceAccounts(accounts.data);
             if (current !== generation) return;
             state.error = '';
-            state.ready = true;
+            if (accounts) state.ready = true;
             debug('refresh', 'launcher-session', 'refresh completed');
           } catch (cause) {
             if (current !== generation || refreshAgain) continue;
@@ -259,6 +266,7 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
       } finally {
         if (current === generation) {
           reading = false;
+          includeAccounts = false;
           state.loading = false;
           refreshPromise = undefined;
           notify();
@@ -307,6 +315,21 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
     if (stopEvents) return;
     if (startPromise) return startPromise;
     const current = generation;
+    stopChanges ??= client.instanceChanges?.watch(change => {
+      if (current !== generation || !affects(change, '', ['list', 'name', 'group', 'notes', 'iconKey', 'running', 'components'])) return;
+      const icons = iconsRequested && affects(change, '', ['list', 'iconKey']);
+      const ticket = icons ? ++iconRequest : iconRequest;
+      clearTimeout(snapshotRetry);
+      const reload = async (attempt: number) => {
+        await refreshLists(false);
+        if (current !== generation) return;
+        if (state.error && attempt < 3) {
+          clearTimeout(snapshotRetry);
+          snapshotRetry = setTimeout(() => void reload(attempt + 1), 1000 * (attempt + 1));
+        } else if (icons && ticket === iconRequest) void refreshIcons();
+      };
+      void reload(0);
+    });
     startPromise = (async () => {
       try {
         const stop = await client.onEvent((event: LauncherEvent) => {
@@ -369,7 +392,10 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
     stopEvents = undefined;
     startPromise = undefined;
     refreshPromise = undefined;
-    reading = refreshAgain = false;
+    clearTimeout(snapshotRetry);
+    stopChanges?.();
+    stopChanges = undefined;
+    includeAccounts = reading = refreshAgain = false;
     state.loading = false;
     listeners.clear();
     stop?.();

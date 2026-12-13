@@ -35,6 +35,7 @@
 
 #include <QMessageBox>
 #include "ExternalResourcesPage.h"
+#include "ui/ClassicInstanceAccess.h"
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui_ExternalResourcesPage.h"
 
@@ -76,6 +77,7 @@ ExternalResourcesPage::ExternalResourcesPage(BaseInstance* instance, ResourceFol
     connect(ui->actionEnableItem, &QAction::triggered, this, &ExternalResourcesPage::enableItem);
     connect(ui->actionDisableItem, &QAction::triggered, this, &ExternalResourcesPage::disableItem);
     auto changeLock = [this](EnableAction action) {
+        if (!canModifyResources()) return;
         const auto selection = m_filterModel->mapSelectionToSource(ui->treeView->selectionModel()->selection());
         const bool saved = m_model->setUpdateLock(selection.indexes(), action);
         updateActions();
@@ -184,7 +186,7 @@ void ExternalResourcesPage::retranslate()
 void ExternalResourcesPage::itemActivated(const QModelIndex&)
 {
     auto selection = m_filterModel->mapSelectionToSource(ui->treeView->selectionModel()->selection());
-    m_model->setResourceEnabled(selection.indexes(), EnableAction::TOGGLE);
+    if (canModifyResources()) m_model->setResourceEnabled(selection.indexes(), EnableAction::TOGGLE);
 }
 
 void ExternalResourcesPage::filterTextChanged(const QString& newContents)
@@ -247,13 +249,18 @@ bool ExternalResourcesPage::eventFilter(QObject* obj, QEvent* ev)
     return QWidget::eventFilter(obj, ev);
 }
 
+bool ExternalResourcesPage::canModifyResources() const
+{
+    return !m_instance || !ClassicInstanceAccess::locked(m_instance->id());
+}
+
 void ExternalResourcesPage::addItem()
 {
     auto list = GuiUtil::browseForFiles(
         helpPage(), tr("Select %1", "Select whatever type of files the page contains. Example: 'Loader Mods'").arg(displayName()),
         m_fileSelectionFilter.arg(displayName()), APPLICATION->settings()->get("CentralModsDir").toString(), this->parentWidget());
 
-    if (!list.isEmpty()) {
+    if (!list.isEmpty() && canModifyResources()) {
         for (auto filename : list) {
             m_model->installResource(filename);
         }
@@ -315,19 +322,19 @@ void ExternalResourcesPage::removeItems(const QItemSelection& selection)
         if (response != QMessageBox::Yes)
             return;
     }
-    m_model->deleteResources(selection.indexes());
+    if (canModifyResources()) m_model->deleteResources(selection.indexes());
 }
 
 void ExternalResourcesPage::enableItem()
 {
     auto selection = m_filterModel->mapSelectionToSource(ui->treeView->selectionModel()->selection());
-    m_model->setResourceEnabled(selection.indexes(), EnableAction::ENABLE);
+    if (canModifyResources()) m_model->setResourceEnabled(selection.indexes(), EnableAction::ENABLE);
 }
 
 void ExternalResourcesPage::disableItem()
 {
     auto selection = m_filterModel->mapSelectionToSource(ui->treeView->selectionModel()->selection());
-    m_model->setResourceEnabled(selection.indexes(), EnableAction::DISABLE);
+    if (canModifyResources()) m_model->setResourceEnabled(selection.indexes(), EnableAction::DISABLE);
 }
 
 void ExternalResourcesPage::viewHomepage()

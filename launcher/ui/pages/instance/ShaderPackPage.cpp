@@ -92,7 +92,7 @@ void ShaderPackPage::downloadShaderPack()
 
 void ShaderPackPage::downloadDialogFinished(int result)
 {
-    if (result) {
+    if (result && canModifyResources()) {
         auto tasks = new ConcurrentTask("Download Shader Packs", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(tasks, &Task::failed, [this, tasks](QString reason) {
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
@@ -176,7 +176,7 @@ void ShaderPackPage::updateShaderPacks()
         return;
     }
 
-    if (update_dialog.exec()) {
+    if (update_dialog.exec() && canModifyResources()) {
         auto tasks = new ConcurrentTask("Download Shader Packs", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(tasks, &Task::failed, [this, tasks](QString reason) {
             CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
@@ -224,7 +224,7 @@ void ShaderPackPage::deleteShaderPackMetadata()
             return;
     }
 
-    m_model->deleteMetadata(selection);
+    if (canModifyResources()) m_model->deleteMetadata(selection);
 }
 
 void ShaderPackPage::changeShaderPackVersion()

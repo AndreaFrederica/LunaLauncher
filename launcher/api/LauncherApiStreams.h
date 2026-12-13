@@ -24,11 +24,12 @@ class LauncherApiStreams {
     void attachConsole(const std::shared_ptr<Subscription>& sub, LaunchTask* task);
     QJsonObject subscribeConsole(const QJsonObject& p);
     QJsonObject subscribeLifecycle();
+    QJsonObject subscribeChanges(const QString& sessionId);
     QJsonObject subscribeMultiplayerLog(const QJsonObject& p);
     QJsonObject subscribeFile(const QJsonObject& p);
     QJsonObject subscribeResources(const QJsonObject& p);
     QJsonObject subscribeMemory(const QJsonObject& p);
-    QJsonObject subscribeTasks(const QJsonObject& p);
+    QJsonObject subscribeTasks(const QJsonObject& p, const QString& sessionId);
     QJsonObject poll(const std::shared_ptr<Subscription>& sub, qint64 after, int limit) const;
     QHash<QString, std::shared_ptr<Subscription>> m_subscriptions;
 };

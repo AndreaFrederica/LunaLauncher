@@ -46,6 +46,7 @@
 #include "DeveloperMode.h"
 #include "FileOperationPool.h"
 #include <QThread>
+#include <utility>
 #include "LauncherDataPath.h"
 
 // Qt's bundled rcc emits this probe when resources are compressed with zstd.
@@ -139,6 +140,8 @@ unsigned char qResourceFeatureZstd()
 #include <QLibraryInfo>
 #include <QList>
 #include <QLocale>
+#include <QLocalServer>
+#include <QTimer>
 #include <QNetworkAccessManager>
 #include <QStringList>
 #include <QStringLiteral>
@@ -215,6 +218,7 @@ unsigned char qResourceFeatureZstd()
 #include "console/Console.h"
 #include "cli/CliController.h"
 #include "cli/McpServer.h"
+#include "api/AsyncTaskRuntime.h"
 #include "cli/TuiController.h"
 
 #define STRINGIFY(x) #x
@@ -1550,8 +1554,11 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             static_cast<INISettingsObject*>(m_settings.get())->resumeSaveWithoutFlush();
         m_status = Application::Initialized;
         if (m_cliOptions.mcp) {
-            auto server = new McpServer(this);
+            m_mcpListener = McpServer::listenForNeoUi(appID.toString(), this);
+            auto* server = createMcpSession();
+            connect(server, &McpServer::stdioClosed, this, [this] { m_exitWhenIdle = true; });
             QMetaObject::invokeMethod(server, &McpServer::start, Qt::QueuedConnection);
+            replayClassicMessages();
         } else if (m_cliOptions.tui) {
             auto controller = new TuiController(this);
             QMetaObject::invokeMethod(controller, &TuiController::run, Qt::QueuedConnection);
@@ -1562,7 +1569,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         return;
     }
 
-    McpServer::listenForNeoUi(appID.toString(), this);
+    m_mcpListener = McpServer::listenForNeoUi(appID.toString(), this);
 
     // check update locks
     {
@@ -1937,6 +1944,15 @@ void Application::showFatalErrorMessage(const QString& title, const QString& con
 
 Application::~Application()
 {
+    // QObject children would otherwise outlive the application model members.
+    delete m_mcpListener;
+    m_mcpListener = nullptr;
+    while (!m_mcpSessions.isEmpty()) {
+        auto* session = *m_mcpSessions.begin();
+        m_mcpSessions.remove(session);
+        disconnect(session, nullptr, this, nullptr);
+        delete session;
+    }
     // Shut down logger by setting the logger function to nothing
     qInstallMessageHandler(nullptr);
 
@@ -1951,6 +1967,13 @@ Application::~Application()
 #endif
 }
 
+void Application::replayClassicMessages()
+{
+    for (const auto& message : std::as_const(m_pendingClassicMessages))
+        QTimer::singleShot(0, this, [this, message] { messageReceived(message); });
+    m_pendingClassicMessages.clear();
+}
+
 void Application::messageReceived(const QByteArray& message)
 {
     ApplicationMessage received;
@@ -1958,6 +1981,11 @@ void Application::messageReceived(const QByteArray& message)
 
     auto& command = received.command;
 
+    if ((m_cliOptions.mcp && status() == StartingUp) || m_openingMainWindow) {
+        // LocalPeer can acknowledge an activation during a startup event loop.
+        m_pendingClassicMessages.append(message);
+        return;
+    }
     if (status() != Initialized) {
         bool isLoginAtempt = false;
         if (command == "import") {
@@ -2150,9 +2178,39 @@ void Application::subRunningInstance()
     }
 }
 
+McpServer* Application::createMcpSession()
+{
+    auto* session = new McpServer(this);
+    m_mcpSessions.insert(session);
+    connect(session, &QObject::destroyed, this, [this, session] {
+        m_mcpSessions.remove(session);
+        // Defer the final decision until pending socket accepts and window
+        // activations have had a chance to acquire their own host lifetime.
+        if (m_mcpSessions.isEmpty() && !m_drainingMcp) {
+            m_drainingMcp = true;
+            QTimer::singleShot(0, this, &Application::checkMcpIdle);
+        }
+    });
+    return session;
+}
+
+void Application::checkMcpIdle()
+{
+    // Session revocation can start asynchronous cancellation. Do not tear
+    // down the models while an adapter is unwinding or a file job is committing.
+    if (m_mcpSessions.isEmpty() && AsyncTaskRuntime::instance().hasUnfinishedTasks()) {
+        QTimer::singleShot(100, this, &Application::checkMcpIdle);
+        return;
+    }
+    m_drainingMcp = false;
+    if (m_exitWhenIdle && shouldExitNow())
+        exit(0);
+}
+
 bool Application::shouldExitNow() const
 {
-    return m_runningInstances == 0 && m_openWindows == 0;
+    return m_runningInstances == 0 && m_openWindows == 0 && !m_drainingMcp && m_mcpSessions.isEmpty() &&
+           (!m_mcpListener || !m_mcpListener->hasPendingConnections());
 }
 
 bool Application::updatesAreAllowed()
@@ -2184,6 +2242,7 @@ void Application::controllerFinished()
     }
     extras.controller.reset();
     subRunningInstance();
+    m_exitWhenIdle = true;
 
     // quit when there are no more windows.
     if (shouldExitNow()) {
@@ -2213,7 +2272,29 @@ MainWindow* Application::showMainWindow(bool minimized)
         m_mainWindow->raise();
         m_mainWindow->activateWindow();
     } else {
+        // Reserve the window before theme initialization or construction can
+        // enter a nested event loop and observe the last MCP disconnect.
+        ++m_openWindows;
+        m_classicActive = true;
+        // Classic closes by hiding the window. Reuse its model connections
+        // when another client keeps the host alive between activations.
+        if (m_closedMainWindow) {
+            m_mainWindow = m_closedMainWindow.data();
+            m_closedMainWindow.clear();
+            if (minimized) m_mainWindow->showMinimized();
+            else m_mainWindow->show();
+            m_mainWindow->raise();
+            m_mainWindow->activateWindow();
+            return m_mainWindow;
+        }
+        m_openingMainWindow = true;
+        if (m_cliOptions.mcp) {
+            m_themeManager->applyCurrentlySelectedTheme(true);
+            m_accounts->fillQueue();
+        }
         m_mainWindow = new MainWindow();
+        m_openingMainWindow = false;
+        replayClassicMessages();
         if (APPLICATION->settings()->get("UseNewUI").toBool()) {
             m_mainWindow->restoreState(QByteArray::fromBase64(APPLICATION->settings()->get("MainWindowState").toString().toUtf8()));
         }
@@ -2228,7 +2309,6 @@ MainWindow* Application::showMainWindow(bool minimized)
         m_mainWindow->checkInstancePathForProblems();
         connect(this, &Application::updateAllowedChanged, m_mainWindow, &MainWindow::updatesAllowedChanged);
         connect(m_mainWindow, &MainWindow::isClosing, this, &Application::on_windowClose);
-        m_openWindows++;
     }
     return m_mainWindow;
 }
@@ -2301,12 +2381,15 @@ void Application::on_windowClose()
     }
     auto mainWindow = qobject_cast<MainWindow*>(sender());
     if (mainWindow) {
+        m_closedMainWindow = mainWindow;
+        m_classicActive = false;
         m_mainWindow = nullptr;
     }
     auto logWindow = qobject_cast<ViewLogWindow*>(sender());
     if (logWindow) {
         m_viewLogWindow = nullptr;
     }
+    m_exitWhenIdle = true;
     // quit when there are no more windows.
     qDebug() << "Application::on_windowClose - shouldExitNow:" << shouldExitNow();
     if (shouldExitNow()) {

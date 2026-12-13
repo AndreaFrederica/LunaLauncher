@@ -55,6 +55,7 @@ neo_ui_sources = files(
   'public/webui-manager.html',
   'src/client/types.ts',
   'src/client/core.ts',
+  'src/client/instance-changes.ts',
   'src/client/session.ts',
   'src/client/bridge.ts',
   'scripts/build-bridge.mjs',

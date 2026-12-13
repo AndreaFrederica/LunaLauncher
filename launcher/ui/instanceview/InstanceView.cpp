@@ -54,6 +54,7 @@
 
 #include <Application.h>
 #include <InstanceList.h>
+#include "ui/ClassicInstanceAccess.h"
 
 template <typename T>
 bool listsIntersect(const QList<T>& l1, const QList<T> t2)
@@ -645,6 +646,11 @@ void InstanceView::dropEvent(QDropEvent* event)
                 return;
             }
             auto instanceId = QString::fromUtf8(mimedata->data("application/x-instanceid"));
+            if (ClassicInstanceAccess::locked(instanceId)) {
+                event->ignore();
+                viewport()->update();
+                return;
+            }
             auto instanceList = APPLICATION->instances();
             instanceList->setInstanceGroup(instanceId, group->text);
             event->setDropAction(Qt::MoveAction);

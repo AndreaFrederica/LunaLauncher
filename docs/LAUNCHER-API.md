@@ -87,6 +87,10 @@ operation; other operations are serialized. History retains up to 64 task record
 without evicting active tasks. See [NEO-UI-API.md](NEO-UI-API.md) for the wire protocol,
 client example, packaging requirements and lifecycle details.
 
+## Instance references
+
+Pass the `reference` returned by `instance.list`, `instance.info` or `instance.get` to `instance`, `sourceInstance` and `targetInstance`. Raw JSON-RPC/MCP rows retain the original `id` and add `uuid` and `reference`. A persistent reference is `uuid:` followed by 32 hex digits. A missing or ambiguous explicit UUID fails closed; never retry by name or folder ID. When no unique UUID can be persisted, `uuid` is empty and `reference` is the old ID. Use the paths returned by the API rather than interpreting a reference as a directory.
+
 ## Operation groups
 
 The catalog is complete only when each GUI action maps to one of these groups. The

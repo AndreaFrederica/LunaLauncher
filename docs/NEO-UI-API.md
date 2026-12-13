@@ -56,6 +56,10 @@ JSON-RPC `error` 表示协议或参数错误；`result.ok:false` 表示操作失
 不代表可选程序已安装；用 `integration.status` 检查集成，用 `runtime.info` 检查
 平台能力。MCP 工具、CLI `api OPERATION JSON_OBJECT` 和 Neo UI 共用目录。
 
+## 实例引用
+
+原始 JSON-RPC / MCP 保留 `id`，并返回 `uuid` 和 `reference`。把 `reference` 原样作为 `instance`、`sourceInstance`、`targetInstance`，不要按名称重新查找。`uuid:` 引用失效时刷新列表，请用户重新选择，不按旧目录重试。注入客户端将实例 `id` 归一为 `reference`，`legacyId` 才是原生 ID。见[迁移约定](prism12-review/uuid-api-migration.md)。
+
 ## 普通 API 使用顺序
 
 | 场景 | 调用顺序 |
@@ -100,7 +104,7 @@ loader、Java 安装、整合包安装、资源安装（含依赖）、账户登
 
 快照可能包含 `state`（`queued`、`running`、`succeeded`、`failed`、`cancelled`）、
 `finished`、`status`、`error`、`progress`、`total`、`transferRate`、`instanceId`、
-`createdInstanceId`、`pid`、`conflictKey`、`cancelRequested`、`deadlineMs`、
+`instanceReference`、`createdInstanceId`、`createdInstanceReference`、`pid`、`conflictKey`、`cancelRequested`、`deadlineMs`、
 `interaction`、`deviceCode`、`deviceUrl` 和 `deviceExpiresIn`。以 `finished` 和
 `state` 判断终态，不要只依赖进度值。取消是协作式的，已完成的文件不会自动回滚。
 

@@ -28,6 +28,14 @@ def delta(a, b):
 
 
 files = load('files.csv', '路径')
+recheck = load('recheck.csv', '路径')
+reports = {p.name: p.read_text(encoding='utf-8-sig') for p in root.glob('recheck*.md')}
+if Counter(r['原决策'] for r in recheck.values()) != {'融合': 148, '保留': 61}:
+    raise SystemExit('Recheck scope mismatch')
+for path, row in recheck.items():
+    if path not in files or path not in reports.get(row['报告'], ''):
+        raise SystemExit(f'Missing recheck report: {path}')
+print('Rechecked paths', len(recheck))
 local = load('local.csv', '路径')
 cases = load('cases.csv', '编号')
 up = delta('9a9e8573a', '9e44e925e')

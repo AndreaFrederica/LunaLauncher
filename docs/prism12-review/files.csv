@@ -42,8 +42,8 @@ cmake/vcpkg-triplets/x64-windows.cmake,A,A,,,仅上游变动,已审,12 对 x64 �
 flake.lock,M,M,,,仅上游变动,已审,12 将 nixpkgs 从 8110df5ad7ab 更新至 f9a75f41be3a，连带替换整个 tarball 和哈希。本批无需切换包集。,B02,9119acc19 相对 9e44e925e 无该路径增量。,保留,保留 26.05pre 锁及原哈希，未引入 26.11pre。,解析锁文件并对照 cb2a6215d 无差异，nixpkgs 为 26.05pre971119.8110df5ad7ab、rev 8110df5ad7abf5d4c0f6fb0f8f978390e77f9685，narHash 前缀 sha256-D4ely1Fs；未切到 26.11pre，未拉取依赖。
 launcher/Application.cpp,M,M,M,,双方变动,已审,逐文件复核 Luna 事件、外观生命周期、资源选择和 UI 信号。保留现有 Classic/NeoUI 行为，手工融合 Prism 12 结构和错误传播修复。源码阶段未编译。,F01 L06 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,runtime-new.json 实际启动 CLI 并读回设置与账户，l06-results.json 另覆盖临时目录。
 launcher/Application.h,M,M,M,,双方变动,已审,逐文件复核 Luna 事件、外观生命周期、资源选择和 UI 信号。保留现有 Classic/NeoUI 行为，手工融合 Prism 12 结构和错误传播修复。源码阶段未编译。,F01 L06 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,runtime-new.json 实际启动 CLI 并读回设置与账户，l06-results.json 另覆盖临时目录。
-launcher/ApplicationMessage.cpp,M,M,,,仅上游变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,T05,,保留,已手工保留 Luna 行为并接入必要的 Prism 12 变更,源码审阅完成，源码阶段未编译或运行
-launcher/ApplicationMessage.h,M,M,,,仅上游变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,T05,,保留,已手工保留 Luna 行为并接入必要的 Prism 12 变更,源码审阅完成，源码阶段未编译或运行
+launcher/ApplicationMessage.cpp,M,M,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,T05,,融合,IPC 解析返回 Result，失败时清空状态并在分发入口拒绝。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
+launcher/ApplicationMessage.h,M,M,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,T05,,融合,IPC 解析返回 Result，失败时清空状态并在分发入口拒绝。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/BaseInstaller.cpp,D,D,,,仅上游变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期和 Classic 行为。,F01,,融合,修复 patches 目录创建失败仍返回成功。,源码审阅完成，未编译或运行验证
 launcher/BaseInstaller.h,D,D,,,仅上游变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期和 Classic 行为。,F01,,保留,核对安装器抽象和调用方接口。,源码审阅完成，未编译或运行验证
 launcher/BaseInstance.cpp,M,M,M,,双方变动,已审,逐文件复核 Luna 事件、外观生命周期、资源选择和 UI 信号。保留现有 Classic/NeoUI 行为，手工融合 Prism 12 结构和错误传播修复。源码阶段未编译。,F01 L06 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,classic-identity.txt 的 staleUpdateCannotRebind 与 overlayReplacesOnlyFilesAndKeepsStaging 通过。
@@ -63,15 +63,15 @@ launcher/FileIgnoreProxy.cpp,M,M,,,仅上游变动,已审,逐文件对照 Prism 
 launcher/FileSystem.cpp,M,M,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,F01,,融合,手工保留 Luna 行为并迁移适用的 Prism 12 结构/修复。,源码审阅完成，源码阶段未编译或运行验证
 launcher/FileSystem.h,M,M,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,F01,,融合,手工保留 Luna 行为并迁移适用的 Prism 12 结构/修复。,源码审阅完成，源码阶段未编译或运行验证
 launcher/GZip.cpp,M,M,,,仅上游变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,T09,,保留,已手工保留 Luna 行为并接入必要的 Prism 12 变更,源码审阅完成，源码阶段未编译或运行
-launcher/Handle.h,A,A,,,仅上游变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期和 Classic 行为。,F01,,不适用,Luna 当前实现未保留该 Prism 12 文件，已核对无调用方依赖。,源码审阅完成，未编译或运行验证
+launcher/Handle.h,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,F01,,融合,归档与二维码句柄由 RAII 释放，检查资源所有权。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/HardwareInfo.cpp,M,M,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,L04,,融合,手工保留 Luna 行为并迁移适用的 Prism 12 结构/修复。,源码审阅完成，源码阶段未编译或运行验证
 launcher/HardwareInfo.h,M,M,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,L04,,融合,手工保留 Luna 行为并迁移适用的 Prism 12 结构/修复。,源码审阅完成，源码阶段未编译或运行验证
-launcher/InstanceCopyTask.cpp,M,M,,,仅上游变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,T04,,保留,已手工保留 Luna 行为并接入必要的 Prism 12 变更,源码审阅完成，源码阶段未编译或运行
+launcher/InstanceCopyTask.cpp,M,M,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,T04,,融合,修复复制提权回包、进度和链接清单处理，复制时更换 UUID。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/InstanceCreationTask.cpp,D,D,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,T04,,融合,手工保留 Luna 行为并迁移适用的 Prism 12 结构/修复。,源码审阅完成，源码阶段未编译或运行验证
 launcher/InstanceCreationTask.h,D,D,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,T04,,融合,手工保留 Luna 行为并迁移适用的 Prism 12 结构/修复。,源码审阅完成，源码阶段未编译或运行验证
 launcher/InstanceDirUpdate.cpp,M,M,,,仅上游变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,L01,,融合,已手工保留 Luna 行为并接入必要的 Prism 12 变更,源码审阅完成，源码阶段未编译或运行
 launcher/InstanceImportTask.cpp,M,M,M,,双方变动,已审,静态逐文件审阅：API 请求工厂迁移、任务跟踪、资源安装依赖来源、导入下载、超时取消和 CLI 调用方已核对，未发现确定问题。,N01 N04 N05 T01,,融合,导入改用 ApiRequest 缓存请求，将子任务的更新目标与删除计划交给外层提交。,源码静态审阅 2026-12-13；未运行构建/测试。
-launcher/InstanceImportTask.h,M,M,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期和 Classic 行为。,T04,,保留,核对导入任务取消、子任务和额外元数据接口。,源码审阅完成，未编译或运行验证
+launcher/InstanceImportTask.h,M,M,M,,双方变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,T04,,融合,在导入前绑定交互会话并跟踪父窗口寿命，拒绝时清理暂存。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/InstanceList.cpp,M,M,M,,双方变动,已审,逐文件复核实例模板、名称迁移、复制/取消清理、生命周期和路径边界。保留 Luna 实例事件与 Classic 创建行为，采用 Prism 12 结构改动并手工保留本地设置。源码阶段未编译。,T04 L06 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,classic-identity.txt 的 committedInstanceIdentity、staleUpdateCannotRebind 和 overlay 系列 通过。 classic-safety2.txt 另覆盖十三种模板路径与权限。
 launcher/InstanceList.h,M,M,M,,双方变动,已审,逐文件复核实例模板、名称迁移、复制/取消清理、生命周期和路径边界。保留 Luna 实例事件与 Classic 创建行为，采用 Prism 12 结构改动并手工保留本地设置。源码阶段未编译。,T04 L06 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,classic-identity.txt 的 committedInstanceIdentity、staleUpdateCannotRebind 和 overlay 系列 通过。 classic-safety2.txt 另覆盖十三种模板路径与权限。
 launcher/InstancePageProvider.h,M,M,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期和 Classic 行为。,U01,,保留,核对实例页面提供器接口。,源码审阅完成，未编译或运行验证
@@ -83,11 +83,11 @@ launcher/Json.h,M,M,,,仅上游变动,已审,逐个核对 Result 类型声明、
 launcher/LaunchController.cpp,M,M,M,,双方变动,已审,静态逐文件审阅：API 请求工厂迁移、任务跟踪、资源安装依赖来源、导入下载、超时取消和 CLI 调用方已核对，未发现确定问题。,N01 N04 N05 T01,,融合,依最终选用的账号判断刷新，保留本地快照和无界面交互。认证成功才替换同档案，取消保留原账号。Profiler 信号绑定上下文并支持下次禁用。尚缺认证服务故障与断网的区别提示。,ClassicWorkflowTest::reauthenticationKeepsAccountUntilSuccess，账户列表替换层通过。verify_local_account_refresh.py 4 项通过。l02-new.json 主动停止为 Aborted。未测试真实 MSA 登录及 profiler。
 launcher/LaunchController.h,M,M,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期和 Classic 行为。,L02,,融合,核对启动控制器取消、重认证和目标实例接口。,源码审阅完成，未编译或运行验证
 launcher/LibraryUtils.cpp,M,M,,,仅上游变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,F01,,保留,已手工保留 Luna 行为并接入必要的 Prism 12 变更,源码审阅完成，源码阶段未编译或运行
-launcher/LoggedProcess.cpp,M,M,,,仅上游变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,L02,,保留,已手工保留 Luna 行为并接入必要的 Prism 12 变更,源码审阅完成，源码阶段未编译或运行
+launcher/LoggedProcess.cpp,M,M,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,L02,,融合,补充系统进程错误信息。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/LoggedProcess.h,M,M,,,仅上游变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,L02,,保留,已手工保留 Luna 行为并接入必要的 Prism 12 变更,源码审阅完成，源码阶段未编译或运行
 launcher/MMCZip.cpp,M,M,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,F02,,融合,手工保留 Luna 行为并迁移适用的 Prism 12 结构/修复。,源码审阅完成，源码阶段未编译或运行验证
 launcher/MMCZip.h,M,M,M,,双方变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,F02,,融合,手工保留 Luna 行为并迁移适用的 Prism 12 结构/修复。,源码审阅完成，源码阶段未编译或运行验证
-launcher/MTPixmapCache.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期和 Classic 行为。,U02,,保留,核对主线程缓存代理及 Qt 调用封装。,源码审阅完成，未编译或运行验证
+launcher/MTPixmapCache.h,M,M,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,U02,,融合,补初始化值、未注册实例和跨线程回退。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/MessageLevel.cpp,M,M,,,仅上游变动,已审,移除旧 fromName 分支，统一走头文件映射。保留 Qt 等级转换及 takeFromLine、takeFromLauncherLine 的前缀处理。,T06 L02,,移植,已迁移 9e44e925e 的日志枚举及等级转换,final-suite.txt 的 XmlLogs_test 通过，日志等级见 l02-new.json。
 launcher/MessageLevel.h,M,M,,,仅上游变动,已审,转为 EnumWrapper，保留大小写归一及 WARN、CRITICAL 别名。标准流不接受名称解析。LaunchTask 和 LogPage 可通过继承的 Enum 访问，LogModel 用 value 转整数。,T06 L02,,移植,已迁移 9e44e925e 的日志枚举及等级转换,final-suite.txt 的 XmlLogs_test 通过，日志等级见 l02-new.json。
 launcher/NullInstance.h,M,M,,,仅上游变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,L01,,保留,已手工保留 Luna 行为并接入必要的 Prism 12 变更,源码审阅完成，源码阶段未编译或运行
@@ -173,13 +173,13 @@ launcher/minecraft/World.cpp,M,M,M,,双方变动,已审,已逐文件对照 Prism
 launcher/minecraft/World.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,U04,,融合,手工保留 Luna 行为并迁移适用的 Prism 12 结构/修复。,源码审阅完成，源码阶段未编译或运行验证
 launcher/minecraft/WorldList.cpp,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,U04 F01,,融合,修复世界序列化、重命名、安装错误传播和异步回调生命周期，保留 Luna 世界模型。,源码审阅完成，源码阶段未编译或运行验证
 launcher/minecraft/WorldList.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,F01,,融合,手工保留 Luna 行为并迁移适用的 Prism 12 结构/修复。,源码审阅完成，源码阶段未编译或运行验证
-launcher/minecraft/WorldTasks.cpp,A,A,,,仅上游变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,U04,,不适用,Prism 12 新增异步世界任务接口，但 Luna 当前 WorldList/UI 仍使用同步模型，本阶段保留现有接口，避免未完成的跨层替换。,源码审阅完成，源码阶段未编译或运行验证
-launcher/minecraft/WorldTasks.h,A,A,,,仅上游变动,已审,已逐文件对照 Prism 12.0.0、维护增量和 Luna。核对生命周期、错误传播、路径安全、Classic 行为及 Luna 实例/事件语义。,U04,,不适用,Prism 12 新增异步世界任务接口，但 Luna 当前 WorldList/UI 仍使用同步模型，本阶段保留现有接口，避免未完成的跨层替换。,源码审阅完成，源码阶段未编译或运行验证
+launcher/minecraft/WorldTasks.cpp,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,U04,,融合,世界读写迁至后台，Classic 和 API 协作通知与重名保护见二次复核。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
+launcher/minecraft/WorldTasks.h,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,U04,,融合,世界读写迁至后台，Classic 和 API 协作通知与重名保护见二次复核。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/minecraft/auth/AccountData.h,M,M,M,,双方变动,已审,逐文件对照 Prism 12.0.0、维护快照 9119acc19 与 Luna 基线 cb2a6215d，核对认证状态、错误传播、缓存完整性、Classic 行为及 Luna 事件语义。核对账户类型、token、profile、entitlement、缓存状态和 Luna 扩展字段，保留现有接口与兼容字段，未追加源码修改。,N04 N05 L05,,融合,保留 Luna 的 MSA、Offline、Yggdrasil、UnifiedPass、LocalYggdrasil、NeoUI 数据与事件语义，手工吸收确定性修复。,源码静态审阅 2026-12-13；本批次未编译、未测试。
-launcher/minecraft/auth/AccountList.cpp,M,M,M,,双方变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,L05,,保留,增加 replaceAuthenticatedAccount，复用原位替换、校验档案 ID 与旧对象是否仍在列。保留默认角色和本地快照。校验 data() 的行范围。,ClassicWorkflowTest::reauthenticationKeepsAccountUntilSuccess 覆盖取消、不同档案拒绝、同档案替换、过期回调、默认项通知及未移除行。
+launcher/minecraft/auth/AccountList.cpp,M,M,M,,双方变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,L05,,融合,区分显式与后台刷新，出队复查并恢复取消状态。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/minecraft/auth/AccountList.h,M,M,M,,双方变动,已审,逐文件核对账户数据、账户列表、认证流程和 JSON 解析。保留 MSA、Offline、Yggdrasil、UnifiedPass、快照恢复及 Luna 开发者模式语义，并修复 data 行边界与整数解析校验。,N05 L05,,融合,增加 replaceAuthenticatedAccount，复用原位替换、校验档案 ID 与旧对象是否仍在列。保留默认角色和本地快照。,ClassicWorkflowTest::reauthenticationKeepsAccountUntilSuccess 覆盖取消、不同档案拒绝、同档案替换、过期回调、默认项通知及未移除行。
 launcher/minecraft/auth/AuthFlow.cpp,M,M,M,,双方变动,已审,逐文件核对账户数据、账户列表、认证流程和 JSON 解析。保留 MSA、Offline、Yggdrasil、UnifiedPass、快照恢复及 Luna 开发者模式语义，并修复 data 行边界与整数解析校验。,N05 L05,,融合,保留 Luna 认证接口并吸收 Prism 12 严格解析边界修复。,runtime-old.json、runtime-new.json 同脚本均退出 0：neo_launch_auth_regression.py 用回环代理阻塞合成 MSA 刷新，取消后启动失败、ping 正常、列表无 working。遗漏：all() 对空列表也成立，未断言原账号仍在；未测完整在线链及各步取消。
-launcher/minecraft/auth/Parsers.cpp,M,M,M,,双方变动,已审,逐文件对照 Prism 12.0.0、维护增量和 Luna，核对接口、生命周期、错误传播与 Classic 行为。,L05,,保留,已手工保留 Luna 行为并接入必要的 Prism 12 变更,源码审阅完成，源码阶段未编译或运行
+launcher/minecraft/auth/Parsers.cpp,M,M,M,,双方变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,L05,,融合,区分损坏资料、无纹理与默认皮肤，保留 Luna 认证扩展。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/minecraft/auth/Parsers.h,M,M,,,仅上游变动,已审,逐文件核对账户数据、账户列表、认证流程和 JSON 解析。保留 MSA、Offline、Yggdrasil、UnifiedPass、快照恢复及 Luna 开发者模式语义，并修复 data 行边界与整数解析校验。,N05 L05,,融合,保留 Luna 认证接口并吸收 Prism 12 严格解析边界修复。,静态：XboxAuthorizationStep::processSTSError 的 XErr 使用 int64_t；Parsers.cpp:480 的 expires_in 使用 double，不受整数检查保护。未测异常过期时间及大整数精度。
 launcher/minecraft/auth/steps/EntitlementsStep.cpp,M,M,M,,双方变动,已审,静态逐文件审阅：网络请求迁移、认证请求头与终态、命令解析和依赖安装队列已核对，未发现确定问题。,N04 N05 N06,,融合,权益查询由 Download 改用 Request::makeByteArray(url)，保留 requestId、Bearer、自动重试和解析成功后才写入权益的逻辑。,静态：perform() 请求 /entitlements/license；onRequestDone 将 401/403 判为硬失败、5xx 判为离线、解析失败判为软失败。托管登录错误测试非此端点；未测在线权益及错误响应。
 launcher/minecraft/auth/steps/EntitlementsStep.h,M,M,,,仅上游变动,已审,静态逐文件审阅：网络请求迁移、认证请求头与终态、命令解析和依赖安装队列已核对，未发现确定问题。,N04 N05 N06,,融合,将 Net::Download::Ptr 改为 Net::Request::Ptr，保留 NetJob 与 onRequestDone 槽。,静态：归一换行后与 Prism 12 9e44e925e、维护版 9119acc19 一致；实现将 m_request 加入 NetJob，完成后读取状态和响应。未测重试耗尽与取消时回调。
@@ -276,8 +276,8 @@ launcher/modplatform/flame/FlameModIndex.cpp,M,M,M,,双方变动,已审,逐文�
 launcher/modplatform/flame/FlameModIndex.h,M,M,,,仅上游变动,已审,逐文件核对平台安装、导出、清单、镜像、JSAPI、PCL、Hangar 和辅助模块。保留 Luna 自定义平台与旧调用边界，记录 JSAPI 静态注册、Hangar URL 编码、PCL 路径规范化和 FTB 取消状态作为后续验证风险。,N01 N04 F01,,融合,手工核对 Prism 12 provider 变化，保留 Luna 平台扩展和现有功能。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/modplatform/flame/FlamePackExportTask.cpp,M,M,M,,双方变动,已审,核对导出过程中资源扫描、Luna UI 文件收集和并发哈希任务的取消入口，新增 ConcurrentTask 头文件与实际调用一致。,F01,,融合,保留并发哈希与导出任务的原有生命周期。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/modplatform/flame/FlamePackExportTask.h,M,M,M,,双方变动,已审,逐文件核对平台安装、导出、清单、镜像、JSAPI、PCL、Hangar 和辅助模块。保留 Luna 自定义平台与旧调用边界，记录 JSAPI 静态注册、Hangar URL 编码、PCL 路径规范化和 FTB 取消状态作为后续验证风险。,N01 N04 F01,,融合,手工核对 Prism 12 provider 变化，保留 Luna 平台扩展和现有功能。,源码静态审阅 2026-12-13；未运行构建/测试。
-launcher/modplatform/flame/FlamePackIndex.cpp,A,A,,,仅上游变动,已审,该 Prism 12 路径在 Luna 当前工作树不存在，已核对构建源列表和调用方，没有可安全接入的对应实现。,P02,,不适用,不新增空壳文件，保留 Luna 当前 FlamePackManifest/PackManifest 路径。,源码和构建源清单审阅完成，未编译或运行验证
-launcher/modplatform/flame/FlamePackIndex.h,A,A,,,仅上游变动,已审,该 Prism 12 路径在 Luna 当前工作树不存在，已核对构建源列表和调用方，没有可安全接入的对应实现。,P02,,不适用,不新增空壳文件，保留 Luna 当前 FlamePackManifest/PackManifest 路径。,源码和构建源清单审阅完成，未编译或运行验证
+launcher/modplatform/flame/FlamePackIndex.cpp,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,P02,,融合,接入 CurseForge 整合包索引 Result 解析，保留调用方错误反馈。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
+launcher/modplatform/flame/FlamePackIndex.h,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,P02,,融合,接入 CurseForge 整合包索引 Result 解析，保留调用方错误反馈。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/modplatform/flame/PackManifest.cpp,M,M,M,,双方变动,已审,逐文件核对平台安装、导出、清单、镜像、JSAPI、PCL、Hangar 和辅助模块。保留 Luna 自定义平台与旧调用边界，记录 JSAPI 静态注册、Hangar URL 编码、PCL 路径规范化和 FTB 取消状态作为后续验证风险。,N01 N04 F01,,融合,手工核对 Prism 12 provider 变化，保留 Luna 平台扩展和现有功能。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/modplatform/flame/PackManifest.h,M,M,M,,双方变动,已审,逐文件核对平台安装、导出、清单、镜像、JSAPI、PCL、Hangar 和辅助模块。保留 Luna 自定义平台与旧调用边界，记录 JSAPI 静态注册、Hangar URL 编码、PCL 路径规范化和 FTB 取消状态作为后续验证风险。,N01 N04 F01,,融合,手工核对 Prism 12 provider 变化，保留 Luna 平台扩展和现有功能。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/modplatform/ftb/FTBPackInstallTask.cpp,M,M,M,,双方变动,已审,静态逐文件审阅：Modrinth/CurseForge 请求、发布通道过滤、JSON 空响应和错误传播、版本文件选择、导入器及 Packwiz 锁更新已核对，未发现确定问题。,P04 P05 N04 F02,,融合,任务持有实例、下载及取消交给基类，下载与受限文件复制都校验目标路径。,ftb.md 中 38 行通过，未覆盖公网全流程。
@@ -611,7 +611,7 @@ launcher/settings/Setting.h,M,M,,,仅上游变动,已审,逐文件核对 Luna �
 launcher/tasks/Task.cpp,M,M,M,,双方变动,已审,静态逐文件审阅：取消、待启动子任务、并发终态和顺序任务失败传播已核对，未发现确定问题。,T01 T02,,重写,已融合析构诊断和运行态判断，保留 Luna 速率和步骤,Task_test 通过。test_terminalSignalOrder 覆盖成功、失败、取消及速率归零。test_cancelBeforeAndAfterDispatch 检查排队、分发中与运行中取消，未启动子任务未收到 abort。
 launcher/tasks/Task.h,M,M,M,,双方变动,已审,静态逐文件审阅：取消、待启动子任务、并发终态和顺序任务失败传播已核对，未发现确定问题。,T01 T02,,重写,已融合析构诊断和运行态判断，保留 Luna 速率和步骤,Task_test 通过。test_terminalSignalOrder 覆盖成功、失败、取消及速率归零。test_cancelBeforeAndAfterDispatch 检查排队、分发中与运行中取消，未启动子任务未收到 abort。
 launcher/tools/BaseProfiler.h,M,M,,,仅上游变动,已审,逐文件对照 Prism 12、维护增量和 Luna，核对外部工具生命周期、路径验证和启动语义。,L02,,融合,初始化分析器进程指针，避免 abortProfiling 读取未初始化成员。,源码审阅完成，未编译或运行验证
-launcher/tools/JVisualVM.cpp,M,M,,,仅上游变动,已审,逐文件对照 Prism 12、维护增量和 Luna，核对外部工具生命周期、路径验证和启动语义。,L02,,保留,核对 VisualVM 进程生命周期、启动回调和路径检查。,源码审阅完成，未编译或运行验证
+launcher/tools/JVisualVM.cpp,M,M,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,L02,,融合,启动前登记进程，处理启动失败、崩溃及过期回调。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/tools/MCEditTool.cpp,D,D,,,仅上游变动,已审,逐文件对照 Prism 12、维护增量和 Luna，核对外部工具生命周期、路径验证和启动语义。,L02,,融合,将 setPath 改为 const QString 引用，保留工具路径检查。,源码审阅完成，未编译或运行验证
 launcher/tools/MCEditTool.h,D,D,,,仅上游变动,已审,逐文件对照 Prism 12、维护增量和 Luna，核对外部工具生命周期、路径验证和启动语义。,L02,,融合,同步 MCEdit 路径接口 const 修正。,源码审阅完成，未编译或运行验证
 launcher/translations/POTranslator.cpp,M,M,,,仅上游变动,已审,逐文件核对 PO 字符串解析、转义边界、模糊条目和加载失败状态。修复八进制/十六进制转义扫描越界风险，并在重载前清空旧映射。,U02,,融合,修复 ParserArray::chompString 边界检查，reload 失败时保持未加载状态。,源码审阅完成，未编译或运行验证
@@ -624,8 +624,8 @@ launcher/ui/InstanceWindow.h,M,M,,,仅上游变动,已审,已逐文件对照 Pri
 launcher/ui/MainWindow.cpp,M,M,M,M,双方变动,已审,逐文件复核 Luna 事件、外观生命周期、资源选择和 UI 信号。保留现有 Classic/NeoUI 行为，手工融合 Prism 12 结构和错误传播修复。源码阶段未编译。,F01 L06 B01,已对照维护增量，保留 Luna 的事件、设置覆盖和 Classic 行为，未整文件覆盖。,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。 账户回调绑定窗口生命期，新闻预加载遵守禁用后台下载开关。,final-dpi.txt 的 launcherDoubleClickEditsInstance、launcherBackgroundPreference 后再加账户，无窗口销毁后回调崩溃。
 launcher/ui/MainWindow.h,M,M,M,,双方变动,已审,逐文件复核 Luna 事件、外观生命周期、资源选择和 UI 信号。保留现有 Classic/NeoUI 行为，手工融合 Prism 12 结构和错误传播修复。源码阶段未编译。,F01 L06 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,final-dpi.txt 的 launcherDoubleClickEditsInstance、launcherBackgroundPreference 后再加账户，无窗口销毁后回调崩溃。
 launcher/ui/MainWindow.ui,M,M,M,,双方变动,已审,逐文件复核 Luna 事件、外观生命周期、资源选择和 UI 信号。保留现有 Classic/NeoUI 行为，手工融合 Prism 12 结构和错误传播修复。源码阶段未编译。,F01 L06 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,final-dpi.txt 的 launcherDoubleClickEditsInstance、launcherBackgroundPreference 后再加账户，无窗口销毁后回调崩溃。
-launcher/ui/MultiDecorationItemDelegate.cpp,A,A,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,不适用,Prism 12 删除该文件，Luna 当前源码也不再使用。,源码审阅完成，未编译或运行验证
-launcher/ui/MultiDecorationItemDelegate.h,A,A,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,不适用,Prism 12 删除该文件，Luna 当前源码也不再使用。,源码审阅完成，未编译或运行验证
+launcher/ui/MultiDecorationItemDelegate.cpp,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,U01 U02,,融合,Classic 同时展示资源问题、链接和更新锁；NeoUI 复用列表状态。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
+launcher/ui/MultiDecorationItemDelegate.h,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,U01 U02,,融合,Classic 同时展示资源问题、链接和更新锁；NeoUI 复用列表状态。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/ui/dialogs/AboutDialog.cpp,M,M,M,,双方变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对 Classic 界面、NeoUI 入口、事件连接、实例选择、对话框生命周期和旧配置回读。,U01 U02 U05,,融合,保留 Luna 工具栏、主题和事件语义，按 Prism 12 接口手工融合适用修复。,源码审阅完成，未编译或运行验证
 launcher/ui/dialogs/BlockedModsDialog.cpp,M,M,M,,双方变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对 Classic 界面、NeoUI 入口、事件连接、实例选择、对话框生命周期和旧配置回读。,U01 U02 U05,,融合,保留 Luna 工具栏、主题和事件语义，按 Prism 12 接口手工融合适用修复。,源码审阅完成，未编译或运行验证
 launcher/ui/dialogs/BlockedModsDialog.h,M,M,M,,双方变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对 Classic 界面、NeoUI 入口、事件连接、实例选择、对话框生命周期和旧配置回读。,U01 U02 U05,,融合,保留 Luna 工具栏、主题和事件语义，按 Prism 12 接口手工融合适用修复。,源码审阅完成，未编译或运行验证
@@ -655,9 +655,9 @@ launcher/ui/dialogs/ResourceUpdateDialog.cpp,M,M,M,,双方变动,已审,P04 源�
 launcher/ui/dialogs/ResourceUpdateDialog.h,M,M,,,仅上游变动,已审,12 与维护快照一致。Luna 服务端复用此窗口，不收窄为 MinecraftInstance；继承全局通道与一次性覆盖分开表示。,P04 P05 P06,,融合,保留 BaseInstance；通道覆盖接入检查入口，getTasks 按树项提取勾选任务。 ResourceUpdateItem 直接持有对应任务，按勾选行收集。,P06 ProgressDialogTest::sameNameUpdatesKeepTheirOwnTasks 通过，真实平台更新待验证。
 launcher/ui/dialogs/ReviewMessageBox.cpp,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对 Classic 界面、NeoUI 入口、事件连接、实例选择、对话框生命周期和旧配置回读。,U01 U02 U05,,融合,保留 Luna 工具栏、主题和事件语义，按 Prism 12 接口手工融合适用修复。,源码审阅完成，未编译或运行验证
 launcher/ui/dialogs/ReviewMessageBox.ui,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对 Classic 界面、NeoUI 入口、事件连接、实例选择、对话框生命周期和旧配置回读。,U01 U02 U05,,融合,保留 Luna 工具栏、主题和事件语义，按 Prism 12 接口手工融合适用修复。,源码审阅完成，未编译或运行验证
-launcher/ui/dialogs/UntrustedModsDialog.cpp,A,A,,,仅上游变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对 Classic 界面、NeoUI 入口、事件连接、实例选择、对话框生命周期和旧配置回读。,U01 U02 U05,,融合,保留 Luna 工具栏、主题和事件语义，按 Prism 12 接口手工融合适用修复。,源码审阅完成，未编译或运行验证
-launcher/ui/dialogs/UntrustedModsDialog.h,A,A,,,仅上游变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对 Classic 界面、NeoUI 入口、事件连接、实例选择、对话框生命周期和旧配置回读。,U01 U02 U05,,融合,保留 Luna 工具栏、主题和事件语义，按 Prism 12 接口手工融合适用修复。,源码审阅完成，未编译或运行验证
-launcher/ui/dialogs/UntrustedModsDialog.ui,A,A,,,仅上游变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对 Classic 界面、NeoUI 入口、事件连接、实例选择、对话框生命周期和旧配置回读。,U01 U02 U05,,融合,保留 Luna 工具栏、主题和事件语义，按 Prism 12 接口手工融合适用修复。,源码审阅完成，未编译或运行验证
+launcher/ui/dialogs/UntrustedModsDialog.cpp,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,U01 U02 U05,,融合,导入前检查内置文件和下载来源，Classic 延迟确认，API 由发起会话确认。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
+launcher/ui/dialogs/UntrustedModsDialog.h,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,U01 U02 U05,,融合,导入前检查内置文件和下载来源，Classic 延迟确认，API 由发起会话确认。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
+launcher/ui/dialogs/UntrustedModsDialog.ui,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,U01 U02 U05,,融合,导入前检查内置文件和下载来源，Classic 延迟确认，API 由发起会话确认。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/ui/dialogs/VersionSelectDialog.cpp,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对 Classic 界面、NeoUI 入口、事件连接、实例选择、对话框生命周期和旧配置回读。,U01 U02 U05,,融合,保留 Luna 工具栏、主题和事件语义，按 Prism 12 接口手工融合适用修复。,源码审阅完成，未编译或运行验证
 launcher/ui/dialogs/skins/SkinManageDialog.cpp,M,M,,,仅上游变动,已审,移除嵌套等待和重复过滤器，URL 及用户名下载后经临时目录校验安装，保留拖放和预览,N06,,融合,Classic 与 API 共用 SkinImportRequest，临时文件校验，用户名解析模型和披风。,classic-safety2.txt 与 final-dpi.txt 覆盖同名、无效 PNG、用户名、两种模型和临时账户回读。
 launcher/ui/dialogs/skins/SkinManageDialog.h,M,M,,,仅上游变动,已审,析构显式 override，选择变化槽按常量引用传递,N06,,融合,显式标注析构、选择皮肤与披风接口的 override。,classic-p02.txt 的 skinClassicCapePreviewAndUrlImport 通过。用户名与布局仍待独立验证。
@@ -669,8 +669,8 @@ launcher/ui/instanceview/InstanceView.h,M,M,,,仅上游变动,已审,已逐文�
 launcher/ui/instanceview/VisualGroup.cpp,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对 Classic 界面、NeoUI 入口、事件连接、实例选择、对话框生命周期和旧配置回读。,U01 U02 U05,,融合,保留 Luna 工具栏、主题和事件语义，按 Prism 12 接口手工融合适用修复。,源码审阅完成，未编译或运行验证
 launcher/ui/java/InstallJavaDialog.cpp,M,M,,,仅上游变动,已审,核对 Java 安装下载进度和取消按钮迁移，任务失败与删除临时路径逻辑保持。,N01 N04 T01 L01,,融合,手工迁移到 Prism 12 统一资源页、请求工厂和 UI API。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/java/InstallJavaDialog.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
-launcher/ui/java/VersionList.cpp,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
-launcher/ui/java/VersionList.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
+launcher/ui/java/VersionList.cpp,M,M,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,U01 U02,,融合,Java 版本列表向元数据任务传递 forceReload。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
+launcher/ui/java/VersionList.h,M,M,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,U01 U02,,融合,Java 版本列表向元数据任务传递 forceReload。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/ui/pages/global/APIPage.cpp,M,M,M,,双方变动,已审,核对 PasteUpload 强类型枚举迁移，组合框存储整数值和默认 URL 解析保持一致。,N01 N04 T01 L01,,融合,手工迁移到 Prism 12 统一资源页、请求工厂和 UI API。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/pages/global/AccountListPage.cpp,M,M,M,,双方变动,已审,核对账户列表、开发者/离线/Yggdrasil/UnifiedPass 分支和缓存刷新。修复 Linux 大小写敏感环境下错误的 qmessagebox.h 头文件引用。,F01 T01 L01,,融合,手工保留 Luna 功能并移植 Prism 12 安全路径、Result/生命周期修复。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/pages/global/ExternalToolsPage.cpp,M,M,M,,双方变动,已审,逐文件复核世界列表、世界工具、异步加载、取消、目录变更和错误显示。保留 Luna 同步模型与 Classic 菜单事件，迁移适用的 Prism 12 路径与生命周期修复。源码阶段未编译。,L06 F01 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,classic-identity.txt 的 worldToolsConfiguration 通过。
@@ -712,7 +712,7 @@ launcher/ui/pages/instance/VersionPage.ui,M,M,,,仅上游变动,已审,逐文件
 launcher/ui/pages/instance/WorldListPage.cpp,M,M,,,仅上游变动,已审,逐文件复核世界列表、世界工具、异步加载、取消、目录变更和错误显示。保留 Luna 同步模型与 Classic 菜单事件，迁移适用的 Prism 12 路径与生命周期修复。源码阶段未编译。,L06 F01 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,classic-identity.txt 的 worldToolsSelectionAndExecution 通过。
 launcher/ui/pages/instance/WorldListPage.h,M,M,,,仅上游变动,已审,逐文件复核世界列表、世界工具、异步加载、取消、目录变更和错误显示。保留 Luna 同步模型与 Classic 菜单事件，迁移适用的 Prism 12 路径与生命周期修复。源码阶段未编译。,L06 F01 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,classic-identity.txt 的 worldToolsSelectionAndExecution 通过。
 launcher/ui/pages/instance/WorldListPage.ui,M,M,,,仅上游变动,已审,逐文件复核世界列表、世界工具、异步加载、取消、目录变更和错误显示。保留 Luna 同步模型与 Classic 菜单事件，迁移适用的 Prism 12 路径与生命周期修复。源码阶段未编译。,L06 F01 B01,,融合,已完成源码级人工审阅和手工融合，未执行编译、测试或运行回归。,classic-identity.txt 的 worldToolsSelectionAndExecution 通过。
-launcher/ui/pages/modplatform/CustomPage.cpp,M,M,M,,双方变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
+launcher/ui/pages/modplatform/CustomPage.cpp,M,M,M,,双方变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,U01 U02,,融合,手动刷新游戏或加载器版本时强制重新加载。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/ui/pages/modplatform/CustomPage.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
 launcher/ui/pages/modplatform/DataPackModel.cpp,M,M,,,仅上游变动,已审,核对数据包模型的资源 API 参数、过滤、下载和元数据行为。,F01 T01 L01,,融合,手工保留 Luna 功能并移植 Prism 12 安全路径、Result/生命周期修复。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/pages/modplatform/DataPackModel.h,M,M,,,仅上游变动,已审,核对数据包模型声明与资源 API 参数结构一致。,F01 T01 L01,,融合,手工保留 Luna 功能并移植 Prism 12 安全路径、Result/生命周期修复。,源码静态审阅 2026-12-13；未运行构建/测试。
@@ -738,7 +738,7 @@ launcher/ui/pages/modplatform/ShaderPackPage.cpp,M,M,,,仅上游变动,已审,�
 launcher/ui/pages/modplatform/ShaderPackPage.h,M,M,,,仅上游变动,已审,核对着色器页面重复覆盖声明移除，保留过滤和 URL handler 接口。,N01 N04 T01 L01,,融合,手工迁移到 Prism 12 统一资源页、请求工厂和 UI API。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/pages/modplatform/TexturePackModel.cpp,M,M,M,,双方变动,已审,核对纹理包模型的资源查询、过滤和下载行为。,F01 T01 L01,,融合,手工保留 Luna 功能并移植 Prism 12 安全路径、Result/生命周期修复。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/pages/modplatform/TexturePackModel.h,M,M,,,仅上游变动,已审,核对纹理包模型声明和统一资源模型接口。,F01 T01 L01,,融合,手工保留 Luna 功能并移植 Prism 12 安全路径、Result/生命周期修复。,源码静态审阅 2026-12-13；未运行构建/测试。
-launcher/ui/pages/modplatform/TexturePackPage.cpp,A,A,,,仅上游变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对资源页模型、平台筛选、下载任务、Classic 页面事件和 NeoUI/API 共用接口。,P01 P03 U01,,融合,保留 Luna 资源类型和事件语义，手工融合 Prism 12 适用的模型与错误传播修复。,源码审阅完成，未编译或运行验证
+launcher/ui/pages/modplatform/TexturePackPage.cpp,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,P01 P03 U01,,融合,复用 TexturePackPage.h 和公共资源下载页，不重复创建独立实现。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/ui/pages/modplatform/TexturePackPage.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护增量和 Luna，核对资源页模型、平台筛选、下载任务、Classic 页面事件和 NeoUI/API 共用接口。,P01 P03 U01,,融合,保留 Luna 资源类型和事件语义，手工融合 Prism 12 适用的模型与错误传播修复。,源码审阅完成，未编译或运行验证
 launcher/ui/pages/modplatform/atlauncher/AtlFilterModel.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
 launcher/ui/pages/modplatform/atlauncher/AtlListModel.cpp,M,M,,,仅上游变动,已审,逐文件核对平台请求、缓存图标、结果回调和取消生命周期。旧 Download/ApiDownload 工厂已按请求是否需要站点头切换到 Request 或 ApiRequest，平台查询和缓存语义保持。,N01 N04 N05,,融合,迁移平台模型与页面到统一 Request/ApiRequest 接口。,源码静态审阅 2026-12-13；未运行构建/测试。
@@ -756,7 +756,7 @@ launcher/ui/pages/modplatform/flame/FlameResourcePages.h,M,M,,,仅上游变动,�
 launcher/ui/pages/modplatform/ftb/FtbFilterModel.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
 launcher/ui/pages/modplatform/ftb/FtbListModel.cpp,M,M,,,仅上游变动,已审,逐文件核对平台请求、缓存图标、结果回调和取消生命周期。旧 Download/ApiDownload 工厂已按请求是否需要站点头切换到 Request 或 ApiRequest，平台查询和缓存语义保持。,N01 N04 N05,,融合,迁移平台模型与页面到统一 Request/ApiRequest 接口。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/pages/modplatform/ftb/FtbPage.cpp,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
-launcher/ui/pages/modplatform/import_ftb/ListModel.cpp,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
+launcher/ui/pages/modplatform/import_ftb/ListModel.cpp,M,M,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核后由保留改为融合。,U01 U02,,融合,FTB App 本地扫描跳过坏包并记录解析错误。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/ui/pages/modplatform/import_ftb/ListModel.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
 launcher/ui/pages/modplatform/legacy_ftb/ListModel.cpp,M,M,,,仅上游变动,已审,逐文件核对平台请求、缓存图标、结果回调和取消生命周期。旧 Download/ApiDownload 工厂已按请求是否需要站点头切换到 Request 或 ApiRequest，平台查询和缓存语义保持。,N01 N04 N05,,融合,迁移平台模型与页面到统一 Request/ApiRequest 接口。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/pages/modplatform/legacy_ftb/ListModel.h,M,M,,,仅上游变动,已审,已逐文件对照 Prism 12、维护快照和 Luna，核对 Classic 控件、页面模型、事件连接、生命周期和 NeoUI 边界。,U01 U02,,保留,保留 Luna 当前入口和事件语义；已修复确定的边界/异常问题。,源码审阅完成，未编译或运行验证
@@ -789,8 +789,8 @@ launcher/ui/widgets/AppearanceWidget.ui,M,M,M,,双方变动,已审,逐文件复�
 launcher/ui/widgets/CustomCommands.cpp,M,M,,,仅上游变动,已审,逐文件核对控件生命周期、主题/语言事件、资源筛选、Java 向导和 Classic 列表行为。JavaWizardWidget 析构前移除布局中的 spacer，避免重复释放。,T01 L01,,融合,保留 Luna 控件功能并移植 JavaWizardWidget spacer 生命周期修复。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/widgets/CustomCommands.h,M,M,,,仅上游变动,已审,逐文件核对控件生命周期、主题/语言事件、资源筛选、Java 向导和 Classic 列表行为。JavaWizardWidget 析构前移除布局中的 spacer，避免重复释放。,T01 L01,,融合,保留 Luna 控件功能并移植 JavaWizardWidget spacer 生命周期修复。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/widgets/CustomCommands.ui,M,M,,,仅上游变动,已审,逐文件核对控件 UI、列表模型、任务进度、版本列表和选择器生命周期。修复 VersionListView 删除回调调用错误父类方法，并修复 ProgressWidget 队列启动后过早返回。,T01 L01,,融合,保留 Luna 控件结构并移植 Prism 12 生命周期与模型回调修复。,源码静态审阅 2026-12-13；未运行构建/测试。
-launcher/ui/widgets/EditableLabel.cpp,A,A,,,仅上游变动,已审,逐文件核对 Prism 12 新增 EditableLabel。当前 Luna 保留 LabeledToolButton 重命名入口、NeoUI 实例页和自定义实例工具栏，直接接入会改动既有 Classic 布局和事件语义。本轮明确保留现有重命名实现，记录该上游独立控件为未采用的新 UI 方案。,L01,,保留,不引入未被 Luna 现有调用方使用的独立 EditableLabel，保留 Classic 重命名按钮。,源码静态审阅 2026-12-13；未运行构建/测试。
-launcher/ui/widgets/EditableLabel.h,A,A,,,仅上游变动,已审,逐文件核对 Prism 12 新增 EditableLabel。当前 Luna 保留 LabeledToolButton 重命名入口、NeoUI 实例页和自定义实例工具栏，直接接入会改动既有 Classic 布局和事件语义。本轮明确保留现有重命名实现，记录该上游独立控件为未采用的新 UI 方案。,L01,,保留,不引入未被 Luna 现有调用方使用的独立 EditableLabel，保留 Classic 重命名按钮。,源码静态审阅 2026-12-13；未运行构建/测试。
+launcher/ui/widgets/EditableLabel.cpp,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,L01,,融合,Classic 实例名称就地编辑，保留草稿和协作通知。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
+launcher/ui/widgets/EditableLabel.h,A,A,,,仅上游变动,已审,对照 9119acc19 与 Luna 调用链，二次复核更正原记录。,L01,,融合,Classic 实例名称就地编辑，保留草稿和协作通知。,见 recheck.md 与分组报告，按用例区分源码和运行验证。
 launcher/ui/widgets/EnvironmentVariables.cpp,M,M,,,仅上游变动,已审,逐文件核对控件生命周期、主题/语言事件、资源筛选、Java 向导和 Classic 列表行为。JavaWizardWidget 析构前移除布局中的 spacer，避免重复释放。,T01 L01,,融合,保留 Luna 控件功能并移植 JavaWizardWidget spacer 生命周期修复。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/widgets/InfoFrame.cpp,M,M,M,,双方变动,已审,逐文件核对控件生命周期、主题/语言事件、资源筛选、Java 向导和 Classic 列表行为。JavaWizardWidget 析构前移除布局中的 spacer，避免重复释放。,T01 L01,,融合,保留 Luna 控件功能并移植 JavaWizardWidget spacer 生命周期修复。,源码静态审阅 2026-12-13；未运行构建/测试。
 launcher/ui/widgets/JavaSettingsWidget.cpp,M,M,M,,双方变动,已审,静态逐文件审阅：Java 固定路径冲突处理、设置继承、日志上传错误显示和其他日志解析/模型生命周期已核对，未发现确定问题。,N05 F01 T01,,融合,全局页动态生成固定 Java 行，实例页隐藏；检测按 JavaMajorRole 精确过滤。仅合并改动版本，清空删除键，拒绝损坏映射；同版本冲突默认不覆盖，弹窗后重读，保存后更新基准。,静态核对 72–86、144–191、230、309–403 行：找不到路径仅警告，冲突默认 No，写入限全局且 changedPins 非空。未实测 Classic 浏览与检测、坏 JSON、冲突期间其他客户端写入或连续保存；L08 不涉及此控件。

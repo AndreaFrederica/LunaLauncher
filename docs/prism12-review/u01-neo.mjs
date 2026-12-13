@@ -230,15 +230,21 @@ test('Endfield settings: launcher vs instance and no selection', async () => {
 });
 
 test('Melody settings: memory guard, trimmed Java path, secret stripped before native persistence', async () => {
-  const calls = [], saved = [], saving = ref(false), settings = {};
+  const calls = [], saved = [], saving = ref(false), settings = {}, selected = [];
+  const reference = 'uuid:' + 'a'.repeat(32);
+  const { instanceKey } = page('client/index.ts', 'instanceKey');
   const { saveSettings } = page(melody + 'MelodyThemeApp.vue', 'saveSettings', {
     native: true, saving, settings, message: async () => {}, call: async (...args) => calls.push(args),
-    invoke: async (...args) => saved.push(args), session: { selectInstance() {} }, background: ref(''), chooseMelodyBackground: t });
+    invoke: async (...args) => saved.push(args), session: {
+      resolveInstanceId: id => instanceKey([{ id: reference, legacyId: 'a', reference }], id),
+      selectInstance: id => selected.push(id),
+    }, background: ref(''), chooseMelodyBackground: t });
   const input = { memoryMode: 'manual', memory: '127', javaPath: ' java ', password: 'fixture', game: 'a' };
   await saveSettings(input, 'parent'); assert.deepEqual([calls,saved], [[],[]]);
   input.memory = '4096'; await saveSettings(input, 'parent');
   assert.deepEqual(calls, [['settings.set',{ scope:'launcher',key:'MaxMemAlloc',value:4096 }],['java.select',{ scope:'launcher',path:'java' }]]);
-  assert.deepEqual(saved, [['set_melody_settings',{ settings:{ ...input,password:'' } }]]);
+  assert.deepEqual(saved, [['set_melody_settings',{ settings:{ ...input,game:reference,password:'' } }]]);
+  assert.deepEqual(selected, [reference]);
   assert.equal(saving.value, false);
 });
 

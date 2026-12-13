@@ -1,5 +1,9 @@
 # Luna → Prism 12 手工迁移
 
+[外部 Prism 12 实例挂载与验收清单](external-prism.md)
+
+[Prism 12 遗漏项补齐与二次复核](recheck.md)
+
 [多客户端协作与上游模块替换原则](shared-instance.md)
 
 [Launcher API 迁移执行计划](api-migration-plan.md)

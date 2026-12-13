@@ -290,6 +290,10 @@ if (supported.has('instance.list')) {
 完整原始协议见 [NEO-UI-API.md](NEO-UI-API.md)，边界和领域见
 [LAUNCHER-API.md](LAUNCHER-API.md)。不要在 Web UI 中重新实现安装、认证或下载引擎。
 
+### 实例身份
+
+`window.luna.execute('instance.list')` 中的 `id` 是客户端操作键，通常是 `uuid:` 开头的 `reference`。可以直接用于选中项、缓存和启动；原生 ID 保存在 `legacyId`。旧偏好只在列表能匹配时迁移，严禁在显式 UUID 失效时按名称或目录重试。路径使用 `instance.info` 的 `root` / `gameRoot`，不要拼 `id`。详见[迁移约定](prism12-review/uuid-api-migration.md)。
+
 ## 5. 页面和后端对象的对应
 
 对象是 JSON 快照，不是可以一直调用的 C++ 指针；持久标识使用返回的实例/账户 ID。

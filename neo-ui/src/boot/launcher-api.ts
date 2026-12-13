@@ -60,6 +60,17 @@ export const launcher = {
   },
 };
 
+// Resolve old deep links once, before mounting an editor. A later list change
+// must not retarget an open editor when a directory name is reused.
+export async function resolveWindowInstance(id: string): Promise<string> {
+  if (!id || !isTauri() || /^uuid:[0-9a-f]{32}$/.test(id)) return id;
+  try {
+    const result = await launcher.getInstance(id);
+    if (result.ok && result.data) return result.data.reference || result.data.id || id;
+  } catch { /* Older hosts can still open the original selector. */ }
+  return id;
+}
+
 if (typeof window !== 'undefined') {
   (window as any).__lunaApiStats = () => launcher.getStats();
 }

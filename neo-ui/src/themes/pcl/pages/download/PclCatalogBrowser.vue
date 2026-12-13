@@ -513,7 +513,7 @@ async function install(){
       }
       emit('install-progress',task);
       if(!task || task.state!=='succeeded')throw new Error(task?.error || t('pcl.auto2.k41e0e243d7'));
-      completedResult = { id: task.createdInstanceId || '', name: instanceName.value };
+      completedResult = { id: task.createdInstanceReference || task.createdInstanceId || '', name: instanceName.value };
     }else{
       // The recursive task is only implemented by the built-in providers.
       // Other providers still support direct version installation and must not

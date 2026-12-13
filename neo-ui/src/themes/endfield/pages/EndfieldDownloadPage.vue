@@ -131,7 +131,7 @@ const props = defineProps<{
   compact?: boolean;
 }>();
 const emit = defineEmits<{
-  installed: [];
+  installed: [createdId?: string];
   toast: [type: 'success' | 'error' | 'info', title: string, message?: string];
 }>();
 
@@ -263,7 +263,7 @@ async function runTask(operation: string, parameters: Record<string, unknown>, n
       await notifyResourceChanged({ instanceId: String(parameters.instance || ''), kind: String(parameters.kind || ''), source: 'endfield-resource-download' });
     }
     emit('toast', 'success', successTitle, name);
-    emit('installed');
+    emit('installed', task.createdInstanceReference || task.createdInstanceId);
   } catch (error: any) {
     if (progress.value.state !== 'cancelled') {
       progress.value.state = 'failed';

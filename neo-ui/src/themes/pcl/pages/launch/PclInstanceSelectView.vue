@@ -130,7 +130,7 @@ const folders = computed(() => {
   const assigned = props.instances.map(item => String(item.group || '').trim()).filter(Boolean);
   return [...new Set([...preferences.instanceFolders, ...assigned])].sort((a, b) => a.localeCompare(b));
 });
-const filteredInstances = computed(() => { const query = search.value.trim().toLowerCase(); return props.instances.filter(item => (!activeFolder.value || String(item.group || '') === activeFolder.value) && (!query || `${item.name} ${item.group || ''} ${item.runtime?.minecraftVersion || item.minecraftVersion || ''}`.toLowerCase().includes(query))); });
+const filteredInstances = computed(() => { const query = search.value.trim().toLowerCase(); return props.instances.filter(item => (!activeFolder.value || String(item.group || '') === activeFolder.value) && (!query || `${item.name} ${item.id} ${item.legacyId || ''} ${item.group || ''} ${item.runtime?.minecraftVersion || item.minecraftVersion || ''}`.toLowerCase().includes(query))); });
 const instanceGroups = computed(() => { const groups = new Map<string, any[]>(); for (const item of filteredInstances.value) { const id = String(item.group || '').trim() || '__regular'; const list = groups.get(id) || []; list.push(item); groups.set(id, list); } return [...groups.entries()].map(([id, items]) => ({ id, label: id === '__regular' ? t('pcl.instanceSelect.regular') : id, items })); });
 const expandedGroups = computed(() => new Set(instanceGroups.value.map(group => group.id).filter(id => !preferences.pclHomeInstanceCollapsedGroups.includes(id))));
 function setGroup(id: string, open: boolean) {

@@ -305,7 +305,7 @@ async function install() {
     }
     emit('install-progress', task);
     if (!task || task.state !== 'succeeded') throw new Error(task?.error || t('pcl.installPage.createFailed'));
-    let createdId = task.createdInstanceId || '';
+    let createdId = task.createdInstanceReference || task.createdInstanceId || '';
     if (selectedLoader.value?.special) {
       if (!createdId) throw new Error(t('pcl.installPage.noCreatedId'));
       task = await props.execute('neo.task.start', {

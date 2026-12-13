@@ -2,6 +2,7 @@ import { nextTick, onUnmounted, ref } from 'vue';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { windows, type MelodyWindowEntry, type MelodyWindowKind } from '../types';
+import { resolveWindowInstance } from '../../../boot/launcher-api';
 import { messageWidth } from '../services/message-layout';
 
 export function useMelodyWindows() {
@@ -65,7 +66,15 @@ export function useMelodyWindows() {
   const initialMessage = query.get('message') || '';
   const initialTitle = query.get('title') || undefined;
   const initialWidth = initialKind === 'message' ? messageWidth(initialMessage, initialTitle) : windows[initialKind].width;
-  entries.value.push({ id: initialKind, kind: initialKind, ...position(initialKind, initialWidth), width: initialWidth, z: ++layer, message: initialMessage, title: initialTitle, instanceId: query.get('instance') || undefined, componentUid: query.get('component') || undefined });
+  function mountInitial(instanceId?: string) {
+    if (disposed) return;
+    entries.value.push({ id: initialKind, kind: initialKind, ...position(initialKind, initialWidth), width: initialWidth,
+      z: ++layer, message: initialMessage, title: initialTitle, instanceId, componentUid: query.get('component') || undefined });
+  }
+  const requestedInstance = query.get('instance');
+  if (requestedInstance && (initialKind === 'client' || initialKind === 'games')) {
+    void resolveWindowInstance(requestedInstance).then(mountInitial);
+  } else mountInitial();
   // Native message windows receive new content when their owner reuses them.
   if (native && initialKind === 'message') {
     void import('@tauri-apps/api/event').then(async ({ listen }) => {

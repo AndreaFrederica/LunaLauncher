@@ -101,6 +101,13 @@ export default {
     neoUi: 'Neo UI',
     tagline: 'Luna Launcher 的现代 Minecraft 启动器界面。',
   },
+  untrustedPack: {
+    title: '检查整合包文件',
+    trust: '我信任此整合包，愿意继续导入。',
+    wait: '{seconds} 秒后可勾选确认。',
+    truncated: '共 {total} 个文件，仅显示前 {shown} 个。',
+    continue: '继续',
+  },
   importProfiles: {"title": "选择要导入的版本", "choose": "请选择通过校验的版本。", "noneReady": "检测到的版本均无法导入。", "ready": "通过校验", "confirm": "导入所选版本", "close": "关闭"},
   startupMigration: {
     source: '自定义迁移来源',
@@ -232,6 +239,8 @@ export default {
   server: { title: '多人服务器', refresh: '刷新', name: '服务器名称', address: '地址，例如 play.example.com:25565', add: '添加', update: '更新', acceptTextures: '接受服务器资源包', cancelEdit: '取消编辑', test: '测试连接', edit: '编辑', delete: '删除', empty: 'servers.dat 里还没有服务器。', save: '保存名单', hint: '保存会原子替换实例游戏目录下的 servers.dat，并带上读取时的 revision 防止覆盖外部修改。', testing: '测试中…', online: '{online} 人在线 · {latency} ms' },
   liveLog: { title: '启动与实时日志', autoScroll: '自动滚动', upload: '实时控制台日志', clear: '清空', forceStop: '强制停止', cancelLaunch: '取消启动', launch: '启动游戏', empty: '连接实例控制台后，启动日志会显示在这里。', connecting: '正在连接控制台…', running: '客户端运行中', connected: '控制台已连接', unavailable: '控制台不可用', waiting: '等待启动', dropped: '[日志缓冲区已省略 {count} 条消息]', preparing: '正在准备启动', started: '游戏进程已启动', cancelled: '启动已取消', failed: '启动失败', cancelledDone: '已取消启动', forceStopConfirm: '强制停止会立即结束游戏进程，未保存的游戏进度可能丢失。继续吗？', forceStopped: '客户端已强制停止' },
   resource: {
+    compatibilityIssues: '兼容性问题', linkedResource: '已链接资源', symbolicLink: '符号链接', hardLink: '硬链接',
+    linkedEditWarning: '编辑此资源也会修改原文件。',
     lockUpdates: '锁定更新', unlockUpdates: '解锁更新', updateLock: '更新锁', updatesLocked: '已锁定', updatesUnlocked: '未锁定',
     lockPlanChanged: '更新锁已变更，请重新检查更新。',
     dropFiles: '将本地文件拖到这里安装，支持多选', downloadTarget: '选择目标实例', downloadTargetHint: '可安装文件按目标实例匹配，下方筛选用于查找项目。', worldTarget: '选择目标实例', worldTargetHint: '选择要安装世界存档的 Minecraft 实例。', filter: '筛选文件', grid: '卡片视图', list: '列表视图', download: '下载{kind}', refresh: '刷新', providerDirectory: '打开 JS API 目录', providerRefresh: '刷新来源', providerRefreshing: '正在刷新来源…', rescan: '重新扫描', openFolder: '打开目录', source: '本地文件路径或 HTTP(S) URL', chooseFile: '选择本地文件', install: '安装资源', selected: '已选择 {count} 项', enable: '启用', disable: '禁用', disabled: '已禁用', delete: '删除', clearSelection: '取消选择', loading: '正在读取资源', unnamed: '未命名资源', noMatch: '没有匹配的资源', noResource: '没有找到资源', adjustFilter: '尝试修改筛选条件。', installHint: '可以使用上方输入框安装本地文件或远程资源。', name: '名称', version: '版本', size: '大小', status: '状态', enabled: '已启用', detail: '资源详情', close: '关闭', loadingDetail: '正在读取详情', downloadTitle: '资源下载', mcmodSearchEnabled: '启用 MCMod 模组名称搜索增强', mcmodSearchHint: '启用后会把本地 MCMod 中文名转换为资源源可搜索的名称；实际下载仍使用 Modrinth 或 CurseForge。', mcmodLink: 'MC百科', provider: '托管来源', projectPage: '项目主页', sourceCode: '源码', issueTracker: 'Issue', wiki: 'Wiki', inspect: '查看 {name}', detailFile: '文件', detailVersion: '版本', detailStatus: '状态', detailType: '类型', detailLoader: '加载器', detailMinecraft: 'Minecraft', statusNoMetadata: '没有元数据', statusInstalled: '已安装', statusInstalledResource: '已安装资源', chooseInstallTitle: '选择要安装的资源文件', installing: '正在安装资源', installFailed: '资源安装失败', confirmDelete: '确定删除“{name}”吗？', confirmDeleteSelected: '确定删除选中的 {count} 项资源吗？', kinds: { worlds: '世界', mods: '模组', coremods: '核心模组', nilmods: 'NilMod', resourcepacks: '资源包', texturepacks: '材质包', shaderpacks: '光影包', datapacks: '数据包', yesstevemodels: 'YSM 模型', customplayermodels: '自定义玩家模型', schematics: '投影原理图', plugins: '插件' }, catalog: { mods: '搜索、查看详情并安装模组，同时保留可选依赖。', datapacks: '为当前实例查找和安装数据包。', resourcepacks: '管理实例使用的资源包。', shaderpacks: '浏览并安装光影包。', worlds: '查找并安装世界存档。' } },

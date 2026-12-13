@@ -35,7 +35,7 @@ import EndfieldDownloadPage from './EndfieldDownloadPage.vue';
 const props = defineProps<{ instanceId: string; instanceName?: string; kind?: string }>();
 const session = useLauncherSessionStore();
 const instances = computed(() => session.instances);
-const selected = computed(() => instances.value.find((item: any) => String(item.id) === String(props.instanceId)) || null);
+const selected = computed(() => session.findInstance(props.instanceId));
 const kind = computed(() => props.kind || 'mods');
 const busy = ref(false);
 const toastHost = ref<any>(null);

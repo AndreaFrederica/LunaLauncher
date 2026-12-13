@@ -92,7 +92,7 @@ const emit = defineEmits<{
   select: [instance: any];
   open: [instance: any];
   launch: [instance: any];
-  changed: [];
+  changed: [createdId?: string];
   toast: [type: 'success' | 'error' | 'info', title: string, message?: string];
 }>();
 function instanceVersion(item: any) {
@@ -141,7 +141,7 @@ const filtered = computed(() => {
   const text = query.value.trim().toLowerCase();
   if (!text) return props.instances;
   return props.instances.filter((item: any) => [
-    item.name, item.group, item.version, item.minecraftVersion, item.runtime?.minecraftVersion,
+    item.name, item.id, item.legacyId, item.group, item.version, item.minecraftVersion, item.runtime?.minecraftVersion,
     item.runtime?.minecraft, item.loaderType, item.loaderVersion,
   ].join(' ').toLowerCase().includes(text));
 });
@@ -211,7 +211,7 @@ async function createInstance() {
     if (task?.state !== 'succeeded') throw new Error(task?.error || '创建失败');
     emit('toast', 'success', '实例已创建', parameters.name as string);
     createOpen.value = false;
-    emit('changed');
+    emit('changed', task.createdInstanceReference || task.createdInstanceId);
   } catch (error: any) {
     emit('toast', 'error', '创建失败', error?.message || String(error));
   } finally {
@@ -230,7 +230,7 @@ async function importInstance() {
     }
     if (task?.state !== 'succeeded') throw new Error(task?.error || '导入失败');
     emit('toast', 'success', '导入完成');
-    emit('changed');
+    emit('changed', task.createdInstanceReference || task.createdInstanceId);
   } catch (error: any) {
     emit('toast', 'error', '导入失败', error?.message || String(error));
   }

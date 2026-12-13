@@ -39,7 +39,11 @@ async function run() {
   check(catalog.roots.some(r => r.source === 'install'), 'Missing install root');
   check(catalog.roots.some(r => r.source === 'data'), 'Missing data root');
   check(catalog.entries.some(e => e.id === 'data/broken' && e.error), 'Broken bundle was not reported');
-  check((await ok('instance.list')).some(i => i.id === 'neo-client'), 'Real instance API unavailable');
+  // The injected client normalizes wire IDs; the Python peer uses the directory ID.
+  const row = (await ok('instance.list')).find(i => i.legacyId === 'neo-client');
+  check(row && /^[0-9a-f]{32}$/.test(row.uuid) && row.id === row.reference && row.id === 'uuid:' + row.uuid,
+        'Invalid UI instance identity');
+  const instance = row.reference;
   check((await fetch('./assets/marker.txt')).status === 200, 'Relative assets unavailable');
   check((await fetch('/assets/%E5%9B%BE%E6%A0%87.txt')).status === 200, 'Unicode asset unavailable');
   check((await fetch('/missing.js')).status === 404, 'Missing assets must return 404');
@@ -58,7 +62,6 @@ async function run() {
     if (config.shared) {
       // Use the injected production bridge and its shared dashboard, not a mock
       // transport or a manual refresh. The other writer is a separate MCP process.
-      const instance = 'neo-client';
       const wait = async (ready, label) => {
         const deadline = Date.now() + 20000;
         while (!ready()) {
@@ -73,18 +76,21 @@ async function run() {
       const name = () => luna.runtime.getSnapshot().instances.find(item => item.id === instance)?.name;
       await luna.runtime.start();
       await wait(() => changes.some(c => c.fields.includes('all')) && !!name(), 'initial snapshot');
-      await ok('instance.info', {instance});
+      const detail = await ok('instance.info', {instance});
+      check(detail.id === instance && detail.legacyId === row.legacyId && detail.reference === instance && detail.uuid === row.uuid,
+            'Reference resolved incorrectly');
       await report({stage: 'peer-ready'});
-      await wait(() => name() === 'MCP edit' && changes.some(c => c.instance === instance && c.fields.includes('name')), 'remote rename');
+      const matches = c => c.instance === instance && c.legacyInstance === row.legacyId && c.instanceReference === instance;
+      await wait(() => name() === 'MCP edit' && changes.some(c => matches(c) && c.fields.includes('name')), 'remote rename');
       const stale = await luna.execute('instance.rename', {instance, name: 'Stale edit'});
       check(!stale.ok && conflict?.code === 'stale_write' && conflict.id === instance, 'Stale editor not protected');
       await luna.instanceChanges.refresh(instance);
       await ok('instance.rename', {instance, name: 'NeoUI edit'});
       await report({stage: 'peer-readback'});
-      const locks = () => changes.filter(c => c.instance === instance && c.fields.includes('lock')).length;
+      const locks = () => changes.filter(c => matches(c) && c.fields.includes('lock')).length;
       await wait(() => locks() > 0, 'peer lock');
       const denied = await luna.execute('instance.set-notes', {instance, notes: 'blocked'});
-      check(!denied.ok && conflict?.code === 'instance_locked', 'Lock not enforced');
+      check(!denied.ok && conflict?.code === 'instance_locked' && conflict.id === instance, 'Lock not enforced');
       await report({stage: 'peer-locked'});
       await wait(() => locks() > 1, 'disconnect unlock');
       await ok('instance.set-notes', {instance, notes: 'unlocked'});
@@ -121,7 +127,7 @@ async function run() {
     await luna.respond({interactionId: event.interactionId, cancel: true});
     check(!(await login).ok, 'Login cancellation failed');
     unlisten(); unstream();
-    const subscription = await ok('instance.console.subscribe', {instance: 'neo-client'});
+    const subscription = await ok('instance.console.subscribe', {instance});
     sessionStorage.setItem('smoke.subscription', subscription.subscriptionId);
     await luna.openWebUiManager();
     await report({stage: 'switching'});

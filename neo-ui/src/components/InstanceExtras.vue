@@ -73,6 +73,7 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 const { t } = useI18n();
+import { useInstanceEditorChanges } from '../common/launcher-session';
 import { onMounted, ref, watch } from 'vue';
 
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
@@ -84,6 +85,9 @@ const loading = ref(false);
 const worldError = ref<any>('');
 const screenshotError = ref<any>('');
 const worlds = ref<any[]>([]);
+useInstanceEditorChanges(() => props.instance, {
+  worlds, worldError, active: () => tab.value === 'worlds' && !loading.value && !props.busy,
+});
 const screenshots = ref<any[]>([]);
 const worldSource = ref<any>('');
 const worldName = ref<any>('');
@@ -107,8 +111,13 @@ function formatWorldDate(value: unknown) {
 
 async function loadWorlds() {
   loading.value = true; worldError.value = '';
-  try { const result = await props.execute('instance.world.list', { instance: props.instance }); worlds.value = Array.isArray(result) ? result : []; }
-  catch (error) { worldError.value = error instanceof Error ? error.message : String(error); }
+  const instance = props.instance;
+  try {
+    const result = await props.execute('instance.world.list', { instance });
+    if (instance === props.instance) worlds.value = Array.isArray(result) ? result : [];
+  } catch (error) {
+    if (instance === props.instance) worldError.value = error instanceof Error ? error.message : String(error);
+  }
   finally { loading.value = false; }
 }
 

@@ -32,8 +32,8 @@
       </div>
       <EfCard title="实例信息">
         <div class="ef-info-grid">
-          <div><span>实例目录</span><code>{{ details?.root || details?.instanceRoot || '—' }}</code></div>
-          <div><span>游戏目录</span><code>{{ details?.gameRoot || details?.gameDir || '—' }}</code></div>
+          <div><span>实例目录</span><code>{{ details?.paths?.root || details?.root || details?.instanceRoot || '—' }}</code></div>
+          <div><span>游戏目录</span><code>{{ details?.paths?.game || details?.gameRoot || details?.gameDir || '—' }}</code></div>
           <div><span>Minecraft</span><code>{{ details?.minecraftVersion || instance.version || '—' }}</code></div>
           <div><span>加载器</span><code>{{ loaderText }}</code></div>
         </div>
@@ -87,7 +87,7 @@
       <div v-if="resources.length" class="ef-rows">
         <article v-for="resource in resources" :key="resource.id || resource.fileName || resource.name" class="ef-row">
           <div class="ef-row__main">
-            <strong>{{ resource.name || resource.fileName }}</strong>
+            <strong><ResourceDecorations :resource="resource" />{{ resource.name || resource.fileName }}</strong>
             <small>{{ resource.version || resource.fileName || '—' }}</small>
           </div>
           <span class="ef-row__state">{{ resource.enabled === false ? '禁用' : '启用' }}</span>
@@ -153,6 +153,7 @@
 </template>
 
 <script setup lang="ts">
+import ResourceDecorations from '../../../components/ResourceDecorations.vue';
 import { useInstanceEditorChanges, useInstanceRefresh, useInstanceDraft } from '../../../common/launcher-session';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import EfButton from '../components/EfButton.vue';

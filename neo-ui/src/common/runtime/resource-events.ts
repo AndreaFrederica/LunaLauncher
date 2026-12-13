@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { useLauncherSessionStore } from './launcher-session-store';
 import { emit as emitTauri, listen as listenTauri, type UnlistenFn } from '@tauri-apps/api/event';
 
 const RESOURCE_CHANGED_EVENT = 'luna://resource-changed';
@@ -7,6 +8,8 @@ const RESOURCE_CHANGED_STORAGE_KEY = 'luna-resource-changed';
 export type ResourceChangedPayload = {
   eventId?: string;
   instanceId?: string;
+  instanceReference?: string;
+  instance?: string;
   kind?: string;
   source?: string;
   at?: number;
@@ -18,7 +21,8 @@ export type ResourceChangedPayload = {
  * downloading window also broadcasts an explicit signal to open editors.
  */
 export async function notifyResourceChanged(payload: ResourceChangedPayload = {}) {
-  const detail = { ...payload, at: Date.now(), eventId: `${Date.now()}-${Math.random()}` };
+  const instanceReference = payload.instanceReference || payload.instanceId || payload.instance;
+  const detail = { ...payload, instanceReference, at: Date.now(), eventId: `${Date.now()}-${Math.random()}` };
   window.dispatchEvent(new CustomEvent(RESOURCE_CHANGED_EVENT, { detail }));
   try {
     await emitTauri(RESOURCE_CHANGED_EVENT, detail);
@@ -36,6 +40,7 @@ export function onResourceChanged(callback: (payload: ResourceChangedPayload) =>
   let disposed = false;
   let unlistenTauri: UnlistenFn | undefined;
 
+  const session = useLauncherSessionStore();
   const seen = new Set<string>();
   const handleDetail = (detail: ResourceChangedPayload | undefined) => {
     if (disposed) return;
@@ -45,7 +50,8 @@ export function onResourceChanged(callback: (payload: ResourceChangedPayload) =>
       seen.add(detail.eventId);
       if (seen.size > 32) seen.delete(seen.values().next().value!);
     }
-    callback(detail || {});
+    const id = detail?.instanceReference || detail?.instanceId || detail?.instance;
+    callback(id ? { ...detail, instanceId: session.resolveInstanceId(id) } : detail || {});
   };
   const handleDomEvent = (event: Event) => {
     handleDetail((event as CustomEvent<ResourceChangedPayload>).detail);

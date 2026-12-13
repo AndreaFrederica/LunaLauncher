@@ -34,11 +34,20 @@
         <form class="instance-store-form" @submit.prevent="addStore">
           <PclInput v-model="newStore.name" placeholder="显示名称" aria-label="Store 名称" />
           <div class="instance-store-form__path">
-            <PclInput v-model="newStore.path" placeholder="目录路径" aria-label="Store 路径" />
-            <PclButton :disabled="busy" @click="chooseStorePath">浏览</PclButton>
+            <PclInput v-model="newStore.path" :placeholder="newStore.format === 'prism' ? 'Prism 数据目录或实例目录' : '兼容实例目录'" aria-label="Store 路径" />
+            <PclButton type="button" :disabled="busy" @click="chooseStorePath">浏览</PclButton>
           </div>
           <PclSelect v-model="newStore.format" aria-label="Store 格式" :options="[{ value: 'prism', label: 'Prism / MMC' }, { value: 'vanilla-compatible', label: 'PCL / HMCL / Mojang' }]" />
           <PclButton type="submit" class="instance-store-workspace__button" :disabled="busy || !newStore.path.trim()">添加目录</PclButton>
+          <div v-if="newStore.format === 'prism'" class="instance-store-form__association">
+            <p class="instance-store-workspace__hint">选择 Prism 数据目录时，会自动读取配置中的 InstanceDir 来定位实例目录，无需重复填写。也可以直接选择任意实例目录，再在下方关联对应的 Prism 数据目录。</p>
+            <div class="instance-store-form__path">
+              <PclInput v-model="newStore.dataRoot" placeholder="关联的 Prism 数据目录（可选）" aria-label="关联的 Prism 数据目录（可选）" />
+              <PclButton type="button" :disabled="busy" @click="chooseDataRoot">浏览数据目录</PclButton>
+            </div>
+            <PclCheckbox v-model="newStore.writable" :disabled="busy" label="允许修改原目录和启动游戏" />
+            <p class="instance-store-workspace__hint">只读时不能启动游戏；允许写入后会直接修改原文件，请勿与其他启动器同时编辑。</p>
+          </div>
         </form>
       </article>
 
@@ -145,7 +154,7 @@ const switchLocation = ref<boolean | null>(null);
 const pendingLocation = ref<string | null>(null);
 const syncPlan = ref<any>(null);
 const busy = ref(false), error = ref(''), notice = ref('');
-const newStore = reactive({ name: '', path: '', format: 'prism' });
+const newStore = reactive({ name: '', path: '', dataRoot: '', format: 'prism', writable: true });
 const conversion = reactive({ source: '', target: '', versionId: '', dialect: 'pcl', name: '', group: '' });
 const importOptions = reactive({ targetStoreId: '', name: '', group: '' });
 const transfer = reactive({ instance: '', targetStoreId: '', mode: 'copy' });
@@ -178,16 +187,26 @@ function loadAll() {
 }
 
 async function chooseStorePath() {
-  const path = await pickPclDirectory({ title: '选择实例目录' });
+  const path = await pickPclDirectory({ title: newStore.format === 'prism' ? '选择 Prism / MMC 数据目录或实例目录' : '选择兼容实例目录' });
   if (path) newStore.path = path;
+}
+
+async function chooseDataRoot() {
+  const path = await pickPclDirectory({ title: '选择要关联的 Prism 数据目录' });
+  if (path) newStore.dataRoot = path;
 }
 
 function addStore() {
   const path = newStore.path.trim();
   if (!path) return;
+  const { format, writable } = newStore;
+  const dataRoot = format === 'prism' ? newStore.dataRoot.trim() : '';
   return perform(async () => {
-    await waitForTask('instance-store.add', { ...newStore, name: newStore.name.trim(), path, enabled: true, writable: true });
-    Object.assign(newStore, { name: '', path: '' });
+    await waitForTask('instance-store.add', {
+      name: newStore.name.trim(), path, format, enabled: true, writable: format !== 'prism' || writable,
+      ...(dataRoot ? { dataRoot } : {}),
+    });
+    Object.assign(newStore, { name: '', path: '', dataRoot: '' });
     await loadLocation();
     notice.value = '实例目录已添加。';
   });
@@ -398,6 +417,8 @@ defineExpose({ refresh: loadAll });
 .instance-store-workspace :deep(.pcl-select__control:hover),.instance-store-workspace :deep(.pcl-select__control.open){border-color:var(--instance-store-accent);background:var(--instance-store-row-bg)}
 .instance-store-row__flags :deep(.pcl-check),.instance-store-row__flags :deep(.pcl-radio){display:inline-flex;align-items:center;gap:5px;color:var(--instance-store-muted);font-size:12px;white-space:nowrap}
 .instance-store-form{display:grid;grid-template-columns:1fr 1.6fr 1fr auto;align-items:end;gap:8px;margin-top:12px}
+.instance-store-form__association { grid-column: 1 / -1; display: grid; gap: 8px; min-width: 0; }
+.instance-store-form__association .instance-store-workspace__hint { margin: 0; line-height: 1.5; }
 .instance-store-form__path { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
 .instance-store-location-dialog { width: 520px; max-width: 92vw; }
 .instance-store-location-dialog code { overflow-wrap: anywhere; }

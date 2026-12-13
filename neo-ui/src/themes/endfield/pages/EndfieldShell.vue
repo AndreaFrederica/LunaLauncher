@@ -36,7 +36,7 @@
           @select="selectInstance"
           @open="openInstance"
           @launch="launch"
-          @changed="refresh"
+          @changed="id => id ? onInstalled(id) : refresh()"
           @toast="showToast"
         />
         <EndfieldInstancePage
@@ -160,7 +160,7 @@ const session = useLauncherSessionStore();
 const { icons, selectedAccountId } = storeToRefs(session);
 const instances = computed(() => session.instances);
 const accounts = computed(() => session.accounts);
-const selected = computed(() => instances.value.find((item: any) => item.id === session.selectedInstanceId) || null);
+const selected = computed(() => session.selected);
 
 const page = ref('home');
 const busy = ref(false);
@@ -304,8 +304,11 @@ async function openFolder() {
   } catch { /* toast handled */ }
 }
 
-async function onInstalled() {
+async function onInstalled(createdId?: string) {
+  if (createdId) launcher.invalidate('instance.list');
   await refresh();
+  const created = session.findInstance(createdId);
+  if (created) session.selectInstance(created);
   showToast('success', '安装完成');
 }
 

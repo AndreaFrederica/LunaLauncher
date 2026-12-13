@@ -1,4 +1,4 @@
-import { computed, reactive, toRef } from 'vue';
+import { computed, reactive, toRef, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { isTauri } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -8,9 +8,9 @@ import { recordRuntimeDebug } from './runtime-debug';
 import {
   accountKey,
   createLunaSession,
-  instanceKey,
   type LauncherSessionState,
 } from '../../client/session';
+import { instanceKey } from '../../client/index';
 import type { LauncherInstance } from '../../client/types';
 
 /** Shared launcher data model used by every shell and every native window. */
@@ -43,8 +43,33 @@ export const useLauncherSessionStore = defineStore('launcher-session', () => {
     onDebug: (kind, source, message, data) => recordRuntimeDebug(kind as any, source, message, data),
   });
 
+  function resolveInstanceId(id?: string | null) {
+    return instanceKey(state.instances, id);
+  }
+  function findInstance(id?: string | null) {
+    const key = resolveInstanceId(id);
+    return state.instances.find(item => item.id === key) || null;
+  }
+
+  // Keep the first rank when both the old directory and the reference were saved.
+  watch(() => [state.instances.map(item => [item.id, item.legacyId]), neoUiPreferences.pclHomeInstanceOrder], () => {
+    const order = neoUiPreferences.pclHomeInstanceOrder;
+    if (!state.instances.length || !order.length) return;
+    const migrated = [...new Set(order.map(resolveInstanceId))];
+    if (migrated.length === order.length && migrated.every((id, index) => id === order[index])) return;
+    neoUiPreferences.pclHomeInstanceOrder = migrated;
+    persistNeoUiPreferences();
+  });
+
+  async function refreshCreatedInstance(id: string) {
+    launcher.invalidate('instance.list');
+    await session.refresh();
+    const created = findInstance(id);
+    if (created) session.selectInstance(created);
+  }
+
   const selected = computed<LauncherInstance | null>({
-    get: () => state.instances.find(item => instanceKey(item) === state.selectedInstanceId) || null,
+    get: () => findInstance(state.selectedInstanceId),
     set: value => session.selectInstance(value),
   });
   const selectedAccount = computed(() => state.accounts.find(item => accountKey(item) === state.selectedAccountId) || null);
@@ -94,6 +119,9 @@ export const useLauncherSessionStore = defineStore('launcher-session', () => {
     selectedAccountId: toRef(state, 'selectedAccountId'),
     selected,
     selectedAccount,
+    resolveInstanceId,
+    findInstance,
+    refreshCreatedInstance,
     selectInstance: session.selectInstance,
     selectAccount: session.selectAccount,
     replaceInstances: session.replaceInstances,

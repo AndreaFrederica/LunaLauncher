@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { ApiResult, HostUnlisten, LunaClient, StreamBatch } from './types';
 
-export type InstanceField = 'list' | 'notes' | 'iconKey' | 'running' | 'files' | 'name' | 'group' | 'settings' | 'components' | 'resources' | 'lock' | 'all' | `setting:${string}`;
+export type InstanceField = 'list' | 'notes' | 'iconKey' | 'running' | 'files' | 'name' | 'group' | 'settings' | 'components' | 'resources' | 'worlds' | 'lock' | 'all' | `setting:${string}`;
 export interface InstanceChange {
   instance: string;
+  instanceReference?: string;
+  legacyInstance?: string;
   fields: InstanceField[];
   revision: number;
 }
-export interface InstanceLock { instance: string; locked: boolean; mine: boolean; owner: string }
+export interface InstanceLock { instance: string; instanceReference?: string; legacyInstance?: string; locked: boolean; mine: boolean; owner: string }
 export type InstanceConflict = 'stale_write' | 'instance_locked' | 'instance_busy';
 type Subscription = { subscriptionId: string; revision: number; sessionId: string };
 type Transport = Pick<LunaClient, 'execute' | 'invalidate' | 'onStream' | 'onExit'>;
 
 export function affects(change: InstanceChange, instance: string, fields: InstanceField[]) {
-  if (instance && change.instance && change.instance !== instance) return false;
+  if (instance && (change.instanceReference || change.instance) && instance !== change.instance &&
+      instance !== change.instanceReference && instance !== change.legacyInstance) return false;
   return fields.includes('all') || change.fields.some(field => field === 'all' || fields.includes(field) ||
     (field.startsWith('setting:') && fields.includes('settings')) ||
     (field === 'settings' && !change.fields.some(key => key.startsWith('setting:')) && fields.some(key => key.startsWith('setting:'))));
@@ -21,7 +24,7 @@ export function affects(change: InstanceChange, instance: string, fields: Instan
 
 /** One stream per client, shared by the dashboard, editors and optional lock controls.
  * Stream sequence indexes the replay buffer; revision indexes the underlying instance state. */
-export function createInstanceChanges(client: Transport) {
+export function createInstanceChanges(client: Transport, key: (id: string) => string = id => id) {
   const consumers = new Set<(change: InstanceChange) => void>();
   const conflicts = new Set<(code: InstanceConflict, instance: string) => void>();
   let generation = 0, revision = 0, delay = 500;
@@ -35,6 +38,7 @@ export function createInstanceChanges(client: Transport) {
     if (affects(change, '', ['settings'])) client.invalidate('settings.list');
     if (affects(change, '', ['components'])) client.invalidate('instance.components.list');
     if (affects(change, '', ['resources'])) client.invalidate('resource.list');
+    if (affects(change, '', ['worlds'])) client.invalidate('instance.world.list');
     if (affects(change, '', ['files'])) client.invalidate('instance.log.list');
     if (!freshInfo && affects(change, '', ['name', 'notes', 'group', 'list', 'iconKey', 'running', 'components', 'settings', 'files']))
       client.invalidate('instance.info');
@@ -54,7 +58,13 @@ export function createInstanceChanges(client: Transport) {
       const gap = next !== revision + 1;
       revision = next;
       if (gap || !Array.isArray(event.fields) || !event.fields.length) snapshot();
-      else publish({ instance: String(event.instance ?? ''), fields: event.fields, revision });
+      else {
+        const legacy = String(event.legacyInstance ?? event.instance ?? '');
+        const instance = String(event.instanceReference || key(String(event.instance ?? '')));
+        publish({ instance, fields: event.fields, revision,
+          ...(event.instanceReference ? { instanceReference: String(event.instanceReference) } : {}),
+          ...(legacy && instance !== legacy ? { legacyInstance: legacy } : {}) });
+      }
     }
   }
   function unsubscribe(subscription: Subscription) {
@@ -123,17 +133,20 @@ export function createInstanceChanges(client: Transport) {
     // Invalidate without advancing the backend read version or discarding the local draft.
     for (const op of ['instance.list', 'instance.info', 'settings.list', 'instance.components.list', 'resource.list']) client.invalidate(op);
     for (const listener of conflicts) {
-      try { listener(result.errorCode, String(parameters.instance ?? parameters.targetInstance ?? '')); } catch (error) { console.error(error); }
+      try { listener(result.errorCode, key(String(parameters.instance ?? parameters.targetInstance ?? ''))); } catch (error) { console.error(error); }
     }
   }
   async function refresh(instance: string) {
     // A list refresh alone does not advance the editor's read versions.
     client.invalidate('instance.info');
+    let legacy = instance;
     if (instance) {
-      const result = await client.execute('instance.info', { instance });
+      const result = await client.execute<{ legacyId?: string }>('instance.info', { instance });
       if (!result.ok) throw new Error(result.error || 'instance.info');
+      legacy = result.data?.legacyId || instance;
     }
-    publish({ instance, fields: ['all'], revision }, true);
+    const canonical = key(instance);
+    publish({ instance: canonical, ...(canonical !== legacy ? { legacyInstance: legacy } : {}), fields: ['all'], revision }, true);
   }
   // No implicit acquisition, renewal or reacquisition on reconnect.
   const lock = (action: 'acquire' | 'release' | 'status') => (instance: string) =>

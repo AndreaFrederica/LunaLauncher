@@ -34,10 +34,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { applyNeoUiPreferences, neoUiPreferences } from '../neo-ui-preferences';
+import { resolveWindowInstance } from '../boot/launcher-api';
 import PclToastHost from '../themes/pcl/components/PclToastHost.vue';
 
 interface StandaloneAssignment {
@@ -82,7 +83,16 @@ function initialAssignmentFromQuery(): StandaloneAssignment | null {
   return null;
 }
 
-const assignment = ref<StandaloneAssignment | null>(initialAssignmentFromQuery());
+const requested = ref<StandaloneAssignment | null>(initialAssignmentFromQuery());
+const assignment = ref<StandaloneAssignment | null>(null);
+watch(requested, async (request, _, cleanup) => {
+  assignment.value = null;
+  if (!request) return;
+  let obsolete = false;
+  cleanup(() => { obsolete = true; });
+  const instanceId = await resolveWindowInstance(request.instanceId);
+  if (!obsolete) assignment.value = { ...request, instanceId };
+}, { immediate: true, flush: 'sync' });
 const sessionKey = ref(0);
 let unlistenAssign: (() => void) | undefined;
 let unlistenReset: (() => void) | undefined;
@@ -119,25 +129,27 @@ onMounted(async () => {
   unlistenAssign = await win.listen<StandaloneAssignment>('standalone-pool:assign', event => {
     applyNeoUiPreferences();
     sessionKey.value += 1;
-    assignment.value = event.payload;
+    requested.value = event.payload;
     void revealWindow();
   });
   unlistenReset = await win.listen('standalone-pool:reset', () => {
-    assignment.value = null;
+    sessionKey.value += 1;
+    requested.value = null;
   });
 
-  if (assignment.value) {
+  if (requested.value) {
     void revealWindow();
   } else {
     prewarmChunks();
   }
 
   try {
+    const ticket = sessionKey.value;
     const pending = await invoke<StandaloneAssignment | null>('standalone_pool_ready');
-    if (pending) {
+    if (pending && ticket === sessionKey.value) {
       applyNeoUiPreferences();
       sessionKey.value += 1;
-      assignment.value = pending;
+      requested.value = pending;
       void revealWindow();
     }
   } catch {

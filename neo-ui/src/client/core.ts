@@ -9,6 +9,7 @@ import type {
   StreamBatch,
   StreamReplay,
 } from './types';
+import { createInstanceIdentity } from './index';
 import { createInstanceChanges } from './instance-changes';
 import { formatError } from '../common/formatError';
 
@@ -60,6 +61,7 @@ const TASK_CONTROL = new Set([
 
 export function createLunaClient(options: ClientOptions): LunaClient {
   const { transport } = options;
+  const identity = createInstanceIdentity();
   const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   const queue: QueueEntry[] = [];
   const cache = new Map<string, { expires: number; value: ApiResult<any> }>();
@@ -147,8 +149,10 @@ export function createLunaClient(options: ClientOptions): LunaClient {
 
   function execute<T = unknown>(operation: string, parameters: Record<string, unknown> = {}): Promise<ApiResult<T>> {
     requireDesktop();
+    parameters = identity.parameters(operation, parameters);
     if (operation.startsWith('neo.task.') || TASK_CONTROL.has(operation)) {
-      return request<ApiResult<T>>('launcher/execute', { operation, parameters });
+      return request<ApiResult<T>>('launcher/execute', { operation, parameters })
+        .then(result => identity.result(operation, parameters, result));
     }
 
     const key = cacheKey(operation, parameters);
@@ -182,9 +186,16 @@ export function createLunaClient(options: ClientOptions): LunaClient {
         operation,
         parameters,
         priority: HIGH_PRIORITY.has(operation) ? 'high' : 'normal',
-        resolve: value => {
+        resolve: raw => {
+          // An invalidated list must not restore a removed/reused legacy alias.
+          const current = !ttl || inflight.get(key) === promise;
+          const value = identity.result(operation, parameters, raw, current);
           resolve(value as ApiResult<T>);
-          if (ttl > 0 && value.ok && inflight.get(key) === promise) cache.set(key, { expires: Date.now() + ttl, value });
+          if (ttl > 0 && value.ok && current) {
+            // The first info lookup can itself teach us the canonical key.
+            const canonical = cacheKey(operation, identity.parameters(operation, parameters));
+            cache.set(canonical, { expires: Date.now() + ttl, value });
+          }
           if (ttl === 0) cache.clear();
         },
         reject,
@@ -206,12 +217,13 @@ export function createLunaClient(options: ClientOptions): LunaClient {
 
   function onEvent(handler: (event: LauncherEvent) => void): Promise<() => void> {
     requireDesktop();
-    return transport.listen<LauncherEvent>('launcher-event', handler);
+    return transport.listen<LauncherEvent>('launcher-event', event => handler(identity.notification(event)));
   }
 
   async function onStream(handler: (batch: StreamBatch) => void, replay?: StreamReplay): Promise<() => void> {
     requireDesktop();
-    if (!replay) return transport.listen<StreamBatch>('launcher-stream', handler);
+    const notify = (batch: StreamBatch) => handler(identity.notification(batch));
+    if (!replay) return transport.listen<StreamBatch>('launcher-stream', notify);
 
     // The host broadcasts before listen() resolves. Its poll cursor is independent
     // of notifications. While replaying, remember only the highest wake-up cursor.
@@ -276,7 +288,7 @@ export function createLunaClient(options: ClientOptions): LunaClient {
       if (closed || (batch?.subscriptionId && batch.subscriptionId !== subscriptionId)) return;
       if (replay.disconnected && (batch.kind === 'instance.changed' || batch.events?.some(event => event.sequence == null))) {
         if (batch.dropped) void recover();
-        handler(batch);
+        notify(batch);
         return;
       }
       if (batch.subscriptionId !== subscriptionId) return;
@@ -284,7 +296,7 @@ export function createLunaClient(options: ClientOptions): LunaClient {
       target = Math.max(target, Number(batch.nextCursor || 0), Number(events[events.length - 1]?.sequence || 0));
       if (!ready || polling) return;
       const fresh = events.filter(event => event.sequence > cursor);
-      if (!batch.dropped && fresh.every((event, index) => event.sequence === cursor + index + 1)) deliver(batch);
+      if (!batch.dropped && fresh.every((event, index) => event.sequence === cursor + index + 1)) deliver(identity.notification(batch));
       if (batch.dropped || batch.hasMore || cursor < target) void catchUp();
     });
     ready = true;
@@ -302,7 +314,7 @@ export function createLunaClient(options: ClientOptions): LunaClient {
     return transport.listen<{ message?: string }>('launcher-exit', handler);
   }
 
-  const instanceChanges = createInstanceChanges({ execute, invalidate, onStream, onExit });
+  const instanceChanges = createInstanceChanges({ execute, invalidate, onStream, onExit }, identity.key);
   return {
     instanceChanges,
     execute,

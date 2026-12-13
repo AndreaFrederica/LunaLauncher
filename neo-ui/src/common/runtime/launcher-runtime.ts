@@ -28,13 +28,15 @@ const drafts = shallowReactive(new Set<Draft>());
 /** A settings.list read also establishes versions for name/notes. Defer both
  * kinds of broad reads while any editor in this window has a local draft. */
 export function useInstanceDraft(id: InstanceId, dirty: Draft['dirty'], discard: Draft['discard'], value: Draft['value'] = dirty) {
-  const draft = { id, dirty, discard, value };
+  const session = useStore();
+  const draft = { id: () => session.resolveInstanceId(id()), dirty, discard, value };
   drafts.add(draft);
   onScopeDispose(() => drafts.delete(draft));
 }
 
 /** Explicit action only. Never replay the rejected write. */
 export async function refreshInstance(instance: string) {
+  instance = useStore().resolveInstanceId(instance);
   // Only discard the exact text the user confirmed, never edits made during IPC.
   const confirmed = [...drafts].filter(draft => instance && draft.id() === instance && draft.dirty())
     .map(draft => ({ draft, value: draft.value() }));
@@ -47,9 +49,11 @@ export async function refreshInstance(instance: string) {
 
 /** Hold one pending invalidation per view. Recheck the editor, visibility and
  * identity after the read too: a user can start typing while IPC is pending. */
-export function useInstanceRefresh<T>(id: InstanceId, fields: InstanceField[], read: (id: string, settingKey?: string) => Promise<T> | T,
+export function useInstanceRefresh<T>(selector: InstanceId, fields: InstanceField[], read: (id: string, settingKey?: string) => Promise<T> | T,
                                       commit: (value: T) => void, active: () => boolean = () => true) {
   if (!isTauri()) return;
+  const session = useStore();
+  const id = () => session.resolveInstanceId(selector());
   const pending = ref(0);
   let retries = 0;
   let settingKey: string | undefined;
@@ -96,6 +100,8 @@ interface EditorSnapshots {
   settings?: Ref<any[]>;
   icon?: Ref<string>;
   logFiles?: Ref<any[]>;
+  worlds?: Ref<any[]>;
+  worldError?: Ref<string>;
   active?: () => boolean;
   settingsActive?: () => boolean;
   componentsActive?: () => boolean;
@@ -133,6 +139,10 @@ export function useInstanceEditorChanges(id: InstanceId, view: EditorSnapshots) 
   }, data => {
     settings.value = data.key ? settings.value.map(row => row.key === data.key ? data.row : row) : data.rows;
   }, () => (view.active?.() ?? true) && (view.settingsActive?.() ?? true));
+  if (view.worlds) bind(['worlds'], 'instance.world.list', data => {
+    view.worlds!.value = Array.isArray(data) ? data : [];
+    if (view.worldError) view.worldError.value = '';
+  });
   if (view.logFiles) bind(['files'], 'instance.log.list', data => {
     view.logFiles!.value = Array.isArray(data) ? data : data.files ?? [];
   });

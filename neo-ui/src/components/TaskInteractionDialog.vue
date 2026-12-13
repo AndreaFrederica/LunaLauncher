@@ -9,9 +9,15 @@
       }"
     >
       <q-card-section>
-        <h3>{{ choosingProfile ? t('importProfiles.title') : restricted ? t(downloadFailure ? 'importErrors.downloadTitle' : 'neo.auto2.k2c6ada7570') : current?.request.choices ? t('neo.auto2.k9deb52e20d') : t('neo.auto2.k87758bee86') }}</h3>
+        <h3>{{ review ? t('untrustedPack.title') : choosingProfile ? t('importProfiles.title') : restricted ? t(downloadFailure ? 'importErrors.downloadTitle' : 'neo.auto2.k2c6ada7570') : current?.request.choices ? t('neo.auto2.k9deb52e20d') : t('neo.auto2.k87758bee86') }}</h3>
         <p v-if="restricted">{{ t(downloadFailure ? 'importErrors.downloadHint' : 'neo.auto2.k7c306073f8') }}</p>
-        <p v-else-if="!choosingProfile">{{ current?.request.prompt }}</p>
+        <p v-else-if="!choosingProfile" :key="reviewKey ?? undefined" :class="{ 'pack-review__prompt': review }"
+          :tabindex="review ? 0 : undefined">{{ current?.request.prompt }}</p>
+        <div v-if="review" class="pack-review">
+          <small v-if="review.truncated">{{ t('untrustedPack.truncated', { shown: review.files?.length, total: review.fileCount }) }}</small>
+          <label><input v-model="trusted" type="checkbox" :disabled="seconds > 0 || submitting" /> {{ t('untrustedPack.trust') }}</label>
+          <small role="status">{{ seconds ? t('untrustedPack.wait', { seconds }) : '' }}</small>
+        </div>
         <p v-if="error || current?.request.error" class="task-interaction__error" role="alert">{{ error || current?.request.error }}</p>
       </q-card-section>
       <q-card-section v-if="restricted" class="task-interaction__body">
@@ -50,8 +56,8 @@
       <q-card-actions align="right">
         <PclButton :variant="pcl ? 'ghost' : 'normal'" :disabled="submitting" @click="submit(confirming ? 0 : null)">{{ restricted ? t('neo.auto2.kaa385c0338') : choosingProfile && !hasValidProfile ? t('importProfiles.close') : t('neo.auto2.k4d0b4688c7') }}</PclButton>
         <PclButton v-if="!choosingProfile || hasValidProfile" variant="highlight"
-          :disabled="submitting || (restricted && !current?.request.complete) || (choosingProfile && !validProfileSelected)"
-          @click="submit(restricted ? 'continue' : confirming ? 1 : answer)">{{ restricted ? t('neo.auto2.k4523bfbe2f') : choosingProfile ? t('importProfiles.confirm') : current?.request.choices ? t('neo.auto2.k1fc1afc5c5') : t('neo.auto2.kb56d9ac6c5') }}</PclButton>
+          :disabled="submitting || blocked || (restricted && !current?.request.complete) || (choosingProfile && !validProfileSelected)"
+          @click="submit(restricted ? 'continue' : confirming ? 1 : answer)">{{ review ? t('untrustedPack.continue') : restricted ? t('neo.auto2.k4523bfbe2f') : choosingProfile ? t('importProfiles.confirm') : current?.request.choices ? t('neo.auto2.k1fc1afc5c5') : t('neo.auto2.kb56d9ac6c5') }}</PclButton>
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -63,7 +69,7 @@ const { t } = useI18n();
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { launcher } from '../boot/launcher-api';
-import { isContinueConfirmation } from '../common/continueConfirmation';
+import { isContinueConfirmation, usePackReview, type PackReviewContext } from '../common/continueConfirmation';
 import { formatError } from '../common/formatError';
 import ImportProfileChoices from './ImportProfileChoices.vue';
 import PclButton from '../themes/pcl/components/PclButton.vue';
@@ -74,6 +80,7 @@ import { pickPclDirectory, pickPclFile } from '../themes/pcl/composables/usePclF
 type Request = {
   interactionId: string; type?: string; prompt?: string; secret?: boolean; choices?: any[];
   files?: { name: string; hash: string; url: string; matched: boolean; localPath: string; downloadUrl?: string; downloadError?: string }[];
+  context?: PackReviewContext;
   downloadFailure?: boolean;
   directories?: string[]; complete?: boolean; error?: string;
 };
@@ -98,6 +105,9 @@ const choiceOptions = computed(() => (current.value?.request.choices || []).map(
   label: typeof choice === 'string' ? choice : choice.label || choice.name || String(value), value,
 })));
 const answer = ref<string | number>('');
+const { review, key: reviewKey, seconds, trusted, blocked, allows } = usePackReview(
+  () => current.value?.request, () => current.value?.taskId,
+);
 const confirming = computed(() => isContinueConfirmation(current.value?.request.choices));
 const choosingProfile = computed(() => current.value?.request.choices?.[0]?.kind === 'import-profile');
 const promptOpen = computed(() => choosingProfile.value || confirming.value);
@@ -108,7 +118,8 @@ const validProfileSelected = computed(() => {
   return typeof answer.value === 'number' && choice && !choice.disabled;
 });
 const error = ref('');
-const submitting = ref(false);
+const inFlight = ref(new Set<string>());
+const submitting = computed(() => !!current.value && inFlight.value.has(current.value.request.interactionId));
 let stopped = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(() => current.value?.request.interactionId, () => {
@@ -128,18 +139,23 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); if (promptOpen.valu
 
 async function submit(value: string | number | null) {
   const pending = current.value;
-  if (!pending || submitting.value || (choosingProfile.value && value !== null && !validProfileSelected.value)) return;
-  submitting.value = true;
+  if (!pending || submitting.value || !allows(value) || (choosingProfile.value && value !== null && !validProfileSelected.value)) return;
+  const id = pending.request.interactionId;
+  inFlight.value.add(id);
   error.value = '';
   try {
     const parameters = { interactionId: pending.request.interactionId, ...(value === null ? { cancel: true } : { value }) };
     if (pending.taskId && value === null) await props.execute('neo.task.cancel', { taskId: pending.taskId });
     else if (pending.taskId) await props.execute('neo.task.respond', { taskId: pending.taskId, ...parameters });
-    else { await launcher.respond(parameters); emit('legacy-finished'); }
+    else {
+      await launcher.respond(parameters);
+      if (props.legacy?.interactionId === id) emit('legacy-finished');
+    }
     submitted.add(pending.request.interactionId);
     tasks.value = tasks.value.filter(task => task.interaction?.interactionId !== pending.request.interactionId);
-  } catch (exception) { error.value = formatError(exception); }
-  finally { submitting.value = false; }
+  } catch (exception) {
+    if (current.value?.request.interactionId === id) error.value = formatError(exception);
+  } finally { inFlight.value.delete(id); }
 }
 async function chooseDirectory() {
   const path = await pickPclDirectory({ title: t('neo.auto2.ka9d30729d6') });
@@ -186,4 +202,8 @@ async function openDownload(url: string) {
 .task-interaction__diagnostic summary { cursor: pointer; overflow-wrap: anywhere; }
 .task-interaction__diagnostic pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-interaction__file-info { min-width: 0; flex-basis: 280px; }
+.pack-review__prompt { max-height: 38vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pack-review label { display: flex; align-items: baseline; gap: .5em; margin-top: .8em; font-weight: 600; }
+.pack-review input { flex: none; }
+.pack-review small { display: block; min-height: 1.5em; }
 </style>

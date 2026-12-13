@@ -25,7 +25,7 @@
         </template>
       </q-card-section>
       <q-card-actions align="right" class="crash-diagnostic__actions">
-        <DiagnosticExportButton :instance="failure.instance" :console="failure.console" :since="failure.startedAt" :until="failure.finishedAt" :execute="execute" :pcl="pcl" />
+        <DiagnosticExportButton :instance="failure.instanceReference || failure.instance" :console="failure.console" :since="failure.startedAt" :until="failure.finishedAt" :execute="execute" :pcl="pcl" />
         <q-btn flat :label="t('diagnostics.close')" @click="emit('close')" />
       </q-card-actions>
     </q-card>
@@ -43,7 +43,7 @@ type Analysis = { findings: { id: string; title: string; confidence: string; adv
 const analysis = ref<Analysis | null>(null), loading = ref(true), error = ref('');
 onMounted(async () => {
   try {
-    analysis.value = await props.execute('instance.diagnostics.analyze', { instance: props.failure.instance,
+    analysis.value = await props.execute('instance.diagnostics.analyze', { instance: props.failure.instanceReference || props.failure.instance,
       console: props.failure.console, reason: props.failure.reason, since: props.failure.startedAt,
       ...(props.failure.finishedAt ? { until: props.failure.finishedAt } : {}), language: locale.value });
   } catch (exception) { error.value = exception instanceof Error ? exception.message : String(exception); }

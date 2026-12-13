@@ -35,6 +35,6 @@ const session = useLauncherSessionStore();
 const { instances, loading, error } = storeToRefs(session);
 const refresh = session.refresh;
 const search = ref(''), notice = ref('');
-const filtered = computed(() => instances.value.filter(item => item.name.toLowerCase().includes(search.value.toLowerCase())));
+const filtered = computed(() => instances.value.filter(item => `${item.name} ${item.id} ${item.legacyId || ''}`.toLowerCase().includes(search.value.toLowerCase())));
 function select(id: string) { session.selectInstance(id); notice.value = '已设为当前游戏'; }
 </script>

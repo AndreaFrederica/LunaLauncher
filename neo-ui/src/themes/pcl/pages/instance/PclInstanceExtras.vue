@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+import { useInstanceEditorChanges } from '../../../../common/launcher-session';
 import { onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclButton from '../../components/PclButton.vue';
@@ -112,6 +113,9 @@ const loading = ref(false);
 const worldError = ref<any>('');
 const screenshotError = ref<any>('');
 const worlds = ref<any[]>([]);
+useInstanceEditorChanges(() => props.instance, {
+  worlds, worldError, active: () => props.section === 'worlds' && !loading.value && !props.busy,
+});
 const screenshots = ref<any[]>([]);
 const worldSource = ref<any>('');
 const worldName = ref<any>('');
@@ -146,8 +150,13 @@ async function openFolder(kind: string) {
 
 async function loadWorlds() {
   loading.value = true; worldError.value = '';
-  try { const result = await props.execute('instance.world.list', { instance: props.instance }); worlds.value = Array.isArray(result) ? result : []; }
-  catch (error) { worldError.value = error instanceof Error ? error.message : String(error); }
+  const instance = props.instance;
+  try {
+    const result = await props.execute('instance.world.list', { instance });
+    if (instance === props.instance) worlds.value = Array.isArray(result) ? result : [];
+  } catch (error) {
+    if (instance === props.instance) worldError.value = error instanceof Error ? error.message : String(error);
+  }
   finally { loading.value = false; }
 }
 

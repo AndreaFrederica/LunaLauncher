@@ -79,10 +79,9 @@ if (!native) try {
 } catch { /* An unavailable/corrupt browser store falls back to theme defaults. */ }
 const session = useLauncherSessionStore();
 const { instances, selectedInstanceId, selectedAccountId, selectedAccount } = storeToRefs(session);
-const selected = selectedInstanceId;
+const selected = computed(() => session.resolveInstanceId(selectedInstanceId.value));
 const background = ref(chooseMelodyBackground(settings.skinMode));
 if (!selected.value) session.selectInstance(settings.game);
-watch(instances, values => { if (!values.some(item => item.id === selected.value)) session.selectInstance(values[0]?.id || ''); });
 const versions = computed(() => instances.value.map(item => ({ value: item.id, label: item.name })));
 const accountOptions = computed(() => session.accounts.map(account => ({
   value: String(account.internalId || account.id || account.profileName || ''),
@@ -119,7 +118,7 @@ async function call<T = any>(operation: string, parameters: Record<string, unkno
 }
 async function openWindow(kind: MelodyWindowKind, parent?: string, instanceId?: string, componentUid?: string) {
   try {
-    await open(kind, parent, undefined, undefined, instanceId, componentUid);
+    await open(kind, parent, undefined, undefined, session.resolveInstanceId(instanceId) || undefined, componentUid);
   } catch (error) {
     console.error('Unable to open Melody window', kind, error);
     // Do not navigate the main native window as a fallback. That turns a
@@ -172,7 +171,6 @@ onMounted(async () => {
     if (initialKind === 'launcher') await invoke('configure_melody_host', { enabled: true });
     if (['launcher', 'settings', 'manager'].includes(initialKind)) {
       await session.refresh();
-      if (!instances.value.some(item => item.id === selected.value)) session.selectInstance(instances.value[0]?.id || '');
     }
     if (initialKind === 'settings') {
       const entries = await call<LauncherSettingsEntry[]>('settings.list', { scope: 'launcher' });
@@ -202,7 +200,7 @@ async function saveSettings(value: MelodySettings, parent: string) {
       if (value.memoryMode === 'manual') await call('settings.set', { scope: 'launcher', key: 'MaxMemAlloc', value: memory });
       if (value.javaPath.trim()) await call('java.select', { scope: 'launcher', path: value.javaPath.trim() });
     }
-    const saved = { ...value, password: '' };
+    const saved = { ...value, game: session.resolveInstanceId(value.game), password: '' };
     if (native) await invoke('set_melody_settings', { settings: saved });
     else localStorage.setItem(storageKey, JSON.stringify(saved));
     Object.assign(settings, saved);

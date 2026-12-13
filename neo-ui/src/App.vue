@@ -1,13 +1,6 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <template>
-<div v-if="editorInstanceId" class="pcl-standalone-root">
- <EndfieldStandaloneEditor v-if="isEndfieldShell" :instance-id="editorInstanceId" />
- <PclStandaloneInstanceEditor v-else :instance-id="editorInstanceId" />
-</div>
-<div v-else-if="resourceDownloadInstance" class="pcl-standalone-root">
- <EndfieldResourceDownloadWindow v-if="isEndfieldShell" :instance-id="resourceDownloadInstance" :instance-name="resourceDownloadName" :kind="resourceDownloadKind" />
- <PclResourceDownloadWindow v-else :instance-id="resourceDownloadInstance" :instance-name="resourceDownloadName" :kind="resourceDownloadKind" />
-</div>
+<StandaloneWindowHost v-if="editorInstanceId || resourceDownloadInstance" />
 <div v-else class="xmcl-app text-white">
 <EndfieldShell v-if="isEndfieldShell" />
 <NeoUiChrome v-else :connected="connected" :busy="busy" :page="page" :instance-name="selected?.name" :is-pcl-shell="isPclShell" :is-hmcl3-shell="isHmcl3Shell" :instances="instances" :selected="selected" :icons="icons" @refresh="refresh" @tasks="taskCenterOpen=true" @search="openGlobalSearch" @navigate="navigate" @select="openInstance" @launch="launch" @back="()=>navigate('instances')" @add="addDialog=true">
@@ -48,15 +41,12 @@ import NeoXmclPageHost from './components/NeoXmclPageHost.vue';
 import PclInstallProgressDialog from './themes/pcl/pages/download/PclInstallProgressDialog.vue';
 import PclTaskCenter from './themes/pcl/components/PclTaskCenter.vue';
 import PclInstanceEditWindow from './themes/pcl/components/PclInstanceEditWindow.vue';
-import PclStandaloneInstanceEditor from './themes/pcl/pages/settings/PclStandaloneInstanceEditor.vue';
-import PclResourceDownloadWindow from './themes/pcl/pages/download/PclResourceDownloadWindow.vue';
+import StandaloneWindowHost from './components/StandaloneWindowHost.vue';
 import PclToastHost from './themes/pcl/components/PclToastHost.vue';
 import { showPclToast } from './themes/pcl/composables/usePclToast';
 import { initPclMusic } from './themes/pcl/composables/usePclMusic';
 import NeoUiChrome from './themes/xmcl-port/components/NeoUiChrome.vue';
 import EndfieldShell from './themes/endfield/pages/EndfieldShell.vue';
-import EndfieldStandaloneEditor from './themes/endfield/pages/EndfieldStandaloneEditor.vue';
-import EndfieldResourceDownloadWindow from './themes/endfield/pages/EndfieldResourceDownloadWindow.vue';
 import TaskInteractionDialog from './components/TaskInteractionDialog.vue';
 import NeoUiSetupWizard from './components/NeoUiSetupWizard.vue';
 import NeoUiOverlays from './themes/xmcl-port/components/NeoUiOverlays.vue';
@@ -74,8 +64,6 @@ const buildLabel = '2026-09-20.1';
 const launchQuery = new URLSearchParams(window.location.search);
 const editorInstanceId = launchQuery.get('instanceEditor') || '';
 const resourceDownloadInstance = launchQuery.get('resourceDownload') || '';
-const resourceDownloadKind = launchQuery.get('kind') || 'mods';
-const resourceDownloadName = launchQuery.get('name') || '';
 const isHmcl3Shell = computed(() => neoUiPreferences.shell === 'hmcl3');
 const isPclShell = computed(() => neoUiPreferences.shell === 'pcl' || isHmcl3Shell.value);
 const isEndfieldShell = computed(() => neoUiPreferences.shell === 'endfield');
@@ -156,7 +144,7 @@ async function connectConsole(i:any){
  }catch(e){error.value=message(e);consoleState.value=t('app.connectionFailed');}
 }
 async function selectConsoleInstance(id: string) {
- const target = instances.value.find((item: any) => String(item?.id) === String(id));
+ const target = launcherSession.findInstance(id);
  if (target) await connectConsole(target);
 }
 let launchProgressTimer: ReturnType<typeof setInterval> | undefined;
@@ -216,7 +204,7 @@ async function launch(i:any, accountId?:string, serverAddress?:string, restoreSe
   launchTargetProgress.value=1;launchProgress.value=1;launchStage.value=t('app.waitingGameWindow');setLaunchState('launched');
   notice.value=t('app.launchReturned', { pid: task.pid });resetLaunchUiSoon();
  }catch(e){error.value=message(e);if(launchUiState.value!=='cancelled'){launchError.value=error.value;setLaunchState('failed');}void appendConsole(`[${t('app.launchFailed')}] `+error.value,launchingId);resetLaunchUiSoon();}
- finally{busy.value=false;launchInFlight=false;launchingId='';launchTaskId.value='';device.value=null;status.value='';taskSnapshot.value=null;taskCenterOpen.value=false;if(restoreSelectionId&&restoreSelectionId!==i.id){const previous=instances.value.find((item:any)=>String(item.id)===restoreSelectionId);if(previous){selected.value=previous;rememberInstance(previous);void call('instance.info',{instance:previous.id}).then((info:any)=>{if(selected.value?.id===previous.id){instanceDetails.value=info;notes.value=info.notes||'';}}).catch(()=>{});}}}
+ finally{busy.value=false;launchInFlight=false;launchingId='';launchTaskId.value='';device.value=null;status.value='';taskSnapshot.value=null;taskCenterOpen.value=false;if(restoreSelectionId&&restoreSelectionId!==i.id){const previous=launcherSession.findInstance(restoreSelectionId);if(previous){selected.value=previous;rememberInstance(previous);void call('instance.info',{instance:previous.id}).then((info:any)=>{if(selected.value?.id===previous.id){instanceDetails.value=info;notes.value=info.notes||'';}}).catch(()=>{});}}}
 }
 function quickLaunchHome(instance:any, switchSelected:boolean){
  if(!instance?.id)return;
@@ -285,7 +273,7 @@ watch(busy,async value=>{if(!value && launchQueue.value.length){await nextTick()
 watch(isPclShell,(value)=>{scope.value='launcher';if(value && page.value==='settings')page.value='pcl-settings';else if(!value && page.value==='pcl-settings')page.value='settings';void refresh();});
 const settings=ref<any[]>([]),device=ref<any>(null),deviceShown=ref(false);
 function rememberedInstanceId(){
- return String(launcherSession.selectedInstanceId || neoUiPreferences.selectedInstanceId || '').trim();
+ return launcherSession.resolveInstanceId(launcherSession.selectedInstanceId || neoUiPreferences.selectedInstanceId);
 }
 function rememberInstance(instance:any){
  if(!instance?.id)return;
@@ -294,7 +282,7 @@ function rememberInstance(instance:any){
 function clearRememberedInstance(){
  launcherSession.selectInstance(null);
 }
-const searchResults=computed(()=>{const q=globalSearch.value.trim().toLowerCase();if(!q)return instances.value.slice(0,12);return instances.value.filter((i:any)=>`${i.name} ${i.id} ${i.group||''} ${i.type||''} ${i.runtime?.minecraft||i.minecraftVersion||''}`.toLowerCase().includes(q)).slice(0,20);});
+const searchResults=computed(()=>{const q=globalSearch.value.trim().toLowerCase();if(!q)return instances.value.slice(0,12);return instances.value.filter((i:any)=>`${i.name} ${i.id} ${i.legacyId || ''} ${i.group||''} ${i.type||''} ${i.runtime?.minecraft||i.minecraftVersion||''}`.toLowerCase().includes(q)).slice(0,20);});
 const scope=ref('launcher'),settingSearch=ref(''),createMode=ref('vanilla');
 const creation=ref<NeoCreationDraft>({name:'',group:'',version:'',loader:'',loaderVersion:'',source:''});
 const actions=[{op:'rename',field:'name',label:t('xmcl.instance.rename')},{op:'copy',field:'name',label:t('xmcl.instance.copy')},{op:'group',field:'group',label:t('xmcl.instance.group')},{op:'update',label:t('xmcl.instance.update')},{op:'verify',label:t('xmcl.instance.verify')},{op:'stop',label:t('xmcl.instance.stop')}];
@@ -314,7 +302,18 @@ async function catalogExecute(op:string,p:Record<string,unknown>){
  if(readOnlyOperations.has(op))return call(op,p);
  busy.value=true;try{return await call(op,p);}finally{busy.value=false;status.value='';taskSnapshot.value=null;taskCenterOpen.value=false;if(op==='account.login'){deviceShown.value=false;device.value=null;}}
 }
-async function call(op:string,p:Record<string,unknown>={}){const r=await launcher.execute<any>(op,p);if(!r.ok)throw new Error(r.error||t('app.operationFailed'));connected.value=true;return r.data;}
+async function call(op:string,p:Record<string,unknown>={}){
+ const r=await launcher.execute<any>(op,p);
+ if(!r.ok)throw new Error(r.error||t('app.operationFailed'));
+ connected.value=true;
+ // XMCL also creates instances directly, without a neo.task.status result.
+ if (['instance.create','instance.import','modpack.install','server.distribution.create'].includes(op)) {
+  const result = r.data;
+  const id = result?.createdInstanceReference || result?.instanceReference || result?.reference || result?.createdInstanceId || result?.id;
+  if (typeof id === 'string' && id) await launcherSession.refreshCreatedInstance(id);
+ }
+ return r.data;
+}
 async function finishStartupSetup(){
  try{startupState.value=await call('startup.status');await refresh();}
  catch(e){error.value=message(e);}
@@ -380,11 +379,15 @@ async function create(value: NeoCreationDraft & { type?: string; url?: string; f
  if(!error.value){page.value='instances';await refresh();}
 }
 async function onPclInstalled(result:any){
- await refresh();
- const created=instances.value.find((item:any)=>String(item.id)===String(result?.id || '')) || instances.value.find((item:any)=>item.name===result?.name);
- if(created){selected.value=created;rememberInstance(created);}
+ // The download view also emits refresh synchronously after installed.
+ await nextTick();
+ launcher.invalidate('instance.list');
  page.value='instances';
  await refresh();
+ const id = result?.createdInstanceReference || result?.reference || result?.createdInstanceId || result?.id;
+ const matches = !id && result?.name ? instances.value.filter(item => item.name === result.name) : [];
+ const created = id ? launcherSession.findInstance(id) : matches.length === 1 ? matches[0] : null;
+ if(created) launcherSession.selectInstance(created);
 }
 async function openPclInstancePage(){if(!selected.value)return;await openInstance(selected.value);}
 async function selectPclInstance(i:any){
@@ -455,7 +458,7 @@ async function convertInstanceToPrism(instance:any){
  if(!instance?.id)return;
  try{
   const info=await call('instance.info',{instance:instance.id});
-  const source=String(info?.root || instance.root || '').trim();
+  const source=String(info?.paths?.root || info?.root || instance.paths?.root || instance.root || '').trim();
   if(!source)throw new Error(t('app.operationFailed'));
   const storeData=await call('instance-store.list');
   const stores=(Array.isArray(storeData?.stores)?storeData.stores:[]).filter((store:any)=>
@@ -489,7 +492,10 @@ async function convertInstanceToPrism(instance:any){
   }
   if(!task || task.state!=='succeeded')throw new Error(task?.error || t('app.operationFailed'));
   notice.value=t('pcl.conversion.success');
+  launcher.invalidate('instance.list');
   await refresh();
+  const created = launcherSession.findInstance(task.createdInstanceReference || task.createdInstanceId);
+  if (created) launcherSession.selectInstance(created);
  }catch(exception){error.value=message(exception);}
  finally{busy.value=false;status.value='';taskSnapshot.value=null;taskCenterOpen.value=false;}
 }
@@ -578,7 +584,7 @@ async function openFolder(){
   // Always resolve the current instance. Cached details can belong to the
   // previously selected instance when the user switches tabs quickly.
   const info=await call('instance.get',{instance:selected.value.id});
-  const path=info?.paths?.root;
+  const path=info?.paths?.root || info?.root;
   if(!path)throw new Error(t('app.instanceDirUnread'));
   await launcher.openPath(path);
   if(isPclShell.value) showPclToast({type:'success',title:t('app.folderOpened'),message:path,timeout:2500});

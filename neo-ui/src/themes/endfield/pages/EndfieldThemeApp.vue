@@ -24,7 +24,7 @@
         <p>{{ pageDesc }}</p>
       </div>
       <EndfieldHomePage v-if="page === 'home'" v-bind="homeProps" @launch="launch" @settings="openInstanceSettings" @folder="openFolder" @select="selectInstance" @refresh="refresh" />
-      <EndfieldDownloadPage v-else-if="page === 'download'" :busy="busy" :execute="execute" :instances="instances" :selected="selected" @installed="refresh" />
+      <EndfieldDownloadPage v-else-if="page === 'download'" :busy="busy" :execute="execute" :instances="instances" :selected="selected" @installed="onInstalled" />
       <EndfieldSettingsPage v-else-if="page === 'settings'" :busy="busy" :execute="execute" :settings="settings" :selected="selected" @changed="refresh" />
       <EndfieldAccountsPage v-else-if="page === 'accounts'" :busy="busy" :execute="execute" :accounts="accounts" @changed="refresh" />
       <EndfieldInstancePage v-else-if="page === 'instance' && selected" :instance="selected" :busy="busy" :execute="execute" :console-lines="consoleLines" @back="page = 'home'" @changed="refresh" @read-log="readLog" />
@@ -60,7 +60,7 @@ const session = useLauncherSessionStore();
 const { icons } = storeToRefs(session);
 const instances = computed(() => session.instances);
 const accounts = computed(() => session.accounts);
-const selected = computed(() => instances.value.find((i: any) => i.id === session.selectedInstanceId) || null);
+const selected = computed(() => session.selected);
 const busy = ref(false);
 const connected = ref(true);
 const page = ref('home');
@@ -119,6 +119,12 @@ const execute = async (operation: string, parameters: Record<string, unknown> = 
   }
 };
 
+async function onInstalled(createdId?: string) {
+  if (createdId) launcher.invalidate('instance.list');
+  await refresh();
+  const created = session.findInstance(createdId);
+  if (created) session.selectInstance(created);
+}
 async function refresh() {
   try {
     await session.refresh();

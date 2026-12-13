@@ -16,7 +16,7 @@
           <PclIcon v-else :name="icon" :size="24" />
         </button>
         <div class="pcl-resource-copy" @click="inspect(item)">
-          <strong><span v-if="item.lockUpdate" :title="t('resource.updateLock')">{{ t('resource.updatesLocked') }} · </span>{{ item.name || item.fileName || item.path || t('resource.unnamed') }}</strong>
+          <strong><ResourceDecorations :resource="item" />{{ item.name || item.fileName || item.path || t('resource.unnamed') }}</strong>
           <small v-if="item.provider || item.mcmod?.name" class="pcl-resource-copy__source">
             {{ item.provider || t('resource.localResource') }}<span v-if="item.mcmod?.name"> · {{ item.mcmod.name }}</span>
           </small>
@@ -43,6 +43,7 @@
     </div>
 </template>
 <script setup lang="ts">
+import ResourceDecorations from '../../../../components/ResourceDecorations.vue';
 import { inject } from 'vue'; import { PclResourceContextKey } from './PclResourceContext';
 import PclButton from '../../components/PclButton.vue'; import PclCheckbox from '../../components/PclCheckbox.vue'; import PclIcon from '../../components/PclIcon.vue'; import PclIconButton from '../../components/PclIconButton.vue';
 const context = inject(PclResourceContextKey); if (!context) throw new Error('PclResourceContext is missing');

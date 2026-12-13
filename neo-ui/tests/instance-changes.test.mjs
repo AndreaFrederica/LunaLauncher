@@ -17,9 +17,10 @@ const ok = data => ({ ok: true, data });
 function fixture(t) {
   const timers = new Map(), events = new Map(), calls = [], replies = new Map();
   const clock = { setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
+  const identity = load('client/index', {}, 'instanceKey, normalizeInstance, createInstanceIdentity');
   const changes = load('client/instance-changes', clock, 'createInstanceChanges, affects');
-  const { createLunaClient } = load('client/core', { ...clock, ...changes, formatError: String }, 'createLunaClient');
-  const { createLunaSession } = load('client/session', { ...clock, ...changes }, 'createLunaSession');
+  const { createLunaClient } = load('client/core', { ...clock, ...changes, ...identity, formatError: String }, 'createLunaClient');
+  const { createLunaSession } = load('client/session', { ...clock, ...changes, normalizeInstance: identity.normalizeInstance, resolveInstanceKey: identity.instanceKey }, 'createLunaSession');
   const count = name => calls.filter(call => call.operation === name).length;
   const client = createLunaClient({ transport: {
     async listen(name, fn) {
@@ -47,7 +48,8 @@ function fixture(t) {
       return ok({});
     },
   } });
-  const runtime = load('common/runtime/launcher-runtime', { ...vue, ...clock, ...changes, launcher: client, isTauri: () => true },
+  const runtime = load('common/runtime/launcher-runtime', { ...vue, ...clock, ...changes, launcher: client, isTauri: () => true,
+    useStore: () => ({ resolveInstanceId: id => identity.instanceKey(session.getSnapshot().instances, id) }) },
     'useInstanceDraft, useSettingsDraft, useInstanceRefresh, useInstanceEditorChanges, refreshInstance, instanceLock');
   const session = createLunaSession(client), scope = vue.effectScope();
   t.after(() => { scope.stop(); session.dispose(); });
@@ -61,7 +63,7 @@ function fixture(t) {
     entry[0]();
     await settle();
   }
-  return { client, session, runtime, scope, calls, count, events, timers, replies, push, tick, ...changes };
+  return { client, session, runtime, scope, calls, count, events, timers, replies, push, tick, ...changes, ...identity };
 }
 
 test('single subscription, global and targeted changes, duplicate suppression, snapshot on revision gap', async t => {
@@ -277,4 +279,176 @@ test('single-key pushes use settings.get and preserve other rows; draft merge is
   props.instanceId = 'b'; props.settings = [{ key: 'Y', value: 'new instance' }];
   await settle();
   assert.deepEqual(draft.value, { Y: 'new instance' });
+});
+
+test('world changes refresh only the matching visible editor and catch up on activation', async t => {
+  const f = fixture(t), worlds = vue.ref([]), active = vue.ref(true);
+  const op = 'instance.world.list';
+  f.replies.set(op, () => ok([{ name: `snapshot ${f.count(op)}` }]));
+  f.scope.run(() => f.runtime.useInstanceEditorChanges(() => 'a', { worlds, active: () => active.value }));
+  await settle();
+  assert.equal(f.count(op), 1);
+  f.push(11, ['worlds'], 'b'); await settle();
+  assert.equal(f.count(op), 1);
+  f.push(12, ['worlds']); await settle();
+  assert.equal(worlds.value[0].name, 'snapshot 2');
+  active.value = false; await settle();
+  f.push(13, ['worlds']); await settle();
+  assert.equal(f.count(op), 2);
+  active.value = true; await settle();
+  assert.equal(worlds.value[0].name, 'snapshot 3');
+});
+
+const uuid = '0123456789abcdef0123456789abcdef';
+const reference = `uuid:${uuid}`;
+const secondReference = `uuid:${'a'.repeat(32)}`;
+const rawInstance = Object.freeze({ id: 'folder', reference, uuid, name: 'Not an ID' });
+
+test('UUID keys work for wire and UI rows, respect legacy ID precedence and leave other domains alone', async t => {
+  const f = fixture(t);
+  const rows = [rawInstance, { id: 'old' }, { id: uuid, reference: secondReference }];
+  f.replies.set('instance.list', () => ok(rows));
+  const { data } = await f.client.execute('instance.list');
+  assert.deepEqual(data[0], { ...rawInstance, id: reference, legacyId: 'folder' });
+  assert.equal(rawInstance.id, 'folder');
+  for (const list of [rows, data]) {
+    assert.equal(f.instanceKey(list, 'folder'), reference);
+    assert.equal(f.instanceKey(list, reference), reference);
+    assert.equal(f.instanceKey(list, 'UUID:01234567-89AB-CDEF-0123-456789ABCDEF'), reference);
+    assert.equal(f.instanceKey(list, uuid), secondReference);
+    assert.equal(f.instanceKey(list, 'old'), 'old');
+    assert.equal(f.instanceKey(list, 'Not an ID'), 'Not an ID');
+    assert.equal(f.instanceKey(list, 'unknown'), 'unknown');
+  }
+  f.replies.set('account.list', () => ok([rawInstance]));
+  assert.equal((await f.client.execute('account.list')).data[0].id, 'folder');
+  f.replies.set('instance.get', () => ok(rawInstance));
+  assert.equal((await f.client.execute('instance.get', { instance: 'folder' })).data.id, reference);
+  assert.equal(f.calls.at(-1).parameters.instance, reference);
+});
+
+test('first info lookup learns an alias; cache and inflight keys, mutations and nested batch selectors agree', async t => {
+  const f = fixture(t);
+  f.replies.set('instance.info', () => ok(rawInstance));
+  const old = Object.freeze({ instance: 'folder' });
+  const first = await f.client.execute('instance.info', old);
+  assert.equal(first.data.id, reference);
+  assert.equal((await f.client.execute('instance.info', { instance: reference })).data, first.data);
+  assert.equal(f.count('instance.info'), 1);
+  f.client.invalidate('instance.info');
+  await Promise.all([f.client.execute('instance.info', old), f.client.execute('instance.info', { instance: reference })]);
+  assert.equal(f.count('instance.info'), 2);
+  const conflicts = [];
+  f.client.instanceChanges.onConflict((code, id) => conflicts.push([code, id]));
+  f.replies.set('api.batch', () => ok({ results: [ok(rawInstance), { ok: false, errorCode: 'stale_write' }] }));
+  const batch = await f.client.execute('api.batch', { operations: [
+    { operation: 'instance.get', parameters: old },
+    { operation: 'resource.install', parameters: { targetInstance: 'folder', resource: 'folder' } },
+  ] });
+  assert.equal(batch.data.results[0].data.id, reference);
+  assert.deepEqual(f.calls.at(-1).parameters.operations[1].parameters, { targetInstance: reference, resource: 'folder' });
+  assert.deepEqual(conflicts, [['stale_write', reference]]);
+  assert.equal(old.instance, 'folder');
+});
+
+test('session migrates saved selection and icons, patches by either key and retains objects across folder changes', async t => {
+  const f = fixture(t);
+  f.session.replaceInstances([{ id: 'first' }, { id: 'folder' }]);
+  f.session.selectInstance('folder');
+  const selected = f.session.getSnapshot().selected;
+  f.replies.set('instance.icons', () => ok({ icons: [{ id: 'folder', dataUrl: 'icon' }] }));
+  await f.session.refreshIcons();
+  f.session.replaceInstances([{ id: 'first' }, rawInstance]);
+  let snapshot = f.session.getSnapshot();
+  assert.equal(snapshot.selectedInstanceId, reference);
+  assert.equal(snapshot.selected, selected);
+  assert.deepEqual(snapshot.icons, { [reference]: 'icon' });
+  f.session.selectInstance('first');
+  f.session.selectInstance('folder');
+  f.session.updateInstance('folder', { id: 'folder', notes: 'saved' });
+  assert.equal(f.session.getSnapshot().selected.notes, 'saved');
+  assert.deepEqual(await f.session.refreshIcons(), { [reference]: 'icon' });
+  f.session.replaceInstances([{ ...rawInstance, id: 'renamed' }]);
+  snapshot = f.session.getSnapshot();
+  assert.equal(snapshot.selected, selected);
+  assert.equal(snapshot.selected.legacyId, 'renamed');
+  assert.equal(snapshot.selected.id, reference);
+});
+
+test('instance changes match either key, explicit references win over stale aliases, and legacy pushes still match', async t => {
+  const f = fixture(t), changes = [];
+  const stop = f.client.instanceChanges.watch(change => changes.push(change));
+  await settle();
+  f.replies.set('instance.list', () => ok([rawInstance]));
+  await f.client.execute('instance.list');
+  f.push(11, ['resources'], 'folder');
+  assert.equal(changes.at(-1).instance, reference);
+  assert.ok(f.affects(changes.at(-1), 'folder', ['resources']));
+  const raw = Object.freeze({ kind: 'instance.changed', revision: 12, fields: ['notes'], instance: 'folder', instanceReference: secondReference });
+  f.events.get('launcher-stream')({ subscriptionId: 'sub1', events: [raw] });
+  assert.equal(changes.at(-1).instance, secondReference);
+  assert.ok(f.affects(changes.at(-1), 'folder', ['notes']));
+  assert.ok(!f.affects(changes.at(-1), reference, ['notes']));
+  assert.equal(raw.instance, 'folder');
+  stop();
+});
+
+test('task control, task lists and event snapshots use references without changing historical wire data', async t => {
+  const f = fixture(t), events = [];
+  f.replies.set('instance.list', () => ok([rawInstance]));
+  await f.client.execute('instance.list');
+  const task = Object.freeze({ taskId: 'task', instanceId: 'folder', createdInstanceId: 'copy', createdInstanceReference: secondReference });
+  f.replies.set('neo.task.start', () => ok(task));
+  f.replies.set('neo.task.list', () => ok({ tasks: [task] }));
+  const start = await f.client.execute('neo.task.start', { operation: 'instance.copy', parameters: { instance: 'folder', name: 'folder' } });
+  assert.deepEqual(f.calls.at(-1).parameters.parameters, { instance: reference, name: 'folder' });
+  const list = await f.client.execute('neo.task.list');
+  const stop = await f.client.onEvent(event => events.push(event));
+  f.events.get('launcher-event')({ kind: 'task', task });
+  f.events.get('launcher-event')({ kind: 'task', data: task });
+  for (const row of [start.data, list.data.tasks[0], events[0].task, events[1].data]) {
+    assert.equal(row.instanceId, reference);
+    assert.equal(row.createdInstanceId, secondReference);
+    assert.equal(row.legacyCreatedInstanceId, 'copy');
+    assert.equal(row.taskId, 'task');
+  }
+  assert.equal(task.createdInstanceId, 'copy');
+  stop();
+});
+
+test('invalidated list cannot teach aliases; replacing the catalog drops obsolete legacy bindings', async t => {
+  const f = fixture(t), stale = Promise.withResolvers();
+  f.replies.set('instance.list', () => stale.promise);
+  const pending = f.client.execute('instance.list');
+  await settle();
+  f.client.invalidate('instance.list');
+  stale.resolve(ok([rawInstance]));
+  await pending;
+  await f.client.execute('instance.lock.status', { instance: 'folder' });
+  assert.equal(f.calls.at(-1).parameters.instance, 'folder');
+  for (const rows of [[rawInstance], [{ id: 'folder', reference: secondReference }], []]) {
+    f.replies.set('instance.list', () => ok(rows));
+    f.client.invalidate('instance.list');
+    await f.client.execute('instance.list');
+    await f.client.execute('instance.lock.status', { instance: 'folder' });
+    assert.equal(f.calls.at(-1).parameters.instance, rows[0]?.reference || 'folder');
+  }
+});
+
+test('legacy detail snapshots keep known keys and stream tasks use explicit references', async t => {
+  const f = fixture(t);
+  f.replies.set('instance.list', () => ok([rawInstance]));
+  await f.client.execute('instance.list');
+  f.replies.set('instance.get', () => ok({ id: 'folder' }));
+  const detail = await f.client.execute('instance.get', { instance: 'folder' });
+  assert.equal(detail.data.id, reference);
+  assert.equal(detail.data.legacyId, 'folder');
+  const batches = [];
+  const stop = await f.client.onStream(batch => batches.push(batch));
+  const task = { instanceId: 'folder', createdInstanceId: '', createdInstanceReference: secondReference };
+  f.events.get('launcher-stream')({ events: [{ kind: 'task', task }] });
+  const normalized = batches[0].events[0].task;
+  assert.equal(normalized.instanceId, reference);
+  assert.equal(normalized.createdInstanceId, secondReference);
+  stop();
 });

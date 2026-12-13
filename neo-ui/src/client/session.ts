@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { instanceKey as resolveInstanceKey, normalizeInstance } from './index';
 import { affects } from './instance-changes';
 import type { LauncherEvent, LauncherInstance, LunaClient } from './types';
 
@@ -46,7 +47,7 @@ export interface LunaSession {
 }
 
 export function instanceKey(value: any): string {
-  return String(value?.id ?? '');
+  return String(value?.reference || value?.id || '');
 }
 
 export function accountKey(value: any): string {
@@ -130,12 +131,12 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
   }
 
   function replaceInstances(next: LauncherInstance[]): void {
-    const incoming = Array.isArray(next) ? next : [];
+    const incoming = Array.isArray(next) ? next.map(normalizeInstance) : [];
     const oldById = new Map(state.instances.map(item => [instanceKey(item), item]));
     const incomingIds = new Set(incoming.map(instanceKey));
     const changedEntities: Array<{ id: string; fields: string[] }> = [];
     const ordered = incoming.map(item => {
-      const existing = oldById.get(instanceKey(item));
+      const existing = oldById.get(item.id) ?? (item.legacyId && oldById.get(item.legacyId));
       if (existing) {
         const fields = patchEntity(existing as any, item as any);
         if (fields.length) changedEntities.push({ id: instanceKey(item), fields });
@@ -145,15 +146,20 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
     });
     const orderChanged = ordered.length !== state.instances.length || ordered.some((item, index) => item !== state.instances[index]);
     if (orderChanged) state.instances.splice(0, state.instances.length, ...ordered);
+    for (const item of incoming) {
+      const legacy = item.legacyId;
+      if (legacy && legacy !== item.id && Object.prototype.hasOwnProperty.call(state.icons, legacy))
+        state.icons[item.id] ??= state.icons[legacy];
+    }
     for (const id of Object.keys(state.icons)) {
       if (!incomingIds.has(id)) delete state.icons[id];
     }
-    let selectionChanged = false;
-    if (!state.selectedInstanceId || !incomingIds.has(state.selectedInstanceId)) {
-      const next = incoming[0] ? instanceKey(incoming[0]) : '';
-      if (state.selectedInstanceId !== next) selectionChanged = true;
-      state.selectedInstanceId = next;
-      options.persistInstanceSelection?.(next);
+    const selected = resolveInstanceKey(incoming, state.selectedInstanceId);
+    const nextId = incomingIds.has(selected) ? selected : incoming[0]?.id || '';
+    const selectionChanged = state.selectedInstanceId !== nextId;
+    if (selectionChanged) {
+      state.selectedInstanceId = nextId;
+      options.persistInstanceSelection?.(nextId);
     }
     if (orderChanged || changedEntities.length || selectionChanged) {
       debug('store', 'launcher-session.instances', orderChanged ? `instances list patched (${ordered.length})` : 'instance entities patched', { orderChanged, changedEntities });
@@ -191,14 +197,15 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
   }
 
   function updateInstance(id: string, patch: Partial<LauncherInstance>): void {
-    const item = state.instances.find(value => instanceKey(value) === String(id));
+    const key = resolveInstanceKey(state.instances, id);
+    const item = state.instances.find(value => value.id === key);
     if (!item) return;
-    Object.assign(item, patch);
+    Object.assign(item, patch, { id: key });
     notify();
   }
 
   function selectInstance(value: string | LauncherInstance | null | undefined): void {
-    const id = typeof value === 'string' ? value : instanceKey(value);
+    const id = resolveInstanceKey(state.instances, typeof value === 'string' ? value : instanceKey(value));
     state.selectedInstanceId = id;
     options.persistInstanceSelection?.(id);
     notify();
@@ -288,11 +295,12 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
       }));
     };
     try {
-      const result = await client.execute<{ icons?: Array<{ id?: string; dataUrl?: string }> }>('instance.icons');
+      const result = await client.execute<{ icons?: Array<{ id?: string; reference?: string; dataUrl?: string }> }>('instance.icons');
       if (request === iconRequest) {
         if (result.ok && Array.isArray(result.data?.icons)) {
-          for (const icon of result.data!.icons!) {
-            if (icon?.id && icon?.dataUrl) state.icons[icon.id] = icon.dataUrl;
+          const keys = new Map(state.instances.map(item => [item.legacyId || item.id, item.id]));
+          for (const icon of result.data.icons) {
+            if (icon?.id && icon.dataUrl) state.icons[icon.reference || keys.get(icon.id) || icon.id] = icon.dataUrl;
           }
         } else {
           await fallback();

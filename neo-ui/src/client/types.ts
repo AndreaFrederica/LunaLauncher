@@ -12,7 +12,11 @@ export type ApiResult<T = unknown> = {
 
 /** Stable object-shaped instance contract used by Neo UI and Web UI adapters. */
 export interface LauncherInstance {
+  /** UI key: the backend reference when available, otherwise the original ID. */
   id: string;
+  legacyId?: string;
+  reference?: string;
+  uuid?: string;
   name: string;
   type: string;
   group: string;
@@ -116,8 +120,24 @@ export interface ClientStat {
   queued: number;
 }
 
+export interface LauncherTask {
+  operation?: string;
+  state?: string;
+  finished?: boolean;
+  instanceId?: string;
+  instanceReference?: string;
+  legacyInstanceId?: string;
+  createdInstanceId?: string;
+  createdInstanceReference?: string;
+  legacyCreatedInstanceId?: string;
+  [field: string]: any;
+}
+
 export interface LauncherEvent {
-  task?: { operation?: string; state?: string; finished?: boolean; [field: string]: any };
+  instance?: string;
+  instanceReference?: string;
+  legacyInstance?: string;
+  task?: LauncherTask;
   kind?: string;
   operation?: string;
   data?: Record<string, any>;

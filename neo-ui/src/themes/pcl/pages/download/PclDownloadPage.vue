@@ -303,7 +303,7 @@ async function importInstance() {
     emit('install-progress', task);
     if (!task || task.state !== 'succeeded') throw new Error(task?.error || t('pcl.auto2.kc042def72c'));
     emit('installed', {
-      id: task.createdInstanceId || '',
+      id: task.createdInstanceReference || task.createdInstanceId || '',
       name: importName.value.trim() || source.split(/[\\/]/).pop() || t('pcl.auto2.kf1f38acef7'),
     });
   } catch (exception) {

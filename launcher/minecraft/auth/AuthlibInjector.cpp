@@ -27,6 +27,7 @@
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QSaveFile>
 
 #include "Application.h"
 #include "minecraft/MirrorDownload.h"
@@ -145,6 +146,11 @@ QString AuthlibInjector::downloadLatest()
         return QString();
     }
 
+    if (!doc.isObject()) {
+        qWarning() << "Authlib-injector info response is not a JSON object";
+        return QString();
+    }
+
     QJsonObject obj = doc.object();
     QString jarDownloadUrl = obj["download_url"].toString();
     QString expectedChecksum = obj["checksums"].toObject()["sha256"].toString();
@@ -170,24 +176,31 @@ QString AuthlibInjector::downloadLatest()
     QByteArray jarData = reply->readAll();
     reply->deleteLater();
 
-    // Verify checksum if provided
-    if (!expectedChecksum.isEmpty()) {
-        QByteArray hash = QCryptographicHash::hash(jarData, QCryptographicHash::Sha256).toHex();
-        if (hash != expectedChecksum.toUtf8()) {
-            qWarning() << "Authlib-injector checksum mismatch! Expected:" << expectedChecksum << "Got:" << QString::fromUtf8(hash);
-            // Continue anyway as some mirrors may have wrong checksums
-        }
-    }
-
-    // Write to cache
-    QFile file(cachePath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to open authlib-injector.jar for writing:" << file.errorString();
+    if (jarData.size() < 100 * 1024) {
+        qWarning() << "Downloaded authlib-injector.jar is too small";
+        QFile::remove(cachePath);
         return QString();
     }
 
-    file.write(jarData);
-    file.close();
+    // Verify checksum if provided. A mismatch means the artifact is not safe
+    // to publish into the cache, even when the mirror returned HTTP success.
+    if (!expectedChecksum.isEmpty()) {
+        const auto hash = QCryptographicHash::hash(jarData, QCryptographicHash::Sha256).toHex();
+        if (hash != expectedChecksum.toUtf8().toLower()) {
+            qWarning() << "Authlib-injector checksum mismatch! Expected:" << expectedChecksum
+                       << "Got:" << QString::fromUtf8(hash);
+            QFile::remove(cachePath);
+            return QString();
+        }
+    }
+
+    // Publish the complete artifact atomically so an interrupted download
+    // cannot replace a previously valid cache with a partial file.
+    QSaveFile file(cachePath);
+    if (!file.open(QIODevice::WriteOnly) || file.write(jarData) != jarData.size() || !file.commit()) {
+        qWarning() << "Failed to save authlib-injector.jar:" << file.errorString();
+        return QString();
+    }
 
     // Save metadata (version info)
     if (!version.isEmpty()) {
@@ -198,13 +211,13 @@ QString AuthlibInjector::downloadLatest()
         metadataObj["checksums"] = obj["checksums"].toObject();
 
         QJsonDocument metadataDoc(metadataObj);
-        QFile metadataFile(getMetadataPath());
-        if (metadataFile.open(QIODevice::WriteOnly)) {
-            metadataFile.write(metadataDoc.toJson());
-            metadataFile.close();
+        const auto metadataBytes = metadataDoc.toJson();
+        QSaveFile metadataFile(getMetadataPath());
+        if (metadataFile.open(QIODevice::WriteOnly) && metadataFile.write(metadataBytes) == metadataBytes.size() &&
+            metadataFile.commit()) {
             qDebug() << "Saved authlib-injector metadata: version" << version;
         } else {
-            qWarning() << "Failed to save authlib-injector metadata";
+            qWarning() << "Failed to save authlib-injector metadata:" << metadataFile.errorString();
         }
     }
 
@@ -235,6 +248,15 @@ QString AuthlibInjector::getYggdrasilMeta(const QString& apiUrl)
 
     QByteArray data = reply->readAll();
     reply->deleteLater();
+
+    QJsonParseError parseError;
+    const auto document = QJsonDocument::fromJson(data, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+        qWarning() << "Failed to parse Yggdrasil metadata from" << apiUrl << ":"
+                   << (parseError.error == QJsonParseError::NoError ? QStringLiteral("response is not an object")
+                                                                      : parseError.errorString());
+        return QString();
+    }
 
     // Return base64 encoded metadata
     return QString::fromUtf8(data.toBase64());

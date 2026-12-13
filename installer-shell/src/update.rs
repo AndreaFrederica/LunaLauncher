@@ -168,6 +168,40 @@ where
     replace_with_progress(source, target, old_entries, finalize, &mut |_, _| {})
 }
 
+#[derive(Debug)]
+struct SwapBlocked(PathBuf);
+
+impl std::fmt::Display for SwapBlocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "无法重命名安装目录 {}，已重试 5 秒。请关闭占用程序或 UserData 的游戏、终端及其他程序，或检查父目录修改权限。原安装未替换", self.0.display())
+    }
+}
+
+pub fn can_retry_swap(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<SwapBlocked>().is_some() && error.downcast_ref::<UnsafeToRetry>().is_none()
+}
+
+// A transient directory handle can prevent the swap even after every launcher
+// process has exited. Retry only the first rename, before any state is moved.
+fn move_installation(target: &Path, backup: &Path, progress: &mut dyn FnMut(f32, &str)) -> Result<()> {
+    for attempt in 0..=20 {
+        match fs::rename(target, backup) {
+            Ok(()) => return Ok(()),
+            Err(err) if cfg!(windows) && matches!(err.raw_os_error(), Some(5 | 32 | 33)) => {
+                if attempt == 20 {
+                    return Err(err).context(SwapBlocked(target.to_owned()));
+                }
+                if attempt == 0 {
+                    progress(0.70, &format!("安装目录可能被占用，正在重试… ({err})"));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            Err(err) => return Err(err).with_context(|| format!("move the existing installation at {}", target.display())),
+        }
+    }
+    unreachable!()
+}
+
 fn replace_with_progress<F>(
     source: &PayloadSource,
     target: &Path,
@@ -212,8 +246,7 @@ where
         .tempdir_in(parent)?
         .keep();
     fs::remove_dir(&backup)?;
-    fs::rename(target, &backup)
-        .with_context(|| format!("move the existing installation at {}", target.display()))?;
+    move_installation(target, &backup, progress)?;
     let owned: HashSet<PathBuf> = old_entries
         .iter()
         .chain(entries.iter())
@@ -781,6 +814,27 @@ mod tests {
             existing_config(&target).unwrap().data_dir,
             Some(PathBuf::from("D:/external data"))
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn transient_directory_lock_is_retried_before_swap() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("installation");
+        let backup = root.path().join("backup");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("marker"), "original").unwrap();
+        // Open a directory without FILE_SHARE_DELETE.
+        let mut lock = Some(fs::OpenOptions::new().read(true).share_mode(3)
+            .custom_flags(0x02000000).open(&target).unwrap());
+        move_installation(&target, &backup, &mut |_, _| {
+            assert!(target.join("marker").is_file());
+            assert!(!backup.exists());
+            drop(lock.take());
+        }).unwrap();
+        assert!(lock.is_none());
+        assert_eq!(fs::read_to_string(backup.join("marker")).unwrap(), "original");
     }
 
     #[test]

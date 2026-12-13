@@ -167,11 +167,11 @@ void ResourceInstallTask::fetchVersions()
                 return;
             }
             m_visited.insert(m_rootPack->addonId.toString());
-            m_install.append({ m_rootPack, m_rootVersion });
+            m_install.append(InstallEntry{ m_rootPack, m_rootVersion, {} });
             for (const auto& dependency : m_rootVersion.dependencies) {
                 if (dependency.type == ModPlatform::DependencyType::Required ||
                     (m_includeOptional && dependency.type == ModPlatform::DependencyType::Optional)) {
-                    m_dependencies.enqueue(dependency);
+                    m_dependencies.enqueue({ dependency, m_rootVersion.fileId.toString() });
                 }
             }
             resolveNextDependency();
@@ -191,7 +191,7 @@ void ResourceInstallTask::resolveNextDependency()
 {
     if (m_aborted) return;
     while (!m_dependencies.isEmpty()) {
-        const auto dependency = m_dependencies.dequeue();
+        const auto [dependency, parentVersion] = m_dependencies.dequeue();
         const auto key = dependency.addonId.toString();
         if (key.isEmpty() || m_visited.contains(key)) continue;
         m_visited.insert(key);
@@ -201,7 +201,7 @@ void ResourceInstallTask::resolveNextDependency()
         args.mcVersion = Version(m_minecraftVersion);
         args.loader = loaderFlags();
         auto task = m_api->getDependencyVersion(std::move(args), {
-            [this, addonId = dependency.addonId, type = dependency.type](ModPlatform::IndexedVersion& version) {
+            [this, addonId = dependency.addonId, parentVersion](ModPlatform::IndexedVersion& version) {
                 if (m_aborted) return;
                 if (version.fileId.toString().isEmpty() || version.downloadUrl.isEmpty()) {
                     fail(tr("A required dependency has no downloadable file: %1").arg(addonId.toString()));
@@ -223,14 +223,13 @@ void ResourceInstallTask::resolveNextDependency()
                     }
                 }
                 auto pack = makePack(addonId, addonId.toString());
-                m_install.append({ pack, version });
+                m_install.append(InstallEntry{ pack, version, parentVersion });
                 for (const auto& child : version.dependencies) {
                     if (child.type == ModPlatform::DependencyType::Required ||
                         (m_includeOptional && child.type == ModPlatform::DependencyType::Optional)) {
-                        m_dependencies.enqueue(child);
+                        m_dependencies.enqueue({ child, version.fileId.toString() });
                     }
                 }
-                Q_UNUSED(type);
                 resolveNextDependency();
             },
             [this](const QString& reason, int) { fail(reason); },
@@ -256,8 +255,9 @@ void ResourceInstallTask::installVersions()
     }
     setStatus(tr("正在下载 %1 个资源").arg(m_install.size()));
     auto sequence = makeShared<SequentialTask>(tr("安装资源及依赖"));
-    for (const auto& [pack, version] : m_install) {
-        sequence->addTask(makeShared<ResourceDownloadTask>(pack, version, m_model));
+    for (const auto& [pack, version, parentVersion] : m_install) {
+        const auto reason = pack == m_rootPack ? QStringLiteral("standalone") : QStringLiteral("dependency");
+        sequence->addTask(makeShared<ResourceDownloadTask>(pack, version, m_model, true, reason, parentVersion));
     }
     m_current = sequence;
     connect(sequence.get(), &Task::status, this, &Task::setStatus);

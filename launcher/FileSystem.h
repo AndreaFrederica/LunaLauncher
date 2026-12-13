@@ -158,7 +158,7 @@ class copy : public QObject {
     bool m_skipExisting = false;
     QDir m_src;
     QDir m_dst;
-    qsizetype m_copied;
+    qsizetype m_copied = 0;
     QStringList m_failedPaths;
 };
 
@@ -277,7 +277,7 @@ class create_link : public QObject {
     QList<LinkResult> m_path_results;
     QList<LinkPair> m_links_to_make;
 
-    int m_linked;
+    int m_linked = 0;
     bool m_debug = false;
     std::error_code m_os_err;
 
@@ -530,7 +530,7 @@ class clone : public QObject {
     bool m_whitelist = false;
     QDir m_src;
     QDir m_dst;
-    qsizetype m_cloned;
+    qsizetype m_cloned = 0;
     QList<QPair<QString, QString>> m_failedClones;
 };
 

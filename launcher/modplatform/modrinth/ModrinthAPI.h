@@ -24,12 +24,14 @@ class ModrinthAPI : public ResourceAPI {
     std::pair<Task::Ptr, QByteArray*> latestVersion(const QString& hash,
                                                     const QString& hash_format,
                                                     std::optional<std::vector<Version>> mcVersions,
-                                                    std::optional<ModPlatform::ModLoaderTypes> loaders) const;
+                                                    std::optional<ModPlatform::ModLoaderTypes> loaders,
+                                                    const QStringList& releaseTypes = {}) const;
 
     std::pair<Task::Ptr, QByteArray*> latestVersions(const QStringList& hashes,
                                                      const QString& hash_format,
                                                      std::optional<std::vector<Version>> mcVersions,
-                                                     std::optional<ModPlatform::ModLoaderTypes> loaders) const;
+                                                     std::optional<ModPlatform::ModLoaderTypes> loaders,
+                                                     const QStringList& releaseTypes = {}) const;
 
     std::pair<Task::Ptr, QByteArray*> getProjects(QStringList addonIds) const;
     Task::Ptr getProjects(QStringList addonIds, std::shared_ptr<QByteArray> response) const override;
@@ -41,6 +43,7 @@ class ModrinthAPI : public ResourceAPI {
    public:
     auto getSortingMethods() const -> QList<ResourceAPI::SortingMethod> override;
 
+    static QString getModpackIdFromUrl(const QUrl& url);
     static auto getAuthorURL(const QString& name) -> QString { return "https://modrinth.com/user/" + name; };
 
     static auto getModLoaderStrings(const ModPlatform::ModLoaderTypes types) -> QStringList

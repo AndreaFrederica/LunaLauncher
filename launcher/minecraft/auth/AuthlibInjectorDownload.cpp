@@ -23,6 +23,8 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <QSaveFile>
 
 #include "Application.h"
 #include "FileSystem.h"
@@ -38,19 +40,22 @@ AuthlibInjectorDownload::AuthlibInjectorDownload(QObject* parent) : Task(parent)
 
 bool AuthlibInjectorDownload::abort()
 {
-    if (m_infoReply && m_infoReply->isRunning()) {
+    if (!canAbort() || !isRunning())
+        return false;
+    m_abortRequested = true;
+    if (m_infoReply && m_infoReply->isRunning())
         m_infoReply->abort();
-        return true;
-    }
-    if (m_jarReply && m_jarReply->isRunning()) {
+    if (m_jarReply && m_jarReply->isRunning())
         m_jarReply->abort();
-        return true;
-    }
-    return false;
+    if ((!m_infoReply || !m_infoReply->isRunning()) && (!m_jarReply || !m_jarReply->isRunning()))
+        emitAborted();
+    return true;
 }
 
 void AuthlibInjectorDownload::executeTask()
 {
+    m_abortRequested = false;
+    m_triedOfficial = false;
     setStatus(tr("Checking authlib-injector version..."));
 
     // Prefer the selected mirror; the official source is still the fallback below.
@@ -59,6 +64,8 @@ void AuthlibInjectorDownload::executeTask()
                           ? QStringLiteral("https://authlib-injector.yushi.moe/artifact/latest.json")
                           : mirror.authlibInjectorBase + QStringLiteral("artifact/latest.json");
 
+    const auto officialInfoUrl = QStringLiteral("https://authlib-injector.yushi.moe/artifact/latest.json");
+    m_triedOfficial = infoUrl == officialInfoUrl;
     QNetworkRequest request((QUrl(infoUrl)));
     request.setRawHeader("User-Agent", APPLICATION->getUserAgent().toUtf8());
 
@@ -73,10 +80,18 @@ void AuthlibInjectorDownload::executeTask()
 
 void AuthlibInjectorDownload::downloadInfoFinished()
 {
-    // Check if we need to try the official source
-    if (m_infoReply->error() != QNetworkReply::NoError) {
+    if (m_abortRequested) {
+        m_infoReply->deleteLater();
+        m_infoReply = nullptr;
+        if (isRunning())
+            emitAborted();
+        return;
+    }
+    // Check if we need to try the official source once.
+    if (m_infoReply->error() != QNetworkReply::NoError && !m_triedOfficial) {
         qWarning() << "Failed to fetch authlib-injector info from BMCLAPI:" << m_infoReply->errorString();
-        // Try official source
+        // Try official source once.
+        m_triedOfficial = true;
         QString infoUrl = "https://authlib-injector.yushi.moe/artifact/latest.json";
         QNetworkRequest request((QUrl(infoUrl)));
         request.setRawHeader("User-Agent", APPLICATION->getUserAgent().toUtf8());
@@ -89,6 +104,13 @@ void AuthlibInjectorDownload::downloadInfoFinished()
                 setProgress(received, total);
             }
         });
+        return;
+    }
+    if (m_infoReply->error() != QNetworkReply::NoError) {
+        const auto reason = m_infoReply->errorString();
+        m_infoReply->deleteLater();
+        m_infoReply = nullptr;
+        emitFailed(tr("Failed to fetch authlib-injector info: %1").arg(reason));
         return;
     }
 
@@ -119,6 +141,13 @@ void AuthlibInjectorDownload::downloadInfoFinished()
 
 void AuthlibInjectorDownload::startJarDownload(const QString& url, const QString& checksum)
 {
+    static const QRegularExpression sha256(QStringLiteral("^[0-9a-fA-F]{64}$"));
+    const QUrl downloadUrl(url);
+    if (downloadUrl.scheme() != QStringLiteral("https") || !sha256.match(checksum).hasMatch()) {
+        emitFailed(tr("authlib-injector metadata must provide an HTTPS download and a SHA-256 checksum."));
+        return;
+    }
+
     setStatus(tr("Downloading authlib-injector..."));
 
     // Ensure parent directory exists
@@ -141,6 +170,13 @@ void AuthlibInjectorDownload::startJarDownload(const QString& url, const QString
 
 void AuthlibInjectorDownload::downloadJarFinished()
 {
+    if (m_abortRequested) {
+        m_jarReply->deleteLater();
+        m_jarReply = nullptr;
+        if (isRunning())
+            emitAborted();
+        return;
+    }
     if (m_jarReply->error() != QNetworkReply::NoError) {
         emitFailed(tr("Failed to download authlib-injector: %1").arg(m_jarReply->errorString()));
         m_jarReply->deleteLater();
@@ -152,24 +188,22 @@ void AuthlibInjectorDownload::downloadJarFinished()
     m_jarReply->deleteLater();
     m_jarReply = nullptr;
 
-    // Verify checksum if provided
-    if (!m_expectedChecksum.isEmpty()) {
-        QByteArray hash = QCryptographicHash::hash(jarData, QCryptographicHash::Sha256).toHex();
-        if (hash != m_expectedChecksum.toUtf8()) {
-            qWarning() << "Authlib-injector checksum mismatch! Expected:" << m_expectedChecksum << "Got:" << QString::fromUtf8(hash);
-            // Continue anyway as some mirrors may have wrong checksums
-        }
+    const auto hash = QCryptographicHash::hash(jarData, QCryptographicHash::Sha256).toHex();
+    if (hash != m_expectedChecksum.toLatin1().toLower() || jarData.size() < 100 * 1024) {
+        emitFailed(tr("authlib-injector download failed integrity verification."));
+        return;
     }
 
-    // Write to file
-    QFile file(m_jarPath);
+    QSaveFile file(m_jarPath);
     if (!file.open(QIODevice::WriteOnly)) {
         emitFailed(tr("Failed to open authlib-injector.jar for writing: %1").arg(file.errorString()));
         return;
     }
 
-    file.write(jarData);
-    file.close();
+    if (file.write(jarData) != jarData.size() || !file.commit()) {
+        emitFailed(tr("Could not save authlib-injector: %1").arg(file.errorString()));
+        return;
+    }
 
     // Save metadata (version info)
     if (!m_version.isEmpty()) {

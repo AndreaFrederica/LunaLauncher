@@ -1,0 +1,164 @@
+{
+  "cli": "75fc7559c7ad2e992e956a416a718742282e5da94fe2c04b54723bb50f2be18e",
+  "qtNetwork": "e94b61c2ebbaab58db6b525b79cdc78072723ea9bd8f838cd79ad850f25cc275",
+  "idleBefore": "2026-12-13T21:36:28+08:00",
+  "idleAfter": "2026-12-13T21:36:29+08:00",
+  "cases": [
+    {
+      "case": "date429",
+      "hits": [
+        {
+          "path": "/date",
+          "ms": 81,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "Sun, 13 Dec 2026 13:36:33 GMT"
+        },
+        {
+          "path": "/date",
+          "ms": 2111,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "dateDelayMs": 2023,
+      "replyMs": 2150,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "date429",
+      "hits": [
+        {
+          "path": "/date",
+          "ms": 80,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "Sun, 13 Dec 2026 13:36:36 +0000"
+        },
+        {
+          "path": "/date",
+          "ms": 2411,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "dateDelayMs": 2314,
+      "replyMs": 2434,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "date429",
+      "hits": [
+        {
+          "path": "/date",
+          "ms": 62,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "Sun, 13 Dec 2026 13:36:39 GMT"
+        },
+        {
+          "path": "/date",
+          "ms": 2472,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "dateDelayMs": 2393,
+      "replyMs": 2497,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "date429",
+      "hits": [
+        {
+          "path": "/date",
+          "ms": 54,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "Sun, 13 Dec 2026 13:36:42 +0000"
+        },
+        {
+          "path": "/date",
+          "ms": 2415,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "dateDelayMs": 2346,
+      "replyMs": 2457,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "date429",
+      "hits": [
+        {
+          "path": "/date",
+          "ms": 59,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "Sun, 13 Dec 2026 13:36:45 GMT"
+        },
+        {
+          "path": "/date",
+          "ms": 2415,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "dateDelayMs": 2341,
+      "replyMs": 2440,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "date429",
+      "hits": [
+        {
+          "path": "/date",
+          "ms": 56,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "Sun, 13 Dec 2026 13:36:48 +0000"
+        },
+        {
+          "path": "/date",
+          "ms": 2445,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "dateDelayMs": 2373,
+      "replyMs": 2470,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    }
+  ]
+}

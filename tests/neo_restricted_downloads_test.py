@@ -222,7 +222,7 @@ def main():
                 archive.writestr('manifest.json', json.dumps(manifest))
                 archive.writestr('overrides/config/fixture.txt', 'fixture')
             pack_payload = pack.read_bytes()
-            task_id = call('neo.task.start', dict(operation='instance.import', parameters=dict(source=str(pack), name='Pack fixture')))['taskId']
+            task_id = call('neo.task.start', dict(operation='instance.import', parameters=dict(source=str(pack), name='Pack fixture', targetFormat='prism')))['taskId']
             request = prompt(task_id)
             assert request['type'] == 'restricted-downloads' and not request['complete'], request
             selected_directory = root / 'browser-downloads'
@@ -240,8 +240,11 @@ def main():
             assert new_mod.read_bytes() == payload
             print('PASS: CF pack import, alternate download directory, confirmation, created instance')
 
+            stores = call('instance-store.list')['stores']
+            target, = [store for store in stores if Path(store['path']).resolve() == (root / 'instances').resolve()]
             task_id = call('neo.task.start', dict(operation='modpack.install', parameters=dict(
-                provider='curseforge', projectId='300', versionId='400', name='Online pack fixture')))['taskId']
+                provider='curseforge', projectId='300', versionId='400', name='Online pack fixture',
+                targetStoreId=target['id'])))['taskId']
             request = prompt(task_id)
             assert request['type'] == 'restricted-downloads', request
             previous = request['interactionId']

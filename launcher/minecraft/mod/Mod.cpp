@@ -44,7 +44,6 @@
 #include "MTPixmapCache.h"
 #include "MetadataHandler.h"
 #include "Resource.h"
-#include "Version.h"
 #include "minecraft/mod/ModDetails.h"
 #include "minecraft/mod/tasks/LocalModParseTask.h"
 #include "modplatform/ModIndex.h"
@@ -71,16 +70,8 @@ int Mod::compare(const Resource& other, SortType type) const
         case SortType::NAME:
         case SortType::DATE:
         case SortType::SIZE:
+        case SortType::VERSION:
             return Resource::compare(other, type);
-        case SortType::VERSION: {
-            auto this_ver = Version(version());
-            auto other_ver = Version(cast_other->version());
-            if (this_ver > other_ver)
-                return 1;
-            if (this_ver < other_ver)
-                return -1;
-            break;
-        }
         case SortType::SIDE: {
             auto compare_result = QString::compare(side(), cast_other->side(), Qt::CaseInsensitive);
             if (compare_result != 0)

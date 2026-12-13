@@ -1,0 +1,307 @@
+{
+  "version": "12.0.0.0",
+  "cli": "22af1c040bc801df66d59d222f5f5bed55f2f704628c989fde1922cff4db330b",
+  "matched": 425,
+  "manifest": "1090a7bf87381e2b2d7cc18a0c0331ad534aa0312a9047853a27bb45615b7ea4",
+  "script": "4d8a346a82a0a4f72c82546175ec4c70bd1dd7e862b95e6b48e34a2d09e502e2",
+  "cases": {
+    "primary": {
+      "initialFiles": {
+        "data/instances/Managed": {
+          "config": "v1",
+          "save": "B2",
+          "index": "v1",
+          "managedVersion": "v1",
+          "jar": false
+        }
+      },
+      "before": "data/instances/Managed",
+      "updated": true,
+      "immediate": "data/instances/Managed",
+      "settled": "data/instances/Managed",
+      "files": {
+        "data/instances/Managed": {
+          "config": "v2",
+          "save": "B2",
+          "index": "v2",
+          "managedVersion": "v2",
+          "jar": true
+        }
+      },
+      "stagingAfterExit": 1,
+      "restart": "data/instances/Managed",
+      "restartLog": "B2",
+      "pass": true
+    },
+    "secondary": {
+      "initialFiles": {
+        "Store B/Managed": {
+          "config": "v1",
+          "save": "B2",
+          "index": "v1",
+          "managedVersion": "v1",
+          "jar": false
+        }
+      },
+      "before": "Store B/Managed",
+      "updated": true,
+      "immediate": "data/instances/Managed",
+      "settled": "data/instances/Managed",
+      "files": {
+        "data/instances/Managed": {
+          "config": "v2",
+          "save": null,
+          "index": "v2",
+          "managedVersion": "v2",
+          "jar": true
+        },
+        "Store B/Managed": {
+          "config": null,
+          "save": "B2",
+          "index": "v1",
+          "managedVersion": "v2",
+          "jar": false
+        }
+      },
+      "stagingAfterExit": 1,
+      "restart": "data/instances/Managed",
+      "restartLog": null,
+      "pass": false
+    },
+    "sentinel": {
+      "initialFiles": {
+        "data/instances/Managed": {
+          "config": "UNRELATED",
+          "save": null,
+          "index": null,
+          "managedVersion": null,
+          "jar": false
+        },
+        "Store B/Managed": {
+          "config": "v1",
+          "save": "B2",
+          "index": "v1",
+          "managedVersion": "v1",
+          "jar": false
+        }
+      },
+      "before": "Store B/Managed",
+      "updated": true,
+      "immediate": "data/instances/Managed",
+      "settled": "data/instances/Managed",
+      "files": {
+        "data/instances/Managed": {
+          "config": "v2",
+          "save": null,
+          "index": "v2",
+          "managedVersion": "v2",
+          "jar": true
+        },
+        "Store B/Managed": {
+          "config": null,
+          "save": "B2",
+          "index": "v1",
+          "managedVersion": "v2",
+          "jar": false
+        }
+      },
+      "stagingAfterExit": 1,
+      "restart": "data/instances/Managed",
+      "restartLog": null,
+      "pass": false
+    },
+    "unindexed": {
+      "initialFiles": {
+        "Store B/Managed": {
+          "config": "v1",
+          "save": "B2",
+          "index": "v1",
+          "managedVersion": "v1",
+          "jar": false
+        }
+      },
+      "before": "Store B/Managed",
+      "updated": true,
+      "immediate": "data/instances/Managed",
+      "settled": "data/instances/Managed",
+      "files": {
+        "data/instances/Managed": {
+          "config": "v2",
+          "save": null,
+          "index": "v2",
+          "managedVersion": "v2",
+          "jar": true
+        },
+        "Store B/Managed": {
+          "config": "v1",
+          "save": "B2",
+          "index": "v1",
+          "managedVersion": "v2",
+          "jar": false
+        }
+      },
+      "stagingAfterExit": 1,
+      "restart": "data/instances/Managed",
+      "restartLog": null,
+      "pass": false
+    },
+    "identities": {
+      "registered": [
+        "store-a",
+        "store-b"
+      ],
+      "before": {
+        "A-only": "A/A-only",
+        "Twin": "A/Twin",
+        "B-only": "B/B-only"
+      },
+      "ambiguousDisplay": "A/A-only",
+      "disabled": {
+        "B-only": "B/B-only",
+        "Twin": "B/Twin"
+      },
+      "shadowGroup": "A-group",
+      "shadowLog": "B-shadow",
+      "enabledAgain": {
+        "B-only": "B/B-only",
+        "A-only": "A/A-only",
+        "Twin": "A/Twin"
+      },
+      "enabledName": "A-shadow",
+      "renameWrites": [
+        "B"
+      ],
+      "restart": {
+        "A-only": "A/A-only",
+        "Twin": "A/Twin",
+        "B-only": "B/B-only"
+      },
+      "removed": {
+        "B-only": "B/B-only",
+        "Twin": "B/Twin"
+      },
+      "uniqueRoundtrip": true
+    },
+    "transfers": {
+      "same": true,
+      "exists": true,
+      "readonly": true,
+      "disabled": true,
+      "badMode": true,
+      "badModeCopied": true,
+      "visible": {
+        "BadMode": "A/BadMode",
+        "Conflict": "A/Conflict",
+        "Copy": "A/Copy",
+        "Locked": "A/Locked",
+        "Move": "B/Move"
+      },
+      "copyRoots": [
+        "A/Copy"
+      ],
+      "restart": {
+        "BadMode": "A/BadMode",
+        "Conflict": "A/Conflict",
+        "Copy": "A/Copy",
+        "Locked": "A/Locked",
+        "Move": "B/Move"
+      },
+      "afterRemove": {
+        "Move": "B/Move",
+        "BadMode": "B/BadMode",
+        "Conflict": "B/Conflict",
+        "Copy": "B/Copy"
+      }
+    },
+    "creation": {
+      "unique": {
+        "ok": true,
+        "id": "Fresh",
+        "name": "Fresh",
+        "root": "B/Fresh"
+      },
+      "sameRoot": {
+        "ok": true,
+        "id": "Fresh(1)",
+        "name": "Fresh",
+        "root": "B/Fresh(1)"
+      },
+      "crossRoot": {
+        "ok": true,
+        "id": null,
+        "name": "Clash",
+        "root": null
+      },
+      "visible": {
+        "Clash": "A/Clash",
+        "Fresh": "B/Fresh",
+        "Fresh(1)": "B/Fresh(1)"
+      },
+      "targetFolders": [
+        "Clash",
+        "Fresh",
+        "Fresh(1)"
+      ],
+      "restart": {
+        "Clash": "A/Clash",
+        "Fresh": "B/Fresh",
+        "Fresh(1)": "B/Fresh(1)"
+      }
+    },
+    "vanilla": {
+      "V1": "vanilla-b0fe546d31ac352e1f51",
+      "V2": "vanilla-e549c6706cc190f6164e",
+      "visible": {
+        "vanilla-b0fe546d31ac352e1f51": "V1/versions/1.20.1",
+        "vanilla-e549c6706cc190f6164e": "V2/versions/1.20.1"
+      },
+      "restart": {
+        "vanilla-b0fe546d31ac352e1f51": "V1/versions/1.20.1",
+        "vanilla-e549c6706cc190f6164e": "V2/versions/1.20.1"
+      }
+    },
+    "empty": {
+      "initialFiles": {
+        "Store B/Managed": {
+          "config": "v1",
+          "save": "B2",
+          "index": "v1",
+          "managedVersion": "v1",
+          "jar": false
+        }
+      },
+      "before": "Store B/Managed",
+      "pass": false,
+      "timeoutSeconds": 12,
+      "staged": 1,
+      "inputs": 0,
+      "live": true,
+      "files": {
+        "Store B/Managed": {
+          "config": "v1",
+          "save": "B2",
+          "index": "v1",
+          "managedVersion": "v1",
+          "jar": false
+        }
+      },
+      "cancelReply": null,
+      "forcedKillAfterEOF": true
+    }
+  },
+  "harnessErrors": [],
+  "findings": [
+    "secondary:update",
+    "sentinel:update",
+    "unindexed:update",
+    "empty:update",
+    "primary:staging",
+    "secondary:staging",
+    "sentinel:staging",
+    "unindexed:staging",
+    "identities:groupLeak",
+    "transfers:invalidMode",
+    "transfers:hiddenCopy",
+    "creation:missingIdentity"
+  ]
+}

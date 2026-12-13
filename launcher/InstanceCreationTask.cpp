@@ -1,13 +1,11 @@
 #include "InstanceCreationTask.h"
 
 #include <QDebug>
+#include <QDir>
 #include <QFile>
 
 #include "InstanceTask.h"
 #include "BaseInstance.h"
-#include "minecraft/MinecraftInstance.h"
-#include "minecraft/MinecraftLoadAndCheck.h"
-#include "tasks/SequentialTask.h"
 
 bool InstanceCreationTask::abort()
 {
@@ -15,17 +13,10 @@ bool InstanceCreationTask::abort()
         return false;
     }
 
+    if (m_gameFilesTask)
+        return InstanceTask::abort();
     m_abort = true;
-    if (m_gameFilesTask) {
-        return m_gameFilesTask->abort();
-    }
-
     return true;
-}
-
-QList<Task*> InstanceCreationTask::getSubTasks() const
-{
-    return m_gameFilesTask ? QList<Task*>{ m_gameFilesTask.get() } : QList<Task*>{};
 }
 
 void InstanceCreationTask::executeTask()
@@ -43,13 +34,13 @@ void InstanceCreationTask::executeTask()
         return;
     }
 
-    m_instance = createInstance();
+    m_createdInstance = createInstance();
     if (m_abort) {
         emitAborted();
         return;
     }
 
-    if (!m_instance) {
+    if (!m_createdInstance) {
         qWarning() << "Instance creation failed!";
         if (!m_error_message.isEmpty()) {
             qWarning() << "Reason:" << m_error_message;
@@ -61,74 +52,12 @@ void InstanceCreationTask::executeTask()
         return;
     }
 
-    // Creation tasks build the component profile in memory.  PackProfile uses
-    // a deferred save timer, but the staging wrapper may commit the directory
-    // as soon as this task succeeds.  Flush the profile before any update task
-    // (and therefore before the staging directory can be committed) so a
-    // second UI/backend can load the instance immediately after installation.
-    m_instance->saveNow();
-
-    // If this is set, it means we're updating an instance. So, we now need to remove the
-    // files scheduled to, and we'd better not let the user abort in the middle of it, since it'd
-    // put the instance in an invalid state.
-    if (shouldOverride()) {
-        bool deleteFailed = false;
-
-        setAbortable(false);
-        setStatus(tr("Removing old conflicting files..."));
-        qDebug() << "Removing old files";
-
-        for (const QString& path : m_filesToRemove) {
-            if (!QFile::exists(path))
-                continue;
-
-            qDebug() << "Removing" << path;
-
-            if (!QFile::remove(path)) {
-                qCritical() << "Could not remove" << path;
-                deleteFailed = true;
-            }
-        }
-
-        if (deleteFailed) {
-            emitFailed(tr("Failed to remove old conflicting files."));
-            return;
-        }
-    }
-
-    if (!m_abort) {
-        setAbortable(true);
-        setAbortButtonText(tr("Skip"));
-        qDebug() << "Downloading game files";
-
-        auto updateTasks = m_instance->createUpdateTask();
-        if (updateTasks.isEmpty()) {
-            m_instance->saveNow();
-            emitSucceeded();
-            return;
-        }
-        auto task = makeShared<SequentialTask>();
-        if (auto mc_instance = dynamic_cast<MinecraftInstance*>(m_instance.get())) {
-            task->addTask(makeShared<MinecraftLoadAndCheck>(mc_instance, Net::Mode::Online));
-        }
-        for (const auto& t : updateTasks) {
-            task->addTask(t);
-        }
-        connect(task.get(), &Task::finished, this, [this, task] {
-            if (task->wasSuccessful() || m_abort) {
-                if (m_instance)
-                    m_instance->saveNow();
-                emitSucceeded();
-            } else {
-                emitFailed(tr("Could not download game files: %1").arg(task->failReason()));
-            }
-        });
-        propagateFromOther(task.get());
-        setDetails(tr("Downloading game files"));
-
-        m_gameFilesTask = task;
-        m_gameFilesTask->start();
-    }
+    // The staging wrapper removes obsolete files together with the replacement.
+    // No live files should change while downloads and prompts are pending.
+    if (m_abort)
+        emitAborted();
+    else
+        downloadFiles();
 }
 
 void InstanceCreationTask::scheduleToDelete(QWidget* parent, QDir dir, QString path, bool checkDisabled)

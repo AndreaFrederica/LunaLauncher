@@ -24,7 +24,6 @@
 
 #include "Application.h"
 #include "minecraft/auth/Parsers.h"
-#include "net/NetUtils.h"
 
 YggdrasilAuthStep::YggdrasilAuthStep(AccountData* data, RequestType type) : AuthStep(data), m_requestType(type) {}
 
@@ -234,10 +233,10 @@ void YggdrasilAuthStep::perform()
 
     auto headers = QList<Net::HeaderPair>{ { "Content-Type", contentType }, { "Accept", "application/json" } };
 
-    auto [request, response] = Net::Upload::makeByteArray(url, requestBody);
+    auto [request, response] = Net::Request::makeByteArray(url, requestBody);
     m_request = request;
     m_response = std::shared_ptr<QByteArray>(response, [](QByteArray*) {});
-    m_request->addHeaderProxy(new Net::RawHeaderProxy(headers));
+    m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
 
     m_task.reset(new NetJob("YggdrasilAuthStep", APPLICATION->network()));
     m_task->setAskRetry(false);
@@ -263,8 +262,13 @@ void YggdrasilAuthStep::onRequestDone()
                       tr("Yggdrasil authentication endpoint returned HTTP %1. Check the server URL and endpoint settings.").arg(status));
         return;
     }
-    if (m_request->error() != QNetworkReply::NoError) {
+    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode());
+    if (m_networkError.kind != AuthNetworkError::Kind::None) {
         qWarning() << "Yggdrasil API request failed:" << m_request->errorString();
+        if (!m_networkError.offline()) {
+            emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Yggdrasil request failed: %1").arg(m_request->errorString()));
+            return;
+        }
         emit finished(AccountTaskState::STATE_OFFLINE,
                      tr("Yggdrasil authentication server is unavailable: %1").arg(m_request->errorString()));
         return;

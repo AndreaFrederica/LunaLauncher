@@ -8,6 +8,7 @@
 #include <QWidget>
 #include <QListWidget>
 #include <QPushButton>
+#include "ServerConfigFile.h"
 #include "server/ServerInstance.h"
 
 class ServerOpsPage : public QWidget, public BasePage
@@ -35,12 +36,13 @@ private slots:
 
 private:
     void loadOps();
-    void saveOps();
+    bool saveOps();
 
 private:
     ServerInstance *m_instance;
     QListWidget *m_opsList;
     QPushButton *m_addButton;
     QPushButton *m_removeButton;
-    bool m_fileExistedAtLoad = false;
+    ServerConfigFile m_file;
+    bool m_dirty = false;
 };

@@ -84,12 +84,11 @@ class ParserArray : public QByteArray {
                     case '6':
                     case '7': {
                         int octal_start = i;
-                        while ((c = operator[](i)) >= '0' && c <= '7') {
+                        while (i < length() - 1 && (c = operator[](i)) >= '0' && c <= '7')
                             i++;
-                            if (i == length() - 1) {
-                                qDebug() << "Something went bad while parsing an octal escape string...";
-                                return false;
-                            }
+                        if (i == octal_start) {
+                            qDebug() << "Something went bad while parsing an octal escape string...";
+                            return false;
                         }
                         msg += mid(octal_start, i - octal_start).toUInt(0, 8);
                         break;
@@ -98,12 +97,11 @@ class ParserArray : public QByteArray {
                         // chomp the 'x'
                         i++;
                         int hex_start = i;
-                        while (isxdigit(operator[](i))) {
+                        while (i < length() - 1 && isxdigit(static_cast<unsigned char>(operator[](i))))
                             i++;
-                            if (i == length() - 1) {
-                                qDebug() << "Something went bad while parsing a hex escape string...";
-                                return false;
-                            }
+                        if (i == hex_start) {
+                            qDebug() << "Something went bad while parsing a hex escape string...";
+                            return false;
                         }
                         msg += mid(hex_start, i - hex_start).toUInt(0, 16);
                         break;
@@ -131,6 +129,9 @@ class ParserArray : public QByteArray {
 
 void POTranslatorPrivate::reload()
 {
+    loaded = false;
+    mapping.clear();
+    mapping_disambiguatrion.clear();
     QFile file(filename);
     if (!file.open(QFile::OpenMode::enum_type::ReadOnly | QFile::OpenMode::enum_type::Text)) {
         qDebug() << "Failed to open PO file:" << filename << "error:" << file.errorString();

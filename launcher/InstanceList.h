@@ -127,7 +127,9 @@ class InstanceList : public QAbstractListModel {
     bool undoTrashInstance();
     void deleteInstance(const InstanceId& id);
 
-    // Wrap an instance creation task in some more task machinery and make it ready to be used
+    // Merge into the staged game root before commit or vanilla export.
+    static bool copyInstanceTemplate(const QString& templateDir, const QString& stagingPath);
+
     Task* wrapInstanceTask(InstanceTask* task);
     /** Wrap a creation/import task and commit it into a specific Prism Store. */
     Task* wrapInstanceTask(InstanceTask* task, const QString& instanceDirectory);
@@ -145,8 +147,8 @@ class InstanceList : public QAbstractListModel {
      * should_override is used when another similar instance already exists, and we want to override it
      * - for instance, when updating it.
      */
-    bool commitStagedInstance(const QString& keyPath, const InstanceName& instanceName, QString groupName, const InstanceTask&);
-    bool commitStagedInstance(const QString& keyPath, const InstanceName& instanceName, QString groupName, const InstanceTask&, const QString& instanceDirectory);
+    bool commitStagedInstance(const QString& keyPath, const InstanceName& instanceName, QString groupName, InstanceTask&);
+    bool commitStagedInstance(const QString& keyPath, const InstanceName& instanceName, QString groupName, InstanceTask&, const QString& instanceDirectory);
 
     /**
      * Destroy a previously created staging area given by @keyPath - used when creation fails.
@@ -214,6 +216,8 @@ class InstanceList : public QAbstractListModel {
     QStringList m_instDirs;
     QMap<InstanceId, QString> m_instanceRoots;
     QMap<InstanceId, QString> m_instancePaths;
+    QMap<InstanceId, QString> m_prismAliasPaths;
+    QSet<QString> m_prismAliases;
     QList<QPair<QString, QString>> m_vanillaStores;
     QFileSystemWatcher* m_watcher;
     // FIXME: this is so inefficient that looking at it is almost painful.

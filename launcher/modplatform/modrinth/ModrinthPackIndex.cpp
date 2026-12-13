@@ -18,6 +18,11 @@
  */
 
 #include "ModrinthPackIndex.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QMap>
+
 #include "FileSystem.h"
 #include "ModrinthAPI.h"
 
@@ -26,9 +31,29 @@
 #include "minecraft/PackProfile.h"
 #include "modplatform/ModIndex.h"
 
+namespace {
+using ModPlatform::ResourceType;
+
+const QMap<QString, ResourceType> projectTypes = {
+    { "mod", ResourceType::Mod },           { "resourcepack", ResourceType::ResourcePack },
+    { "shader", ResourceType::ShaderPack }, { "datapack", ResourceType::DataPack },
+    { "modpack", ResourceType::Modpack },   { "plugin", ResourceType::Plugin },
+};
+
 bool shouldDownloadOnSide(const QString& side)
 {
     return side == "required" || side == "optional";
+}
+
+}  // namespace
+
+ModPlatform::ResourceType Modrinth::projectResourceType(const QJsonObject& obj)
+{
+    // Mixed projects can be listed as mods in both search hits and project details.
+    if (obj.value("loaders").toArray().contains("datapack") || obj.value("all_project_types").toArray().contains("datapack"))
+        return ModPlatform::ResourceType::DataPack;
+
+    return projectTypes.value(obj.value("project_type").toString(), ModPlatform::ResourceType::Unknown);
 }
 
 // https://docs.modrinth.com/api/operations/getproject/
@@ -44,7 +69,8 @@ void Modrinth::loadIndexedPack(ModPlatform::IndexedPack& pack, QJsonObject& obj)
 
     pack.slug = obj["slug"].toString("");
     if (!pack.slug.isEmpty()) {
-        pack.websiteUrl = "https://modrinth.com/mod/" + pack.slug;
+        const auto path = projectTypes.key(projectResourceType(obj), QStringLiteral("mod"));
+        pack.websiteUrl = "https://modrinth.com/" + path + "/" + pack.slug;
     } else {
         pack.websiteUrl = "";
     }
@@ -202,7 +228,10 @@ ModPlatform::IndexedVersion Modrinth::loadIndexedPackVersion(QJsonObject& obj,
         }
 
         // Grab the primary file, if available
-        if (Json::requireBoolean(parent, "primary")) {
+        const auto primary = Json::requireBoolean(parent, "primary");
+        if (!primary)
+            throw Json::JsonException(primary.error());
+        if (*primary) {
             break;
         }
 
@@ -215,7 +244,10 @@ ModPlatform::IndexedVersion Modrinth::loadIndexedPackVersion(QJsonObject& obj,
         file.fileName = Json::requireString(parent, "filename");
         file.fileName = FS::RemoveInvalidPathChars(file.fileName);
         file.fileSize = static_cast<qint64>(parent["size"].toInteger(-1));
-        file.is_preferred = Json::requireBoolean(parent, "primary") || (files.count() == 1);
+        const auto primaryFlag = Json::requireBoolean(parent, "primary");
+        if (!primaryFlag)
+            throw Json::JsonException(primaryFlag.error());
+        file.is_preferred = *primaryFlag || files.count() == 1;
         auto hash_list = Json::requireObject(parent, "hashes");
 
         if (hash_list.contains(preferred_hash_type)) {

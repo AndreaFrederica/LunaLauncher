@@ -59,7 +59,7 @@ const filtered = computed(() => {
     if (filter.value === 'running' && !i.running) return false;
     if (filter.value === 'recent' && !i.lastLaunch) return false;
     if (!q) return true;
-    return `${i.name} ${i.id} ${i.group || ''} ${i.type || ''} ${i.runtime?.minecraft || ''}`.toLowerCase().includes(q);
+    return `${i.name} ${i.id} ${i.group || ''} ${i.type || ''} ${i.runtime?.minecraft || ''} ${i.minecraftVersion || ''}`.toLowerCase().includes(q);
   });
 });
 function artStyle(instance: any) {

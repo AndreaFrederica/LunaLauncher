@@ -36,6 +36,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include <QDir>
 #include <QMap>
 #include <QObject>

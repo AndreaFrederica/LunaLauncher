@@ -104,6 +104,7 @@ struct IndexedVersionType {
     using enum Enum;
     constexpr IndexedVersionType(Enum e = Unknown) : m_type(e) {}
     static IndexedVersionType fromString(const QString& type);
+    static QStringList normalizeReleaseTypes(const QStringList& names);
     inline bool isValid() const { return m_type != Unknown; }
     std::strong_ordering operator<=>(const IndexedVersionType& other) const = default;
     std::strong_ordering operator<=>(const IndexedVersionType::Enum& other) const { return m_type <=> other; }

@@ -12,7 +12,7 @@
 
 #include "Application.h"
 #include "Json.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/NetJob.h"
 
 #include <QUrl>
@@ -412,7 +412,7 @@ Task::Ptr HangarAPI::getProjectVersions(VersionSearchArgs&& args, Callback<QVect
     auto versions_url = versions_url_optional.value();
 
     auto netJob = makeShared<NetJob>(QString("%1::Versions").arg(args.pack->name), APPLICATION->network());
-    auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(versions_url));
+    auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(versions_url));
     netJob->addNetAction(action);
 
     QObject::connect(netJob.get(), &NetJob::succeeded, [this, response, callbacks, args] {

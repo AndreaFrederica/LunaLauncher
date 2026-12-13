@@ -10,18 +10,18 @@
       </div>
       <div
         v-for="item in filtered"
-        :key="item.id || item.path || item.name"
+        :key="resourceRef(item)"
         class="pcl-resource-row"
         :class="{ disabled: item.enabled === false, selected: selected.has(resourceRef(item)) }"
       >
-        <PclCheckbox :model-value="selected.has(resourceRef(item))" @update:model-value="toggleSelected(item)" />
+        <PclCheckbox :disabled="localBusy || loading || !resourceRef(item)" :model-value="selected.has(resourceRef(item))" @update:model-value="toggleSelected(item)" />
         <button class="pcl-resource-row__name" type="button" @click="inspect(item)">
           <span class="pcl-resource-row__icon">
             <img v-if="item.icon" :src="item.icon" alt="" />
             <PclIcon v-else :name="icon" :size="18" />
           </span>
           <span class="pcl-resource-row__copy">
-            <strong>{{ item.name || item.fileName || item.path || t('resource.unnamed') }}</strong>
+            <strong><span v-if="item.lockUpdate" :title="t('resource.updateLock')">{{ t('resource.updatesLocked') }} · </span>{{ item.name || item.fileName || item.path || t('resource.unnamed') }}</strong>
             <small v-if="item.fileName && item.fileName !== item.name" :title="item.fileName">{{ item.fileName }}</small>
             <small v-if="item.provider || item.mcmod?.name">{{ item.provider || t('resource.localResource') }}<span v-if="item.mcmod?.name"> · {{ item.mcmod.name }}</span></small>
           </span>

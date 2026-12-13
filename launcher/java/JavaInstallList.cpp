@@ -112,6 +112,8 @@ QVariant JavaInstallList::data(const QModelIndex& index, int role) const
             return version->descriptor();
         case VersionRole:
             return version->id.toString();
+        case JavaMajorRole:
+            return QString::number(version->id.major());
         case RecommendedRole:
             return false;
         case PathRole:
@@ -179,7 +181,7 @@ void JavaListLoadTask::executeTask()
     int id = 0;
     for (QString candidate : candidate_paths) {
         auto checker = new JavaChecker(candidate, "", 0, 0, 0, id);
-        connect(checker, &JavaChecker::checkFinished, [this](const JavaChecker::Result& result) { m_results << result; });
+        connect(checker, &JavaChecker::checkFinished, this, [this](const JavaChecker::Result& result) { m_results << result; });
         job->addTask(Task::Ptr(checker));
         id++;
     }
@@ -217,6 +219,7 @@ void JavaListLoadTask::javaCheckerFinished()
         }
     }
 
-    m_list->updateListData(javas_bvp);
+    if (m_list)
+        m_list->updateListData(javas_bvp);
     emitSucceeded();
 }

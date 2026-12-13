@@ -47,7 +47,7 @@
               <EfField label="皮肤库" :value="skins.length" />
             </div>
             <div class="ef-profile__actions">
-              <EfButton size="sm" icon="image" :disabled="busy" @click="installSkin">安装皮肤</EfButton>
+              <EfButton size="sm" icon="image" :disabled="busy || importing || !active" @click="skinOpen = true">{{ t('skinLibrary.install') }}</EfButton>
               <EfButton size="sm" variant="ghost" icon="restart_alt" :disabled="busy" @click="resetSkin">重置皮肤</EfButton>
             </div>
           </div>
@@ -65,6 +65,17 @@
       </EfCard>
     </div>
 
+    <EfDialog v-model="skinOpen" :title="t('skinLibrary.install')">
+      <div class="ef-form">
+        <label>{{ t('skinLibrary.source') }}<EfSelect v-model="skinSource" :options="skinOptions" :disabled="importing" /></label>
+        <EfInput v-model="skinInput" :placeholder="skinHint" :disabled="importing" @enter="installSkin" @keydown.esc="cancelSkin" />
+        <EfButton v-if="skinSource === 'path'" size="sm" variant="ghost" icon="folder_open" :disabled="importing" @click="chooseSkinFile">{{ t('account.chooseSkin') }}</EfButton>
+      </div>
+      <template #actions>
+        <EfButton variant="ghost" :disabled="importing" @click="cancelSkin">{{ t('account.cancel') }}</EfButton>
+        <EfButton variant="accent" :busy="importing" :disabled="busy || importing || !skinParams" @click="installSkin">{{ t('skinLibrary.install') }}</EfButton>
+      </template>
+    </EfDialog>
     <EfDialog v-model="loginOpen" title="添加账户">
       <div class="ef-form">
         <label>登录方式<EfSelect v-model="login.type" :options="loginTypes" /></label>
@@ -87,6 +98,8 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useSkinInstall } from '../../../common/useSkinInstall';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import EfButton from '../components/EfButton.vue';
 import EfCard from '../components/EfCard.vue';
@@ -110,6 +123,9 @@ const emit = defineEmits<{
 }>();
 
 const active = ref(props.selectedAccount || '');
+const { t } = useI18n();
+const skinOpen = ref(false);
+const { skinSource, skinOptions, skinInput, skinHint, skinParams, importing, clearSkinInput } = useSkinInstall(active);
 const activeProfile = ref<any>(null);
 const skins = ref<any[]>([]);
 const loginOpen = ref(false);
@@ -250,15 +266,32 @@ async function refreshAll() {
   } catch { /* shell toast */ }
 }
 
-async function installSkin() {
-  if (!active.value) return;
+function cancelSkin() {
+  if (importing.value) return;
+  skinOpen.value = false;
+  clearSkinInput();
+}
+async function chooseSkinFile() {
+  const reference = active.value;
   try {
-    const path = await openDialog({ multiple: false, filters: [{ name: 'PNG', extensions: ['png'] }] });
-    if (!path || Array.isArray(path)) return;
-    await props.execute('account.skin.install', { account: active.value, path });
-    emit('toast', 'success', '皮肤已安装');
-    await select({ id: active.value });
+    const path = await openDialog({ multiple: false, filters: [{ name: t('account.pngImage'), extensions: ['png'] }] });
+    if (typeof path === 'string' && path && skinOpen.value && active.value === reference && skinSource.value === 'path' && !importing.value) {
+      skinInput.value = path;
+    }
   } catch { /* shell toast */ }
+}
+async function installSkin() {
+  const params = skinParams.value;
+  if (!skinOpen.value || props.busy || importing.value || !params) return;
+  importing.value = true;
+  try {
+    await props.execute('account.skin.install', params);
+    skinOpen.value = false;
+    clearSkinInput();
+    emit('toast', 'success', t('skinLibrary.installed'));
+    if (active.value === params.account) await select({ id: params.account });
+  } catch { /* shell toast */ }
+  finally { importing.value = false; }
 }
 async function resetSkin() {
   if (!active.value) return;

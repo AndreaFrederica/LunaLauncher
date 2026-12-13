@@ -21,7 +21,7 @@
 #include <QJsonObject>
 #include <QTimer>
 
-#include "net/Download.h"
+#include "net/Request.h"
 
 namespace Net {
 
@@ -29,9 +29,9 @@ namespace Net {
  * Download request backed by the PCL.Download NativeAOT library.
  * Provides multi-chunk parallel download, resume and multi-URL failover
  * without an external process (unlike Aria2Download). Falls back to the
- * plain Qt download path when the library is unavailable.
+ * plain Qt download path when enabled in settings.
  */
-class PclDownloadTask : public Download {
+class PclDownloadTask : public Request {
     Q_OBJECT
 
    public:
@@ -40,17 +40,18 @@ class PclDownloadTask : public Download {
     explicit PclDownloadTask(QString path);
 
     static bool shouldUseFor(const QUrl& url);
-    static Download::Ptr makeCached(QUrl url, MetaEntryPtr entry, Options options = Option::NoOptions);
-    static Download::Ptr makeFile(QUrl url, QString path, Options options = Option::NoOptions);
+    static Request::Ptr makeCached(QUrl url, MetaEntryPtr entry, Options options = Option::NoOptions);
+    static Request::Ptr makeFile(QUrl url, QString path, Options options = Option::NoOptions);
 
     bool abort() override;
-    QJsonObject batchDescriptor() const;
+    QString targetPath() const { return m_targetPath; }
+    QJsonObject fileDescriptor() const;
     void startBatchProxy();
     bool finishBatchProxy();
     void failBatchProxy(const QString& reason);
-    int replyStatusCode() const override { return m_statusCode; }
-    QNetworkReply::NetworkError error() const override { return m_error; }
-    QString errorString() const override { return m_errorString; }
+    int replyStatusCode() const override { return m_usingQt ? Request::replyStatusCode() : m_statusCode; }
+    QNetworkReply::NetworkError error() const override { return m_usingQt ? Request::error() : m_error; }
+    QString errorString() const override { return m_usingQt ? Request::errorString() : m_errorString; }
 
    protected slots:
     void executeTask() override;
@@ -62,6 +63,8 @@ class PclDownloadTask : public Download {
    private:
     void startQtFallback(const QString& reason);
     void finishDownload();
+    void prepareOutput();
+    void discardStagedOutput();
     void failOrAbort(const QString& reason);
 
     /// Start/stop the transfer-timeout watchdog. Mirrors QNetworkRequest::setTransferTimeout():
@@ -72,10 +75,12 @@ class PclDownloadTask : public Download {
 
    private:
     QString m_targetPath;
+    QString m_outputPath;
     int m_taskId = -1;
     MetaEntryPtr m_cacheEntry;
     bool m_isEternal = false;
     bool m_usingPcl = false;
+    bool m_stalled = false;
     bool m_finished = false;
     bool m_batchProxy = false;
     int m_statusCode = -1;

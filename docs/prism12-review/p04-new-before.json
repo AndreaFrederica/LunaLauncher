@@ -1,0 +1,1770 @@
+{
+  "stages": {
+    "initial": {
+      "mods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.10.0",
+          "modId": "p04_mods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-mods",
+            "fileId": "file-mods",
+            "filename": "Shared.jar",
+            "version": "1.10.0",
+            "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.2.0",
+          "modId": "p04_mods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "coremods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "2.10.0",
+          "modId": "p04_coremods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-coremods",
+            "fileId": "file-coremods",
+            "filename": "Shared.jar",
+            "version": "2.10.0",
+            "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "2.2.0",
+          "modId": "p04_coremods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "nilmods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.10.0",
+          "modId": "p04_nilmods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-nilmods",
+            "fileId": "file-nilmods",
+            "filename": "Shared.jar",
+            "version": "3.10.0",
+            "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.2.0",
+          "modId": "p04_nilmods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ]
+    },
+    "disable-mods": {
+      "nilmods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.10.0",
+          "modId": "p04_nilmods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-nilmods",
+            "fileId": "file-nilmods",
+            "filename": "Shared.jar",
+            "version": "3.10.0",
+            "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.2.0",
+          "modId": "p04_nilmods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "coremods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "2.10.0",
+          "modId": "p04_coremods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-coremods",
+            "fileId": "file-coremods",
+            "filename": "Shared.jar",
+            "version": "2.10.0",
+            "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "2.2.0",
+          "modId": "p04_coremods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "mods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "1.10.0",
+          "modId": "p04_mods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-mods",
+            "fileId": "file-mods",
+            "filename": "Shared.jar",
+            "version": "1.10.0",
+            "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.2.0",
+          "modId": "p04_mods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ]
+    },
+    "disable-coremods": {
+      "mods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "1.10.0",
+          "modId": "p04_mods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-mods",
+            "fileId": "file-mods",
+            "filename": "Shared.jar",
+            "version": "1.10.0",
+            "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.2.0",
+          "modId": "p04_mods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "coremods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "2.10.0",
+          "modId": "p04_coremods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-coremods",
+            "fileId": "file-coremods",
+            "filename": "Shared.jar",
+            "version": "2.10.0",
+            "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "2.2.0",
+          "modId": "p04_coremods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "nilmods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.10.0",
+          "modId": "p04_nilmods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-nilmods",
+            "fileId": "file-nilmods",
+            "filename": "Shared.jar",
+            "version": "3.10.0",
+            "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.2.0",
+          "modId": "p04_nilmods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ]
+    },
+    "disable-nilmods": {
+      "nilmods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "3.10.0",
+          "modId": "p04_nilmods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-nilmods",
+            "fileId": "file-nilmods",
+            "filename": "Shared.jar",
+            "version": "3.10.0",
+            "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.2.0",
+          "modId": "p04_nilmods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "coremods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "2.10.0",
+          "modId": "p04_coremods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-coremods",
+            "fileId": "file-coremods",
+            "filename": "Shared.jar",
+            "version": "2.10.0",
+            "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "2.2.0",
+          "modId": "p04_coremods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "mods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "1.10.0",
+          "modId": "p04_mods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-mods",
+            "fileId": "file-mods",
+            "filename": "Shared.jar",
+            "version": "1.10.0",
+            "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.2.0",
+          "modId": "p04_mods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ]
+    },
+    "rescanned": {
+      "mods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.2.0",
+          "modId": "p04_mods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "1.10.0",
+          "modId": "p04_mods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-mods",
+            "fileId": "file-mods",
+            "filename": "Shared.jar",
+            "version": "1.10.0",
+            "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+          }
+        }
+      ],
+      "coremods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "2.2.0",
+          "modId": "p04_coremods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "2.10.0",
+          "modId": "p04_coremods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-coremods",
+            "fileId": "file-coremods",
+            "filename": "Shared.jar",
+            "version": "2.10.0",
+            "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+          }
+        }
+      ],
+      "nilmods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.2.0",
+          "modId": "p04_nilmods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "3.10.0",
+          "modId": "p04_nilmods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-nilmods",
+            "fileId": "file-nilmods",
+            "filename": "Shared.jar",
+            "version": "3.10.0",
+            "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+          }
+        }
+      ]
+    },
+    "replaced": {
+      "nilmods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.2.0",
+          "modId": "p04_nilmods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "3.10.0",
+          "modId": "p04_nilmods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-nilmods",
+            "fileId": "file-nilmods",
+            "filename": "Shared.jar",
+            "version": "3.10.0",
+            "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+          }
+        }
+      ],
+      "coremods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "2.10.0",
+          "modId": "p04_coremods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-coremods",
+            "fileId": "file-coremods",
+            "filename": "Shared.jar",
+            "version": "2.10.0",
+            "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+          }
+        }
+      ],
+      "mods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.2.0",
+          "modId": "p04_mods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "1.10.0",
+          "modId": "p04_mods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-mods",
+            "fileId": "file-mods",
+            "filename": "Shared.jar",
+            "version": "1.10.0",
+            "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+          }
+        }
+      ]
+    },
+    "restart": {
+      "mods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "1.10.0",
+          "modId": "p04_mods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-mods",
+            "fileId": "file-mods",
+            "filename": "Shared.jar",
+            "version": "1.10.0",
+            "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.2.0",
+          "modId": "p04_mods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "coremods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "2.10.0",
+          "modId": "p04_coremods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-coremods",
+            "fileId": "file-coremods",
+            "filename": "Shared.jar",
+            "version": "2.10.0",
+            "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "9.42.123",
+          "modId": "p04_coremods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "nilmods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "3.10.0",
+          "modId": "p04_nilmods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-nilmods",
+            "fileId": "file-nilmods",
+            "filename": "Shared.jar",
+            "version": "3.10.0",
+            "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.2.0",
+          "modId": "p04_nilmods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ]
+    },
+    "enable-nilmods": {
+      "nilmods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.2.0",
+          "modId": "p04_nilmods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.10.0",
+          "modId": "p04_nilmods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-nilmods",
+            "fileId": "file-nilmods",
+            "filename": "Shared.jar",
+            "version": "3.10.0",
+            "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+          }
+        }
+      ],
+      "coremods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "2.10.0",
+          "modId": "p04_coremods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-coremods",
+            "fileId": "file-coremods",
+            "filename": "Shared.jar",
+            "version": "2.10.0",
+            "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "9.42.123",
+          "modId": "p04_coremods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "mods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "1.10.0",
+          "modId": "p04_mods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-mods",
+            "fileId": "file-mods",
+            "filename": "Shared.jar",
+            "version": "1.10.0",
+            "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.2.0",
+          "modId": "p04_mods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ]
+    },
+    "enable-coremods": {
+      "mods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar.disabled",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar.disabled",
+          "enabled": false,
+          "name": "Same Name",
+          "version": "1.10.0",
+          "modId": "p04_mods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-mods",
+            "fileId": "file-mods",
+            "filename": "Shared.jar",
+            "version": "1.10.0",
+            "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+          }
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.2.0",
+          "modId": "p04_mods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        }
+      ],
+      "coremods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "9.42.123",
+          "modId": "p04_coremods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "2.10.0",
+          "modId": "p04_coremods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-coremods",
+            "fileId": "file-coremods",
+            "filename": "Shared.jar",
+            "version": "2.10.0",
+            "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+          }
+        }
+      ],
+      "nilmods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.2.0",
+          "modId": "p04_nilmods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.10.0",
+          "modId": "p04_nilmods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-nilmods",
+            "fileId": "file-nilmods",
+            "filename": "Shared.jar",
+            "version": "3.10.0",
+            "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+          }
+        }
+      ]
+    },
+    "enable-mods": {
+      "nilmods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.2.0",
+          "modId": "p04_nilmods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "3.10.0",
+          "modId": "p04_nilmods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-nilmods",
+            "fileId": "file-nilmods",
+            "filename": "Shared.jar",
+            "version": "3.10.0",
+            "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+          }
+        }
+      ],
+      "coremods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "9.42.123",
+          "modId": "p04_coremods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "2.10.0",
+          "modId": "p04_coremods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-coremods",
+            "fileId": "file-coremods",
+            "filename": "Shared.jar",
+            "version": "2.10.0",
+            "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+          }
+        }
+      ],
+      "mods": [
+        {
+          "id": ".index",
+          "originalFileName": ".index",
+          "fileName": ".index",
+          "enabled": true,
+          "name": ".index",
+          "version": "",
+          "modId": ".index",
+          "status": "no-metadata",
+          "valid": false,
+          "type": "folder",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Other.jar",
+          "originalFileName": "Other.jar",
+          "fileName": "Other.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.2.0",
+          "modId": "p04_mods_other",
+          "status": "no-metadata",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false
+        },
+        {
+          "id": "Shared.jar",
+          "originalFileName": "Shared.jar",
+          "fileName": "Shared.jar",
+          "enabled": true,
+          "name": "Same Name",
+          "version": "1.10.0",
+          "modId": "p04_mods",
+          "status": "installed",
+          "valid": true,
+          "type": "archive",
+          "resolved": true,
+          "lockUpdate": false,
+          "metadata": {
+            "projectId": "project-mods",
+            "fileId": "file-mods",
+            "filename": "Shared.jar",
+            "version": "1.10.0",
+            "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+          }
+        }
+      ]
+    }
+  },
+  "cold": {
+    "mods": [
+      {
+        "id": ".index",
+        "originalFileName": ".index",
+        "fileName": ".index",
+        "enabled": true,
+        "name": ".index",
+        "version": "",
+        "modId": ".index",
+        "status": "no-metadata",
+        "valid": false,
+        "type": "folder",
+        "resolved": false,
+        "lockUpdate": false
+      },
+      {
+        "id": "Shared.jar",
+        "originalFileName": "Shared.jar",
+        "fileName": "Shared.jar",
+        "enabled": true,
+        "name": "Same Name",
+        "version": "",
+        "modId": "Same Name",
+        "status": "installed",
+        "valid": false,
+        "type": "archive",
+        "resolved": false,
+        "lockUpdate": false,
+        "metadata": {
+          "projectId": "project-mods",
+          "fileId": "file-mods",
+          "filename": "Shared.jar",
+          "version": "1.10.0",
+          "hash": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+        }
+      },
+      {
+        "id": "Other.jar",
+        "originalFileName": "Other.jar",
+        "fileName": "Other.jar",
+        "enabled": true,
+        "name": "Other",
+        "version": "",
+        "modId": "Other",
+        "status": "no-metadata",
+        "valid": false,
+        "type": "archive",
+        "resolved": false,
+        "lockUpdate": false
+      }
+    ],
+    "coremods": [
+      {
+        "id": ".index",
+        "originalFileName": ".index",
+        "fileName": ".index",
+        "enabled": true,
+        "name": ".index",
+        "version": "",
+        "modId": ".index",
+        "status": "no-metadata",
+        "valid": false,
+        "type": "folder",
+        "resolved": false,
+        "lockUpdate": false
+      },
+      {
+        "id": "Shared.jar",
+        "originalFileName": "Shared.jar",
+        "fileName": "Shared.jar",
+        "enabled": true,
+        "name": "Same Name",
+        "version": "",
+        "modId": "Same Name",
+        "status": "installed",
+        "valid": false,
+        "type": "archive",
+        "resolved": false,
+        "lockUpdate": false,
+        "metadata": {
+          "projectId": "project-coremods",
+          "fileId": "file-coremods",
+          "filename": "Shared.jar",
+          "version": "2.10.0",
+          "hash": "0675f48703617ae0ef5d9a4696a4501793d522b5f981dfb18373f315afec195b"
+        }
+      },
+      {
+        "id": "Other.jar",
+        "originalFileName": "Other.jar",
+        "fileName": "Other.jar",
+        "enabled": true,
+        "name": "Other",
+        "version": "",
+        "modId": "Other",
+        "status": "no-metadata",
+        "valid": false,
+        "type": "archive",
+        "resolved": false,
+        "lockUpdate": false
+      }
+    ],
+    "nilmods": [
+      {
+        "id": ".index",
+        "originalFileName": ".index",
+        "fileName": ".index",
+        "enabled": true,
+        "name": ".index",
+        "version": "",
+        "modId": ".index",
+        "status": "no-metadata",
+        "valid": false,
+        "type": "folder",
+        "resolved": false,
+        "lockUpdate": false
+      },
+      {
+        "id": "Shared.jar",
+        "originalFileName": "Shared.jar",
+        "fileName": "Shared.jar",
+        "enabled": true,
+        "name": "Same Name",
+        "version": "",
+        "modId": "Same Name",
+        "status": "installed",
+        "valid": false,
+        "type": "archive",
+        "resolved": false,
+        "lockUpdate": false,
+        "metadata": {
+          "projectId": "project-nilmods",
+          "fileId": "file-nilmods",
+          "filename": "Shared.jar",
+          "version": "3.10.0",
+          "hash": "295181a0a363add076ffa7a73aeda3aec8925b0222693aa9d012ee07c71c815d"
+        }
+      },
+      {
+        "id": "Other.jar",
+        "originalFileName": "Other.jar",
+        "fileName": "Other.jar",
+        "enabled": true,
+        "name": "Other",
+        "version": "",
+        "modId": "Other",
+        "status": "no-metadata",
+        "valid": false,
+        "type": "archive",
+        "resolved": false,
+        "lockUpdate": false
+      }
+    ]
+  },
+  "updates": [
+    {
+      "count": 3,
+      "instance": "p04",
+      "kind": "nilmods",
+      "updated": true
+    },
+    {
+      "count": 3,
+      "instance": "p04",
+      "kind": "coremods",
+      "updated": true
+    },
+    {
+      "count": 3,
+      "instance": "p04",
+      "kind": "mods",
+      "updated": true
+    },
+    {
+      "count": 2,
+      "instance": "p04",
+      "kind": "coremods",
+      "updated": true
+    },
+    {
+      "count": 3,
+      "instance": "p04",
+      "kind": "nilmods",
+      "updated": true
+    },
+    {
+      "count": 3,
+      "instance": "p04",
+      "kind": "coremods",
+      "updated": true
+    },
+    {
+      "count": 3,
+      "instance": "p04",
+      "kind": "mods",
+      "updated": true
+    }
+  ],
+  "errors": [
+    [
+      "replaced",
+      "coremods",
+      "row set"
+    ]
+  ],
+  "locks": [],
+  "install": {
+    "source": "install-release",
+    "attempt": 1,
+    "before": {
+      "files": 425,
+      "cli": "ed0ab7fe7fa2fbf7b8f4be1fbd45ce391424522a37002f08c8abfb640a77f03d",
+      "gui": "cf52851e23210b5ba07560cfcaac0b46df835710c2e50b074c7942fcf3460150",
+      "tree": "64b5c1cfa5d6f9709aa8653169c319fd129014adbbb7694a440eb5e6678e2aa4"
+    },
+    "after": {
+      "files": 425,
+      "cli": "ed0ab7fe7fa2fbf7b8f4be1fbd45ce391424522a37002f08c8abfb640a77f03d",
+      "gui": "cf52851e23210b5ba07560cfcaac0b46df835710c2e50b074c7942fcf3460150",
+      "tree": "64b5c1cfa5d6f9709aa8653169c319fd129014adbbb7694a440eb5e6678e2aa4"
+    },
+    "copy": {
+      "files": 425,
+      "cli": "ed0ab7fe7fa2fbf7b8f4be1fbd45ce391424522a37002f08c8abfb640a77f03d",
+      "gui": "cf52851e23210b5ba07560cfcaac0b46df835710c2e50b074c7942fcf3460150",
+      "tree": "64b5c1cfa5d6f9709aa8653169c319fd129014adbbb7694a440eb5e6678e2aa4"
+    },
+    "captured": "2026-12-13T21:49:22.275745+08:00"
+  }
+}

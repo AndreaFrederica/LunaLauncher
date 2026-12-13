@@ -48,7 +48,7 @@
 #include "Application.h"
 #include "BuildConfig.h"
 
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 
 namespace LegacyFTB {
 
@@ -81,7 +81,7 @@ void PackInstallTask::downloadPack()
     } else {
         url = QString(BuildConfig.LEGACY_FTB_CDN_BASE_URL + "modpacks/%1").arg(path);
     }
-    netJobContainer->addNetAction(Net::ApiDownload::makeCached(url, entry));
+    netJobContainer->addNetAction(Net::ApiRequest::makeCached(url, entry));
 
     connect(netJobContainer.get(), &NetJob::succeeded, this, &PackInstallTask::unzip);
     connect(netJobContainer.get(), &NetJob::failed, this, &PackInstallTask::emitFailed);
@@ -133,7 +133,9 @@ void PackInstallTask::install()
     }
 
     QString instanceConfigPath = FS::PathCombine(m_stagingPath, "instance.cfg");
-    MinecraftInstance instance(m_globalSettings, std::make_unique<INISettingsObject>(instanceConfigPath), m_stagingPath);
+    auto created = std::make_unique<MinecraftInstance>(m_globalSettings, std::make_unique<INISettingsObject>(instanceConfigPath), m_stagingPath);
+    auto& instance = *created;
+    m_createdInstance = std::move(created);
     {
         SettingsObject::Lock lock(instance.settings());
 
@@ -206,11 +208,13 @@ void PackInstallTask::install()
         instance.setIconKey(m_instIcon);
     }
 
-    emitSucceeded();
+    downloadFiles();
 }
 
 bool PackInstallTask::abort()
 {
+    if (m_gameFilesTask)
+        return InstanceTask::abort();
     if (!canAbort()) {
         return false;
     }

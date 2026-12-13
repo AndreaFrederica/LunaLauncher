@@ -1,0 +1,38 @@
+{
+  "new": {
+    "source": "install-release",
+    "cli_sha256": "b48b044d8816bd6792ff01accde4afb27e8082537b4c07f7db91a27b4bd36cd1",
+    "tests/theme_system_smoke.py": {
+      "sha256": "425e00d983bd5344f4e5420cc9050405d72cf4f37f9a7a462e281aa13d9296b3",
+      "exit": 0,
+      "stdout": [
+        "PASS: migration, import, duplicate, hot swap, restart persistence, revision conflict, safe-mode pending/undo, protected removal, legacy downloader, malicious archives, icon aliases, Luna bundle, recovery"
+      ]
+    },
+    "tests/theme_widgets_smoke.py": {
+      "sha256": "d45f14ec2a572d66840a65130d09fc09080b41db16043bb67a7457701841d79c",
+      "exit": 0,
+      "stdout": [
+        "PASS: native widgets + icons, no auto-apply, hot swap, restart persistence, global references, missing component reports"
+      ]
+    }
+  },
+  "old": {
+    "source": "../../luna11-base/PrismLauncher/install-release",
+    "cli_sha256": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+    "tests/theme_system_smoke.py": {
+      "sha256": "425e00d983bd5344f4e5420cc9050405d72cf4f37f9a7a462e281aa13d9296b3",
+      "exit": 0,
+      "stdout": [
+        "PASS: migration, import, duplicate, hot swap, restart persistence, revision conflict, safe-mode pending/undo, protected removal, legacy downloader, malicious archives, icon aliases, Luna bundle, recovery"
+      ]
+    },
+    "tests/theme_widgets_smoke.py": {
+      "sha256": "d45f14ec2a572d66840a65130d09fc09080b41db16043bb67a7457701841d79c",
+      "exit": 0,
+      "stdout": [
+        "PASS: native widgets + icons, no auto-apply, hot swap, restart persistence, global references, missing component reports"
+      ]
+    }
+  }
+}

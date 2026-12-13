@@ -41,11 +41,10 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QSet>
-#include "net/NetRequest.h"
+#include "net/Request.h"
 #include "tasks/ConcurrentTask.h"
 
 // Those are included so that they are also included by anyone using NetJob
-#include "net/Download.h"
 #include "net/HttpMetaCache.h"
 
 namespace Net {
@@ -65,9 +64,9 @@ class NetJob : public ConcurrentTask {
     auto size() const -> int;
 
     auto canAbort() const -> bool override;
-    auto addNetAction(Net::NetRequest::Ptr action) -> bool;
+    auto addNetAction(Net::Request::Ptr action) -> bool;
 
-    auto getFailedActions() -> QList<Net::NetRequest*>;
+    auto getFailedActions() -> QList<Net::Request*>;
     auto getFailedFiles() -> QList<QString>;
     void setAskRetry(bool askRetry);
 
@@ -76,7 +75,6 @@ class NetJob : public ConcurrentTask {
 
    public slots:
     // Qt can't handle auto at the start for some reason?
-    bool abort() override;
     void emitFailed(QString reason) override;
 
    protected slots:
@@ -97,6 +95,7 @@ class NetJob : public ConcurrentTask {
     shared_qobject_ptr<QNetworkAccessManager> m_network;
 
     int m_try = 1;
+    int m_retryLimit = 2;
     bool m_ask_retry = true;
     int m_manual_try = 0;
     QHash<QUuid, qint64> m_downloadedBytes;

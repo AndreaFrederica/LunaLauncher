@@ -19,12 +19,7 @@
 #include "YggdrasilLoginDialog.h"
 #include "ui_YggdrasilLoginDialog.h"
 
-#include <QJsonObject>
-#include <QJsonArray>
-#include <QTimer>
-
 #include "minecraft/auth/AuthFlow.h"
-#include "minecraft/auth/steps/YggdrasilProfileSelectStep.h"
 
 YggdrasilLoginDialog::YggdrasilLoginDialog(QWidget* parent) : QDialog(parent), ui(new Ui::YggdrasilLoginDialog)
 {
@@ -184,37 +179,11 @@ void YggdrasilLoginDialog::onAuthFlowStatus(QString status)
 
 void YggdrasilLoginDialog::onAuthFlowSucceeded()
 {
-    // Check if we need profile selection
-    auto availableProfilesVar = m_account->accountData()->yggdrasilToken.extra.value("availableProfiles");
-    if (availableProfilesVar.isValid() && !availableProfilesVar.isNull()) {
-        QJsonArray profilesArray = availableProfilesVar.toJsonArray();
-
-        if (profilesArray.size() > 1) {
-            // Show profile selection dialog
-            // For now, just select the first one automatically
-            auto firstProfile = profilesArray[0].toObject();
-            QString profileId = firstProfile.value("id").toString();
-            QString profileName = firstProfile.value("name").toString();
-
-            // We need to manually set the selected profile and re-run the profile step
-            auto profileStep = makeShared<YggdrasilProfileSelectStep>(m_account->accountData());
-            profileStep->setSelectedProfile(profileId, profileName);
-
-            // Now run the profile step to get skin/cape info
-            m_authflow_task.reset(new AuthFlow(m_account->accountData(), AuthFlow::Action::Login));
-            connect(m_authflow_task.get(), &Task::failed, this, &YggdrasilLoginDialog::onTaskFailed);
-            connect(m_authflow_task.get(), &Task::succeeded, this, &YggdrasilLoginDialog::accept);
-            connect(m_authflow_task.get(), &Task::aborted, this, &YggdrasilLoginDialog::reject);
-            connect(m_authflow_task.get(), &Task::status, this, &YggdrasilLoginDialog::onAuthFlowStatus);
-
-            m_authflow_task->start();
-            return;
-        }
-    }
-
+    // AuthFlow already owns profile selection and the subsequent profile/skin
+    // steps. Starting a second flow here would lose the selected step and can
+    // re-authenticate an account after the original flow has completed.
     accept();
 }
-
 void YggdrasilLoginDialog::onAuthFlowAborted()
 {
     ui->statusLabel->setText(tr("Login aborted"));

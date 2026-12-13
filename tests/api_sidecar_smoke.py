@@ -131,7 +131,8 @@ class ApiSmoke(unittest.TestCase):
         client = cls.root / "instances/neo-client"
         (client / ".minecraft").mkdir(parents=True)
         (client / "instance.cfg").write_text("[General]\nInstanceType=OneSix\nname=Neo client fixture\n", encoding="utf-8")
-        (client / "mmc-pack.json").write_text('{"formatVersion":1,"components":[]}', encoding="utf-8")
+        (client / "mmc-pack.json").write_text(json.dumps({"formatVersion": 1, "components": [
+            {"uid": "net.minecraft", "version": "1.21.1", "important": True}]}), encoding="utf-8")
         second = cls.root / "instances/neo-second"
         (second / ".minecraft").mkdir(parents=True)
         (second / "instance.cfg").write_text("[General]\nInstanceType=OneSix\nname=Second client fixture\n", encoding="utf-8")
@@ -144,7 +145,13 @@ class ApiSmoke(unittest.TestCase):
             "uid": "net.minecraft", "name": "Minecraft", "versions": [
                 {"version": "1.21.1", "type": "release", "recommended": True,
                  "releaseTime": "2024-08-08T00:00:00Z", "requires": []}]}), encoding="utf-8")
-        cls.sidecar = Sidecar(ARGS.exe, cls.root)
+        # The PTY fixture copies python.exe into its instance, away from Lib.
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"PYTHONHOME": sys.base_prefix} if os.name == "nt" else {}):
+            cls.sidecar = Sidecar(ARGS.exe, cls.root)
+        stores = cls.sidecar.ok("instance-store.list")["stores"]
+        cls.prism_store, = [store["id"] for store in stores
+                             if Path(store["path"]).resolve() == (cls.root / "instances").resolve()]
         cls.slow_started = threading.Event()
         cls.release_http = threading.Event()
         class Handler(BaseHTTPRequestHandler):
@@ -179,6 +186,8 @@ class ApiSmoke(unittest.TestCase):
         self.assertEqual(s.call("initialize")["serverInfo"]["name"], "lunalauncher")
         catalog = s.call("launcher/catalog")
         names = {op["name"] for op in catalog["operations"]}
+        ftb = next(op for op in catalog["operations"] if op["name"] == "modpack.ftb-local.import")
+        self.assertEqual(ftb["inputSchema"]["properties"]["targetStoreId"]["type"], "string")
         for required in ("resource.search", "resource.install-version", "component.versions", "server.yaml.write",
                          "integration.host", "aria2.downloads", "account.login", "task.cancel"):
             self.assertIn(required, names)
@@ -259,7 +268,8 @@ class ApiSmoke(unittest.TestCase):
 
     def test_04_server_configuration_and_file_boundaries(self):
         s = self.sidecar
-        instance = s.ok("instance.create", type="server", name="Neo API 测试", executable="java", arguments=["-jar", "server.jar"])
+        instance = s.ok("instance.create", type="server", targetStoreId=self.prism_store,
+                         name="Neo API 测试", executable="java", arguments=["-jar", "server.jar"])
         ref = instance["id"]
         original = s.ok("server.yaml.read", instance=ref, file="bukkit.yml")
         content = "settings:\n  motd: Neo 测试\n"
@@ -540,7 +550,8 @@ class ApiSmoke(unittest.TestCase):
         script = self.root / "terminal.py"
         script.write_text('import sys\nprint("NEO_READY", flush=True)\n'
             'for line in sys.stdin:\n print("NEO_REPLY:" + line.strip(), flush=True)\n', encoding="utf-8")
-        server = s.ok("instance.create", type="server", name="PTY fixture", executable=sys.executable, arguments=["-u", str(script)])
+        server = s.ok("instance.create", type="server", targetStoreId=self.prism_store,
+                         name="PTY fixture", executable=sys.executable, arguments=["-u", str(script)])
         ref = server["id"]
         resource = self.root / "fixture.jar"
         resource.write_bytes(b"fixture resource")
@@ -642,10 +653,11 @@ class ApiSmoke(unittest.TestCase):
             initial = s.ok("event.poll", subscriptionId=sub)
             self.assertEqual(initial["events"][0]["kind"], "account.snapshot")
             self.assertIn("defaultAccount", initial["events"][0]["data"])
-            s.ok("account.login", type="offline", username="NeoEvents")
+            s.ok("account.login", type="yggdrasil", managedLocal=True, username="NeoEvents",
+                 password="local-fixture-password", sourceName="Account events fixture")
             current = s.ok("account.snapshot")
             account = next(a for a in current["accounts"] if a["name"] == "NeoEvents")
-            self.assertIn("skin", account)
+            self.assertEqual(account["profile"]["skin"]["url"], account["skinUrl"])
             self.assertIn("lastError", account)
             changes = s.ok("event.poll", subscriptionId=sub, after=initial["nextCursor"])
             self.assertTrue(any(any(a["name"] == "NeoEvents" for a in e["data"]["accounts"]) for e in changes["events"]))
@@ -823,7 +835,8 @@ class ApiSmoke(unittest.TestCase):
             response("https://dist.creeper.host/FTB2/static/" + name + ".xml", b'<modpacks><modpack name="Legacy Fixture" dir="fixture" version="1.0" mcVersion="1.7.10" oldVersions="1.0;0.9" url="fixture.zip"/></modpacks>' if name == "modpacks" else b'<modpacks/>')
         self.assertEqual(len(s.ok("modpack.search", provider="legacy-ftb", offline=True)), 1)
         self.assertEqual(len(s.ok("modpack.versions", provider="legacy-ftb", projectId="fixture", offline=True)), 2)
-        self.assertFalse(s.execute("modpack.install", provider="ftb", projectId="42", versionId="99", offline=True)["ok"])
+        self.assertFalse(s.execute("modpack.install", provider="ftb", projectId="42", versionId="99",
+                                   targetStoreId=self.prism_store, offline=True)["ok"])
         s.ok("modpack.legacy-ftb.private-codes", codes=["fixture"])
         self.assertEqual(s.ok("modpack.legacy-ftb.private-codes"), ["fixture"])
         source = self.root / "ftb-app/fixture"
@@ -832,7 +845,8 @@ class ApiSmoke(unittest.TestCase):
             "mcVersion": "1.21.1", "totalPlayTime": 120000, "modLoader": "", "jvmArgs": "-Dfixture=true"}))
         (source / "marker.txt").write_text("preserve me")
         self.assertEqual(len(s.ok("modpack.ftb-local.list", path=str(source.parent))), 1)
-        result = s.ok("modpack.ftb-local.import", path=str(source), name="FTB migrated", group="API fixtures")
+        result = s.ok("modpack.ftb-local.import", path=str(source), targetStoreId=self.prism_store,
+                      name="FTB migrated", group="API fixtures")
         self.assertTrue(result["installed"])
         self.assertEqual(len(result["instances"]), 1)
         migrated = self.root / "instances" / result["instances"][0]

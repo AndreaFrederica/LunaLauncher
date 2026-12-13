@@ -6,11 +6,11 @@
 #include <QTimer>
 
 #include "net/Aria2Manager.h"
-#include "net/Download.h"
+#include "net/Request.h"
 
 namespace Net {
 
-class Aria2Download : public Download {
+class Aria2Download : public Request {
     Q_OBJECT
 
    public:
@@ -19,13 +19,13 @@ class Aria2Download : public Download {
     explicit Aria2Download(QString path);
 
     static bool shouldUseFor(const QUrl& url);
-    static Download::Ptr makeCached(QUrl url, MetaEntryPtr entry, Options options = Option::NoOptions);
-    static Download::Ptr makeFile(QUrl url, QString path, Options options = Option::NoOptions);
+    static Request::Ptr makeCached(QUrl url, MetaEntryPtr entry, Options options = Option::NoOptions);
+    static Request::Ptr makeFile(QUrl url, QString path, Options options = Option::NoOptions);
 
     bool abort() override;
-    int replyStatusCode() const override { return m_statusCode; }
-    QNetworkReply::NetworkError error() const override { return m_error; }
-    QString errorString() const override { return m_errorString; }
+    int replyStatusCode() const override { return m_usingQt ? Request::replyStatusCode() : m_statusCode; }
+    QNetworkReply::NetworkError error() const override { return m_usingQt ? Request::error() : m_error; }
+    QString errorString() const override { return m_usingQt ? Request::errorString() : m_errorString; }
 
    protected slots:
     void executeTask() override;
@@ -38,6 +38,8 @@ class Aria2Download : public Download {
    private:
     void startQtFallback(const QString& reason);
     void finishFromTempFile();
+    void commitVerifiedFile(const QByteArray& md5, int retries);
+    void discardOutput();
     QJsonObject buildAria2Options(QNetworkRequest& request) const;
 
     /// Mirror of the Qt transfer timeout: abandon the download when aria2 stops
@@ -50,9 +52,12 @@ class Aria2Download : public Download {
     QString m_targetPath;
     QString m_tempPath;
     QString m_gid;
+    quint64 m_attempt = 0;
+    bool m_adding = false;
     MetaEntryPtr m_cacheEntry;
     bool m_isEternal = false;
     bool m_finished = false;
+    bool m_fallbackPending = false;
     int m_statusCode = -1;
     QNetworkReply::NetworkError m_error = QNetworkReply::NoError;
     QString m_errorString;

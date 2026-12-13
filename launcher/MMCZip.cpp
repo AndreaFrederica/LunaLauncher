@@ -73,7 +73,7 @@ bool mergeZipFiles(ArchiveWriter& into, QFileInfo from, QSet<QString>& contained
             return false;
         }
         return true;
-    });
+    }).has_value();
 }
 
 bool compressDirFiles(ArchiveWriter& zip, QString dir, QFileInfoList files)
@@ -181,7 +181,12 @@ bool createModdedJar(QString sourceJarPath, QString targetJarPath, const QList<M
 // ours
 std::optional<QStringList> extractSubDir(ArchiveReader* zip, const QString& subdir, const QString& target)
 {
-    auto target_top_dir = QUrl::fromLocalFile(target);
+    auto target_top_dir = QUrl::fromLocalFile(QDir(target).absolutePath());
+    auto normalized_subdir = QDir::fromNativeSeparators(subdir);
+    while (normalized_subdir.startsWith('/'))
+        normalized_subdir.remove(0, 1);
+    if (!normalized_subdir.isEmpty() && !normalized_subdir.endsWith('/'))
+        normalized_subdir += '/';
 
     QStringList extracted;
 
@@ -198,15 +203,15 @@ std::optional<QStringList> extractSubDir(ArchiveReader* zip, const QString& subd
     auto extPtr = ArchiveWriter::createDiskWriter();
     auto ext = extPtr.get();
 
-    if (!zip->parse([&subdir, &target, &target_top_dir, ext, &extracted](ArchiveReader::File* f) {
+    if (!zip->parse([&normalized_subdir, &target, &target_top_dir, ext, &extracted](ArchiveReader::File* f) {
             QString file_name = f->filename();
             file_name = FS::RemoveInvalidPathChars(file_name);
-            if (!file_name.startsWith(subdir)) {
+            if (!normalized_subdir.isEmpty() && !file_name.startsWith(normalized_subdir)) {
                 f->skip();
                 return true;
             }
 
-            auto relative_file_name = QDir::fromNativeSeparators(file_name.mid(subdir.size()));
+            auto relative_file_name = QDir::fromNativeSeparators(file_name.mid(normalized_subdir.size()));
             auto original_name = relative_file_name;
             if (relative_file_name.split('/').contains(QStringLiteral(".."))) {
                 qWarning() << "Archive entry escapes the extraction directory:" << original_name;

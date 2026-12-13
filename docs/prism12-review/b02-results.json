@@ -1,0 +1,467 @@
+{
+  "cb2a6215d": {
+    "meson": "11.0.2",
+    "cmake": "11.0.2",
+    "matrices": {
+      "all": [
+        {
+          "target": "windows-x64",
+          "runner": "windows-2022"
+        },
+        {
+          "target": "linux-x64",
+          "runner": "ubuntu-22.04"
+        }
+      ],
+      "windows-x64": [
+        {
+          "target": "windows-x64",
+          "runner": "windows-2022"
+        }
+      ],
+      "linux-x64": [
+        {
+          "target": "linux-x64",
+          "runner": "ubuntu-22.04"
+        }
+      ],
+      "macos-arm64": [
+        {
+          "target": "macos-arm64",
+          "runner": "macos-26"
+        }
+      ]
+    },
+    "auxiliary": {
+      "Windows-MSVC": [
+        "PrismLauncher-Windows-MSVC-$version-$buildType.zip",
+        "PrismLauncher-Windows-MSVC-Portable-$version-$buildType.zip"
+      ],
+      "Windows-GCC": [
+        "PrismLauncher-Windows-GCC-$version-$buildType.zip",
+        "PrismLauncher-Windows-GCC-Portable-$version-$buildType.zip"
+      ],
+      "Linux-GCC": [
+        "PrismLauncher-Linux-GCC-${version}-${build_type}.tar.gz",
+        "PrismLauncher-Linux-GCC-Portable-${version}-${build_type}.tar.gz"
+      ]
+    },
+    "portable_calls": 2,
+    "workflows": [
+      ".github/workflows/build-and-release.yml",
+      ".github/workflows/clang-tidy.yml",
+      ".github/workflows/container.yml",
+      ".github/workflows/flatpak.yml",
+      ".github/workflows/linux-gcc.yml",
+      ".github/workflows/update-contributors.yml",
+      ".github/workflows/windows-gcc.yml",
+      ".github/workflows/windows-msvc.yml",
+      ".github/workflows/yggdrasil.yml"
+    ],
+    "legacy_actions": [
+      "windows",
+      "linux",
+      "macos"
+    ],
+    "legacy_callers": [],
+    "windows_company": "MultiMC & Prism Launcher Contributors",
+    "fedora_spec": "11.0.2",
+    "fedora_guard_matches": true,
+    "nix": {
+      "pname": "prismlauncher-unwrapped",
+      "version": "10.0-unstable-${date}",
+      "mainProgram": "prismlauncher",
+      "homepage": "https://prismlauncher.org/",
+      "wrapper": "prismlauncher-${prismlauncher'.version}"
+    },
+    "checked_lines": {
+      "meson.build": [
+        165,
+        166,
+        167,
+        168,
+        169,
+        290
+      ],
+      "program_info/CMakeLists.txt": [
+        11,
+        12,
+        17
+      ],
+      "CMakeLists.txt": [
+        383,
+        578,
+        579,
+        593
+      ],
+      ".github/workflows/build-and-release.yml": [
+        70,
+        265,
+        270,
+        287,
+        293,
+        309,
+        310,
+        319,
+        320,
+        325,
+        334,
+        338,
+        339,
+        342,
+        344,
+        348,
+        351,
+        352,
+        358,
+        359,
+        381,
+        390,
+        394
+      ],
+      "scripts/pixi_meson.py": [
+        412
+      ],
+      "program_info/meson.build": [
+        64,
+        67,
+        69
+      ],
+      "cmake/MacOSXBundleInfo.plist.in": [
+        20,
+        28,
+        34
+      ],
+      "scripts/pixi_sfx_compact.py": [
+        126,
+        128,
+        130,
+        140,
+        141,
+        142
+      ],
+      "scripts/windows_update_manifest.py": [
+        24,
+        34,
+        37
+      ],
+      "program_info/win_install.nsi.in": [
+        9,
+        13,
+        28
+      ],
+      "program_info/lunalauncher.rc.in": [
+        19,
+        21
+      ],
+      "scripts/pixi_appimage.py": [
+        61,
+        63,
+        94,
+        110,
+        112,
+        146,
+        292,
+        308
+      ],
+      "scripts/pixi_flatpak.py": [
+        132,
+        143,
+        144,
+        145
+      ],
+      ".github/workflows/flatpak.yml": [
+        59,
+        61,
+        62,
+        63
+      ],
+      "launcher/updater/prismupdater/PrismUpdater.cpp": [
+        744,
+        762,
+        791
+      ],
+      "program_info/org.lunalauncher.LunaLauncher.desktop.in": [
+        3,
+        7,
+        9
+      ],
+      "program_info/org.lunalauncher.LunaLauncher.metainfo.xml.in": [
+        4
+      ],
+      "scripts/appimage/AppRun": [
+        52
+      ],
+      ".github/workflows/windows-msvc.yml": [
+        94,
+        98,
+        122,
+        123,
+        134,
+        138,
+        139
+      ],
+      ".github/workflows/windows-gcc.yml": [
+        88,
+        112,
+        135,
+        136,
+        147,
+        151,
+        152
+      ],
+      ".github/workflows/linux-gcc.yml": [
+        107,
+        111,
+        139,
+        140,
+        147,
+        151,
+        152
+      ],
+      "packaging/fedora/lunalauncher.spec": [
+        11,
+        101,
+        103
+      ],
+      "packaging/fedora/make-srpm.sh": [
+        24,
+        25
+      ]
+    },
+    "unexpected": []
+  },
+  "worktree": {
+    "meson": "12.0.0",
+    "cmake": "12.0.0",
+    "matrices": {
+      "all": [
+        {
+          "target": "windows-x64",
+          "runner": "windows-2022"
+        },
+        {
+          "target": "linux-x64",
+          "runner": "ubuntu-22.04"
+        }
+      ],
+      "windows-x64": [
+        {
+          "target": "windows-x64",
+          "runner": "windows-2022"
+        }
+      ],
+      "linux-x64": [
+        {
+          "target": "linux-x64",
+          "runner": "ubuntu-22.04"
+        }
+      ],
+      "macos-arm64": [
+        {
+          "target": "macos-arm64",
+          "runner": "macos-26"
+        }
+      ]
+    },
+    "auxiliary": {
+      "Windows-MSVC": [
+        "LunaLauncher-Windows-MSVC-$version-$buildType.zip",
+        "LunaLauncher-Windows-MSVC-Portable-$version-$buildType.zip"
+      ],
+      "Windows-GCC": [
+        "LunaLauncher-Windows-GCC-$version-$buildType.zip",
+        "LunaLauncher-Windows-GCC-Portable-$version-$buildType.zip"
+      ],
+      "Linux-GCC": [
+        "LunaLauncher-Linux-GCC-${version}-${build_type}.tar.gz",
+        "LunaLauncher-Linux-GCC-Portable-${version}-${build_type}.tar.gz"
+      ]
+    },
+    "portable_calls": 1,
+    "workflows": [
+      ".github/workflows/build-and-release.yml",
+      ".github/workflows/clang-tidy.yml",
+      ".github/workflows/container.yml",
+      ".github/workflows/flatpak.yml",
+      ".github/workflows/linux-gcc.yml",
+      ".github/workflows/update-contributors.yml",
+      ".github/workflows/windows-gcc.yml",
+      ".github/workflows/windows-msvc.yml",
+      ".github/workflows/yggdrasil.yml"
+    ],
+    "legacy_actions": [
+      "windows",
+      "linux",
+      "macos"
+    ],
+    "legacy_callers": [],
+    "windows_company": "MultiMC & Prism Launcher Contributors",
+    "fedora_spec": "12.0.0",
+    "fedora_guard_matches": true,
+    "nix": {
+      "pname": "lunalauncher-unwrapped",
+      "version": "12.0.0-unstable-${date}",
+      "mainProgram": "lunalauncher",
+      "homepage": "https://github.com/AndreaFrederica/LunaLauncher",
+      "wrapper": "lunalauncher-${prismlauncher'.version}"
+    },
+    "checked_lines": {
+      "meson.build": [
+        165,
+        166,
+        167,
+        168,
+        169,
+        294
+      ],
+      "program_info/CMakeLists.txt": [
+        11,
+        12,
+        17
+      ],
+      "CMakeLists.txt": [
+        386,
+        581,
+        582,
+        596
+      ],
+      ".github/workflows/build-and-release.yml": [
+        70,
+        265,
+        270,
+        287,
+        292,
+        308,
+        309,
+        318,
+        319,
+        324,
+        333,
+        337,
+        338,
+        341,
+        343,
+        347,
+        350,
+        351,
+        357,
+        358,
+        380,
+        389,
+        393
+      ],
+      "scripts/pixi_meson.py": [
+        412
+      ],
+      "program_info/meson.build": [
+        64,
+        67,
+        69
+      ],
+      "cmake/MacOSXBundleInfo.plist.in": [
+        20,
+        28,
+        34
+      ],
+      "scripts/pixi_sfx_compact.py": [
+        126,
+        128,
+        130,
+        140,
+        141,
+        142
+      ],
+      "scripts/windows_update_manifest.py": [
+        24,
+        34,
+        37
+      ],
+      "program_info/win_install.nsi.in": [
+        10,
+        14,
+        29
+      ],
+      "program_info/lunalauncher.rc.in": [
+        19,
+        21
+      ],
+      "scripts/pixi_appimage.py": [
+        61,
+        63,
+        94,
+        110,
+        112,
+        146,
+        292,
+        308
+      ],
+      "scripts/pixi_flatpak.py": [
+        132,
+        143,
+        144,
+        145
+      ],
+      ".github/workflows/flatpak.yml": [
+        62,
+        64,
+        65,
+        66
+      ],
+      "launcher/updater/prismupdater/PrismUpdater.cpp": [
+        744,
+        762,
+        791
+      ],
+      "program_info/org.lunalauncher.LunaLauncher.desktop.in": [
+        3,
+        7,
+        9
+      ],
+      "program_info/org.lunalauncher.LunaLauncher.metainfo.xml.in": [
+        4
+      ],
+      "scripts/appimage/AppRun": [
+        51
+      ],
+      ".github/workflows/windows-msvc.yml": [
+        71,
+        76,
+        100,
+        101,
+        112,
+        116,
+        117
+      ],
+      ".github/workflows/windows-gcc.yml": [
+        88,
+        116,
+        139,
+        140,
+        151,
+        155,
+        156
+      ],
+      ".github/workflows/linux-gcc.yml": [
+        93,
+        98,
+        126,
+        127,
+        134,
+        138,
+        139
+      ],
+      "packaging/fedora/lunalauncher.spec": [
+        11,
+        104,
+        106
+      ],
+      "packaging/fedora/make-srpm.sh": [
+        76,
+        77
+      ]
+    },
+    "unexpected": []
+  },
+  "findings": []
+}

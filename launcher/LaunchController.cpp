@@ -35,6 +35,7 @@
  */
 
 #include "LaunchController.h"
+#include <QCheckBox>
 #include <QRegularExpression>
 #include <QTimer>
 #include "cli/ScopedUserInteraction.h"
@@ -62,6 +63,14 @@
 #include "launch/steps/TextPrint.h"
 #include "tasks/Task.h"
 #include "ui/dialogs/ChooseOfflineNameDialog.h"
+
+namespace {
+QString offlineTitle(const AuthNetworkError& reason)
+{
+    return reason.kind == AuthNetworkError::Kind::Network ? LaunchController::tr("Network connection failed")
+                                                          : LaunchController::tr("Authentication service unavailable");
+}
+}  // namespace
 
 LaunchController::LaunchController() = default;
 
@@ -154,14 +163,6 @@ LaunchDecision LaunchController::decideLaunchMode()
         return LaunchDecision::Continue;
     }
 
-    if (m_wantedLaunchMode == LaunchMode::Normal) {
-        if (m_accountToUse->shouldRefresh() || m_accountToUse->accountState() == AccountState::Offline) {
-            // Force account refresh on the account used to launch the instance updating the AccountState
-            // only on first try and if it is not meant to be offline
-            m_accountToUse->refresh();
-        }
-    }
-
     const auto* accounts = APPLICATION->accounts();
 
     MinecraftAccountPtr accountToCheck;
@@ -191,7 +192,9 @@ LaunchDecision LaunchController::decideLaunchMode()
     }
 
     auto state = accountToCheck->accountState();
-    if (state == AccountState::Unchecked || state == AccountState::Errored) {
+    const bool needsRefresh = m_wantedLaunchMode == LaunchMode::Normal &&
+                              (state == AccountState::Offline || accountToCheck->shouldRefresh());
+    if (state == AccountState::Unchecked || state == AccountState::Errored || needsRefresh) {
         accountToCheck->refresh();
         state = AccountState::Working;
     }
@@ -236,7 +239,7 @@ LaunchDecision LaunchController::decideLaunchMode()
             if (cancelled || m_authCancelled) return LaunchDecision::Abort;
         } else {
             ProgressDialog progDialog(m_parentWidget);
-            progDialog.setSkipButton(true, tr("Abort"));
+            progDialog.showSkipButton();
             progDialog.execWithTask(task.get());
         }
 
@@ -261,6 +264,13 @@ LaunchDecision LaunchController::decideLaunchMode()
         case AccountState::Gone:
             reauthReason = tr("'%1' no longer exists on the servers").arg(accountToCheck->profileName());
             break;
+        case AccountState::Offline:
+            // The ownership check can use a different account than the player.
+            // Keep the cause on this launch, not on the selected account.
+            m_session->offlineReason = accountToCheck->accountData()->offlineReason;
+            setDetails(m_session->offlineReason.description());
+            m_actualLaunchMode = LaunchMode::Offline;
+            return LaunchDecision::Continue;
         default:
             m_actualLaunchMode =
                 state == AccountState::Online && m_wantedLaunchMode == LaunchMode::Normal ? LaunchMode::Normal : LaunchMode::Offline;
@@ -315,7 +325,7 @@ QString LaunchController::askOfflineName(const QString& playerName, bool* ok) co
             break;
         case LaunchMode::Offline:
             if (m_wantedLaunchMode == LaunchMode::Normal) {
-                message = tr("You are not connected to the Internet, launching in offline mode\n\n");
+                message = m_session->offlineReason.description() + QStringLiteral("\n\n");
             }
             message += tr("Choose your offline mode player name");
             break;
@@ -342,7 +352,8 @@ QString LaunchController::askOfflineName(const QString& playerName, bool* ok) co
     }
 
     ChooseOfflineNameDialog dialog(message, m_parentWidget);
-    dialog.setWindowTitle(tr("Player name"));
+    const bool fallback = m_actualLaunchMode == LaunchMode::Offline && m_wantedLaunchMode == LaunchMode::Normal;
+    dialog.setWindowTitle(fallback ? offlineTitle(m_session->offlineReason) : tr("Player name"));
     dialog.setUsername(usedname);
     if (dialog.exec() != QDialog::Accepted) {
         return {};
@@ -375,6 +386,7 @@ void LaunchController::login()
         return;
     }
 
+    m_session = std::make_shared<AuthSession>();
     if (!m_forceLocalYggdrasil) {
         LaunchDecision decision = decideLaunchMode();
         while (decision == LaunchDecision::Undecided) {
@@ -391,7 +403,6 @@ void LaunchController::login()
             bool ok = false;
             auto name = askOfflineName("Player", &ok);
             if (ok) {
-                m_session = std::make_shared<AuthSession>();
                 m_session->MakeDemo(name, MinecraftAccount::uuidFromUsername(name).toString(QUuid::Id128));
                 launchInstance();
                 return;
@@ -407,7 +418,6 @@ void LaunchController::login()
         return;
     }
 
-    m_session = std::make_shared<AuthSession>();
     m_session->launchMode = m_actualLaunchMode;
     m_accountToUse->fillSession(m_session);
 
@@ -442,10 +452,10 @@ void LaunchController::login()
             auto& local = LocalYggdrasil::instance();
             if (m_wantedLaunchMode == LaunchMode::Normal && local.hasAccountSnapshot(*m_accountToUse->accountData())) {
                 bool useLocal = false;
-                const auto message = tr("The official authentication service could not be reached.\n\n"
-                    "Local authentication keeps your Minecraft UUID, name and cached skin/cape. "
-                    "You can play locally or on servers configured to trust this service. "
-                    "Other online servers still require official authentication.\n\nLast verified: %1")
+                const auto message = m_session->offlineReason.description() + QStringLiteral("\n\n") +
+                    tr("Local authentication keeps your Minecraft UUID, name and cached skin/cape. "
+                       "You can play locally or on servers configured to trust this service. "
+                       "Other online servers still require official authentication.\n\nLast verified: %1")
                     .arg(m_accountToUse->accountData()->officialVerifiedAt.toLocalTime().toString(Qt::ISODate));
                 if (m_headless) {
                     const auto choice = activeUserInteraction ? activeUserInteraction->select(message,
@@ -456,7 +466,7 @@ void LaunchController::login()
                     }
                     useLocal = *choice == 0;
                 } else {
-                    QMessageBox box(QMessageBox::Question, tr("Authentication service unavailable"), message, QMessageBox::NoButton, m_parentWidget);
+                    QMessageBox box(QMessageBox::Question, offlineTitle(m_session->offlineReason), message, QMessageBox::NoButton, m_parentWidget);
                     auto* localButton = box.addButton(tr("Use Local Authentication"), QMessageBox::AcceptRole);
                     auto* offlineButton = box.addButton(tr("Traditional Offline Mode"), QMessageBox::ActionRole);
                     box.addButton(QMessageBox::Cancel);
@@ -512,30 +522,18 @@ bool LaunchController::reauthenticateAccount(const MinecraftAccountPtr& account,
     auto button = QMessageBox::warning(
         m_parentWidget, tr("Account refresh failed"), tr("%1. Do you want to reauthenticate this account?").arg(reason),
         QMessageBox::StandardButton::Yes | QMessageBox::StandardButton::No, QMessageBox::StandardButton::Yes);
-    if (button == QMessageBox::StandardButton::Yes) {
-        auto* accounts = APPLICATION->accounts();
-        const bool isDefault = accounts->defaultAccount() == account;
-        accounts->removeAccount(accounts->index(accounts->findAccountByProfileId(account->profileId())));
-        if (account->accountType() == AccountType::MSA) {
-            auto newAccount = MSALoginDialog::newAccount(m_parentWidget);
-
-            if (newAccount != nullptr) {
-                accounts->addAccount(newAccount);
-
-                if (isDefault) {
-                    accounts->setDefaultAccount(newAccount);
-                }
-
-                if (m_accountToUse == account) {
-                    m_accountToUse = nullptr;
-                    decideAccount();
-                }
-                return true;
-            }
-        }
+    if (button != QMessageBox::StandardButton::Yes || account->accountType() != AccountType::MSA)
+        return false;
+    auto newAccount = MSALoginDialog::newAccount(m_parentWidget);
+    if (!newAccount)
+        return false;
+    if (!APPLICATION->accounts()->replaceAuthenticatedAccount(account, newAccount)) {
+        QMessageBox::warning(m_parentWidget, tr("Account refresh failed"), tr("Please sign in with the original account."));
+        return false;
     }
-
-    return false;
+    if (m_accountToUse == account)
+        m_accountToUse = newAccount;
+    return true;
 }
 
 void LaunchController::launchInstance()
@@ -656,7 +654,7 @@ void LaunchController::readyForLaunch()
     }
     BaseProfiler* profilerInstance = m_profiler->createProfiler(m_launcher->instance(), this);
 
-    connect(profilerInstance, &BaseProfiler::readyToLaunch, [this](const QString& message) {
+    connect(profilerInstance, &BaseProfiler::readyToLaunch, this, [this](const QString& message) {
         QMessageBox msg(m_parentWidget);
         msg.setText(tr("The game launch is delayed until you press the "
                        "button. This is the right time to setup the profiler, as the "
@@ -664,11 +662,14 @@ void LaunchController::readyForLaunch()
                         .arg(message));
         msg.setWindowTitle(tr("Waiting."));
         msg.setIcon(QMessageBox::Information);
+        msg.setCheckBox(new QCheckBox(tr("Disable profiler on next launch"), &msg));
         msg.addButton(tr("&Launch"), QMessageBox::AcceptRole);
         msg.exec();
+        if (msg.checkBox()->isChecked())
+            m_launcher->instance()->settings()->set("Profiler", "");
         m_launcher->proceed();
     });
-    connect(profilerInstance, &BaseProfiler::abortLaunch, [this](const QString& message) {
+    connect(profilerInstance, &BaseProfiler::abortLaunch, this, [this](const QString& message) {
         QMessageBox msg;
         msg.setText(tr("Couldn't start the profiler: %1").arg(message));
         msg.setWindowTitle(tr("Error"));
@@ -689,7 +690,7 @@ void LaunchController::onSucceeded()
 
 void LaunchController::onFailed(QString reason)
 {
-    if (!m_headless && m_instance->settings()->get("ShowConsoleOnError").toBool()) {
+    if (!m_headless && !(m_launcher && m_launcher->wasAbortedByUser()) && m_instance->settings()->get("ShowConsoleOnError").toBool()) {
         APPLICATION->showInstanceWindow(m_instance, "console");
     }
     emitFailed(std::move(reason));
@@ -702,7 +703,7 @@ void LaunchController::onProgressRequested(Task* task) const
         return;
     }
     ProgressDialog progDialog(m_parentWidget);
-    progDialog.setSkipButton(true, tr("Abort"));
+    progDialog.showSkipButton();
     m_launcher->proceed();
     progDialog.execWithTask(task);
 }

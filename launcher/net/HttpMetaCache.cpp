@@ -210,13 +210,11 @@ auto HttpMetaCache::resolveEntry(QString base, QString resource_path, QString ex
         SaveEventually();
     }
 
-    // Get rid of old entries, to prevent cache problems
+    // Expiry requires revalidation, not loss of the existing HTTP validators.
     auto current_time = QDateTime::currentSecsSinceEpoch();
-    if (entry->isExpired(current_time - (file_last_changed / 1000))) {
-        qCWarning(taskNetLogC) << "[HttpMetaCache]"
-                               << "Removing cache entry because of old age!";
-        selected_base.entry_list.remove(resource_path);
-        return staleEntry(base, resource_path);
+    const auto refreshed = entry->m_last_refresh > 0 ? entry->m_last_refresh : file_last_changed / 1000;
+    if (entry->isExpired(qMax<qint64>(0, current_time - refreshed))) {
+        entry->setStale(true);
     }
 
     // entry passed all the checks we cared about.
@@ -357,8 +355,10 @@ void HttpMetaCache::Load()
 
         foo->makeEternal(element_obj[QStringLiteral("eternal")].toBool());
         if (!foo->isEternal()) {
-            foo->m_current_age = element_obj["current_age"].toDouble();
-            foo->m_max_age = element_obj["max_age"].toDouble();
+            foo->m_current_age = qMax<qint64>(0, element_obj["current_age"].toInteger());
+            foo->m_max_age = qMax<qint64>(0, element_obj["max_age"].toInteger());
+            // Version 1 indexes used the file mtime (milliseconds) before last_refresh was added.
+            foo->m_last_refresh = element_obj["last_refresh"].toInteger(foo->m_local_changed_timestamp / 1000);
         }
 
         // presumed innocent until closer examination
@@ -406,6 +406,7 @@ void HttpMetaCache::SaveNow()
             } else {
                 entryObj.insert("current_age", QJsonValue(double(entry->m_current_age)));
                 entryObj.insert("max_age", QJsonValue(double(entry->m_max_age)));
+                entryObj.insert("last_refresh", entry->m_last_refresh);
             }
             entriesArr.append(entryObj);
         }

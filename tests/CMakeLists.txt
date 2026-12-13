@@ -1,92 +1,77 @@
 project(tests)
-ecm_add_test(AccountSnapshot_test.cpp ../launcher/minecraft/auth/AccountData.cpp ../launcher/minecraft/auth/AuthSession.cpp
-    LINK_LIBRARIES Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test TEST_NAME AccountSnapshot)
-target_include_directories(AccountSnapshot PRIVATE ${CMAKE_SOURCE_DIR}/launcher)
+include(ECMMarkAsTest)
+include(ECMMarkNonGuiExecutable)
 
-ecm_add_test(FileSystem_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME FileSystem)
+set(TEST_SOURCES
+    FileSystem_test.cpp
+    GZip_test.cpp
+    GradleSpecifier_test.cpp
+    MojangVersionFormat_test.cpp
+    Library_test.cpp
+    ResourceFolderModel_test.cpp
+    ResourcePackParse_test.cpp
+    TexturePackParse_test.cpp
+    DataPackParse_test.cpp
+    ShaderPackParse_test.cpp
+    WorldSaveParse_test.cpp
+    ParseUtils_test.cpp
+    Commandline_test.cpp
+    ModrinthUrl_test.cpp
+    Task_test.cpp
+    INIFile_test.cpp
+    JavaVersion_test.cpp
+    Packwiz_test.cpp
+    Index_test.cpp
+    Version_test.cpp
+    MetaComponentParse_test.cpp
+    CatPack_test.cpp
+    XmlLogs_test.cpp
+)
 
-ecm_add_test(InstanceStore_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME InstanceStore)
+# The CMake driver calls each Qt-generated main by its source stem.
+create_test_sourcelist(DRIVER_SOURCES LauncherTests.cpp ${TEST_SOURCES})
+add_executable(LauncherTests ${DRIVER_SOURCES})
+target_link_libraries(LauncherTests PRIVATE Launcher_logic Qt${QT_VERSION_MAJOR}::Test)
+target_compile_definitions(LauncherTests PRIVATE QT_FORCE_ASSERTS)
+ecm_mark_as_test(LauncherTests)
+ecm_mark_nongui_executable(LauncherTests)
+foreach(src IN LISTS TEST_SOURCES)
+    cmake_path(GET src STEM entry)
+    set_property(SOURCE ${src} APPEND PROPERTY COMPILE_DEFINITIONS main=${entry})
+    string(REGEX REPLACE "_test$" "" display_name "${entry}")
+    add_test(NAME ${display_name} COMMAND LauncherTests ${entry})
+endforeach()
 
-ecm_add_test(VanillaInstanceLayout_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME VanillaInstanceLayout)
-ecm_add_test(VanillaProviderSync_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME VanillaProviderSync)
+# Keep Luna's standalone targets, including the custom theme entry points.
+foreach(name IN ITEMS InstanceStore VanillaInstanceLayout VanillaInstall ImportedClientProfile
+                      VanillaProviderSync ProgressDialog DownloadIntegrity PCLPack ThemePackage ThemeCenter ClassicWorkflow)
+    ecm_add_test(${name}_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test TEST_NAME ${name})
+endforeach()
+foreach(name IN ITEMS BMCLAPI BMCLAPICompare)
+    ecm_add_test(${name}Test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test TEST_NAME ${name})
+endforeach()
 
-ecm_add_test(GZip_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME GZip)
+# Match the isolated Meson fixtures without pulling in Launcher_logic.
+function(add_isolated_test name)
+    cmake_parse_arguments(FIXTURE "" "" "SOURCES;LIBRARIES" ${ARGN})
+    ecm_add_test(${name}_test.cpp ${FIXTURE_SOURCES}
+        LINK_LIBRARIES Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test ${FIXTURE_LIBRARIES}
+        TEST_NAME ${name})
+    target_include_directories(${name} PRIVATE ../launcher ../buildconfig ..)
+endfunction()
 
-ecm_add_test(GradleSpecifier_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME GradleSpecifier)
+add_isolated_test(AccountSnapshot SOURCES ../launcher/minecraft/auth/AccountData.cpp ../launcher/minecraft/auth/AuthSession.cpp)
+add_isolated_test(WindowsUpdateManifest SOURCES ../launcher/Version.cpp)
+add_isolated_test(CurseForgeDownloadPageService SOURCES ../launcher/modplatform/flame/CurseForgeExternalTool.cpp
+    LIBRARIES Qt${QT_VERSION_MAJOR}::Network)
 
-ecm_add_test(MojangVersionFormat_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME MojangVersionFormat)
-
-ecm_add_test(Library_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME Library)
-
-ecm_add_test(BMCLAPITest.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME BMCLAPI)
-
-ecm_add_test(BMCLAPICompareTest.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME BMCLAPICompare)
-
-ecm_add_test(ResourceFolderModel_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME ResourceFolderModel)
-
-ecm_add_test(ResourcePackParse_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME ResourcePackParse)
-
-ecm_add_test(TexturePackParse_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME TexturePackParse)
-
-ecm_add_test(DataPackParse_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME DataPackParse)
-
-ecm_add_test(ShaderPackParse_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME ShaderPackParse)
-
-ecm_add_test(WorldSaveParse_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME WorldSaveParse)
-
-ecm_add_test(ParseUtils_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME ParseUtils)
-
-ecm_add_test(Task_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME Task)
-
-ecm_add_test(ProgressDialog_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME ProgressDialog)
-
-ecm_add_test(INIFile_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME INIFile)
-
-ecm_add_test(JavaVersion_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME JavaVersion)
-
-ecm_add_test(Packwiz_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME Packwiz)
-
-ecm_add_test(PCLPack_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME PCLPack)
-
-ecm_add_test(Index_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME Index)
-
-ecm_add_test(Version_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME Version)
-
-ecm_add_test(MetaComponentParse_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME MetaComponentParse)
-
-ecm_add_test(CatPack_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME CatPack)
-
-
-ecm_add_test(XmlLogs_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test
-    TEST_NAME XmlLogs)
-
-ecm_add_test(ThemePackage_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test TEST_NAME ThemePackage)
-
-ecm_add_test(ThemeCenter_test.cpp LINK_LIBRARIES Launcher_logic Qt${QT_VERSION_MAJOR}::Test TEST_NAME ThemeCenter)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_isolated_test(AppImageUpdate)
+    set_tests_properties(AppImageUpdate PROPERTIES TIMEOUT 240)
+    if(TARGET PkgConfig::libarchive)
+        add_isolated_test(LinuxPortableUpdate LIBRARIES PkgConfig::libarchive)
+    else()
+        add_isolated_test(LinuxPortableUpdate LIBRARIES LibArchive::LibArchive)
+    endif()
+    set_tests_properties(LinuxPortableUpdate PROPERTIES TIMEOUT 300)
+endif()

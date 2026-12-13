@@ -8,8 +8,7 @@ namespace PCL.Download;
 public class LoaderDownload : LoaderBase
 {
     public SafeList<DownloadFile> Files;
-    private int _fileRemain;
-    private readonly object _fileRemainLock = new();
+    private bool _abortRequested;
     private CancellationTokenSource? _cts;
     public int FailCount { get; set; }
 
@@ -26,34 +25,26 @@ public class LoaderDownload : LoaderBase
 
     public override void Start(object? input = null, bool isForceRestart = false)
     {
-        if (input is List<DownloadFile> inputFiles)
-            Files = new SafeList<DownloadFile>(inputFiles);
-
         lock (LockState)
         {
             if (State == LoadState.Loading) return;
+            if (input is List<DownloadFile> inputFiles)
+                Files = new SafeList<DownloadFile>(inputFiles);
+            Error = null;
+            _abortRequested = false;
+            var source = _cts = new CancellationTokenSource();
             State = LoadState.Loading;
+            NetManager.Instance.Start(this);
+            _ = Task.Run(() => RunAsync(source));
         }
-
-        _cts = new CancellationTokenSource();
-        lock (_fileRemainLock) { _fileRemain = Files.Count; }
-
-        NetManager.Instance.Start(this);
-
-        _ = Task.Run(() => RunAsync(_cts.Token));
     }
 
-    private async Task RunAsync(CancellationToken cancellationToken)
+    private async Task RunAsync(CancellationTokenSource source)
     {
+        var cancellationToken = source.Token;
+        var exceptions = new ConcurrentQueue<Exception>();
         try
         {
-            if (!Files.Any())
-            {
-                OnFinish();
-                return;
-            }
-
-            var exceptions = new ConcurrentQueue<Exception>();
             using var semaphore = new SemaphoreSlim(GetMaxParallelFiles());
             // Submit small files first in smart mode, so large waiting files do
             // not occupy every local queue slot ahead of the asset downloads.
@@ -75,7 +66,7 @@ public class LoaderDownload : LoaderBase
                     file.AddError(ex);
                     file.State = NetState.Interrupted;
                     exceptions.Enqueue(ex);
-                    _cts?.Cancel();
+                    source.Cancel();
                 }
                 finally
                 {
@@ -84,17 +75,12 @@ public class LoaderDownload : LoaderBase
             }).ToList();
 
             await Task.WhenAll(tasks).ConfigureAwait(false);
-            if (!exceptions.IsEmpty)
-                OnFail(exceptions.ToList());
-        }
-        catch (OperationCanceledException)
-        {
-            Abort();
         }
         catch (Exception ex)
         {
-            OnFail(new List<Exception> { ex });
+            exceptions.Enqueue(ex);
         }
+        Complete(exceptions.ToList());
     }
 
     private int GetMaxParallelFiles()
@@ -123,7 +109,6 @@ public class LoaderDownload : LoaderBase
             file.DownloadedBytes = file.TotalSize;
             file.Speed = 0;
             file.ActiveThreads = 0;
-            OnFileFinish(file);
             return;
         }
 
@@ -160,67 +145,39 @@ public class LoaderDownload : LoaderBase
         file.Speed = 0;
         file.ActiveThreads = 0;
         file.State = NetState.Finished;
-        OnFileFinish(file);
     }
 
-    public void OnFileFinish(DownloadFile file)
-    {
-        lock (_fileRemainLock)
-        {
-            _fileRemain -= 1;
-            if (_fileRemain > 0) return;
-        }
-        OnFinish();
-    }
-
-    public void OnFinish()
-    {
-        RaisePreviewFinish();
-        lock (LockState)
-        {
-            if (State > LoadState.Loading) return;
-            State = LoadState.Finished;
-        }
-        NetManager.Instance.Finish(this);
-    }
-
-    public void OnFail(List<Exception> exList)
+    // StateChanged allows the caller to retry against the same paths immediately.
+    private void Complete(List<Exception> errors)
     {
         lock (LockState)
         {
-            if (State > LoadState.Loading) return;
-            Error = exList.FirstOrDefault() ?? new Exception("未知下载错误");
-            State = LoadState.Failed;
+            _cts?.Dispose();
+            _cts = null;
+            Error = errors.FirstOrDefault();
+            FailCount += errors.Count;
+            foreach (var file in Files)
+            {
+                // Failed files are already Interrupted when the worker exits.
+                file.Speed = 0;
+                file.ActiveThreads = 0;
+                if (file.State >= NetState.Finished) continue;
+                file.State = NetState.Interrupted;
+                if (errors.Count > 0) file.AddErrors(errors);
+            }
+            NetManager.Instance.Finish(this);
+            if (!_abortRequested && Error is null) RaisePreviewFinish();
+            State = _abortRequested ? LoadState.Aborted : Error is null ? LoadState.Finished : LoadState.Failed;
         }
-
-        FailCount += exList.Count;
-        foreach (var file in Files.Where(f => f.State < NetState.Finished))
-        {
-            file.State = NetState.Interrupted;
-            file.Speed = 0;
-            file.ActiveThreads = 0;
-            file.AddErrors(exList);
-        }
-
-        NetManager.Instance.Finish(this);
     }
 
     public override void Abort()
     {
         lock (LockState)
         {
-            if (State >= LoadState.Finished) return;
-            State = LoadState.Aborted;
+            if (State != LoadState.Loading || _abortRequested) return;
+            _abortRequested = true;
+            _cts?.Cancel();
         }
-
-        _cts?.Cancel();
-        foreach (var file in Files.Where(f => f.State < NetState.Finished))
-        {
-            file.State = NetState.Interrupted;
-            file.Speed = 0;
-            file.ActiveThreads = 0;
-        }
-
-        NetManager.Instance.Finish(this);
     }
 }

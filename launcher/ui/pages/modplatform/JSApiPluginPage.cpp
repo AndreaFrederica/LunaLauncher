@@ -28,6 +28,7 @@ JSApiPluginPage::JSApiPluginPage(PluginDownloadDialog* dialog, BaseInstance& ins
     m_ui->packView->setModel(m_model);
 
     addSortings();
+    connect(m_ui->sortByBox, &QComboBox::currentIndexChanged, this, &JSApiPluginPage::triggerSearch);
 
     connect(m_ui->packView->selectionModel(), &QItemSelectionModel::currentChanged, this, &JSApiPluginPage::onSelectionChanged);
     connect(m_ui->versionSelectionBox, &QComboBox::currentIndexChanged, this, &JSApiPluginPage::onVersionSelectionChanged);

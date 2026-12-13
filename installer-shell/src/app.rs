@@ -81,9 +81,6 @@ impl InstallBackend for LunaInstallBackend {
         platform::configure_windows_installation(destination, self.setup.portable_mode)?;
         let add_to_path = self.setup.add_to_path && !self.setup.portable_mode;
         platform::configure_user_path(destination, add_to_path)?;
-        if self.launch_after && self.entry_point != config::EntryPoint::Both {
-            platform::launch_with_monitor(destination, self.entry_point, self.launch_monitor)?;
-        }
         config::save(&config::InstallConfig {
             install_dir: destination.to_path_buf(),
             installed_entries: installed_entries.to_vec(),
@@ -104,6 +101,9 @@ impl InstallBackend for LunaInstallBackend {
             instance_store_path: self.setup.instance_store_path.clone(),
             instance_store_format: self.setup.instance_store_format,
         })?;
+        if self.launch_after && self.entry_point != config::EntryPoint::Both {
+            platform::launch_with_monitor(destination, self.entry_point, self.launch_monitor)?;
+        }
         Ok(())
     }
 }
@@ -273,15 +273,15 @@ pub(crate) fn uninstall(install_dir: &Path, purge: bool) -> Result<()> {
     let legacy = config::load()?.filter(|config| {
         config.install_dir.canonicalize().ok().as_deref() == Some(install_dir.as_path())
     });
-    let saved = config::load_install(&install_dir)?.or(legacy.clone());
-    if let Some(config) = saved {
-        platform::remove_shortcuts(
-            &install_dir,
-            config.entry_point,
-            config.desktop_shortcuts,
-            config.start_menu_shortcuts,
-        )?;
-    }
+    let saved = config::load_install(&install_dir)?
+        .or(legacy.clone())
+        .with_context(|| format!("no Luna installation record at {}", install_dir.display()))?;
+    platform::remove_shortcuts(
+        &install_dir,
+        saved.entry_point,
+        saved.desktop_shortcuts,
+        saved.start_menu_shortcuts,
+    )?;
     platform::configure_user_path(&install_dir, false)?;
     platform::remove_windows_installation(&install_dir)?;
     if legacy.is_some() { config::reset()?; }

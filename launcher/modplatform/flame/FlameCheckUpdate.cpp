@@ -6,6 +6,7 @@
 #include <QHash>
 #include <list>
 #include <memory>
+#include <utility>
 
 #include "Json.h"
 
@@ -15,7 +16,7 @@
 #include "minecraft/mod/tasks/GetModDependenciesTask.h"
 
 #include "modplatform/ModIndex.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/NetJob.h"
 #include "tasks/Task.h"
 
@@ -31,11 +32,6 @@ bool FlameCheckUpdate::abort()
     return result;
 }
 
-/* Check for update:
- * - Get latest version available
- * - Compare hash of the latest version with the current hash
- * - If equal, no updates, else, there's updates, so add to the list
- * */
 void FlameCheckUpdate::executeTask()
 {
     setStatus(tr("Preparing resources for CurseForge..."));
@@ -59,7 +55,7 @@ void FlameCheckUpdate::executeTask()
         if (!versionsUrlOptional.has_value())
             continue;
 
-        auto [task, response] = Net::ApiDownload::makeByteArray(versionsUrlOptional.value());
+        auto [task, response] = Net::ApiRequest::makeByteArray(versionsUrlOptional.value());
 
         connect(task.get(), &Task::succeeded, this, [this, resource, response] { getLatestVersionCallback(resource, response); });
         netJob->addNetAction(task);
@@ -89,15 +85,43 @@ void FlameCheckUpdate::getLatestVersionCallback(Resource* resource, QByteArray* 
         auto obj = Json::requireObject(doc);
         auto arr = Json::requireArray(obj, "data");
 
-        FlameMod::loadIndexedPackVersions(*pack.get(), arr);
+        FlameMod::loadIndexedPackVersions(*pack, arr);
+        pack->versions.removeIf([&](const auto& version) { return version.addonId.toString() != pack->addonId.toString(); });
     } catch (Json::JsonException& e) {
         qCritical() << "Failed to parse response from a version request.";
         qCritical() << e.what();
         qDebug() << doc;
     }
-    auto latest_ver = api.getLatestVersion(pack->versions, m_loadersList, resource->metadata()->loaders, !m_loadersList.isEmpty());
-
     setStatus(tr("Parsing the API response from CurseForge for '%1'...").arg(resource->name()));
+
+    // Resolve the installed file before applying channel filters: a beta can be
+    // newer than every release. Metadata-only entries have no file to downgrade.
+    const auto metadata = resource->metadata();
+    const auto currentId = metadata->file_id.toString();
+    const bool installed = resource->status() != ResourceStatus::NOT_INSTALLED;
+    QDateTime currentDate;
+    const ModPlatform::IndexedVersion* current = nullptr;
+    if (installed) {
+        for (const auto& version : std::as_const(pack->versions)) {
+            if (version.fileId.toString() == currentId) {
+                current = &version;
+                currentDate = QDateTime::fromString(version.date, Qt::ISODate);
+                break;
+            }
+        }
+        if (!currentDate.isValid()) {
+            emit checkFailed(resource, tr("Could not determine the installed CurseForge file's publication date. Update skipped."));
+            return;
+        }
+    }
+
+    const auto latest_ver =
+        api.getLatestVersion(pack->versions, m_loadersList, metadata->loaders, !m_loadersList.isEmpty(), m_releaseTypes, currentDate);
+    if (current && !latest_ver) {
+        // Dependency checks must describe the installed file, not an older release.
+        m_deps.append(std::make_shared<GetModDependenciesTask::PackDependency>(pack, *current));
+        return;
+    }
 
     if (!latest_ver.has_value() || !latest_ver->addonId.isValid()) {
         QString reason;
@@ -112,23 +136,22 @@ void FlameCheckUpdate::getLatestVersionCallback(Resource* resource, QByteArray* 
         return;
     }
 
-    if (latest_ver->downloadUrl.isEmpty() && latest_ver->fileId != resource->metadata()->file_id) {
+    if (latest_ver->downloadUrl.isEmpty() && latest_ver->fileId.toString() != currentId) {
         m_blocked[resource] = latest_ver->fileId.toString();
         return;
     }
 
-    if (!latest_ver->hash.isEmpty() &&
-        (resource->metadata()->hash != latest_ver->hash || resource->status() == ResourceStatus::NOT_INSTALLED)) {
-        auto old_version = resource->metadata()->version_number;
+    if (!latest_ver->hash.isEmpty() && (metadata->hash != latest_ver->hash || !installed)) {
+        auto old_version = metadata->version_number;
         if (old_version.isEmpty()) {
-            if (resource->status() == ResourceStatus::NOT_INSTALLED)
+            if (!installed)
                 old_version = tr("Not installed");
             else
                 old_version = tr("Unknown");
         }
 
-        auto download_task = makeShared<ResourceDownloadTask>(pack, latest_ver.value(), m_resourceModel);
-        m_updates.emplace_back(pack->name, resource->metadata()->hash, old_version, latest_ver->version, latest_ver->version_type,
+        auto download_task = makeShared<ResourceDownloadTask>(pack, latest_ver.value(), m_resourceModel, true, "update");
+        m_updates.emplace_back(pack->name, metadata->hash, old_version, latest_ver->version, latest_ver->version_type,
                                api.getModFileChangelog(latest_ver->addonId.toInt(), latest_ver->fileId.toInt()),
                                ModPlatform::ResourceProvider::FLAME, download_task, resource->enabled());
     }

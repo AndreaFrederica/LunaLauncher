@@ -495,8 +495,9 @@ JSValue JSResourceAPI::callJSFunction(const char* funcName, int argc, JSValueCon
     if (JS_IsException(result)) {
         JSValue exception = JS_GetException(m_context);
         const char* error = JS_ToCString(m_context, exception);
-        qWarning() << "[JSResourceAPI] Error calling" << funcName << ":" << error;
-        JS_FreeCString(m_context, error);
+        qWarning() << "[JSResourceAPI] Error calling" << funcName << ":" << (error ? error : "<unknown>");
+        if (error)
+            JS_FreeCString(m_context, error);
         JS_FreeValue(m_context, exception);
         return JS_UNDEFINED;
     }
@@ -507,7 +508,15 @@ JSValue JSResourceAPI::callJSFunction(const char* funcName, int argc, JSValueCon
 QJsonObject JSResourceAPI::jsValueToJsonObject(JSValue val) const
 {
     JSValue jsonStr = JS_JSONStringify(m_context, val, JS_UNDEFINED, JS_UNDEFINED);
+    if (JS_IsException(jsonStr) || JS_IsUndefined(jsonStr) || JS_IsNull(jsonStr)) {
+        JS_FreeValue(m_context, jsonStr);
+        return {};
+    }
     const char* str = JS_ToCString(m_context, jsonStr);
+    if (!str) {
+        JS_FreeValue(m_context, jsonStr);
+        return {};
+    }
 
     QJsonDocument doc = QJsonDocument::fromJson(QByteArray(str));
     QJsonObject obj = doc.object();
@@ -521,7 +530,15 @@ QJsonObject JSResourceAPI::jsValueToJsonObject(JSValue val) const
 QJsonArray JSResourceAPI::jsValueToJsonArray(JSValue val) const
 {
     JSValue jsonStr = JS_JSONStringify(m_context, val, JS_UNDEFINED, JS_UNDEFINED);
+    if (JS_IsException(jsonStr) || JS_IsUndefined(jsonStr) || JS_IsNull(jsonStr)) {
+        JS_FreeValue(m_context, jsonStr);
+        return {};
+    }
     const char* str = JS_ToCString(m_context, jsonStr);
+    if (!str) {
+        JS_FreeValue(m_context, jsonStr);
+        return {};
+    }
 
     QJsonDocument doc = QJsonDocument::fromJson(QByteArray(str));
     QJsonArray arr = doc.array();
@@ -535,6 +552,8 @@ QJsonArray JSResourceAPI::jsValueToJsonArray(JSValue val) const
 QString JSResourceAPI::jsValueToString(JSValue val) const
 {
     const char* str = JS_ToCString(m_context, val);
+    if (!str)
+        return {};
     QString result = QString::fromUtf8(str);
     JS_FreeCString(m_context, str);
     return result;
@@ -1086,6 +1105,11 @@ auto JSResourceAPI::getDependencyURL(DependencySearchArgs const& args) const -> 
 QList<std::shared_ptr<JSResourceAPI>> JSResourceAPI::getRegisteredAPIs()
 {
     return s_registeredAPIs;
+}
+
+void JSResourceAPI::clearRegisteredAPIs()
+{
+    s_registeredAPIs.clear();
 }
 
 QList<std::shared_ptr<JSResourceAPI>> JSResourceAPI::getAPIsForResourceType(ModPlatform::ResourceType type)

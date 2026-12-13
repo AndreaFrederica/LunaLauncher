@@ -8,6 +8,7 @@
 #include <QWidget>
 #include <QListWidget>
 #include <QPushButton>
+#include "ServerConfigFile.h"
 #include "server/ServerInstance.h"
 
 class ServerPlayerListPage : public QWidget, public BasePage
@@ -41,7 +42,7 @@ private slots:
 
 private:
     void loadList();
-    void saveList();
+    bool saveList();
     QString getFilePath() const;
     QString getFileName() const;
 
@@ -51,5 +52,6 @@ private:
     QListWidget *m_list;
     QPushButton *m_addButton;
     QPushButton *m_removeButton;
-    bool m_fileExistedAtLoad = false;
+    ServerConfigFile m_file;
+    bool m_dirty = false;
 };

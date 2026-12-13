@@ -76,7 +76,7 @@ bool ProgressWidget::exec(std::shared_ptr<Task> task)
 
     start(task.get());
 
-    if (task->isRunning())
+    if (!task->isFinished())
         loop.exec();
 
     return task->wasSuccessful();

@@ -17,7 +17,7 @@
         </div>
         <div class="ef-download__actions">
           <EfButton icon="upload_file" :disabled="installing" @click="importInstance">导入实例包</EfButton>
-          <EfButton variant="accent" icon="download" :busy="installing" :disabled="!game.version" @click="installGame">安装</EfButton>
+          <EfButton variant="accent" icon="download" :busy="installing" :disabled="!game.version || (!!game.loader && !game.loaderVersion)" @click="installGame">安装</EfButton>
         </div>
       </EfCard>
     </section>
@@ -26,8 +26,8 @@
       <div class="ef-download__toolbar">
         <EfSelect v-model="provider" :options="providerOptions" />
         <EfSelect v-if="mode === 'resource'" v-model="kind" :options="kindOptions" />
-        <EfSearchBox v-model="query" placeholder="搜索项目" @enter="search" />
-        <EfButton icon="search" :busy="searching" @click="search">搜索</EfButton>
+        <EfSearchBox v-model="query" placeholder="搜索项目" @enter="search(selectedProvider)" />
+        <EfButton icon="search" :busy="searching" @click="search(selectedProvider)">搜索</EfButton>
         <EfButton icon="folder_open" :disabled="searching || providerRefreshing" @click="openProviderDirectory">打开 JS API 目录</EfButton>
         <EfButton icon="refresh" :busy="providerRefreshing" :disabled="searching || providerRefreshing" @click="refreshProviders">{{ providerRefreshing ? '正在刷新来源…' : '刷新来源' }}</EfButton>
       </div>
@@ -41,7 +41,7 @@
             type="button"
             class="ef-project"
             :class="{ current: project?.projectId === item.projectId }"
-            @click="selectProject(item)"
+            @click="selectProject(item, selectedProvider)"
           >
             <img v-if="item.iconUrl" :src="item.iconUrl" alt="" />
             <span v-else class="material-icons">widgets</span>
@@ -111,6 +111,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import EfButton from '../components/EfButton.vue';
 import EfCard from '../components/EfCard.vue';
 import EfEmpty from '../components/feedback/EfEmpty.vue';
@@ -151,20 +152,27 @@ const project = ref<any>(null);
 const versions = ref<any[]>([]);
 const version = ref('');
 const packName = ref('');
-const providers = ref<any[]>([]);
+type Provider = { id: string; platform?: string; minecraftSearchFilter?: boolean };
+const providers = ref<Provider[]>([]);
+const selectedProvider = computed(() => providers.value.find(item => String(item.id) === provider.value));
 
+const { t } = useI18n();
 const loaderOptions = [
   { label: '原版', value: '' },
   { label: 'Fabric', value: 'fabric' },
   { label: 'Quilt', value: 'quilt' },
   { label: 'Forge', value: 'forge' },
   { label: 'NeoForge', value: 'neoforge' },
+  { get label() { return t('pcl.features.cleanroom.label'); }, value: 'cleanroom' },
+  { get label() { return t('pcl.features.outlands.label'); }, value: 'outlands' },
 ];
 const loaderUid: Record<string, string> = {
   fabric: 'net.fabricmc.fabric-loader',
   quilt: 'org.quiltmc.quilt-loader',
   forge: 'net.minecraftforge',
   neoforge: 'net.neoforged',
+  cleanroom: 'com.cleanroommc.cleanroom',
+  outlands: 'top.outlands.outlands',
 };
 const kindOptions = [
   { label: '模组', value: 'mods' },
@@ -174,7 +182,7 @@ const kindOptions = [
 ];
 const gameVersionOptions = computed(() => gameVersions.value.map(entry => ({ label: versionOf(entry), value: versionOf(entry) })));
 const gameLoaderVersionOptions = computed(() => gameLoaderVersions.value.map(entry => ({ label: versionOf(entry), value: versionOf(entry) })));
-const versionOptions = computed(() => versions.value.map(entry => ({ label: versionOf(entry), value: versionOf(entry) })));
+const versionOptions = computed(() => versions.value.map(entry => ({ label: versionOf(entry), value: entry.versionId })));
 const providerOptions = computed(() => providers.value.filter((item: any) => {
   const supported = Array.isArray(item?.kinds) ? item.kinds : [];
   return mode.value === 'modpacks' ? supported.includes('modpacks') : supported.includes(kind.value);
@@ -197,15 +205,20 @@ async function loadGameVersions() {
   } catch { /* shell toast */ }
 }
 
+let loaderRequest = 0;
 async function loadLoaderVersions() {
+  const request = ++loaderRequest;
+  const previous = game.value.loaderVersion;
   gameLoaderVersions.value = [];
   game.value.loaderVersion = '';
   if (!game.value.loader || !game.value.version) return;
   try {
     const result: any = await props.execute('component.versions', { uid: loaderUid[game.value.loader], minecraftVersion: game.value.version });
-    gameLoaderVersions.value = Array.isArray(result) ? result : (result?.versions || []);
-    const latest = gameLoaderVersions.value[gameLoaderVersions.value.length - 1];
-    if (latest) game.value.loaderVersion = versionOf(latest);
+    if (request !== loaderRequest) return;
+    const list: any[] = Array.isArray(result) ? result : (result?.versions || []);
+    gameLoaderVersions.value = list;
+    game.value.loaderVersion = previous && list.some(entry => versionOf(entry) === previous)
+      ? previous : versionOf(list[list.length - 1]);
   } catch { /* ignore */ }
 }
 
@@ -221,11 +234,12 @@ function updateProgress(task: any) {
   if (['succeeded', 'failed', 'cancelled', 'interrupted'].includes(String(task.state || '').toLowerCase())) {
     progress.value.state = String(task.state);
   }
-  const total = Number(task.totalProgress || task.total || 0);
-  const current = Number(task.progress || 0);
-  progress.value.known = total > 0 || (task.percent != null && Number.isFinite(Number(task.percent)));
-  if (total > 0) progress.value.percent = Math.max(0, Math.min(100, current / total * 100));
-  else if (Number.isFinite(Number(task.percent))) progress.value.percent = Math.max(0, Math.min(100, Number(task.percent)));
+  const total = Number(task.total ?? task.totalProgress);
+  const current = Number(task.current ?? task.progress);
+  const percent = Number.isFinite(total) && total > 0 && Number.isFinite(current)
+    ? current / total * 100 : Number(task.percent ?? task.percentage ?? NaN);
+  progress.value.known = Number.isFinite(percent);
+  progress.value.percent = progress.value.known ? Math.max(0, Math.min(100, percent)) : 0;
 }
 
 async function runTask(operation: string, parameters: Record<string, unknown>, name: string, successTitle: string) {
@@ -271,7 +285,7 @@ async function cancelProgressTask() {
 }
 
 async function installGame() {
-  if (!game.value.version) return;
+  if (!game.value.version || (game.value.loader && !game.value.loaderVersion)) return;
   const parameters: Record<string, unknown> = {
     name: game.value.name.trim() || `${game.value.version} ${game.value.loader || 'Vanilla'}`.trim(),
     version: game.value.version,
@@ -310,23 +324,50 @@ async function refreshProviders() {
   try {
     await props.execute('resource.providers.reload');
     await loadProviders(true);
-    if (mode.value !== 'game') await search();
+    if (mode.value !== 'game') await search(selectedProvider.value);
   } catch (error: any) {
     emit('toast', 'error', '刷新来源失败', error?.message || String(error));
   } finally { providerRefreshing.value = false; }
 }
 
-async function search() {
-  if (searching.value) return;
+// Project search and version enumeration must use the same target constraints.
+// Keep the actual provider ID for execution, including JS mirrors of MR and CF.
+async function search(source?: Provider, projectId?: string) {
+  const listingVersions = projectId !== undefined;
+  if (!listingVersions && searching.value) return;
+  const packs = mode.value === 'modpacks';
+  const operation = `${packs ? 'modpack' : 'resource'}.${listingVersions ? 'versions' : 'search'}`;
+  const parameters: Record<string, unknown> = { provider: provider.value };
+  if (listingVersions) parameters.projectId = projectId;
+  else parameters.query = query.value;
+  if (!packs) {
+    parameters.kind = kind.value;
+    const target = props.selected;
+    const platform = source?.platform || provider.value;
+    if (target && source?.minecraftSearchFilter !== false && platform !== 'hangar') {
+      const minecraft = target.minecraftVersion || target.runtime?.minecraftVersion || target.runtime?.minecraft || target.version;
+      if (minecraft) parameters.minecraftVersion = minecraft;
+      if (kind.value === 'mods' && (platform === 'modrinth' || platform === 'curseforge')) {
+        const loader = String(target.loaderType || '').trim().toLowerCase();
+        if (loader === 'cleanroom' || loader === 'outlands') parameters.loaders = ['forge'];
+        else if (['forge', 'neoforge', 'fabric', 'quilt', 'liteloader', 'legacyfabric'].includes(loader)) parameters.loaders = [loader];
+      }
+    }
+  } else if (!listingVersions && props.selected?.version) {
+    parameters.minecraftVersion = props.selected.version;
+  }
+  if (listingVersions) return props.execute(operation, parameters);
+
+  const previousProject = project.value;
   searching.value = true;
   project.value = null;
   versions.value = [];
+  results.value = [];
+  // Changing the provider, kind or target replaces the result list while awaiting the API.
+  const pendingResults = results.value;
   try {
-    const operation = mode.value === 'modpacks' ? 'modpack.search' : 'resource.search';
-    const parameters: Record<string, unknown> = { provider: provider.value, query: query.value };
-    if (mode.value === 'resource') parameters.kind = kind.value;
-    if (props.selected?.version) parameters.minecraftVersion = props.selected.version;
     const result: any = await props.execute(operation, parameters);
+    if (results.value !== pendingResults) return;
     const list = Array.isArray(result) ? result : (result?.results || result?.projects || result?.modpacks || []);
     results.value = list.map((entry: any) => ({
       ...entry,
@@ -336,6 +377,11 @@ async function search() {
       iconUrl: entry.iconUrl || entry.icon || entry.logoUrl || entry.logo?.url || '',
     }));
     if (!results.value.length) emit('toast', 'info', '没有结果', '换一个关键词或来源。');
+    const retained = previousProject && results.value.find(item => item.projectId === previousProject.projectId);
+    if (retained) {
+      project.value = previousProject;
+      await selectProject(retained, source);
+    }
   } catch (error: any) {
     emit('toast', 'error', '搜索失败', error?.message || String(error));
   } finally {
@@ -343,18 +389,24 @@ async function search() {
   }
 }
 
-async function selectProject(item: any) {
-  project.value = item;
+async function selectProject(item: any, source?: Provider) {
+  if (!item.projectId) return;
+  const sameProject = project.value?.projectId === item.projectId;
+  const previous = sameProject ? version.value : '';
+  if (!sameProject) packName.value = item.name;
+  project.value = { ...item };
+  const selection = project.value;
   versions.value = [];
   version.value = '';
-  packName.value = item.name;
   try {
-    const operation = mode.value === 'modpacks' ? 'modpack.versions' : 'resource.versions';
-    const result: any = await props.execute(operation, { provider: provider.value, projectId: item.projectId });
+    const result: any = await search(source, item.projectId);
+    if (project.value !== selection) return;
     const list = Array.isArray(result) ? result : (result?.versions || []);
-    versions.value = list.map((entry: any) => ({ ...entry, versionId: versionOf(entry) })).filter((entry: any) => entry.versionId);
-    version.value = versions.value[0]?.versionId || '';
-  } catch { /* ignore */ }
+    // The version number is a display label, not the provider's install ID.
+    versions.value = list.map((entry: any) => ({ ...entry, versionId: String(entry.versionId || entry.id || versionOf(entry)) }))
+      .filter((entry: any) => entry.versionId);
+    version.value = versions.value.some(entry => entry.versionId === previous) ? previous : versions.value[0]?.versionId || '';
+  } catch { /* shell toast */ }
 }
 
 async function installProject() {
@@ -388,8 +440,13 @@ watch(mode, value => {
   else { void loadProviders(); ensureProvider(); }
 }, { immediate: true });
 watch(kind, () => { if (mode.value === 'resource') ensureProvider(); });
-watch(() => game.value.loader, () => { void loadLoaderVersions(); });
-watch(() => game.value.version, () => { if (game.value.loader) void loadLoaderVersions(); });
+watch([provider, kind, () => props.selected?.id, () => props.selected?.minecraftVersion, () => props.selected?.loaderType], () => {
+  project.value = null;
+  results.value = [];
+  versions.value = [];
+  version.value = '';
+});
+watch([() => game.value.loader, () => game.value.version], () => { void loadLoaderVersions(); });
 </script>
 
 <style scoped>

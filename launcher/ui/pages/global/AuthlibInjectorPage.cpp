@@ -114,7 +114,7 @@ void AuthlibInjectorPage::onDownloadButtonClicked()
     // Create download task and show progress dialog
     auto task = makeShared<AuthlibInjectorDownload>();
     ProgressDialog progressDialog(this);
-    progressDialog.setSkipButton(false);
+    progressDialog.hideSkipButton();
 
     if (progressDialog.execWithTask(task.get()) == QDialog::Accepted) {
         updateStatus();

@@ -287,6 +287,7 @@ void JSAPIManager::reloadAll()
 {
     qDebug() << "[JSAPIManager] Reloading all APIs...";
 
+    JSResourceAPI::clearRegisteredAPIs();
     m_apis.clear();
     m_loadedFiles.clear();
 

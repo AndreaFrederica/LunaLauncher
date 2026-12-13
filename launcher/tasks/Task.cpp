@@ -49,6 +49,13 @@ Task::Task(bool show_debug) : m_show_debug(show_debug)
     setAutoDelete(false);
 }
 
+Task::~Task()
+{
+    if (isRunning()) {
+        qCWarning(taskLogC) << "Task" << describe() << "disposed while running!";
+    }
+}
+
 void Task::setStatus(const QString& new_status)
 {
     if (m_status != new_status) {
@@ -113,7 +120,7 @@ void Task::start()
             return;
         }
     }
-    // NOTE: only fall through to here in end states
+    m_failReason.clear();
     m_state = State::Running;
     emit started();
     executeTask();
@@ -165,7 +172,7 @@ void Task::emitSucceeded()
     emit finished();
 }
 
-void Task::propagateStepProgress(TaskStepProgress const& task_progress)
+void Task::propagateStepProgress(const TaskStepProgress& task_progress)
 {
     bool updated = false;
     for (const auto& progress : m_step_progress) {

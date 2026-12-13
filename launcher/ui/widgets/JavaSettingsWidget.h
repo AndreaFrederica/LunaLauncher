@@ -36,9 +36,12 @@
 
 #pragma once
 
+#include <QMap>
 #include <QWidget>
 #include "BaseInstance.h"
 #include "JavaCommon.h"
+
+class QLineEdit;
 
 namespace Ui {
 class JavaSettingsWidget;
@@ -63,6 +66,12 @@ class JavaSettingsWidget : public QWidget {
 
    private:
     void loadHeapSettings();
+    void setupPinnedJavaRows();
+    void warnAboutUnresolvablePinnedPaths() const;
+    void onJavaBrowseMajor(int major);
+    void onJavaDetectMajor(int major);
+    QMap<int, QLineEdit*> m_pinnedJavaEdits;
+    QMap<int, QString> m_loadedPinnedPaths;
     BaseInstance* m_instance;
     Ui::JavaSettingsWidget* m_ui;
     unique_qobject_ptr<JavaCommon::TestCheck> m_checker;

@@ -26,11 +26,10 @@ class PluginFolderModel : public ResourceFolderModel {
 public:
     enum Columns {
         EnableColumn = 0,
-        ImageColumn,
         NameColumn,
         VersionColumn,
         SizeColumn,
-        NUM_COLUMNS
+        FileNameColumn, NUM_COLUMNS
     };
 
     explicit PluginFolderModel(const QDir& dir, BaseInstance* instance, bool is_indexed = false, bool create_dir = true, QObject* parent = nullptr);
@@ -47,7 +46,7 @@ public:
 
 protected:
     Task* createParseTask(Resource&) override { return nullptr; }
-    Resource* createResource(const QFileInfo& info) override { return new Plugin(info); }
+    [[nodiscard]] ResourceFactory resourceFactory() const override { return &makeResource<Plugin>; }
 
     // RESOURCE_HELPERS(Plugin) // 可选，如果需要 helper 方法
 

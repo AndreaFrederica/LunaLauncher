@@ -13,6 +13,13 @@
 PluginFolderModel::PluginFolderModel(const QDir& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent)
     : ResourceFolderModel(dir, instance, is_indexed, create_dir, parent)
 {
+    m_column_names = { "Enable", "Name", "Version", "Size", "File Name" };
+    m_column_names_translated = { "", tr("Name"), tr("Version"), tr("Size"), tr("File Name") };
+    m_column_sort_keys = { SortType::ENABLED, SortType::NAME, SortType::VERSION, SortType::SIZE, SortType::FILENAME };
+    m_column_resize_modes = { QHeaderView::Fixed, QHeaderView::Stretch,
+                              QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive };
+    m_columnsHideable = { false, false, true, true, true };
+
     // 配置目录过滤器
     m_dir.setFilter(QDir::Readable | QDir::NoDotAndDotDot | QDir::Files);
     m_dir.setNameFilters({"*.jar", "*.jar.disabled"});
@@ -24,8 +31,7 @@ PluginFolderModel::PluginFolderModel(const QDir& dir, BaseInstance* instance, bo
 
 int PluginFolderModel::columnCount(const QModelIndex& parent) const
 {
-    Q_UNUSED(parent);
-    return NUM_COLUMNS;
+    return parent.isValid() ? 0 : NUM_COLUMNS;
 }
 
 QVariant PluginFolderModel::data(const QModelIndex& index, int role) const
@@ -39,6 +45,8 @@ QVariant PluginFolderModel::data(const QModelIndex& index, int role) const
         return QVariant();
 
     int column = index.column();
+    if (column == FileNameColumn && role == Qt::DisplayRole)
+        return at(index.row()).fileinfo().fileName();
 
     if (role == Qt::DisplayRole) {
         switch (column) {
@@ -72,13 +80,17 @@ QVariant PluginFolderModel::data(const QModelIndex& index, int role) const
 
 QVariant PluginFolderModel::headerData(int section, Qt::Orientation orientation, int role) const
 {
+    if (orientation == Qt::Horizontal && section == FileNameColumn) {
+        if (role == Qt::DisplayRole)
+            return columnNames().at(section);
+        if (role == Qt::ToolTipRole)
+            return tr("The file name of the resource.");
+    }
     if (role != Qt::DisplayRole || orientation != Qt::Horizontal)
         return QVariant();
 
     switch (section) {
         case EnableColumn:
-            return QString();
-        case ImageColumn:
             return QString();
         case NameColumn:
             return tr("Name");

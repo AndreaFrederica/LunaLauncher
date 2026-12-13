@@ -57,10 +57,10 @@ void UnifiedPassMetaStep::perform()
 
     auto headers = QList<Net::HeaderPair>{ { "Accept", "application/json" } };
 
-    auto [request, response] = Net::Download::makeByteArray(url);
+    auto [request, response] = Net::Request::makeByteArray(url);
     m_request = request;
     m_response = std::shared_ptr<QByteArray>(response, [](QByteArray*) {});
-    m_request->addHeaderProxy(new Net::RawHeaderProxy(headers));
+    m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
 
     m_task.reset(new NetJob("UnifiedPassMetaStep", APPLICATION->network()));
     m_task->setAskRetry(false);

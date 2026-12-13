@@ -40,6 +40,7 @@
 #include "modplatform/flame/FlameModIndex.h"
 #include "modplatform/helpers/HashUtils.h"
 #include "tasks/Task.h"
+#include "tasks/ConcurrentTask.h"
 
 #include "archive/ExportToZipTask.h"
 

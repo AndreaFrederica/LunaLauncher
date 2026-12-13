@@ -58,7 +58,7 @@ static bool unzipNatives(QString source, QString targetFolder, bool applyJnilibH
         }
         QString absFilePath = directory.absoluteFilePath(name);
         return f->writeFile(ext, absFilePath, directory);
-    });
+    }).has_value();
 }
 
 void ExtractNatives::executeTask()

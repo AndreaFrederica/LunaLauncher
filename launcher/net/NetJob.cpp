@@ -39,7 +39,7 @@
 #include <QNetworkReply>
 #include <algorithm>
 #include <utility>
-#include "net/NetRequest.h"
+#include "net/Request.h"
 #include "tasks/ConcurrentTask.h"
 #if defined(LAUNCHER_APPLICATION)
 #include "Application.h"
@@ -48,6 +48,7 @@
 #include "net/Aria2Download.h"
 #include "net/Aria2Manager.h"
 #include "net/PclDownloadBatchTask.h"
+#include "net/PclDownloadLibrary.h"
 #include "net/PclDownloadTask.h"
 #include "settings/SettingsObject.h"
 #include "ui/dialogs/NetworkJobFailedDialog.h"
@@ -106,7 +107,7 @@ void NetJob::refreshConfiguredConcurrency()
 #endif
 }
 
-auto NetJob::addNetAction(Net::NetRequest::Ptr action) -> bool
+auto NetJob::addNetAction(Net::Request::Ptr action) -> bool
 {
     action->setNetwork(m_network);
 
@@ -146,6 +147,14 @@ void NetJob::updateDownloadSpeed(const QUuid& taskId, qint64 downloadedBytes)
 
 void NetJob::executeTask()
 {
+    if (!isRunning() || isStopping())
+        return;
+    m_try = 1;
+    m_manual_try = 0;
+#if defined(LAUNCHER_APPLICATION)
+    if (APPLICATION_DYN)
+        m_retryLimit = qBound(0, APPLICATION->settings()->get("NetworkRetryLimit").toInt(), 99);
+#endif
     m_aria2Delegated = false;
     m_pclDelegated = false;
     m_pclBatchTasks.clear();
@@ -178,13 +187,21 @@ void NetJob::executeTask()
 
 void NetJob::executeNextSubTask()
 {
-    // We're finished, check for failures and retry if we can (up to 3 times).
-    if (isRunning() && m_queue.isEmpty() && m_doing.isEmpty() && !m_failed.isEmpty() && m_try < 3) {
-        m_try += 1;
-        while (!m_failed.isEmpty()) {
-            auto task = m_failed.take(*m_failed.keyBegin());
-            m_done.remove(task.get());
-            m_queue.enqueue(task);
+    if (!isRunning() || isStopping())
+        return;
+    if (m_queue.isEmpty() && m_doing.isEmpty() && !m_failed.isEmpty() && m_try <= m_retryLimit) {
+        const bool manual = m_try == 0;
+        ++m_try;
+        for (auto it = m_failed.begin(); it != m_failed.end();) {
+            // Request already tried the configured mirrors. Keep terminal 404s in the failure list.
+            const auto* request = dynamic_cast<const Net::Request*>(it.value().get());
+            if (!manual && request && request->replyStatusCode() == 404) {
+                ++it;
+                continue;
+            }
+            m_done.remove(it.key());
+            m_queue.enqueue(it.value());
+            it = m_failed.erase(it);
         }
     }
     refreshConfiguredConcurrency();
@@ -216,13 +233,15 @@ bool NetJob::canDelegateWholeQueueToPcl() const
 #if defined(LAUNCHER_APPLICATION)
     if (!APPLICATION_DYN || !BuildConfig.PCL_DOWNLOAD_ENABLED || m_queue.isEmpty() || !m_doing.isEmpty() || !m_done.isEmpty())
         return false;
-    if (APPLICATION->settings()->get("DownloadBackend").toInt() != 2 || !Net::PclDownloadTask::shouldUseFor(QUrl("https://pcl.download/batch")))
+    if (APPLICATION->settings()->get("DownloadBackend").toInt() != 2)
         return false;
     for (const auto& task : m_queue) {
-        if (!dynamic_cast<Net::PclDownloadTask*>(task.get()))
+        auto* pcl = dynamic_cast<Net::PclDownloadTask*>(task.get());
+        if (!pcl || !Net::PclDownloadTask::shouldUseFor(pcl->url()))
             return false;
     }
-    return true;
+    // Let individual requests apply the user's fallback setting if loading fails.
+    return PclDownloadLibrary::instance().load();
 #else
     return false;
 #endif
@@ -250,32 +269,9 @@ auto NetJob::canAbort() const -> bool
     return canFullyAbort;
 }
 
-auto NetJob::abort() -> bool
+auto NetJob::getFailedActions() -> QList<Net::Request*>
 {
-    bool fullyAborted = true;
-
-    // fail all downloads on the queue
-    for (auto task : m_queue)
-        m_failed.insert(task.get(), task);
-    m_queue.clear();
-
-    // abort active downloads
-    auto toKill = m_doing.values();
-    for (auto part : toKill) {
-        fullyAborted &= part->abort();
-    }
-
-    if (fullyAborted)
-        emitAborted();
-    else
-        emitFailed(tr("Failed to abort all tasks in the NetJob!"));
-
-    return fullyAborted;
-}
-
-auto NetJob::getFailedActions() -> QList<Net::NetRequest*>
-{
-    QList<Net::NetRequest*> failed;
+    QList<Net::Request*> failed;
     if (m_pclDelegated) {
         for (auto* task : m_pclBatchTasks) {
             if (task && task->getState() == Task::State::Failed)
@@ -284,7 +280,7 @@ auto NetJob::getFailedActions() -> QList<Net::NetRequest*>
         return failed;
     }
     for (auto index : m_failed) {
-        if (auto* request = dynamic_cast<Net::NetRequest*>(index.get()))
+        if (auto* request = dynamic_cast<Net::Request*>(index.get()))
             failed.push_back(request);
     }
     return failed;
@@ -293,7 +289,7 @@ auto NetJob::getFailedActions() -> QList<Net::NetRequest*>
 auto NetJob::getFailedFiles() -> QList<QString>
 {
     QList<QString> failed;
-    // A delegated batch is a Task, not a NetRequest. Its individual requests
+    // A delegated batch is a Task, not a Request. Its individual requests
     // are returned by getFailedActions(); never cast the batch itself.
     for (auto* request : getFailedActions())
         failed.append(request->url().toString());
@@ -355,16 +351,26 @@ void NetJob::emitFailed(QString reason)
             dialog->addFailedRequest(request->url(), request->errorString());
         }
 
-        dialog->open();
-
-        connect(dialog, &QDialog::finished, this, [this, reason = std::move(reason)](int result) {
+        const auto decision = connect(dialog, &QDialog::finished, this, [this, reason = std::move(reason)](int result) {
+            if (!isRunning())
+                return;
             if (result == QDialog::Accepted) {
                 m_try = 0;
                 executeNextSubTask();
             } else {
                 ConcurrentTask::emitFailed(reason);
             }
-        });
+        }, Qt::SingleShotConnection);
+
+        // A retry prompt belongs to this run, even if the same job is restarted.
+        const auto dismiss = [dialog, decision] {
+            QObject::disconnect(decision);
+            if (dialog->isVisible())
+                dialog->reject();
+        };
+        connect(this, &Task::finished, dialog, dismiss);
+        connect(this, &QObject::destroyed, dialog, dismiss);
+        dialog->open();
 
         return;
     }

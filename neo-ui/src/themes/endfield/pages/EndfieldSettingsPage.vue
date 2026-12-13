@@ -324,7 +324,7 @@ const launcherCategories: Category[] = [
   { id: 'network', label: '网络', icon: 'wifi', description: '代理、超时与下载连接。' },
   { id: 'downloads', label: '下载', icon: 'download', description: '下载来源、并发与缓存策略。' },
   { id: 'misc', label: '其他', icon: 'more_horiz', description: '下载回退、目录监听与杂项。' },
-  { id: 'compatibility', label: '兼容性', icon: 'speed', description: 'GLFW、OpenAL、显卡与启动兼容。' },
+  { id: 'compatibility', label: '兼容性', icon: 'speed', description: 'GLFW、OpenAL、SDL、显卡与启动兼容。' },
   { id: 'console', label: '控制台', icon: 'terminal', description: '控制台显示与日志行为。' },
   { id: 'playtime', label: '游戏时间', icon: 'schedule', description: '游戏时间统计与显示。' },
   { id: 'language', label: '语言', icon: 'translate', description: '启动器界面语言。' },
@@ -468,10 +468,10 @@ async function resetSetting(key: string) {
   try {
     if (scope.value === 'instance') {
       if (!props.selected?.id) return;
-      await props.execute('settings.set', { scope: 'instance', instance: props.selected.id, key, value: null });
+      await props.execute('settings.reset', { scope: 'instance', instance: props.selected.id, key });
       await loadInstanceSettings();
     } else {
-      await props.execute('settings.set', { scope: 'launcher', key, value: null });
+      await props.execute('settings.reset', { scope: 'launcher', key });
     }
     emit('toast', 'success', '设置已重置', key);
     emit('changed');

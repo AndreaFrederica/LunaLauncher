@@ -289,7 +289,6 @@ jobs:
           pixi run configure release
           pixi run python scripts/appimage_smoke.py "$image"
           pixi run python tests/appimage_api_smoke.py --image "$image"
-          pixi run python scripts/pixi_appimage.py release --format portable
           portable="$(find "$PWD/release-assets" -maxdepth 1 -name '*-portable.tar.gz' -print -quit)"
           test -n "$portable"
           pixi run python scripts/portable_smoke.py "$portable"

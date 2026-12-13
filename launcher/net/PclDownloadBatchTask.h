@@ -32,6 +32,8 @@ private:
     qint64 m_lastDownloaded = 0;
     int m_stallTimeoutMs = 60000;
     int m_batchId = -1;
+    QString m_stopReason;
+    bool m_cancelled = false;
     bool m_done = false;
 };
 

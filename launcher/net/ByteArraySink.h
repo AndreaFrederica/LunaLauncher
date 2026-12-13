@@ -48,37 +48,29 @@ class ByteArraySink : public Sink {
     virtual ~ByteArraySink() = default;
 
    public:
-    auto init(QNetworkRequest& request) -> Task::State override
+    auto init(QNetworkRequest&) -> InitResult override
     {
         m_output.clear();
-        if (initAllValidators(request))
-            return Task::State::Running;
-        m_fail_reason = "Failed to initialize validators";
-        return Task::State::Failed;
+        initAllValidators();
+        return InitType::Ok;
     };
 
-    auto write(QByteArray& data) -> Task::State override
+    auto write(const QByteArray& data) -> ::Result<> override
     {
         m_output.append(data);
-        if (writeAllValidators(data))
-            return Task::State::Running;
-        m_fail_reason = "Failed to write validators";
-        return Task::State::Failed;
+        writeAllValidators(data);
+        return {};
     }
 
-    auto abort() -> Task::State override
+    auto abort() -> void override
     {
         failAllValidators();
-        m_fail_reason = "Aborted";
-        return Task::State::Failed;
     }
 
-    auto finalize(QNetworkReply& reply) -> Task::State override
+    auto finalize(QNetworkReply&) -> ::Result<> override
     {
-        if (finalizeAllValidators(reply))
-            return Task::State::Succeeded;
-        m_fail_reason = "Failed to finalize validators";
-        return Task::State::Failed;
+        TRY(finalizeAllValidators());
+        return {};
     }
 
     auto hasLocalData() -> bool override { return false; }

@@ -1,0 +1,39 @@
+﻿路径,变更,状态,影响及用例或不适用理由
+launcher/modplatform/CheckUpdateTask.h,M,已审,逐文件核对更新任务接口。releaseTypes 作为不可变成员传递，空列表保持原有全渠道行为，已核对 Modrinth 和 CurseForge 调用链。
+launcher/modplatform/EnsureMetadataTask.h,M,已审,逐文件核对哈希和元数据任务接口。新增并发度、更新锁、可取消及剩余任务失败传播声明，保留旧构造入口和默认行为。
+launcher/modplatform/atlauncher/ATLPackIndex.cpp,M,已审,逐文件核对 ATLauncher 索引 JSON 解析。Prism12 的 Result 版本会牵连 AtlListModel 和其他旧异常调用方，当前保留 Luna 异常契约，列入后续整链迁移边界。
+launcher/modplatform/atlauncher/ATLPackIndex.h,M,已审,逐文件核对索引加载函数签名及元类型声明。确认 Result 改造不能单独替换，必须和 UI 调用方同批迁移，当前保留 Luna 接口。
+launcher/modplatform/atlauncher/ATLPackInstallTask.cpp,M,已审,补充记录本轮源码修复。对远程 mod 文件名、解压目录、解压文件和手动下载路径拒绝绝对路径、点路径组件和目录穿越，保留正常相对路径行为。
+launcher/modplatform/atlauncher/ATLPackInstallTask.h,M,已审,逐文件核对安装任务生命周期、取消接口、InstallMode 和成员所有权。Prism12 的 const、override 和枚举底层类型调整不会改变 Classic 语义，当前保持 Luna 头文件以匹配实现。
+launcher/modplatform/atlauncher/ATLPackManifest.cpp,M,已审,逐文件核对 ATLauncher manifest 的下载、文件名、解压字段和可选字段解析。Result 迁移需同步安装任务错误处理，当前保留 Luna 异常路径，另已在安装实现补充目标路径校验。
+launcher/modplatform/atlauncher/ATLPackManifest.h,M,已审,逐文件核对 manifest 数据结构和默认值。未发现可独立移植的行为变化，保留 Luna 数据模型和下载平台字段。
+launcher/modplatform/atlauncher/ATLShareCode.cpp,M,已审,逐文件核对分享码布尔字段错误传播。已保留 Result 风格 requireBoolean 的显式错误转换，避免错误值静默进入分享码状态。
+launcher/modplatform/atlauncher/ATLShareCode.h,M,已审,逐文件核对分享码结构声明。Prism12 仅涉及错误类型和声明配套，未改变 Classic 分享码字段语义。
+launcher/modplatform/flame/FlameCheckUpdate.h,M,已审,逐文件核对 CurseForge 更新任务构造器。releaseTypes 默认空列表并沿基类传递，保持旧入口和更新事件语义。
+launcher/modplatform/flame/FlameModIndex.h,M,已审,逐文件核对 CurseForge 索引解析声明。Result 化接口需要同步 FlameAPI、EnsureMetadataTask 和实例创建调用方，当前保留 Luna 异常接口以避免断裂。
+launcher/modplatform/ftb/FTBPackManifest.cpp,M,已审,逐文件核对 FTB manifest 的布尔字段。已显式传播 compressed、featured、clientOnly、serverOnly、optional 类型错误，保留可选字段和旧 manifest 语义。
+launcher/modplatform/ftb/FTBPackManifest.h,M,已审,逐文件核对 FTB manifest 结构声明和字段类型。Prism12 只改变解析返回风格，数据模型与下载流程保持 Luna 行为。
+launcher/modplatform/helpers/ExportToModList.cpp,M,已审,逐文件核对 HTML、Markdown、BBCode 导出及转义逻辑。Prism12 的命名空间和参数 const 化属于接口整理，保留 Luna 导出格式、链接和版本显示行为。
+launcher/modplatform/helpers/ExportToModList.h,M,已审,逐文件核对导出选项和函数声明。确认声明变更需同步所有 UI 调用方，当前保持 Luna 可用接口和格式选项。
+launcher/modplatform/helpers/HashUtils.cpp,,已审,逐文件核对哈希计算和资源提供方映射。与 Luna 基线和 Prism12 均无源码差异，保留现状。
+launcher/modplatform/helpers/HashUtils.h,,已审,逐文件核对哈希工具声明。与 Luna 基线和 Prism12 均无源码差异，保留现状。
+launcher/modplatform/helpers/OverrideUtils.cpp,M,已审,逐文件核对覆盖文件导出、路径拼接和清理逻辑。Prism12 的返回值和 const 调整未发现可独立移植行为，保留 Luna 覆盖规则和错误处理。
+launcher/modplatform/helpers/OverrideUtils.h,M,已审,逐文件核对覆盖工具声明。保持 Luna 调用方契约，未引入会改变 NeoUI 或 Classic 导出结果的接口替换。
+launcher/modplatform/import_ftb/PackHelpers.cpp,M,已审,逐文件核对 FTB 导入辅助逻辑、下载清单和路径处理。Prism12 的 Result 解析迁移需连同导入任务整体改造，当前保留 Luna 事件和错误传播。
+launcher/modplatform/import_ftb/PackHelpers.h,M,已审,逐文件核对 FTB 导入辅助声明。保留 Luna 旧工厂和任务调用关系，未单独切换 Result 接口。
+launcher/modplatform/import_ftb/PackInstallTask.h,M,已审,逐文件核对 FTB 导入任务的取消、临时目录和阶段状态成员。Prism12 声明变化需要与实现及 UI 状态同步，当前保持 Luna 生命周期契约。
+launcher/modplatform/jsapi/install-jsapi.ps1,A,已审,快速审阅安装脚本的参数、目标目录、复制覆盖和失败退出路径。未发现需要在本轮修改的下载或路径逻辑，保留脚本行为。
+launcher/modplatform/legacy_ftb/PackHelpers.h,M,已审,逐文件核对旧 FTB 辅助声明。与 Luna 基线和 Prism12 无有效源码差异，保留现状。
+launcher/modplatform/legacy_ftb/PackInstallTask.h,M,已审,逐文件核对旧 FTB 安装任务的下载、取消和阶段接口。保留 Luna 的任务终态和进度契约，未单独替换实现接口。
+launcher/modplatform/legacy_ftb/PrivatePackManager.cpp,M,已审,逐文件核对私有 FTB pack 列表的读取、写入和失败处理。已保留写入失败时 dirty 状态，避免失败后误报已保存。
+launcher/modplatform/legacy_ftb/PrivatePackManager.h,M,已审,逐文件核对私有 pack 管理器声明。与 Luna 基线和 Prism12 无有效源码差异，保留现状。
+launcher/modplatform/modrinth/ModrinthCheckUpdate.cpp,M,已审,逐文件核对 Modrinth 版本筛选、下载任务和更新事件。releaseTypes 同时传入 API 与本地过滤，更新下载保留 update 事件类别。
+launcher/modplatform/modrinth/ModrinthCheckUpdate.h,M,已审,逐文件核对 Modrinth 更新任务构造器。新增 releaseTypes 默认参数保持旧调用兼容，并与实现一致。
+launcher/modplatform/modrinth/ModrinthPackIndex.h,M,已审,逐文件核对 Modrinth 索引解析声明。Prism12 Result/Parse 命名空间改造会影响 ModrinthAPI、ResourceAPI 和 EnsureMetadataTask，当前未单独替换，避免产生签名断裂。
+launcher/modplatform/packwiz/Packwiz.h,M,已审,逐文件核对 Packwiz 模型、更新锁、索引替换互斥和 const 访问器。保留 Luna 更新锁功能，并确认 updateModIndex 失败状态必须向调用方传播。
+launcher/modplatform/technic/SingleZipPackInstallTask.h,M,已审,逐文件核对 Technic 单 ZIP 下载、取消和解压 future 类型。Result future 改造需同步实现和终态处理，当前保留 Luna 可用的任务契约。
+launcher/modplatform/technic/SolderPackInstallTask.h,M,已审,逐文件核对 Solder 下载、取消和解压成员。初始化 modCount 的 Prism12 修复是安全的，但 Result future 需与实现同批迁移，当前保留匹配实现的 Luna 声明。
+launcher/modplatform/technic/SolderPackManifest.cpp,M,已审,逐文件核对 Solder manifest 和 build mod 解析。Result 化接口不能脱离 TechnicPage 调用方单独替换，保留 Luna 异常行为和字段语义。
+launcher/modplatform/technic/SolderPackManifest.h,M,已审,逐文件核对 Solder manifest 声明。确认 Result 返回类型需要 UI 调用方同步处理，当前保持 Luna 头文件契约。
+launcher/modplatform/technic/TechnicPackProcessor.cpp,M,已审,逐文件核对 Technic version.json、loader 识别、组件写入和失败终态。保留 Luna 的 Forge、NeoForge、Fabric、Quilt 映射及路径处理，未引入未配套的 Result 接口替换。
+launcher/modplatform/technic/TechnicPackProcessor.h,M,已审,逐文件核对 Technic processor 声明。与 Luna 基线和 Prism12 无有效源码差异，保留现状。

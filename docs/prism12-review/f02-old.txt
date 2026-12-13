@@ -1,0 +1,9 @@
+CLI SHA256 dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4
+PASS: arbitrarily named nested directory pack uses shared conversion
+PASS: direct game profile takes priority over bundled resource ZIPs
+PASS: nested MMC pack uses the existing MMC importer
+PASS: ambiguous, excessive and invalid nesting fail with actionable errors
+PASS: cancelling the real inner ZIP password leaves no instance
+PASS: full encrypted MITE wrapper -> prism; MC 1.6.4, FML v3.4.4, Java 17, original client and all 1 mod files preserved
+PASS: full encrypted MITE wrapper -> vanilla-compatible; MC 1.6.4, FML v3.4.4, Java 17, original client and all 1 mod files preserved
+PASS: NeoUI background task exposes the password interaction and completes import

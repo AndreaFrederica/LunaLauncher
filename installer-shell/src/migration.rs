@@ -98,7 +98,14 @@ pub fn scan_from(folder: &Path, launcher_folder: &Path) -> Plan {
             ] {
                 plan.sources.push((source.clone(), fs::read(&source).ok()));
             }
-            let original = fs::read(path.join("luna.settings.json")).ok();
+            let original = match fs::read(path.join("luna.settings.json")) {
+                Ok(bytes) => Some(bytes),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => {
+                    plan.warnings.push(format!("{name}: cannot read luna.settings.json ({error}); not changed"));
+                    continue;
+                }
+            };
             if original.as_ref().is_some_and(|b| {
                 serde_json::from_slice::<Value>(b)
                     .ok()
@@ -109,7 +116,9 @@ pub fn scan_from(folder: &Path, launcher_folder: &Path) -> Plan {
                     .push(format!("{name}: invalid luna.settings.json; not changed"));
                 continue;
             }
-            let luna = object(&path.join("luna.settings.json"));
+            let luna = original.as_deref()
+                .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
+                .unwrap_or(Value::Null);
             let local = object(&path.join("hmclversion.cfg"));
             let hmcl = if local.is_null() || local["usesGlobal"].as_bool() == Some(true) {
                 &global
@@ -237,7 +246,12 @@ impl Plan {
             }
         }
         for p in &self.profiles {
-            if fs::read(p.path.join("luna.settings.json")).ok() != p.original {
+            let current = match fs::read(p.path.join("luna.settings.json")) {
+                Ok(bytes) => Some(bytes),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error).context("recheck Luna settings after preview"),
+            };
+            if current != p.original {
                 bail!("{} settings changed after preview; scan again", p.name);
             }
             if !["isolated", "shared"].contains(&p.mode.as_str()) {
@@ -249,9 +263,6 @@ impl Plan {
     pub fn apply(&self) -> Result<()> {
         self.validate()?;
         for p in &self.profiles {
-            if p.mode == "auto" {
-                continue;
-            }
             let mut data = p
                 .original
                 .as_ref()

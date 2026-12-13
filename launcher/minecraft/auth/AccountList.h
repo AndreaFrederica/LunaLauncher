@@ -78,6 +78,7 @@ class AccountList : public QAbstractListModel {
     virtual bool setData(const QModelIndex& index, const QVariant& value, int role) override;
 
     void addAccount(MinecraftAccountPtr account);
+    bool replaceAuthenticatedAccount(MinecraftAccountPtr previous, MinecraftAccountPtr replacement);
     void removeAccount(QModelIndex index);
     void moveAccount(QModelIndex index, int delta);
     int findAccountByProfileId(const QString& profileId) const;

@@ -394,17 +394,12 @@ fn register_windows_installation_at(install_dir: &Path, hkcu: &winreg::RegKey) -
     uninstall.set_value("NoModify", &1u32)?;
     uninstall.set_value("NoRepair", &1u32)?;
 
-    let (curseforge, _) = hkcu.create_subkey("Software\\Classes\\curseforge")?;
-    curseforge.set_value("URL Protocol", &"")?;
-    let (curseforge_open, _) =
-        hkcu.create_subkey("Software\\Classes\\curseforge\\shell\\open\\command")?;
-    curseforge_open.set_value("", &launcher_command)?;
-
-    let (launcher_url, _) = hkcu.create_subkey("Software\\Classes\\lunalauncher")?;
-    launcher_url.set_value("URL Protocol", &"")?;
-    let (launcher_url_open, _) =
-        hkcu.create_subkey("Software\\Classes\\lunalauncher\\shell\\open\\command")?;
-    launcher_url_open.set_value("", &launcher_command)?;
+    for protocol in ["curseforge", "modrinth", "lunalauncher"] {
+        let (handler, _) = hkcu.create_subkey(format!("Software\\Classes\\{protocol}"))?;
+        handler.set_value("URL Protocol", &"")?;
+        let (command, _) = handler.create_subkey("shell\\open\\command")?;
+        command.set_value("", &launcher_command)?;
+    }
 
     let (app, _) = hkcu.create_subkey("Software\\Classes\\LunaLauncher.App")?;
     app.set_value("", &"Luna Launcher")?;
@@ -484,11 +479,21 @@ fn unregister_windows_installation_at(install_dir: &Path, hkcu: &winreg::RegKey)
         // per-user integration owned by another install tree.
         return Ok(());
     }
+    // A different launcher may have taken over a protocol since installation.
+    let launcher = launcher_path(install_dir, "lunalauncher");
+    for protocol in ["curseforge", "modrinth", "lunalauncher"] {
+        let key = format!("Software\\Classes\\{protocol}");
+        let command = hkcu.open_subkey(format!("{key}\\shell\\open\\command"))
+            .ok().and_then(|k| k.get_value::<String, _>("").ok());
+        if let Some(binary) = command.as_deref().and_then(|s| s.strip_prefix('"')).and_then(|s| s.strip_suffix("\" \"%1\"")) {
+            if normalized_path_string(binary) == normalized_path_string(&launcher.display().to_string()) {
+                delete_registry_tree(&hkcu, &key)?;
+            }
+        }
+    }
     for key in [
         "Software\\LunaLauncher",
         "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LunaLauncher",
-        "Software\\Classes\\curseforge",
-        "Software\\Classes\\lunalauncher",
         "Software\\Classes\\LunaLauncher.App",
         "Software\\Classes\\Applications\\lunalauncher.exe",
     ] {
@@ -775,39 +780,6 @@ fn configure_launcher_at(
     registry_path: PathBuf,
     data_dir: Option<&Path>,
 ) -> Result<()> {
-    let portable_marker = install_dir.join("portable.txt");
-    let system_marker = install_dir.join(".luna-use-system-data");
-    let data_marker = install_dir.join(".luna-data-dir");
-    if portable {
-        remove_if_exists(data_marker)?;
-        fs::write(&portable_marker, "LunaLauncher portable mode\n")?;
-        remove_if_exists(system_marker)?;
-    } else {
-        if let Some(path) = data_dir {
-            fs::write(&data_marker, path.to_str().context("data folder must be UTF-8")?)?;
-        } else {
-            remove_if_exists(data_marker)?;
-        }
-        fs::write(
-            &system_marker,
-            "Use the user data directory; ignore portable UserData.\n",
-        )?;
-        remove_if_exists(portable_marker)?;
-    }
-
-    let root_registry_path = install_dir.join("instance-stores.json");
-    let portable_registry_path = install_dir.join("UserData").join("instance-stores.json");
-    if portable {
-        // Portable launcher startup changes its working directory to UserData
-        // before loading the instance registry. Keep the registry beside the
-        // data files so the launcher reads the shell's registration.
-        fs::create_dir_all(install_dir.join("UserData"))?;
-        remove_if_exists(root_registry_path.clone())?;
-    } else {
-        // A system-data installation must not retain a registry from a prior
-        // portable selection in the directory that is no longer read.
-        remove_if_exists(portable_registry_path.clone())?;
-    }
     let mut registry = if registry_path.exists() {
         let contents = fs::read_to_string(&registry_path).with_context(|| {
             format!("read instance store registry: {}", registry_path.display())
@@ -821,17 +793,19 @@ fn configure_launcher_at(
     let root = registry
         .as_object_mut()
         .context("instance store registry must be a JSON object")?;
-    root.insert("formatVersion".to_owned(), json!(1));
-    let existing_stores = root
-        .remove("InstanceStores")
-        .or_else(|| root.remove("stores"))
-        .unwrap_or_else(|| Value::Array(Vec::new()));
-    let stores = root
-        .entry("InstanceStores".to_owned())
-        .or_insert(existing_stores);
-    let stores = stores
+    if root.get("formatVersion").is_some_and(|value| value.as_u64() != Some(1)) {
+        bail!("unsupported instance store registry format version");
+    }
+    // Match InstanceStoreRegistry::fromJson, including the legacy stores key.
+    let key = if root.get("stores").is_some_and(Value::is_array) {
+        "stores"
+    } else {
+        "InstanceStores"
+    };
+    let stores = root.entry(key).or_insert_with(|| json!([]))
         .as_array_mut()
-        .context("instance store registry InstanceStores must be an array")?;
+        .context("instance store registry must contain an array")?;
+    let original = stores.clone();
     let install_key = normalized_path(install_dir);
     let registered_path = if register_instance_store {
         let path = instance_store_path.context("registered instance store path is missing")?;
@@ -883,17 +857,44 @@ fn configure_launcher_at(
             "autoEnableWhenPortable": false,
         }));
     }
-    if stores.is_empty() {
-        remove_if_exists(registry_path)?;
-    } else {
-        let contents = serde_json::to_string_pretty(&registry)?;
-        if let Some(parent) = registry_path.parent() {
+    // Leave inactive data roots and unmodified registries untouched.
+    if *stores != original {
+        let empty = stores.is_empty();
+        if empty && root.keys().all(|name| name == key || name == "formatVersion") {
+            remove_if_exists(registry_path)?;
+        } else {
+            let parent = registry_path.parent().context("registry has no parent")?;
             fs::create_dir_all(parent)?;
+            let mut file = tempfile::NamedTempFile::new_in(parent)?;
+            serde_json::to_writer_pretty(&mut file, &registry)?;
+            file.persist(&registry_path).with_context(|| {
+                format!("commit instance store registry: {}", registry_path.display())
+            })?;
         }
-        fs::write(&registry_path, contents).with_context(|| {
-            format!("write instance store registry: {}", registry_path.display())
-        })?;
     }
+    if portable {
+        fs::create_dir_all(install_dir.join("UserData"))?;
+    }
+    let portable_marker = install_dir.join("portable.txt");
+    let system_marker = install_dir.join(".luna-use-system-data");
+    let data_marker = install_dir.join(".luna-data-dir");
+    if portable {
+        remove_if_exists(data_marker)?;
+        fs::write(&portable_marker, "LunaLauncher portable mode\n")?;
+        remove_if_exists(system_marker)?;
+    } else {
+        if let Some(path) = data_dir {
+            fs::write(&data_marker, path.to_str().context("data folder must be UTF-8")?)?;
+        } else {
+            remove_if_exists(data_marker)?;
+        }
+        fs::write(
+            &system_marker,
+            "Use the user data directory; ignore portable UserData.\n",
+        )?;
+        remove_if_exists(portable_marker)?;
+    }
+
     Ok(())
 }
 
@@ -935,10 +936,10 @@ pub fn configure_uninstall_shortcut(install_dir: &Path, start_menu: bool) -> Res
 
 fn configure_uninstall_shortcut_at(install_dir: &Path, desktop_dir: &Path, start_menu_dir: &Path, start_menu: bool) -> Result<()> {
     let target = launcher_path(install_dir, "luna-installer-shell");
-    remove_owned_uninstall_shortcut(&desktop_dir.join("Uninstall LunaLauncher.lnk"), &target)?;
+    remove_owned_shortcut(&desktop_dir.join("Uninstall LunaLauncher.lnk"), &target, true)?;
     let path = start_menu_dir.join("Uninstall LunaLauncher.lnk");
     if !start_menu {
-        return remove_owned_uninstall_shortcut(&path, &target);
+        return remove_owned_shortcut(&path, &target, true);
     }
     if !target.is_file() {
         bail!("cannot create uninstall shortcut; installer shell does not exist: {}", target.display());
@@ -947,28 +948,38 @@ fn configure_uninstall_shortcut_at(install_dir: &Path, desktop_dir: &Path, start
     create_shortcut_with_args(&target, &path, install_dir, "Uninstall LunaLauncher", &arguments)
 }
 
-fn remove_owned_uninstall_shortcut(path: &Path, target: &Path) -> Result<()> {
+fn remove_owned_shortcut(path: &Path, target: &Path, uninstall: bool) -> Result<()> {
     if !path.is_file() {
         return Ok(());
     }
     #[cfg(windows)]
     {
+        let argument_check = if uninstall {
+            "$link.Arguments -match '^--uninstall(?: |$)'"
+        } else {
+            "[string]::IsNullOrEmpty($link.Arguments)"
+        };
         let script = format!(
-            "$ErrorActionPreference = 'Stop'; $path = '{}'; $ws = New-Object -ComObject WScript.Shell; $link = $ws.CreateShortcut($path); if ($link.TargetPath -ieq '{}' -and $link.Arguments -match '^--uninstall(?: |$)') {{ Remove-Item -LiteralPath $path }}",
+            "$ErrorActionPreference = 'Stop'; $path = '{}'; $ws = New-Object -ComObject WScript.Shell; $link = $ws.CreateShortcut($path); if ($link.TargetPath -ieq '{}' -and ({argument_check})) {{ Remove-Item -LiteralPath $path }}",
             powershell_quote(&windows_script_path(path)),
             powershell_quote(&windows_script_path(target)),
         );
         let status = Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .status()
-            .context("check legacy uninstall shortcut")?;
+            .context("check shortcut ownership")?;
         if !status.success() {
-            bail!("could not clean up uninstall shortcut: {}", path.display());
+            bail!("could not clean up shortcut: {}", path.display());
         }
     }
     #[cfg(not(windows))]
     {
-        if std::fs::read_to_string(path)?.contains(&target.display().to_string()) {
+        let exec = format!("Exec={} ", target.display());
+        if std::fs::read_to_string(path)?.lines().any(|line| {
+            line.strip_prefix(&exec).is_some_and(|args| {
+                if uninstall { args.starts_with("--uninstall ") } else { args.is_empty() }
+            })
+        }) {
             remove_if_exists(path.to_path_buf())?;
         }
     }
@@ -981,12 +992,12 @@ pub fn remove_shortcuts(
     desktop: bool,
     start_menu: bool,
 ) -> Result<()> {
-    for (name, _) in entry_targets(install_dir, entry_point) {
+    for (name, target) in entry_targets(install_dir, entry_point) {
         if desktop {
-            remove_if_exists(desktop_dir()?.join(format!("{name}.lnk")))?;
+            remove_owned_shortcut(&desktop_dir()?.join(format!("{name}.lnk")), &target, false)?;
         }
         if start_menu {
-            remove_if_exists(start_menu_dir()?.join(format!("{name}.lnk")))?;
+            remove_owned_shortcut(&start_menu_dir()?.join(format!("{name}.lnk")), &target, false)?;
         }
     }
     configure_uninstall_shortcut(install_dir, false)
@@ -1300,7 +1311,7 @@ mod tests {
         let value = |path: &str, name: &str| -> String { root.open_subkey(path).unwrap().get_value(name).unwrap() };
         let uninstall = value("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LunaLauncher", "UninstallString");
         assert_eq!(uninstall, format!("\"{}\" --uninstall \"{}\"", launcher_path(&install, "luna-installer-shell").display(), install.display()));
-        for protocol in ["curseforge", "lunalauncher"] {
+        for protocol in ["curseforge", "modrinth", "lunalauncher"] {
             assert_eq!(value(&format!("Software\\Classes\\{protocol}"), "URL Protocol"), "");
             assert_eq!(value(&format!("Software\\Classes\\{protocol}\\shell\\open\\command"), ""), format!("\"{}\" \"%1\"", launcher_path(&install, "lunalauncher").display()));
         }
@@ -1311,6 +1322,7 @@ mod tests {
         unregister_windows_installation_at(&install.canonicalize().unwrap(), &root).unwrap();
         assert!(root.open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LunaLauncher").is_err());
         assert!(root.open_subkey("Software\\Classes\\lunalauncher").is_err());
+        assert!(root.open_subkey("Software\\Classes\\modrinth").is_err());
         assert_eq!(value("Software\\Classes\\.mrpack", ""), "Previous.Handler");
         assert_eq!(value("Software\\Classes\\.zip", ""), "Previous.Handler");
         drop(root);

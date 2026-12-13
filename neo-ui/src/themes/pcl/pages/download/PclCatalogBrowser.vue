@@ -56,6 +56,7 @@ import PclLoading from '../../components/PclLoading.vue';
 import PclCatalogResultList from './PclCatalogResultList.vue';
 import { PclCatalogContextKey } from './PclCatalogContext';
 import PclCatalogResultsView from './PclCatalogResultsView.vue';
+import { compatibleChoice, createVersionRequests } from './resourceVersions';
 import { isTaskItemFinished } from '../../composables/useTaskProgress';
 
 type Execute=(op:string,p?:Record<string,unknown>)=>Promise<any>;
@@ -73,6 +74,14 @@ const batchConfirmOpen = ref(false);
 const autoRefreshSuppressed = ref(false);
 let searchGeneration = 0;
 let selectionGeneration = 0;
+const versionRequests = createVersionRequests((op, parameters) => props.execute(op, parameters));
+const choices = new Map<string, string>();
+watch(version, value => {
+  if (!project.value || !value) return;
+  choices.set(favoriteKey(project.value), value);
+  const entry = selectedProjects[project.value.projectId];
+  if (entry?.provider === project.value.provider && entry.versionOptions.some((option: any) => option.value === value)) entry.versionId = value;
+}, { flush: 'sync' });
 // The selected instance is only the installation target; changing it must not
 // clear and rebuild the visible catalog results. Provider/kind changes still
 // reset the query because they change the catalog itself.
@@ -92,7 +101,7 @@ watch(() => [gameVersion.value, loader.value], () => {
   if (!props.instance && project.value) void select(project.value, true);
 });
 function providerLabel(v:string){return ({modrinth:'Modrinth',lunapost:'LunaPost',curseforge:'CurseForge',atlauncher:'ATLauncher',ftb:'FTB',technic:'Technic','legacy-ftb':'Legacy FTB',hangar:'Hangar'} as Record<string,string>)[v]||(v.startsWith('js:')?`JS · ${v.slice(3)}`:v);}
-function clearSelectedProjects() { for (const key of Object.keys(selectedProjects)) delete selectedProjects[key]; batchConfirmOpen.value = false; }
+function clearSelectedProjects() { versionRequests.clear(); for (const key of Object.keys(selectedProjects)) delete selectedProjects[key]; batchConfirmOpen.value = false; }
 function reset(clearResults = true){searchGeneration += 1;searching.value=false; selectionGeneration += 1; clearSelectedProjects(); if(clearResults){results.value=[];searched.value=false;offset.value=0;}project.value=null;versions.value=[];version.value='';error.value='';detailLoading.value=false;projectTab.value='overview';gameVersion.value=props.minecraftVersion||'';loader.value=props.loader||'';}
 function resetFilters(){query.value='';gameVersion.value=props.minecraftVersion||'';loader.value=props.loader||'';sort.value=sortOptions.value[0]?.value || '';reset();}
 const providerOptions = computed(() => providers.value.map(value => ({ label: providerLabel(value), value })));
@@ -373,6 +382,7 @@ async function cancelLoading(){
   // replace the catalog after the user has cancelled it.
   searchGeneration += 1;
   selectionGeneration += 1;
+  versionRequests.clear();
   autoRefreshSuppressed.value = true;
   searching.value = false;
   detailLoading.value = false;
@@ -392,24 +402,68 @@ function favoriteKey(item:any){return `${item?.provider||provider.value}:${props
 function readFavorites():any[]{try{return JSON.parse(localStorage.getItem('luna-pcl-favorites') || '[]');}catch{return [];}}
 function writeFavorites(value:any[]){try{localStorage.setItem('luna-pcl-favorites',JSON.stringify(value.slice(-200)));}catch{/* storage unavailable in native webview */}}
 function toggleFavorite(){if(!project.value)return;const key=favoriteKey(project.value),all=readFavorites();if(favorite.value){writeFavorites(all.filter(item=>item.key!==key));favorite.value=false;}else{writeFavorites([...all.filter(item=>item.key!==key),{key,provider:provider.value,kind:props.kind,name:project.value.name,description:project.value.description,projectId:project.value.projectId,iconUrl:project.value.iconUrl}]);favorite.value=true;}}
-async function select(item:any, refresh = false){if(browseBusy.value && !refresh)return;const generation=++selectionGeneration;const itemProvider=String(item?.provider||provider.value);error.value='';versions.value=[];version.value='';project.value=normalize({...item,provider:itemProvider});favorite.value=readFavorites().some(entry=>entry.key===favoriteKey(project.value));detailLoading.value=true;if(!refresh)projectTab.value='overview';try{const detail=await props.execute(props.packs?'modpack.project':'resource.project',{...params(itemProvider),projectId:item.projectId});if(generation!==selectionGeneration)return;project.value={...project.value,...normalize({...detail,provider:itemProvider})};const r=await props.execute(props.packs?'modpack.versions':'resource.versions',{...versionParams(itemProvider),projectId:item.projectId});if(generation!==selectionGeneration)return;versions.value=(Array.isArray(r)?r:(r?.versions||[])).map((entry:any)=>({ ...entry, versionId:String(entry?.versionId||entry?.id||entry?.version||'') })).filter((entry:any)=>entry.versionId).sort((a:any,b:any)=>String(b.datePublished||b.created||b.date||'').localeCompare(String(a.datePublished||a.created||a.date||'')));version.value=versions.value[0]?.versionId||'';instanceName.value=item.name;}catch(e){if(generation===selectionGeneration)error.value=String(e);}finally{if(generation===selectionGeneration)detailLoading.value=false;}}
+async function select(item: any, refresh = false) {
+  if (browseBusy.value && !refresh) return;
+  const generation = ++selectionGeneration;
+  const itemProvider = String(item?.provider || provider.value);
+  const projectId = item.projectId;
+  const key = favoriteKey({ provider: itemProvider, projectId });
+  const sameProject = project.value && favoriteKey(project.value) === key;
+  error.value = '';
+  versions.value = [];
+  version.value = '';
+  project.value = normalize({ ...item, provider: itemProvider });
+  favorite.value = readFavorites().some(entry => entry.key === key);
+  if (!sameProject) instanceName.value = item.name;
+  detailLoading.value = true;
+  if (!refresh) projectTab.value = 'overview';
+  const failed = (reason: unknown) => { if (generation === selectionGeneration) error.value = String(reason); };
+  try {
+    const loadProject = async () => {
+      const detail = await props.execute(props.packs ? 'modpack.project' : 'resource.project', { ...params(itemProvider), projectId });
+      if (generation !== selectionGeneration) return;
+      project.value = { ...project.value, ...normalize({ ...detail, provider: itemProvider, projectId }) };
+    };
+    // Unlike resource reads, modpack operations use the shell's exclusive busy gate.
+    if (props.packs) await loadProject();
+    if (generation !== selectionGeneration) return;
+    const request = { ...versionParams(itemProvider), projectId };
+    const lookup = props.packs ? props.execute('modpack.versions', request) : versionRequests.load(request);
+    // Neither project metadata failure nor a slow description may block version selection.
+    await Promise.all([
+      lookup.then(response => {
+        if (generation !== selectionGeneration) return;
+        const rows = Array.isArray(response) ? response : response?.versions || [];
+        versions.value = rows.map((entry: any) => ({ ...entry, versionId: String(entry?.versionId || entry?.id || entry?.version || '') }))
+          .filter((entry: any) => entry.versionId)
+          .sort((a: any, b: any) => String(b.datePublished || b.created || b.date || '').localeCompare(String(a.datePublished || a.created || a.date || '')));
+        const batch = selectedProjects[projectId];
+        const preferred = (batch?.provider === itemProvider && batch.versionId) || choices.get(key) || '';
+        version.value = compatibleChoice(versions.value, preferred);
+      }).catch(failed),
+      props.packs ? undefined : loadProject().catch(failed),
+    ]);
+  } catch (exception) {
+    failed(exception);
+  } finally {
+    if (generation === selectionGeneration) detailLoading.value = false;
+  }
+}
 async function toggleSelected(item: any, enabled: boolean) {
   if (props.packs) return;
   if (!enabled) { delete selectedProjects[item.projectId]; return; }
-  const entry = selectedProjects[item.projectId] = { ...normalize(item), loadingVersions: true, checked: true, versionId: '', versionOptions: [], versionLabel: t('pcl.resourceDownload.searching') };
+  selectedProjects[item.projectId] = { ...normalize(item), loadingVersions: true, checked: true, versionId: '', versionOptions: [], versionLabel: t('pcl.resourceDownload.searching') };
+  // Read the Vue proxy back: comparing it with the raw assignment always fails.
+  const entry = selectedProjects[item.projectId];
   try {
-    const response: any = await props.execute('resource.versions', { ...versionParams(entry.provider), projectId: item.projectId });
-    const list = (Array.isArray(response) ? response : response?.versions || [])
-      .map((value: any) => ({ ...value, versionId: String(value?.versionId || value?.id || value?.version || '') }))
-      .filter((value: any) => value.versionId);
+    const list = await versionRequests.load({ ...versionParams(entry.provider), projectId: item.projectId });
     if (selectedProjects[item.projectId] !== entry) return;
-    const selectedVersion = list[0];
     entry.rawVersions = list;
-    entry.versionOptions = list.map((value: any) => ({ label: versionLabel(value), value: value.versionId }));
-    entry.versionId = selectedVersion?.versionId || '';
-    entry.versionLabel = selectedVersion ? versionLabel(selectedVersion) : t('pcl.auto2.k30a123c455');
+    entry.versionOptions = list.map(value => ({ label: versionLabel(value), value: value.versionId }));
+    entry.versionId = compatibleChoice(list, entry.versionId || choices.get(favoriteKey(entry)) || '');
+    entry.versionLabel = entry.versionId ? '' : t('pcl.auto2.k30a123c455');
   } catch (exception) {
-    entry.versionLabel = exception instanceof Error ? exception.message : String(exception);
+    if (selectedProjects[item.projectId] === entry) entry.versionLabel = exception instanceof Error ? exception.message : String(exception);
   } finally {
     if (selectedProjects[item.projectId] === entry) entry.loadingVersions = false;
   }

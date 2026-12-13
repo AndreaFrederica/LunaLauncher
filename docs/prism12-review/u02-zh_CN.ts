@@ -1,0 +1,75 @@
+<?xml version='1.0' encoding='utf-8'?>
+<TS version="2.1" language="zh_CN">
+  <context>
+    <name>LauncherPage</name>
+    <message>
+      <source>General</source>
+      <translation>常规</translation>
+    </message>
+    <message>
+      <source>Show News Bar</source>
+      <translation>显示新闻栏</translation>
+    </message>
+  </context>
+  <context>
+    <name>AppearancePage</name>
+    <message>
+      <source>Appearance</source>
+      <translation>外观</translation>
+    </message>
+  </context>
+  <context>
+    <name>AppearanceWidget</name>
+    <message>
+      <source>Enable cat</source>
+      <translation>显示猫咪</translation>
+    </message>
+  </context>
+  <context>
+    <name>ExternalToolsPage</name>
+    <message>
+      <source>Tools</source>
+      <translation>工具</translation>
+    </message>
+    <message>
+      <source>&amp;Add</source>
+      <translation>添加(&amp;A)</translation>
+    </message>
+  </context>
+  <context>
+    <name>ModFolderPage</name>
+    <message>
+      <source>Mods</source>
+      <translation>模组</translation>
+    </message>
+  </context>
+  <context>
+    <name>ExternalResourcesPage</name>
+    <message>
+      <source>&amp;Add File</source>
+      <translation>添加文件(&amp;A)</translation>
+    </message>
+  </context>
+  <context>
+    <name>WorldListPage</name>
+    <message>
+      <source>Worlds</source>
+      <translation>存档</translation>
+    </message>
+    <message>
+      <source>Add</source>
+      <translation>添加</translation>
+    </message>
+  </context>
+  <context>
+    <name>ScreenshotsPage</name>
+    <message>
+      <source>Screenshots</source>
+      <translation>截图</translation>
+    </message>
+    <message>
+      <source>Upload</source>
+      <translation>上传截图</translation>
+    </message>
+  </context>
+</TS>

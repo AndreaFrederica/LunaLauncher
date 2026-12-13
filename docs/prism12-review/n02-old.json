@@ -1,0 +1,428 @@
+{
+  "cli": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+  "qtNetwork": "e94b61c2ebbaab58db6b525b79cdc78072723ea9bd8f838cd79ad850f25cc275",
+  "idleBefore": "2026-12-13T21:25:29+08:00",
+  "idleAfter": "2026-12-13T21:25:31+08:00",
+  "cases": [
+    {
+      "case": "wait429",
+      "hits": [
+        {
+          "path": "/wait",
+          "ms": 68,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "2"
+        },
+        {
+          "path": "/wait",
+          "ms": 175,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "replyMs": 283,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": false
+    },
+    {
+      "case": "date429",
+      "hits": [
+        {
+          "path": "/date",
+          "ms": 59,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "Sun, 13 Dec 2026 13:25:36 GMT"
+        },
+        {
+          "path": "/date",
+          "ms": 176,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "dateDelayMs": 2608,
+      "replyMs": 203,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": false
+    },
+    {
+      "case": "cancel429",
+      "hits": [
+        {
+          "path": "/cancel",
+          "ms": 62,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "2"
+        }
+      ],
+      "cancelMs": 108,
+      "replyMs": 112,
+      "ok": false,
+      "error": "Aborted",
+      "fileAtReply": false,
+      "ping": true,
+      "observedUntilMs": 2481,
+      "file": "absent",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "exhaust429",
+      "hits": [
+        {
+          "path": "/busy",
+          "ms": 82,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "0"
+        },
+        {
+          "path": "/busy",
+          "ms": 241,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "0"
+        },
+        {
+          "path": "/busy",
+          "ms": 447,
+          "status": 429,
+          "targetExists": false,
+          "Retry-After": "0"
+        },
+        {
+          "path": "/backup",
+          "ms": 454,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "replyMs": 477,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "cancelBody",
+      "hits": [
+        {
+          "path": "/slow",
+          "ms": 69,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "cancelMs": 270,
+      "replyMs": 290,
+      "ok": false,
+      "error": "Aborted",
+      "fileAtReply": false,
+      "ping": true,
+      "observedUntilMs": 2629,
+      "file": "absent",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "switch404",
+      "hits": [
+        {
+          "path": "/missing",
+          "ms": 56,
+          "status": 404,
+          "targetExists": false
+        },
+        {
+          "path": "/backup",
+          "ms": 70,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "replyMs": 90,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "switchHash",
+      "hits": [
+        {
+          "path": "/wrong",
+          "ms": 59,
+          "status": 200,
+          "targetExists": false
+        },
+        {
+          "path": "/backup",
+          "ms": 78,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "replyMs": 93,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "relative302",
+      "hits": [
+        {
+          "path": "/dir/start",
+          "ms": 60,
+          "status": 302,
+          "targetExists": false,
+          "Location": "../good"
+        },
+        {
+          "path": "/good",
+          "ms": 64,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "replyMs": 96,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "limit10",
+      "hits": [
+        {
+          "path": "/r/10",
+          "ms": 61,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54888/r/9"
+        },
+        {
+          "path": "/r/9",
+          "ms": 74,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54888/r/8"
+        },
+        {
+          "path": "/r/8",
+          "ms": 88,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54888/r/7"
+        },
+        {
+          "path": "/r/7",
+          "ms": 102,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54888/r/6"
+        },
+        {
+          "path": "/r/6",
+          "ms": 116,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54888/r/5"
+        },
+        {
+          "path": "/r/5",
+          "ms": 130,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54888/r/4"
+        },
+        {
+          "path": "/r/4",
+          "ms": 143,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54888/r/3"
+        },
+        {
+          "path": "/r/3",
+          "ms": 158,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54888/r/2"
+        },
+        {
+          "path": "/r/2",
+          "ms": 171,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54888/r/1"
+        },
+        {
+          "path": "/r/1",
+          "ms": 187,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54888/r/0"
+        },
+        {
+          "path": "/r/0",
+          "ms": 200,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "replyMs": 230,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "limit11",
+      "hits": [
+        {
+          "path": "/r/11",
+          "ms": 56,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/10"
+        },
+        {
+          "path": "/r/10",
+          "ms": 68,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/9"
+        },
+        {
+          "path": "/r/9",
+          "ms": 81,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/8"
+        },
+        {
+          "path": "/r/8",
+          "ms": 83,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/7"
+        },
+        {
+          "path": "/r/7",
+          "ms": 97,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/6"
+        },
+        {
+          "path": "/r/6",
+          "ms": 101,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/5"
+        },
+        {
+          "path": "/r/5",
+          "ms": 114,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/4"
+        },
+        {
+          "path": "/r/4",
+          "ms": 127,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/3"
+        },
+        {
+          "path": "/r/3",
+          "ms": 141,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/2"
+        },
+        {
+          "path": "/r/2",
+          "ms": 154,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/1"
+        },
+        {
+          "path": "/r/1",
+          "ms": 168,
+          "status": 302,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:54910/r/0"
+        },
+        {
+          "path": "/r/0",
+          "ms": 182,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "replyMs": 249,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": false
+    },
+    {
+      "case": "created201",
+      "hits": [
+        {
+          "path": "/created",
+          "ms": 55,
+          "status": 201,
+          "targetExists": false,
+          "Location": "http://127.0.0.1:55037/unexpected"
+        },
+        {
+          "path": "/unexpected",
+          "ms": 69,
+          "status": 404,
+          "targetExists": false
+        },
+        {
+          "path": "/backup",
+          "ms": 84,
+          "status": 200,
+          "targetExists": false
+        }
+      ],
+      "replyMs": 102,
+      "ok": true,
+      "error": "",
+      "fileAtReply": true,
+      "file": "verified",
+      "leftovers": [],
+      "pass": false
+    }
+  ]
+}

@@ -9,7 +9,7 @@
 #include <QLabel>
 #include <QInputDialog>
 #include <QMessageBox>
-#include <QFile>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -61,31 +61,12 @@ void ServerOpsPage::openedImpl()
 
 void ServerOpsPage::loadOps()
 {
-    m_opsList->clear();
-
-    QString opsPath = m_instance->instanceRoot() + "/ops.json";
-    QFile opsFile(opsPath);
-
-    if (!opsFile.exists() || !opsFile.open(QIODevice::ReadOnly)) {
-        return;
-    }
-
-    m_fileExistedAtLoad = true;
-    QJsonDocument doc = QJsonDocument::fromJson(opsFile.readAll());
-    opsFile.close();
-
-    if (doc.isArray()) {
-        QJsonArray opsArray = doc.array();
-        for (const QJsonValue &value : opsArray) {
-            if (value.isObject()) {
-                QJsonObject op = value.toObject();
-                QString name = op["name"].toString();
-                if (!name.isEmpty()) {
-                    m_opsList->addItem(name);
-                }
-            }
-        }
-    }
+    if (m_dirty) return;
+    const bool loaded = m_file.loadList(m_instance->instanceRoot() + "/ops.json", m_opsList, "name");
+    m_addButton->setEnabled(loaded);
+    m_removeButton->setEnabled(loaded);
+    if (!loaded)
+        QMessageBox::warning(this, tr("Error"), tr("Cannot read the server list: %1").arg(m_instance->instanceRoot() + "/ops.json"));
 }
 
 void ServerOpsPage::addOp()
@@ -103,6 +84,7 @@ void ServerOpsPage::addOp()
             }
         }
         m_opsList->addItem(playerName);
+        m_dirty = true;
     }
 }
 
@@ -116,40 +98,35 @@ void ServerOpsPage::removeOp()
 
     for (auto item : selected) {
         delete item;
+        m_dirty = true;
     }
 }
 
 bool ServerOpsPage::apply()
 {
-    if (m_fileExistedAtLoad)
-        return true;
-    saveOps();
-    return true;
+    return !m_dirty || saveOps();
 }
 
-void ServerOpsPage::saveOps()
+bool ServerOpsPage::saveOps()
 {
     QJsonArray opsArray;
 
     for (int i = 0; i < m_opsList->count(); ++i) {
         QString playerName = m_opsList->item(i)->text();
-        QJsonObject op;
-        op["name"] = playerName;
-        op["uuid"] = "00000000-0000-0000-0000-000000000000";  // Will be updated by server
-        op["level"] = 4;
-        op["bypassesPlayerLimit"] = false;
+        auto op = m_opsList->item(i)->data(Qt::UserRole).value<QJsonObject>();
+        if (op.isEmpty()) {
+            op["name"] = playerName;
+            op["uuid"] = "00000000-0000-0000-0000-000000000000";
+            op["level"] = 4;
+            op["bypassesPlayerLimit"] = false;
+        }
         opsArray.append(op);
     }
 
-    QString opsPath = m_instance->instanceRoot() + "/ops.json";
-    QFile opsFile(opsPath);
-
-    if (!opsFile.open(QIODevice::WriteOnly)) {
-        QMessageBox::critical(this, tr("Error"), tr("Failed to save ops.json"));
-        return;
+    if (!m_file.saveList(m_instance->instanceRoot() + "/ops.json", m_opsList, opsArray)) {
+        QMessageBox::critical(this, tr("Error"), tr("Cannot save %1. Check for external changes or write errors.").arg(m_instance->instanceRoot() + "/ops.json"));
+        return false;
     }
-
-    QJsonDocument doc(opsArray);
-    opsFile.write(doc.toJson(QJsonDocument::Indented));
-    opsFile.close();
+    m_dirty = false;
+    return true;
 }

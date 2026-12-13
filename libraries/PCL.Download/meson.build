@@ -61,7 +61,14 @@ else
   pcl_download_sources = run_command(
     python_prog,
     '-c',
-    'import os; root = r"@0@"; [print(os.path.relpath(os.path.join(dp, f), root)) for dp, dn, fn in os.walk(root) for f in fn if f.endswith((".cs", ".csproj")) and "bin" not in dp and "obj" not in dp]'.format(pcl_download_source_root),
+    'import os, sys\n'
+    + 'root = sys.argv[1]\n'
+    + 'for path, dirs, names in os.walk(root):\n'
+    + '    dirs[:] = sorted(d for d in dirs if d not in {"bin", "obj", "publish-aot"})\n'
+    + '    for name in sorted(names):\n'
+    + '        if name.endswith((".cs", ".csproj")):\n'
+    + '            print(os.path.relpath(os.path.join(path, name), root))\n',
+    pcl_download_source_root,
     check: true,
   ).stdout().strip().split('\n')
 
@@ -99,6 +106,7 @@ else
       '-r', dotnet_rid,
       '--self-contained', 'true',
       '-p:TargetName=' + pcl_download_target_name,
+      '-o', meson.current_build_dir(),
       '--nologo',
     ],
   )

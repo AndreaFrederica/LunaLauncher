@@ -1,0 +1,391 @@
+{
+  "systemDpi": 144,
+  "desktop": [
+    2560,
+    1600
+  ],
+  "installs": {
+    "new": {
+      "source": "install-release",
+      "attempt": 1,
+      "before": {
+        "files": 425,
+        "cli": "a9c581186d789bc99dc73d2976918cf67b6a08c44de767d1aaecc46da40739c2",
+        "gui": "7872ec58cadcd317f36bb12d9b6472fece2d923fe52583df4e9233d6becb8f83",
+        "tree": "b108f28b817aa901a40232083accabae99862dcbbda8a7129dce0a744748e876"
+      },
+      "after": {
+        "files": 425,
+        "cli": "a9c581186d789bc99dc73d2976918cf67b6a08c44de767d1aaecc46da40739c2",
+        "gui": "7872ec58cadcd317f36bb12d9b6472fece2d923fe52583df4e9233d6becb8f83",
+        "tree": "b108f28b817aa901a40232083accabae99862dcbbda8a7129dce0a744748e876"
+      },
+      "copy": {
+        "files": 425,
+        "cli": "a9c581186d789bc99dc73d2976918cf67b6a08c44de767d1aaecc46da40739c2",
+        "gui": "7872ec58cadcd317f36bb12d9b6472fece2d923fe52583df4e9233d6becb8f83",
+        "tree": "b108f28b817aa901a40232083accabae99862dcbbda8a7129dce0a744748e876"
+      },
+      "captured": "2026-12-13T21:25:26.451129+08:00"
+    },
+    "old": {
+      "source": "../../luna11-base/PrismLauncher/install-release",
+      "attempt": 1,
+      "before": {
+        "files": 425,
+        "cli": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+        "gui": "5d2715172facd7f19e212518a6311b78823477620874f7010f94914a9b61cc5a",
+        "tree": "014fefa75e77d04c1df319db8c0d5baf2216b76a2c2ba4a890745222cb9c5f29"
+      },
+      "after": {
+        "files": 425,
+        "cli": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+        "gui": "5d2715172facd7f19e212518a6311b78823477620874f7010f94914a9b61cc5a",
+        "tree": "014fefa75e77d04c1df319db8c0d5baf2216b76a2c2ba4a890745222cb9c5f29"
+      },
+      "copy": {
+        "files": 425,
+        "cli": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+        "gui": "5d2715172facd7f19e212518a6311b78823477620874f7010f94914a9b61cc5a",
+        "tree": "014fefa75e77d04c1df319db8c0d5baf2216b76a2c2ba4a890745222cb9c5f29"
+      },
+      "captured": "2026-12-13T21:25:30.375972+08:00"
+    }
+  },
+  "runs": {
+    "100": {
+      "new": {
+        "qtFactor": 0.6666666666666666,
+        "smoke": {
+          "system": {
+            "exit": 0,
+            "stdout": [
+              "PASS: real isolated preview, saved configuration and accounts unchanged while backend retains its data lock",
+              "PASS: migration, import, duplicate, hot swap, restart persistence, revision conflict, safe-mode pending/undo, protected removal, legacy downloader, malicious archives, icon aliases, Luna bundle, recovery"
+            ]
+          },
+          "widgets": {
+            "exit": 0,
+            "stdout": [
+              "PASS: native widgets + icons, no auto-apply, hot swap, restart persistence, global references, missing component reports"
+            ]
+          }
+        },
+        "shots": {
+          "iOS.png": {
+            "size": [
+              850,
+              620
+            ],
+            "sha256": "f8e68c26dea8dc1d766593f84d19a12c032589a8eede2a98d7fc4e91b94e7138",
+            "colors": 1217
+          },
+          "native-complete-package.png": {
+            "size": [
+              850,
+              620
+            ],
+            "sha256": "dd153eb9cb3a333bbde16442b5052fbc4f3a478488521922af5127f3fd804a42",
+            "colors": 1875
+          },
+          "OSX.png": {
+            "size": [
+              850,
+              620
+            ],
+            "sha256": "7183061ffc38860d9513076b297d7491fbfb9e7ae3a62a7f3a58389992ebce72",
+            "colors": 1207
+          },
+          "pe_colored.png": {
+            "size": [
+              850,
+              620
+            ],
+            "sha256": "cd05aa32b8acc2a280160113428faea873a725b9a346f87199a4d11c0a58f1ad",
+            "colors": 1232
+          },
+          "theme-preview.png": {
+            "size": [
+              850,
+              620
+            ],
+            "sha256": "7c815a3da769f939def748704125d24ffa7b84af0cc8d3e4c3c03902a543dbb7",
+            "colors": 1386
+          }
+        }
+      },
+      "old": {
+        "qtFactor": 0.6666666666666666,
+        "smoke": {
+          "system": {
+            "exit": 0,
+            "stdout": [
+              "PASS: real isolated preview, saved configuration and accounts unchanged while backend retains its data lock",
+              "PASS: migration, import, duplicate, hot swap, restart persistence, revision conflict, safe-mode pending/undo, protected removal, legacy downloader, malicious archives, icon aliases, Luna bundle, recovery"
+            ]
+          },
+          "widgets": {
+            "exit": 0,
+            "stdout": [
+              "PASS: native widgets + icons, no auto-apply, hot swap, restart persistence, global references, missing component reports"
+            ]
+          }
+        },
+        "shots": {
+          "iOS.png": {
+            "size": [
+              850,
+              620
+            ],
+            "sha256": "f8e68c26dea8dc1d766593f84d19a12c032589a8eede2a98d7fc4e91b94e7138",
+            "colors": 1217
+          },
+          "native-complete-package.png": {
+            "size": [
+              850,
+              620
+            ],
+            "sha256": "dd153eb9cb3a333bbde16442b5052fbc4f3a478488521922af5127f3fd804a42",
+            "colors": 1875
+          },
+          "OSX.png": {
+            "size": [
+              850,
+              620
+            ],
+            "sha256": "7183061ffc38860d9513076b297d7491fbfb9e7ae3a62a7f3a58389992ebce72",
+            "colors": 1207
+          },
+          "pe_colored.png": {
+            "size": [
+              850,
+              620
+            ],
+            "sha256": "cd05aa32b8acc2a280160113428faea873a725b9a346f87199a4d11c0a58f1ad",
+            "colors": 1232
+          },
+          "theme-preview.png": {
+            "size": [
+              850,
+              620
+            ],
+            "sha256": "7c815a3da769f939def748704125d24ffa7b84af0cc8d3e4c3c03902a543dbb7",
+            "colors": 1386
+          }
+        }
+      }
+    },
+    "200": {
+      "new": {
+        "qtFactor": 1.3333333333333333,
+        "smoke": {
+          "system": {
+            "exit": 0,
+            "stdout": [
+              "PASS: real isolated preview, saved configuration and accounts unchanged while backend retains its data lock",
+              "PASS: migration, import, duplicate, hot swap, restart persistence, revision conflict, safe-mode pending/undo, protected removal, legacy downloader, malicious archives, icon aliases, Luna bundle, recovery"
+            ]
+          },
+          "widgets": {
+            "exit": 0,
+            "stdout": [
+              "PASS: native widgets + icons, no auto-apply, hot swap, restart persistence, global references, missing component reports"
+            ]
+          }
+        },
+        "shots": {
+          "iOS.png": {
+            "size": [
+              1700,
+              1240
+            ],
+            "sha256": "55ec8d6aff8634eb006f5f84bc65861ff8bc3b2f2b116b4d71077fff7de64ea1",
+            "colors": 1781
+          },
+          "native-complete-package.png": {
+            "size": [
+              1700,
+              1240
+            ],
+            "sha256": "1c81ddd469d57ea0df363afbc972132a8638583202a5469fe22149b0536c3bd9",
+            "colors": 3275
+          },
+          "OSX.png": {
+            "size": [
+              1700,
+              1240
+            ],
+            "sha256": "7ef1711f76763cc445ee7b8cbd8c6f9a41e8144f1039c154f81c9b489dfea1e1",
+            "colors": 1775
+          },
+          "pe_colored.png": {
+            "size": [
+              1700,
+              1240
+            ],
+            "sha256": "c33f1a3ae38b42a987a29c8410b5d7427c13027ec783afdb57a642d025b8c506",
+            "colors": 1836
+          },
+          "theme-preview.png": {
+            "size": [
+              1700,
+              1240
+            ],
+            "sha256": "c64ab0bdda2e6c34e7adef6b8f55a462a3a4b4b794def4d7a022f131d8208007",
+            "colors": 2178
+          }
+        }
+      },
+      "old": {
+        "qtFactor": 1.3333333333333333,
+        "smoke": {
+          "system": {
+            "exit": 0,
+            "stdout": [
+              "PASS: real isolated preview, saved configuration and accounts unchanged while backend retains its data lock",
+              "PASS: migration, import, duplicate, hot swap, restart persistence, revision conflict, safe-mode pending/undo, protected removal, legacy downloader, malicious archives, icon aliases, Luna bundle, recovery"
+            ]
+          },
+          "widgets": {
+            "exit": 0,
+            "stdout": [
+              "PASS: native widgets + icons, no auto-apply, hot swap, restart persistence, global references, missing component reports"
+            ]
+          }
+        },
+        "shots": {
+          "iOS.png": {
+            "size": [
+              1700,
+              1240
+            ],
+            "sha256": "55ec8d6aff8634eb006f5f84bc65861ff8bc3b2f2b116b4d71077fff7de64ea1",
+            "colors": 1781
+          },
+          "native-complete-package.png": {
+            "size": [
+              1700,
+              1240
+            ],
+            "sha256": "1c81ddd469d57ea0df363afbc972132a8638583202a5469fe22149b0536c3bd9",
+            "colors": 3275
+          },
+          "OSX.png": {
+            "size": [
+              1700,
+              1240
+            ],
+            "sha256": "7ef1711f76763cc445ee7b8cbd8c6f9a41e8144f1039c154f81c9b489dfea1e1",
+            "colors": 1775
+          },
+          "pe_colored.png": {
+            "size": [
+              1700,
+              1240
+            ],
+            "sha256": "c33f1a3ae38b42a987a29c8410b5d7427c13027ec783afdb57a642d025b8c506",
+            "colors": 1836
+          },
+          "theme-preview.png": {
+            "size": [
+              1700,
+              1240
+            ],
+            "sha256": "c64ab0bdda2e6c34e7adef6b8f55a462a3a4b4b794def4d7a022f131d8208007",
+            "colors": 2178
+          }
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "100": {
+      "old_new": {
+        "iOS.png": {
+          "changed": 0,
+          "bbox": null
+        },
+        "native-complete-package.png": {
+          "changed": 0,
+          "bbox": null
+        },
+        "OSX.png": {
+          "changed": 0,
+          "bbox": null
+        },
+        "pe_colored.png": {
+          "changed": 0,
+          "bbox": null
+        },
+        "theme-preview.png": {
+          "changed": 0,
+          "bbox": null
+        }
+      },
+      "new_vs_pe_colored": {
+        "OSX.png": {
+          "changed": 585,
+          "bbox": [
+            54,
+            71,
+            69,
+            123
+          ]
+        },
+        "iOS.png": {
+          "changed": 564,
+          "bbox": [
+            54,
+            71,
+            68,
+            123
+          ]
+        }
+      }
+    },
+    "200": {
+      "old_new": {
+        "iOS.png": {
+          "changed": 0,
+          "bbox": null
+        },
+        "native-complete-package.png": {
+          "changed": 0,
+          "bbox": null
+        },
+        "OSX.png": {
+          "changed": 0,
+          "bbox": null
+        },
+        "pe_colored.png": {
+          "changed": 0,
+          "bbox": null
+        },
+        "theme-preview.png": {
+          "changed": 0,
+          "bbox": null
+        }
+      },
+      "new_vs_pe_colored": {
+        "OSX.png": {
+          "changed": 2223,
+          "bbox": [
+            108,
+            148,
+            137,
+            252
+          ]
+        },
+        "iOS.png": {
+          "changed": 2184,
+          "bbox": [
+            108,
+            148,
+            136,
+            252
+          ]
+        }
+      }
+    }
+  }
+}

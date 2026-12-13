@@ -1,0 +1,9 @@
+﻿路径,变更,状态,影响及用例或不适用理由
+neo-ui/src/boot/i18n.ts,A,已审,U01 U02：Quasar 在 Pinia 后安装共享 i18n，桌面门禁文案与各主题共用同一语言实例。保留现有启动顺序，切换语言后检查预览提示和主题文案。
+neo-ui/src/boot/launcher-api.ts,A,已审,T05 U01 L01：核对 Tauri 事件解包、编辑器 id/name 和下载窗口 instance/kind/name 参数。保留 instance.get、instance.list、launcher.get 的 ApiResult 包装，检查跨库重名实例打开目标及浏览器预览限制。
+neo-ui/src/boot/pinia.ts,A,已审,U01 L05：入口按应用创建 Pinia，未另建会话或原生监听。保留每个窗口独立的 store 容器，核对主题切换及独立账户窗口同步。
+neo-ui/src/client/bridge.ts,A,已审,T07 T08 U01：Web UI runtime.start 改用受会话生命周期保护的 startAndRefresh，避免监听尚未返回时 dispose 后继续刷新。保留顶层 Tauri 限制、API v1、管理快捷键和运行时订阅入口。
+neo-ui/src/client/core.ts,A,已审,T03 T05 T07 L01：按 McpServer 规则让全部 neo.task.* 含 subscribe 直通；失效时解绑在途读取，旧结果不得回填缓存或移除新请求。request/respond 也检查桌面能力。核对导入中订阅及跨窗更新。onStream 只转发，范围外 PCL useTaskEvents 仍需从 data 读取订阅 ID 和状态并处理首批竞态。
+neo-ui/src/client/session.ts,A,已审,L01 L05 T07 T08 U02：按稳定 id 保留实例选择及账户回退。识别 task.operation 终态，失效对应缓存，刷新期间收到变更则补读，异常列表不清空选择。保留批量图标及逐项回退，按需重载。释放后忽略旧列表和图标并注销迟到监听，检查重启和首回调抛错。
+neo-ui/src/client/types.ts,A,已审,L01 L02 T01：对照 OperationService 列表和 InstanceObject 详情，managed 兼容布尔与对象，lastLaunch 接受数值及旧字符串。补充原版库目录模式、游戏根、隔离标志及任务事件字段，核对同名实例详情与终态快照。
+neo-ui/src/stores/launcher-session.ts,A,已审,U01 L01 L05：旧路径只转出 common/runtime/launcher-session-store，同一 Pinia 内沿用同一 store，不新增原生订阅。保留旧主题导入兼容，核对选择实例及账户后两个入口同步。

@@ -11,6 +11,7 @@
 #include "ui_ManagedPackPage.h"
 
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QListView>
 #include <QProxyStyle>
 #include <QStyleFactory>
@@ -29,7 +30,7 @@
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui/dialogs/ProgressDialog.h"
 
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 
 /** This is just to override the combo box popup behavior so that the combo box doesn't take the whole screen.
  *  ... thanks Qt.
@@ -200,7 +201,7 @@ bool ManagedPackPage::runUpdateTask(InstanceTask* task)
 {
     Q_ASSERT(task);
 
-    unique_qobject_ptr<Task> wrapped_task(APPLICATION->instances()->wrapInstanceTask(task));
+    unique_qobject_ptr<Task> wrapped_task(APPLICATION->instances()->wrapInstanceTask(task, QFileInfo(m_inst->instanceRoot()).absolutePath()));
 
     connect(wrapped_task.get(), &Task::failed,
             [this](const QString& reason) { CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show(); });
@@ -216,7 +217,7 @@ bool ManagedPackPage::runUpdateTask(InstanceTask* task)
     });
 
     ProgressDialog loadDialog(this);
-    loadDialog.setSkipButton(true, tr("Abort"));
+    loadDialog.showSkipButton();
     loadDialog.execWithTask(wrapped_task.get());
 
     return wrapped_task->wasSuccessful();

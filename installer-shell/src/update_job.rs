@@ -14,6 +14,19 @@ pub(crate) struct UpdateJob {
 }
 
 impl UpdateJob {
+    // Resolve relative arguments before changing the process-wide working directory.
+    // A shell started from UserData can otherwise block its own directory swap.
+    #[cfg(windows)]
+    pub fn prepare(mut self) -> Result<Self> {
+        self.target = self.target.canonicalize()?;
+        self.source.path = std::path::absolute(&self.source.path)?;
+        if std::env::current_dir()?.canonicalize()?.starts_with(&self.target) {
+            let parent = self.target.parent().ok_or_else(|| anyhow::anyhow!("invalid installation root"))?;
+            std::env::set_current_dir(parent)?;
+        }
+        Ok(self)
+    }
+
     pub fn execute(&self, elevated_retry: bool, progress: &mut dyn FnMut(f32, &str)) -> Result<()> {
         let result = update::apply_with_progress(
             &self.source, &self.target, self.data.as_deref(), self.entry,

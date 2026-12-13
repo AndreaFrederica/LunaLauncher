@@ -82,13 +82,19 @@ ModFolderPage::ModFolderPage(BaseInstance* inst, ModFolderModel* model, QWidget*
     connect(ui->actionDownloadItem, &QAction::triggered, this, &ModFolderPage::downloadMods);
 
     ui->actionUpdateItem->setToolTip(tr("Try to check or update all selected mods (all mods if none are selected)"));
-    connect(ui->actionUpdateItem, &QAction::triggered, this, &ModFolderPage::updateMods);
+    connect(ui->actionUpdateItem, &QAction::triggered, this, [this] { updateMods(); });
     ui->actionsToolbar->insertActionBefore(ui->actionAddItem, ui->actionUpdateItem);
 
     auto updateMenu = new QMenu(this);
 
     auto update = updateMenu->addAction(tr("Check for Updates"));
-    connect(update, &QAction::triggered, this, &ModFolderPage::updateMods);
+    connect(update, &QAction::triggered, this, [this] { updateMods(); });
+    const auto addChannelAction = [this, updateMenu](const QString& label, QStringList types) {
+        connect(updateMenu->addAction(label), &QAction::triggered, this, [this, types = std::move(types)] { updateMods(false, types); });
+    };
+    addChannelAction(tr("Check for Updates (Release only)"), { "release" });
+    addChannelAction(tr("Check for Updates (Release and Beta)"), { "release", "beta" });
+    addChannelAction(tr("Check for Updates (Release, Beta and Alpha)"), { "release", "beta", "alpha" });
 
     updateMenu->addAction(ui->actionVerifyItemDependencies);
     connect(ui->actionVerifyItemDependencies, &QAction::triggered, this, [this] { updateMods(true); });
@@ -106,6 +112,8 @@ ModFolderPage::ModFolderPage(BaseInstance* inst, ModFolderModel* model, QWidget*
     ui->actionChangeVersion->setToolTip(tr("Change a mod's version."));
     connect(ui->actionChangeVersion, &QAction::triggered, this, &ModFolderPage::changeModVersion);
     ui->actionsToolbar->insertActionAfter(ui->actionUpdateItem, ui->actionChangeVersion);
+    ui->actionsToolbar->insertActionAfter(ui->actionChangeVersion, ui->actionLockUpdates);
+    ui->actionsToolbar->insertActionAfter(ui->actionLockUpdates, ui->actionUnlockUpdates);
 
     // Mod preflight: statically check installed mods for conflicts / missing /
     // mismatched dependencies before launching, and show the dependency tree.
@@ -253,7 +261,7 @@ void ModFolderPage::downloadDialogFinished(int result)
         }
 
         ProgressDialog loadDialog(this);
-        loadDialog.setSkipButton(true, tr("Abort"));
+        loadDialog.showSkipButton();
         loadDialog.execWithTask(tasks);
 
         m_model->update();
@@ -262,19 +270,22 @@ void ModFolderPage::downloadDialogFinished(int result)
         m_downloadDialog->deleteLater();
 }
 
-void ModFolderPage::updateMods(bool includeDeps)
+void ModFolderPage::updateMods(bool includeDeps, std::optional<QStringList> releaseTypeOverride)
 {
-    auto minecraftInstance = dynamic_cast<MinecraftInstance*>(m_instance);
-    if (!minecraftInstance)
-        return;
-
-    auto profile = minecraftInstance->getPackProfile();
-    if (!profile)
-        return;
-    if (!profile->getModLoaders().has_value()) {
-        if (handleNoModLoader()) {
+    QList<ModPlatform::ModLoaderType> loaders;
+    if (const auto* client = dynamic_cast<MinecraftInstance*>(m_instance)) {
+        const auto profile = client->getPackProfile();
+        if (!profile || (!profile->getModLoaders().has_value() && handleNoModLoader()))
+            return;
+        loaders = profile->getModLoadersList();
+    } else if (const auto* server = dynamic_cast<ServerInstance*>(m_instance)) {
+        loaders = ModPlatform::modLoaderTypesToList(server->getModLoaderTypes());
+        if (loaders.isEmpty()) {
+            QMessageBox::warning(this, tr("Missing Mod Loader"), tr("Configure the server's mod loader before checking for updates."));
             return;
         }
+    } else {
+        return;
     }
     if (APPLICATION->settings()->get("ModMetadataDisabled").toBool()) {
         QMessageBox::critical(this, tr("Error"), tr("Mod updates are unavailable when metadata is disabled!"));
@@ -298,9 +309,13 @@ void ModFolderPage::updateMods(bool includeDeps)
     bool use_all = mods_list.empty();
     if (use_all)
         mods_list = m_model->allResources();
+    if (mods_list.isEmpty()) {
+        CustomMessageBox::selectable(this, tr("Update checker"), tr("There are no mods to update."), QMessageBox::Information)->exec();
+        return;
+    }
 
-    ResourceUpdateDialog update_dialog(this, m_instance, m_model, mods_list, includeDeps, profile->getModLoadersList());
-    update_dialog.checkCandidates();
+    ResourceUpdateDialog update_dialog(this, m_instance, m_model, mods_list, includeDeps, std::move(loaders));
+    update_dialog.checkCandidates(std::move(releaseTypeOverride));
 
     if (update_dialog.aborted()) {
         CustomMessageBox::selectable(this, tr("Aborted"), tr("The mod updater was aborted!"), QMessageBox::Warning)->show();
@@ -342,7 +357,7 @@ void ModFolderPage::updateMods(bool includeDeps)
         }
 
         ProgressDialog loadDialog(this);
-        loadDialog.setSkipButton(true, tr("Abort"));
+        loadDialog.showSkipButton();
         loadDialog.execWithTask(tasks);
 
         m_model->update();
@@ -366,7 +381,7 @@ void ModFolderPage::validateMods()
 
     auto task = makeShared<ModPreflightTask>(mcInst, mods);
     ProgressDialog loadDialog(this);
-    loadDialog.setSkipButton(true, tr("Abort"));
+    loadDialog.showSkipButton();
     loadDialog.execWithTask(task.get());
 
     if (!task->wasSuccessful()) {

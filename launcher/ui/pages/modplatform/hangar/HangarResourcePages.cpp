@@ -24,6 +24,7 @@ HangarPluginPage::HangarPluginPage(PluginDownloadDialog* dialog, BaseInstance& i
     m_ui->packView->setModel(m_model);
 
     addSortings();
+    connect(m_ui->sortByBox, &QComboBox::currentIndexChanged, this, &HangarPluginPage::triggerSearch);
 
     connect(m_ui->packView->selectionModel(), &QItemSelectionModel::currentChanged, this, &HangarPluginPage::onSelectionChanged);
     connect(m_ui->versionSelectionBox, &QComboBox::currentIndexChanged, this, &HangarPluginPage::onVersionSelectionChanged);

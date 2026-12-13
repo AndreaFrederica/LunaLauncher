@@ -33,6 +33,7 @@ class MinecraftLoadAndCheck : public Task {
     bool abort() override;
 
    private:
+    void reloadProfile();
     MinecraftInstance* m_inst = nullptr;
     Task::Ptr m_task;
     Net::Mode m_netmode;

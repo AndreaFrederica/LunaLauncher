@@ -44,7 +44,8 @@
 class DataPackFolderModel : public ResourceFolderModel {
     Q_OBJECT
    public:
-    enum Columns { ActiveColumn = 0, ImageColumn, NameColumn, PackFormatColumn, DateColumn, NUM_COLUMNS };
+    bool supportsImage() const override { return true; }
+    enum Columns { ActiveColumn = 0, NameColumn, VersionColumn, PackFormatColumn, DateColumn, SizeColumn, FileNameColumn, NUM_COLUMNS };
 
     explicit DataPackFolderModel(const QString& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent = nullptr);
 
@@ -55,8 +56,11 @@ class DataPackFolderModel : public ResourceFolderModel {
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
     int columnCount(const QModelIndex& parent) const override;
 
-    [[nodiscard]] Resource* createResource(const QFileInfo& file) override;
+    [[nodiscard]] ResourceFactory resourceFactory() const override;
     [[nodiscard]] Task* createParseTask(Resource&) override;
 
     RESOURCE_HELPERS(DataPack)
+
+   private:
+    void onParseSucceeded(int ticket, QString resourceId) override;
 };

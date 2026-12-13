@@ -163,6 +163,16 @@
            </widget>
           </item>
           <item>
+           <widget class="QCheckBox" name="editInstanceOnDoubleClick">
+            <property name="toolTip">
+             <string>Opens the edit instance window on double-clicking an instance instead of running the instance.</string>
+            </property>
+            <property name="text">
+             <string>&amp;Open Edit window on instance double-click</string>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="QCheckBox" name="useNewUICheckBox">
            <property name="toolTip">
              <string>Enable the new experimental 3-column UI layout.</string>
@@ -348,6 +358,29 @@
           <string>Folders</string>
          </property>
          <layout class="QGridLayout" name="gridLayout">
+          <item row="0" column="0">
+           <widget class="QLabel" name="labelTemplateDir">
+            <property name="toolTip">
+             <string>Folder that may get copied to new instances on creation, can be toggled per instance. Useful for options.txt.</string>
+            </property>
+            <property name="text">
+             <string>Instance &amp;Template:</string>
+            </property>
+            <property name="buddy">
+             <cstring>templateDirTextBox</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QLineEdit" name="templateDirTextBox"/>
+          </item>
+          <item row="0" column="2">
+           <widget class="QPushButton" name="templateDirBrowseBtn">
+            <property name="text">
+             <string>Browse</string>
+            </property>
+           </widget>
+          </item>
           <item row="4" column="1">
            <widget class="QLineEdit" name="skinsDirTextBox"/>
           </item>
@@ -508,6 +541,23 @@
            </widget>
           </item>
           <item>
+           <layout class="QHBoxLayout" name="releaseChannelLayout">
+            <item>
+             <widget class="QLabel" name="releaseChannelLabel">
+              <property name="text"><string>Preferred version channels:</string></property>
+              <property name="buddy"><cstring>releaseChannelCombo</cstring></property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QComboBox" name="releaseChannelCombo">
+              <item><property name="text"><string>All channels</string></property></item>
+              <item><property name="text"><string>Release only</string></property></item>
+              <item><property name="text"><string>Release and Beta</string></property></item>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
            <widget class="QLabel" name="metadataWarningLabel">
             <property name="text">
              <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-weight:600; color:#f5c211;&quot;&gt;Warning&lt;/span&gt;&lt;span style=&quot; color:#f5c211;&quot;&gt;: Disabling mod metadata may also disable some QoL features, such as mod updating!&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
@@ -544,6 +594,25 @@
             </property>
             <property name="text">
              <string>Suggest to update an existing instance during modpack installation</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="instanceBox">
+         <property name="title">
+          <string>Instance Creation</string>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayout_3">
+          <item>
+           <widget class="QCheckBox" name="downloadGameFilesBtn">
+            <property name="toolTip">
+             <string>Downloads required game files while creating the instance. Disable this to skip the initial download and fetch files when the instance is launched instead.</string>
+            </property>
+            <property name="text">
+             <string>Download game files during instance creation</string>
             </property>
            </widget>
           </item>
@@ -617,7 +686,32 @@
          </property>
          <layout class="QGridLayout" name="gridLayout_3">
           <item row="2" column="1">
+           <widget class="QSpinBox" name="networkRetryLimitSpinBox">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="Maximum" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>60</width>
+              <height>0</height>
+             </size>
+            </property>
+            <property name="toolTip">
+             <string>Number of automatic retries for failed downloads. Set to 0 to disable automatic retries.</string>
+            </property>
+            <property name="minimum">
+             <number>0</number>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="1">
            <widget class="QSpinBox" name="numberOfManualRetriesSpinBox">
+            <property name="toolTip">
+             <string>Number of times to offer a manual retry after automatic retries are exhausted.</string>
+            </property>
             <property name="sizePolicy">
              <sizepolicy hsizetype="Maximum" vsizetype="Fixed">
               <horstretch>0</horstretch>
@@ -654,7 +748,7 @@
             </property>
            </widget>
           </item>
-          <item row="3" column="1">
+          <item row="4" column="1">
            <widget class="QSpinBox" name="timeoutSecondsSpinBox">
             <property name="sizePolicy">
              <sizepolicy hsizetype="Maximum" vsizetype="Fixed">
@@ -674,9 +768,22 @@
            </widget>
           </item>
           <item row="2" column="0">
+           <widget class="QLabel" name="networkRetryLimitLabel">
+            <property name="text">
+             <string>Network Retry Limit:</string>
+            </property>
+            <property name="buddy">
+             <cstring>networkRetryLimitSpinBox</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="0">
            <widget class="QLabel" name="numberOfManualRetriesLabel">
             <property name="text">
-             <string>Retry Limit:</string>
+             <string>Manual Retry Limit:</string>
+            </property>
+            <property name="buddy">
+             <cstring>numberOfManualRetriesSpinBox</cstring>
             </property>
            </widget>
           </item>
@@ -687,7 +794,7 @@
             </property>
            </widget>
           </item>
-          <item row="3" column="0">
+          <item row="4" column="0">
            <widget class="QLabel" name="timeoutSecondsLabel">
             <property name="toolTip">
              <string>Seconds to wait until the requests are terminated</string>
@@ -697,9 +804,9 @@
             </property>
            </widget>
           </item>
-          <item row="5" column="0" colspan="2"><widget class="QCheckBox" name="keepClientFilename"><property name="text"><string>Keep the original client JAR filename when importing</string></property></widget></item>
-          <item row="4" column="0"><widget class="QLabel" name="fileThreadsLabel"><property name="text"><string>File processing thread limit:</string></property><property name="toolTip"><string>Applies to imports, extraction, copying, and scanning mod translations for key bindings.</string></property></widget></item>
-          <item row="4" column="1"><widget class="QSpinBox" name="fileThreads"><property name="maximum"><number>2147483647</number></property><property name="specialValueText"><string>Automatic (all cores)</string></property></widget></item>
+          <item row="6" column="0" colspan="2"><widget class="QCheckBox" name="keepClientFilename"><property name="text"><string>Keep the original client JAR filename when importing</string></property></widget></item>
+          <item row="5" column="0"><widget class="QLabel" name="fileThreadsLabel"><property name="text"><string>File processing thread limit:</string></property><property name="toolTip"><string>Applies to imports, extraction, copying, and scanning mod translations for key bindings.</string></property></widget></item>
+          <item row="5" column="1"><widget class="QSpinBox" name="fileThreads"><property name="maximum"><number>2147483647</number></property><property name="specialValueText"><string>Automatic (all cores)</string></property></widget></item>
           <item row="0" column="1">
            <widget class="QSpinBox" name="numberOfConcurrentTasksSpinBox">
             <property name="sizePolicy">
@@ -764,8 +871,11 @@
  <tabstops>
   <tabstop>scrollArea</tabstop>
   <tabstop>preferMenuBarCheckBox</tabstop>
+  <tabstop>editInstanceOnDoubleClick</tabstop>
   <tabstop>autoUpdateCheckBox</tabstop>
   <tabstop>updateIntervalSpinBox</tabstop>
+  <tabstop>templateDirTextBox</tabstop>
+  <tabstop>templateDirBrowseBtn</tabstop>
   <tabstop>modsDirTextBox</tabstop>
   <tabstop>modsDirBrowseBtn</tabstop>
   <tabstop>iconsDirTextBox</tabstop>
@@ -782,10 +892,12 @@
   <tabstop>metadataEnableBtn</tabstop>
   <tabstop>dependenciesEnableBtn</tabstop>
   <tabstop>modpackUpdatePromptBtn</tabstop>
+  <tabstop>downloadGameFilesBtn</tabstop>
   <tabstop>lineLimitSpinBox</tabstop>
   <tabstop>checkStopLogging</tabstop>
   <tabstop>numberOfConcurrentTasksSpinBox</tabstop>
   <tabstop>numberOfConcurrentDownloadsSpinBox</tabstop>
+  <tabstop>networkRetryLimitSpinBox</tabstop>
   <tabstop>numberOfManualRetriesSpinBox</tabstop>
   <tabstop>timeoutSecondsSpinBox</tabstop>
  </tabstops>

@@ -30,10 +30,10 @@ protected:
 
 private:
     void loadProps();
+    QMap<QString, QString> editedProperties() const;
 
 private:
     ServerInstance *m_instance;
     QTableWidget *m_table;
     QMap<QString, QString> m_originalProps;
-    bool m_fileExistedAtLoad = false;
 };

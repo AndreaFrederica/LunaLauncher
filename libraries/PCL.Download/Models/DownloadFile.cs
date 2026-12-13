@@ -9,6 +9,8 @@ public class DownloadFile
     public string LocalPath { get; set; }
     public string LocalName { get; }
     public List<string> Urls { get; }
+    // Owned by this task; never mutate the shared connection pool's headers.
+    internal Dictionary<string, Dictionary<string, string>> SourceHeaders { get; } = new(StringComparer.Ordinal);
     public FileChecker? Check { get; }
     public bool UseBrowserUserAgent { get; }
     public string CustomUserAgent { get; }

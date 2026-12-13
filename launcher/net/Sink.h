@@ -36,56 +36,52 @@
 #pragma once
 
 #include <QIODevice>
+#include <QNetworkReply>
 
 #include "Validator.h"
-#include "tasks/Task.h"
+#include <cstdint>
+#include <memory>
+#include <vector>
 
 namespace Net {
 class Sink {
    public:
+    enum class InitType : std::uint8_t { Ok, CacheHit };
+    using InitResult = Result<InitType>;
+
     Sink() = default;
     virtual ~Sink() = default;
 
    public:
-    virtual auto init(QNetworkRequest& request) -> Task::State = 0;
-    virtual auto write(QByteArray& data) -> Task::State = 0;
-    virtual auto abort() -> Task::State = 0;
-    virtual auto finalize(QNetworkReply& reply) -> Task::State = 0;
+    virtual auto init(QNetworkRequest& request) -> InitResult = 0;
+    virtual auto write(const QByteArray& data) -> ::Result<> = 0;
+    virtual auto abort() -> void = 0;
+    virtual auto finalize(QNetworkReply& reply) -> ::Result<> = 0;
 
     virtual auto hasLocalData() -> bool = 0;
 
-    QString failReason() const { return m_fail_reason; }
+    void setExpectedSize(qint64 bytes) { m_expectedSize = bytes; }
+    bool hasValidators() const { return m_expectedSize >= 0 || !validators.empty(); }
 
-    bool hasValidators() const { return !validators.empty(); }
-
-    bool validateExternalData(QIODevice& input, QNetworkRequest& request, QNetworkReply& reply)
+    Result<> validateExternalData(QIODevice& input)
     {
-        if (!initAllValidators(request)) {
-            m_fail_reason = "Failed to initialize validators";
-            failAllValidators();
-            return false;
-        }
-
-        while (!input.atEnd()) {
-            QByteArray chunk = input.read(256 * 1024);
-            if (chunk.isEmpty() && !input.atEnd()) {
-                m_fail_reason = input.errorString();
+        initAllValidators();
+        QByteArray chunk(256 * 1024, Qt::Uninitialized);
+        while (true) {
+            const auto count = input.read(chunk.data(), chunk.size());
+            if (count < 0 || (!count && !input.atEnd())) {
                 failAllValidators();
-                return false;
+                return std::unexpected(input.errorString());
             }
-            if (!writeAllValidators(chunk)) {
-                m_fail_reason = "Failed to write validators";
-                failAllValidators();
-                return false;
-            }
+            if (!count)
+                break;
+            const auto data = QByteArray::fromRawData(chunk.constData(), count);
+            writeAllValidators(data);
         }
-
-        if (!finalizeAllValidators(reply)) {
-            m_fail_reason = "Failed to finalize validators";
+        auto result = finalizeAllValidators();
+        if (!result)
             failAllValidators();
-            return false;
-        }
-        return true;
+        return result;
     }
 
     void addValidator(Validator* validator)
@@ -96,41 +92,39 @@ class Sink {
     }
 
    protected:
-    bool initAllValidators(QNetworkRequest& request)
+    void initAllValidators()
     {
-        for (auto& validator : validators) {
-            if (!validator->init(request))
-                return false;
-        }
-        return true;
+        m_receivedSize = 0;
+        for (auto& validator : validators)
+            validator->init();
     }
-    bool finalizeAllValidators(QNetworkReply& reply)
+    Result<> finalizeAllValidators()
     {
+        if (m_expectedSize >= 0 && m_receivedSize != m_expectedSize)
+            return std::unexpected(QStringLiteral("File size mismatch: expected %1 bytes, got %2")
+                                       .arg(m_expectedSize).arg(m_receivedSize));
         for (auto& validator : validators) {
-            if (!validator->validate(reply))
-                return false;
+            TRY(validator->validate());
         }
-        return true;
+        return {};
     }
-    bool failAllValidators()
+    void failAllValidators()
     {
-        bool success = true;
-        for (auto& validator : validators) {
-            success &= validator->abort();
-        }
-        return success;
+        for (auto& validator : validators)
+            validator->abort();
     }
-    bool writeAllValidators(QByteArray& data)
+    void writeAllValidators(const QByteArray& data)
     {
-        for (auto& validator : validators) {
-            if (!validator->write(data))
-                return false;
-        }
-        return true;
+        m_receivedSize += data.size();
+        for (auto& validator : validators)
+            validator->write(data);
     }
 
    protected:
     std::vector<std::shared_ptr<Validator>> validators;
-    QString m_fail_reason;
+
+   private:
+    qint64 m_expectedSize = -1;
+    qint64 m_receivedSize = 0;
 };
 }  // namespace Net

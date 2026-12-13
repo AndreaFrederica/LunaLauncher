@@ -10,7 +10,7 @@
 #include "server/PropertiesFile.h"
 #include "server/ServerInstance.h"
 #include "server/ServerLaunchTask.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/NetJob.h"
 #include "minecraft/MirrorDownload.h"
 
@@ -186,7 +186,7 @@ QJsonObject installDistribution(LauncherApi& api, const QJsonObject& p, UserInte
     const auto mirror = MirrorDownload::resolve(APPLICATION->settings());
     const auto downloadUrls = MirrorDownload::downloadUrls(url.toString(), mirror);
     const auto downloadUrl = downloadUrls.constFirst();
-    auto download = Net::ApiDownload::makeFile(QUrl(downloadUrl), staged);
+    auto download = Net::ApiRequest::makeFile(QUrl(downloadUrl), staged);
     MirrorDownload::configureFallbacks(download.get(), url.toString(), mirror);
     job->addNetAction(download);
     if (!ApiSupport::wait(api, job, interaction, error)) return OperationService::failure(error);
@@ -228,7 +228,7 @@ QJsonObject createDistribution(LauncherApi& api, const QJsonObject& p, UserInter
     const auto mirror = MirrorDownload::resolve(APPLICATION->settings());
     const auto downloadUrls = MirrorDownload::downloadUrls(url.toString(), mirror);
     const auto downloadUrl = downloadUrls.constFirst();
-    auto download = Net::ApiDownload::makeFile(QUrl(downloadUrl), staged);
+    auto download = Net::ApiRequest::makeFile(QUrl(downloadUrl), staged);
     MirrorDownload::configureFallbacks(download.get(), url.toString(), mirror);
     job->addNetAction(download);
     QString error;

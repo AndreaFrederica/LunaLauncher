@@ -23,21 +23,35 @@
 #include <memory>
 #include "Json.h"
 #include "QObjectPtr.h"
+#include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
 #include "minecraft/mod/MetadataHandler.h"
 #include "modplatform/ModIndex.h"
 #include "modplatform/ResourceAPI.h"
+#include "server/ServerInstance.h"
 #include "tasks/SequentialTask.h"
 #include "ui/pages/modplatform/ModModel.h"
 
 static Version mcVersion(BaseInstance* inst)
 {
-    return static_cast<MinecraftInstance*>(inst)->getPackProfile()->getComponent("net.minecraft")->getVersion();
+    if (const auto* client = dynamic_cast<MinecraftInstance*>(inst)) {
+        if (const auto profile = client->getPackProfile())
+            return Version(profile->getComponentVersion("net.minecraft"));
+    } else if (const auto* server = dynamic_cast<ServerInstance*>(inst)) {
+        return Version(server->getMinecraftVersion());
+    }
+    return {};
 }
 
 static ModPlatform::ModLoaderTypes mcLoaders(BaseInstance* inst)
 {
-    return static_cast<MinecraftInstance*>(inst)->getPackProfile()->getSupportedModLoaders().value();
+    if (const auto* client = dynamic_cast<MinecraftInstance*>(inst)) {
+        if (const auto profile = client->getPackProfile())
+            return profile->getSupportedModLoaders().value_or(ModPlatform::ModLoaderTypes{});
+    } else if (const auto* server = dynamic_cast<ServerInstance*>(inst)) {
+        return server->getModLoaderTypes();
+    }
+    return {};
 }
 
 static bool checkDependencies(std::shared_ptr<GetModDependenciesTask::PackDependency> sel,
@@ -58,7 +72,8 @@ GetModDependenciesTask::GetModDependenciesTask(BaseInstance* instance,
         if (auto meta = mod->metadata(); meta)
             m_mods.append(meta);
     }
-    prepare();
+    if (!m_version.isEmpty())
+        prepare();
 }
 
 void GetModDependenciesTask::prepare()
@@ -263,6 +278,7 @@ auto GetModDependenciesTask::getExtraInfo() -> QHash<QString, PackDependencyExtr
         auto provider = mod->pack->provider;
         auto version = mod->version.fileId;
         auto req = QStringList();
+        QStringList parentVersions;
         for (auto& smod : fullList) {
             if (provider != smod->pack->provider)
                 continue;
@@ -276,9 +292,10 @@ auto GetModDependenciesTask::getExtraInfo() -> QHash<QString, PackDependencyExtr
                                         });
                 dep != deps.end()) {
                 req.append(smod->pack->name);
+                parentVersions.append(smod->version.fileId.toString());
             }
         }
-        rby[addonId.toString()] = { maybeInstalled(mod), req };
+        rby[addonId.toString()] = { maybeInstalled(mod), req, parentVersions };
     }
     return rby;
 }

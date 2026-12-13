@@ -37,7 +37,7 @@
 #include "MinecraftInstance.h"
 #include "MirrorDownload.h"
 #include "LibraryDownloadPatches.h"
-#include "net/NetRequest.h"
+#include "net/Request.h"
 
 #include <QCryptographicHash>
 #include <QSaveFile>
@@ -45,7 +45,7 @@
 #include "Application.h"
 #include <BuildConfig.h>
 #include <FileSystem.h>
-#include <net/ApiDownload.h>
+#include <net/ApiRequest.h>
 #include <net/ChecksumValidator.h>
 
 static bool matchesSha1(const QString& path, const QString& expected)
@@ -200,15 +200,15 @@ void Library::getApplicableFiles(const RuntimeContext& runtimeContext,
  * @param cache Pointer to the HTTP meta cache.
  * @param failedLocalFiles List to store paths for failed local files.
  * @param overridePath Optional path to override the default storage path.
- * @return QList<Net::NetRequest::Ptr> List of download requests.
+ * @return QList<Net::Request::Ptr> List of download requests.
  */
-QList<Net::NetRequest::Ptr> Library::getDownloads(const RuntimeContext& runtimeContext,
+QList<Net::Request::Ptr> Library::getDownloads(const RuntimeContext& runtimeContext,
                                                   class HttpMetaCache* cache,
                                                   QStringList& failedLocalFiles,
                                                   const QString& overridePath,
                                                   std::shared_ptr<SettingsObject> settings) const
 {
-    QList<Net::NetRequest::Ptr> out;
+    QList<Net::Request::Ptr> out;
     bool stale = isAlwaysStale();
     bool local = isLocal();
 
@@ -254,7 +254,7 @@ QList<Net::NetRequest::Ptr> Library::getDownloads(const RuntimeContext& runtimeC
             patches = LibraryDownloadPatches::current();
     }
     // Lambda function to add a download request
-    auto add_download = [this, local, check_local_file, cache, stale, &out, mirror, patches, overridePath](QString storage, QString url, QString sha1, QString classifier = {}) {
+    auto add_download = [this, local, check_local_file, cache, stale, &out, mirror, patches, overridePath](QString storage, QString url, QString sha1, QString classifier = {}, qint64 size = -1) {
         if (local) {
             return check_local_file(storage);
         }
@@ -275,8 +275,9 @@ QList<Net::NetRequest::Ptr> Library::getDownloads(const RuntimeContext& runtimeC
         auto entry = cache->resolveEntry("libraries", storage);
         // A cache timestamp/ETag cannot certify the artifact against this profile.
         // After a mismatch, request the bytes even if the server's ETag is unchanged.
-        const bool invalidCache = !sha1.isEmpty() && QFileInfo::exists(entry->getFullPath())
-            && !matchesSha1(entry->getFullPath(), sha1);
+        const QFileInfo cached(entry->getFullPath());
+        const bool invalidCache = cached.exists() && ((size > 0 && cached.size() != size)
+                                                     || (!sha1.isEmpty() && !matchesSha1(cached.filePath(), sha1)));
         if (invalidCache) {
             entry->setETag({});
             entry->setRemoteChangedTimestamp({});
@@ -285,26 +286,20 @@ QList<Net::NetRequest::Ptr> Library::getDownloads(const RuntimeContext& runtimeC
             entry->setStale(true);
         if (!entry->isStale())
             return true;
-        Net::Download::Options options;
+        Net::Request::Options options;
         if (stale && !invalidCache) {
-            options |= Net::Download::Option::AcceptLocalFiles;
+            options |= Net::Request::Option::AcceptLocalFiles;
         }
 
         // Don't add a time limit for the libraries cache entry validity
-        options |= Net::Download::Option::MakeEternal;
+        options |= Net::Request::Option::MakeEternal;
 
-        if (sha1.size()) {
-            auto dl = Net::ApiDownload::makeCached(url, entry, options);
-            dl->setExpectedIntegrity(QStringLiteral("sha1"), sha1);
-            dl->setFallbackUrls(fallbacks);
-            qDebug() << "Checksummed Download for:" << rawName().serialize() << "storage:" << storage << "url:" << url;
-            out.append(dl);
-        } else {
-            auto dl = Net::ApiDownload::makeCached(url, entry, options);
-            dl->setFallbackUrls(fallbacks);
-            out.append(dl);
-            qDebug() << "Download for:" << rawName().serialize() << "storage:" << storage << "url:" << url;
-        }
+        auto dl = Net::ApiRequest::makeCached(url, entry, options);
+        // Some third-party profiles use zero as a placeholder for an unknown size.
+        dl->setExpectedIntegrity(QStringLiteral("sha1"), sha1, size > 0 ? size : -1);
+        dl->setFallbackUrls(fallbacks);
+        out.append(dl);
+        qDebug() << "Download for:" << rawName().serialize() << "storage:" << storage << "url:" << url;
         return true;
     };
 
@@ -322,18 +317,18 @@ QList<Net::NetRequest::Ptr> Library::getDownloads(const RuntimeContext& runtimeC
                     if (nat32info) {
                         auto cooked_storage = raw_storage;
                         cooked_storage.replace("${arch}", "32");
-                        add_download(cooked_storage, nat32info->url, nat32info->sha1, nat32Classifier);
+                        add_download(cooked_storage, nat32info->url, nat32info->sha1, nat32Classifier, nat32info->size);
                     }
                     auto nat64info = m_mojangDownloads->getDownloadInfo(nat64Classifier);
                     if (nat64info) {
                         auto cooked_storage = raw_storage;
                         cooked_storage.replace("${arch}", "64");
-                        add_download(cooked_storage, nat64info->url, nat64info->sha1, nat64Classifier);
+                        add_download(cooked_storage, nat64info->url, nat64info->sha1, nat64Classifier, nat64info->size);
                     }
                 } else {
                     auto info = m_mojangDownloads->getDownloadInfo(nativeClassifier);
                     if (info) {
-                        add_download(raw_storage, info->url, info->sha1, nativeClassifier);
+                        add_download(raw_storage, info->url, info->sha1, nativeClassifier, info->size);
                     }
                 }
             } else {
@@ -342,7 +337,7 @@ QList<Net::NetRequest::Ptr> Library::getDownloads(const RuntimeContext& runtimeC
         } else {
             if (m_mojangDownloads->artifact) {
                 auto artifact = m_mojangDownloads->artifact;
-                add_download(raw_storage, artifact->url, artifact->sha1);
+                add_download(raw_storage, artifact->url, artifact->sha1, {}, artifact->size);
             } else {
                 qDebug() << "Ignoring java library" << m_name.serialize() << "because it has no artifact";
             }

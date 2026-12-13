@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <template>
+  <PinnedJavaPaths :settings="settings" :scope="scope" :busy="busy" :execute="execute" @changed="emit('changed')" />
  <q-expansion-item :label="t('neo.auto2.kce6ed757ab')" icon="code" class="q-mb-lg">
  <div class="java-panel-body">
    <div class="java-actions"><q-btn color="primary" :label="t('neo.auto2.k2872e1bacb')" icon="search" :disable="busy || localBusy" @click="detect"/><q-btn outline :label="t('neo.auto2.k2d9d820da3')" icon="fact_check" :disable="busy || localBusy" @click="diagnose"/><q-btn outline :label="t('neo.auto2.kd3dcefea0d')" icon="build" :disable="busy || localBusy" @click="repair"/><q-toggle v-model="automatic" :label="t('neo.auto2.kff437da97e')" :disable="busy || localBusy" @update:model-value="toggleAutomatic"/></div>
@@ -14,6 +15,7 @@
  </q-expansion-item>
 </template>
 <script setup lang="ts">
+import PinnedJavaPaths from './PinnedJavaPaths.vue';
 import { useI18n } from "vue-i18n";
 const { t } = useI18n();
 import { ref, watch } from 'vue';

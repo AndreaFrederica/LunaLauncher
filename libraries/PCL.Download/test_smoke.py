@@ -6,12 +6,12 @@ import sys
 import tempfile
 import time
 
-DLL = r"D:\Projcets\PrismLauncher\libraries\PCL.Download\publish-aot\PCL.Download.dll"
+DLL = os.path.abspath(sys.argv[1])
 
 lib = ctypes.CDLL(DLL)
 lib.pcl_download_init.restype = ctypes.c_int
-lib.pcl_download_file.restype = ctypes.c_int
-lib.pcl_download_file.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int64]
+lib.pcl_download_start_v2.restype = ctypes.c_int
+lib.pcl_download_start_v2.argtypes = [ctypes.c_char_p]
 lib.pcl_download_get_state.restype = ctypes.c_int
 lib.pcl_download_get_state.argtypes = [ctypes.c_int]
 lib.pcl_download_get_progress.restype = ctypes.c_double
@@ -21,7 +21,7 @@ lib.pcl_download_get_progress_detail.argtypes = [ctypes.c_int]
 lib.pcl_download_get_error.restype = ctypes.c_void_p
 lib.pcl_download_get_error.argtypes = [ctypes.c_int]
 lib.pcl_free_string.argtypes = [ctypes.c_void_p]
-lib.pcl_download_file_abort.argtypes = [ctypes.c_int]
+lib.pcl_download_abort.argtypes = [ctypes.c_int]
 lib.pcl_download_set_event_callback.argtypes = [ctypes.c_void_p]
 
 CALLBACK = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_int, ctypes.c_int64, ctypes.c_int64, ctypes.c_int64, ctypes.c_int)
@@ -53,8 +53,8 @@ print("T2 OK: library loaded, init succeeded")
 target = os.path.join(tempfile.gettempdir(), "pcl_test_download.html")
 if os.path.exists(target):
     os.remove(target)
-urls = json.dumps(["https://example.com/"]).encode("utf-8")
-tid = lib.pcl_download_file(urls, target.encode("utf-8"), None, -1)
+files = [dict(sources=[dict(url="https://example.com/")], localPath=target)]
+tid = lib.pcl_download_start_v2(json.dumps(files).encode())
 assert tid > 0, f"download_file failed: {tid}"
 print(f"task id: {tid}")
 
@@ -72,12 +72,15 @@ print(f"T3 OK: downloaded {os.path.getsize(target)} bytes")
 assert any(e[0] == tid and e[1] == 1 for e in events), "missing 'finished' push event"
 print(f"push events received: {len(events)} (progress={sum(1 for e in events if e[1] == 0)}, finished={sum(1 for e in events if e[1] == 1)})")
 
+lib.pcl_download_release(tid)
+assert lib.pcl_download_get_state(tid) == -1
+
 # T4: multi-URL failover (first URL invalid)
 target2 = os.path.join(tempfile.gettempdir(), "pcl_test_failover.html")
 if os.path.exists(target2):
     os.remove(target2)
-urls = json.dumps(["https://invalid.example.invalid/nonexistent", "https://example.com/"]).encode("utf-8")
-tid = lib.pcl_download_file(urls, target2.encode("utf-8"), None, -1)
+sources = [dict(url="https://invalid.example.invalid/nonexistent"), dict(url="https://example.com/")]
+tid = lib.pcl_download_start_v2(json.dumps([dict(sources=sources, localPath=target2)]).encode())
 assert tid > 0
 deadline = time.time() + 90
 state = 0
@@ -91,5 +94,6 @@ assert os.path.exists(target2) and os.path.getsize(target2) > 0
 print(f"T4 OK: failover downloaded {os.path.getsize(target2)} bytes")
 
 print("speed:", lib.pcl_download_get_speed(), "threads:", lib.pcl_download_get_active_threads())
+lib.pcl_download_release(tid)
 lib.pcl_download_shutdown()
 print("ALL PASS")

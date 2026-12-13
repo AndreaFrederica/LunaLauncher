@@ -100,7 +100,6 @@ class FlameCreationTask final : public InstanceCreationTask {
 
     QList<std::pair<QString, QString>> m_otherResources;
 
-    std::optional<BaseInstance*> m_instance;
 
     QStringList m_selectedOptionalMods;
 

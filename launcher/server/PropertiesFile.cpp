@@ -5,7 +5,7 @@
 #include "PropertiesFile.h"
 #include <QFile>
 #include <QTextStream>
-#include <QDebug>
+#include <QSaveFile>
 
 bool PropertiesFile::loadFile(const QString &filename)
 {
@@ -30,12 +30,12 @@ bool PropertiesFile::loadFile(const QString &filename)
             insert(key, value);
         }
     }
-    return true;
+    return file.error() == QFileDevice::NoError;
 }
 
 bool PropertiesFile::saveFile(const QString &filename)
 {
-    QFile file(filename);
+    QSaveFile file(filename);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
         return false;
 
@@ -46,5 +46,6 @@ bool PropertiesFile::saveFile(const QString &filename)
     for (auto it = begin(); it != end(); ++it) {
         out << it.key() << "=" << it.value() << "\n";
     }
-    return true;
+    out.flush();
+    return out.status() == QTextStream::Ok && file.commit();
 }

@@ -1,6 +1,8 @@
 #include "ResourceUpdateDialog.h"
+#include "ResourceUpdateItem.h"
 #include "Application.h"
 #include "ChooseProviderDialog.h"
+#include "Json.h"
 #include "CustomMessageBox.h"
 #include "ProgressDialog.h"
 #include "ScrollMessageBox.h"
@@ -17,6 +19,7 @@
 
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
+#include "server/ServerInstance.h"
 
 #include "modplatform/EnsureMetadataTask.h"
 #include "modplatform/flame/FlameCheckUpdate.h"
@@ -31,7 +34,17 @@
 
 static std::vector<Version> mcVersions(BaseInstance* inst)
 {
-    return { static_cast<MinecraftInstance*>(inst)->getPackProfile()->getComponent("net.minecraft")->getVersion() };
+    if (const auto* client = dynamic_cast<MinecraftInstance*>(inst)) {
+        const auto profile = client->getPackProfile();
+        if (const auto component = profile ? profile->getComponent("net.minecraft") : nullptr)
+            return { component->getVersion() };
+    }
+    if (const auto* server = dynamic_cast<ServerInstance*>(inst)) {
+        const auto version = server->getMinecraftVersion();
+        if (!version.isEmpty())
+            return { Version(version) };
+    }
+    return {};
 }
 
 ResourceUpdateDialog::ResourceUpdateDialog(QWidget* parent,
@@ -44,7 +57,7 @@ ResourceUpdateDialog::ResourceUpdateDialog(QWidget* parent,
     , m_parent(parent)
     , m_resourceModel(resourceModel)
     , m_candidates(searchFor)
-    , m_secondTryMetadata(new ConcurrentTask("Second Metadata Search", APPLICATION->settings()->get("NumberOfConcurrentTasks").toInt()))
+    , m_secondTryMetadata(new ConcurrentTask("Second Metadata Search", qMax(1, APPLICATION->settings()->get("NumberOfConcurrentTasks").toInt())))
     , m_instance(instance)
     , m_includeDeps(includeDeps)
     , m_loadersList(std::move(loadersList))
@@ -55,8 +68,16 @@ ResourceUpdateDialog::ResourceUpdateDialog(QWidget* parent,
     ui->onlyCheckedLabel->setText(tr("Only resources with a check will be updated!"));
 }
 
-void ResourceUpdateDialog::checkCandidates()
+void ResourceUpdateDialog::checkCandidates(std::optional<QStringList> releaseTypeOverride)
 {
+    const auto releaseTypes = releaseTypeOverride ? std::move(*releaseTypeOverride) : ModPlatform::IndexedVersionType::normalizeReleaseTypes(
+        Json::toStringList(APPLICATION->settings()->get("ModUpdateReleaseTypes").toString()));
+    auto versions = mcVersions(m_instance);
+    if (versions.empty()) {
+        m_aborted = true;
+        return;
+    }
+
     // Ensure mods have valid metadata
     auto went_well = ensureMetadata();
     if (!went_well) {
@@ -85,12 +106,10 @@ void ResourceUpdateDialog::checkCandidates()
         }
     }
 
-    auto versions = mcVersions(m_instance);
-
     SequentialTask check_task(tr("Checking for updates"));
 
     if (!m_modrinthToUpdate.empty()) {
-        m_modrinthCheckTask.reset(new ModrinthCheckUpdate(m_modrinthToUpdate, versions, m_loadersList, m_resourceModel));
+        m_modrinthCheckTask.reset(new ModrinthCheckUpdate(m_modrinthToUpdate, versions, m_loadersList, m_resourceModel, releaseTypes));
         connect(m_modrinthCheckTask.get(), &CheckUpdateTask::checkFailed, this,
                 [this](Resource* resource, QString reason, QUrl recover_url) {
                     m_failedCheckUpdate.append({ resource, reason, recover_url });
@@ -99,7 +118,7 @@ void ResourceUpdateDialog::checkCandidates()
     }
 
     if (!m_flameToUpdate.empty()) {
-        m_flameCheckTask.reset(new FlameCheckUpdate(m_flameToUpdate, versions, m_loadersList, m_resourceModel));
+        m_flameCheckTask.reset(new FlameCheckUpdate(m_flameToUpdate, versions, m_loadersList, m_resourceModel, releaseTypes));
         connect(m_flameCheckTask.get(), &CheckUpdateTask::checkFailed, this, [this](Resource* resource, QString reason, QUrl recover_url) {
             m_failedCheckUpdate.append({ resource, reason, recover_url });
         });
@@ -118,7 +137,7 @@ void ResourceUpdateDialog::checkCandidates()
 
     // Check for updates
     ProgressDialog progress_dialog(m_parent);
-    progress_dialog.setSkipButton(true, tr("Abort"));
+    progress_dialog.showSkipButton();
     progress_dialog.setWindowTitle(tr("Checking for updates..."));
     auto ret = progress_dialog.execWithTask(&check_task);
 
@@ -138,7 +157,6 @@ void ResourceUpdateDialog::checkCandidates()
             qDebug() << QString("Mod %1 has an update available!").arg(updatable.name);
 
             appendResource(updatable);
-            m_tasks.insert(updatable.name, updatable.download);
         }
         selectedVers.append(m_modrinthCheckTask->getDependencies());
     }
@@ -150,7 +168,6 @@ void ResourceUpdateDialog::checkCandidates()
             qDebug() << QString("Mod %1 has an update available!").arg(updatable.name);
 
             appendResource(updatable);
-            m_tasks.insert(updatable.name, updatable.download);
         }
         selectedVers.append(m_flameCheckTask->getDependencies());
     }
@@ -216,7 +233,7 @@ void ResourceUpdateDialog::checkCandidates()
             });
 
             ProgressDialog progress_dialog_deps(m_parent);
-            progress_dialog_deps.setSkipButton(true, tr("Abort"));
+            progress_dialog_deps.showSkipButton();
             progress_dialog_deps.setWindowTitle(tr("Checking for dependencies..."));
             auto dret = progress_dialog_deps.execWithTask(depTask.get());
 
@@ -234,15 +251,15 @@ void ResourceUpdateDialog::checkCandidates()
                 auto changelog = dep->version.changelog;
                 if (dep->pack->provider == ModPlatform::ResourceProvider::FLAME)
                     changelog = api.getModFileChangelog(dep->version.addonId.toInt(), dep->version.fileId.toInt());
-                auto download_task = makeShared<ResourceDownloadTask>(dep->pack, dep->version, m_resourceModel);
                 auto extraInfo = dependencyExtraInfo.value(dep->version.addonId.toString());
+                auto download_task = makeShared<ResourceDownloadTask>(dep->pack, dep->version, m_resourceModel, true,
+                                                                       QStringLiteral("dependency"), extraInfo.required_by_ids.value(0));
                 CheckUpdateTask::Update updatable = {
                     dep->pack->name, dep->version.hash,   tr("Not installed"), dep->version.version,      dep->version.version_type,
                     changelog,       dep->pack->provider, download_task,       !extraInfo.maybe_installed
                 };
 
                 appendResource(updatable, extraInfo.required_by);
-                m_tasks.insert(updatable.name, updatable.download);
             }
         }
     }
@@ -273,7 +290,8 @@ auto ResourceUpdateDialog::ensureMetadata() -> bool
 {
     auto index_dir = indexDir();
 
-    SequentialTask seq(tr("Looking for metadata"));
+    // Hashing must precede lookup, but a provider failure must not skip the fallback queue.
+    ConcurrentTask seq(tr("Looking for metadata"), 1);
 
     // A better use of data structures here could remove the need for this QHash
     QHash<QString, bool> should_try_others;
@@ -345,53 +363,50 @@ auto ResourceUpdateDialog::ensureMetadata() -> bool
             addToTmp(candidate, response.chosen);
     }
 
-    // prepare task for the modrinth mods
-    if (!modrinth_tmp.empty()) {
-        auto modrinth_task = makeShared<EnsureMetadataTask>(modrinth_tmp, index_dir, ModPlatform::ResourceProvider::MODRINTH);
-        connect(modrinth_task.get(), &EnsureMetadataTask::metadataReady, [this](Resource* candidate) { onMetadataEnsured(candidate); });
-        connect(modrinth_task.get(), &EnsureMetadataTask::metadataFailed, [this, &should_try_others](Resource* candidate) {
-            onMetadataFailed(candidate, should_try_others.find(candidate->internal_id()).value(), ModPlatform::ResourceProvider::MODRINTH);
+    const int budget = qMax(1, APPLICATION->settings()->get("NumberOfConcurrentTasks").toInt());
+    const bool parallel = budget > 1 && !modrinth_tmp.empty() && !flame_tmp.empty();
+    auto primary = makeShared<ConcurrentTask>(tr("Looking for metadata"), parallel ? 2 : 1);
+    const auto queueProvider = [&](const QList<Resource*>& resources, ModPlatform::ResourceProvider provider, int hashConcurrency) {
+        if (resources.empty())
+            return;
+        auto batch = makeShared<ConcurrentTask>(ModPlatform::ProviderCapabilities::readableName(provider), 1);
+        auto task = makeShared<EnsureMetadataTask>(resources, index_dir, provider, hashConcurrency);
+        connect(task.get(), &EnsureMetadataTask::metadataReady, this, &ResourceUpdateDialog::onMetadataEnsured);
+        connect(task.get(), &EnsureMetadataTask::metadataFailed, this, [this, should_try_others, provider](Resource* candidate) {
+            onMetadataFailed(candidate, should_try_others.value(candidate->internal_id(), false), provider);
         });
-        connect(modrinth_task.get(), &EnsureMetadataTask::failed,
-                [this](QString reason) { CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->exec(); });
+        connect(task.get(), &EnsureMetadataTask::failed, this,
+                [this](const QString& reason) { CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->exec(); });
+        if (auto hashing = task->getHashingTask())
+            batch->addTask(hashing);
+        batch->addTask(task);
+        primary->addTask(batch);
+    };
+    queueProvider(modrinth_tmp, ModPlatform::ResourceProvider::MODRINTH, parallel ? budget - budget / 2 : budget);
+    queueProvider(flame_tmp, ModPlatform::ResourceProvider::FLAME, parallel ? budget / 2 : budget);
 
-        if (modrinth_task->getHashingTask())
-            seq.addTask(modrinth_task->getHashingTask());
-
-        seq.addTask(modrinth_task);
-    }
-
-    // prepare task for the flame mods
-    if (!flame_tmp.empty()) {
-        auto flame_task = makeShared<EnsureMetadataTask>(flame_tmp, index_dir, ModPlatform::ResourceProvider::FLAME);
-        connect(flame_task.get(), &EnsureMetadataTask::metadataReady, [this](Resource* candidate) { onMetadataEnsured(candidate); });
-        connect(flame_task.get(), &EnsureMetadataTask::metadataFailed, [this, &should_try_others](Resource* candidate) {
-            onMetadataFailed(candidate, should_try_others.find(candidate->internal_id()).value(), ModPlatform::ResourceProvider::FLAME);
-        });
-        connect(flame_task.get(), &EnsureMetadataTask::failed,
-                [this](QString reason) { CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->exec(); });
-
-        if (flame_task->getHashingTask())
-            seq.addTask(flame_task->getHashingTask());
-
-        seq.addTask(flame_task);
-    }
-
+    // Both providers can enqueue retries. Seal the first round before starting them.
+    seq.addTask(primary);
     seq.addTask(m_secondTryMetadata);
 
+    // ProgressDialog rejects both failures and cancellations. Only accept partial
+    // results after the fallback batch has actually drained, never on user abort.
     // execute all the tasks
     ProgressDialog checking_dialog(m_parent);
-    checking_dialog.setSkipButton(true, tr("Abort"));
+    checking_dialog.showSkipButton();
     checking_dialog.setWindowTitle(tr("Generating metadata..."));
     auto ret_metadata = checking_dialog.execWithTask(&seq);
 
-    return (ret_metadata != QDialog::DialogCode::Rejected);
+    const auto fallbackState = m_secondTryMetadata->getState();
+    const bool drainedWithErrors = seq.getState() == Task::State::Failed &&
+                                   (fallbackState == Task::State::Succeeded || fallbackState == Task::State::Failed) &&
+                                   (!m_modrinthToUpdate.empty() || !m_flameToUpdate.empty() || !m_failedMetadata.empty());
+    return ret_metadata != QDialog::DialogCode::Rejected || drainedWithErrors;
 }
 
 void ResourceUpdateDialog::onMetadataEnsured(Resource* resource)
 {
-    // When the mod is a folder, for instance
-    if (!resource->metadata())
+    if (!resource->metadata() || resource->lockUpdate())
         return;
 
     switch (resource->metadata()->provider) {
@@ -429,9 +444,9 @@ void ResourceUpdateDialog::onMetadataFailed(Resource* resource, bool try_others,
         auto index_dir = indexDir();
 
         auto task = makeShared<EnsureMetadataTask>(resource, index_dir, next(first_choice));
-        connect(task.get(), &EnsureMetadataTask::metadataReady, [this](Resource* candidate) { onMetadataEnsured(candidate); });
-        connect(task.get(), &EnsureMetadataTask::metadataFailed, [this](Resource* candidate) { onMetadataFailed(candidate, false); });
-        connect(task.get(), &EnsureMetadataTask::failed,
+        connect(task.get(), &EnsureMetadataTask::metadataReady, this, &ResourceUpdateDialog::onMetadataEnsured);
+        connect(task.get(), &EnsureMetadataTask::metadataFailed, this, [this](Resource* candidate) { onMetadataFailed(candidate, false); });
+        connect(task.get(), &EnsureMetadataTask::failed, this,
                 [this](const QString& reason) { CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->exec(); });
         if (task->getHashingTask()) {
             auto seq = makeShared<SequentialTask>();
@@ -450,12 +465,10 @@ void ResourceUpdateDialog::onMetadataFailed(Resource* resource, bool try_others,
 
 void ResourceUpdateDialog::appendResource(CheckUpdateTask::Update const& info, QStringList requiredBy)
 {
-    auto item_top = new QTreeWidgetItem(ui->modTreeWidget);
-    item_top->setCheckState(0, info.enabled ? Qt::CheckState::Checked : Qt::CheckState::Unchecked);
+    auto* item_top = new ResourceUpdateItem(ui->modTreeWidget, info.name, info.download, info.enabled);
     if (!info.enabled) {
         item_top->setToolTip(0, tr("Mod was disabled as it may be already installed."));
     }
-    item_top->setText(0, info.name);
     item_top->setExpanded(true);
 
     auto provider_item = new QTreeWidgetItem(item_top);
@@ -512,23 +525,9 @@ void ResourceUpdateDialog::appendResource(CheckUpdateTask::Update const& info, Q
     changelog_area->setVerticalScrollBarPolicy(Qt::ScrollBarPolicy::ScrollBarAsNeeded);
 
     ui->modTreeWidget->setItemWidget(changelog, 0, changelog_area);
-
-    ui->modTreeWidget->addTopLevelItem(item_top);
 }
 
-auto ResourceUpdateDialog::getTasks() -> const QList<ResourceDownloadTask::Ptr>
+auto ResourceUpdateDialog::getTasks() const -> QList<ResourceDownloadTask::Ptr>
 {
-    QList<ResourceDownloadTask::Ptr> list;
-
-    auto* item = ui->modTreeWidget->topLevelItem(0);
-
-    for (int i = 1; item != nullptr; ++i) {
-        if (item->checkState(0) == Qt::CheckState::Checked) {
-            list.push_back(m_tasks.find(item->text(0)).value());
-        }
-
-        item = ui->modTreeWidget->topLevelItem(i);
-    }
-
-    return list;
+    return ResourceUpdateItem::checkedTasks(*ui->modTreeWidget);
 }

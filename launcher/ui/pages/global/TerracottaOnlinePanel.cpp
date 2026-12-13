@@ -47,7 +47,7 @@
 #include <QTimer>
 #include <QDateTime>
 #include <QThread>
-#include <QGuiApplication>
+#include <QApplication>
 #include <QMessageBox>
 
 #include "Application.h"
@@ -56,8 +56,8 @@
 #include "settings/SettingsObject.h"
 
 // Initialize static members
-int TerracottaOnlinePanel::s_globalPollingInterval = 1000;
-int TerracottaOnlinePanel::s_globalMaxLogLines = 1000;
+int TerracottaOnlinePanel::s_globalPollingInterval = -1;
+int TerracottaOnlinePanel::s_globalMaxLogLines = -1;
 
 TerracottaOnlinePanel::TerracottaOnlinePanel(QWidget* parent) : QMainWindow(parent), ui(new Ui::TerracottaOnlinePanel)
 {
@@ -71,8 +71,14 @@ TerracottaOnlinePanel::TerracottaOnlinePanel(QWidget* parent) : QMainWindow(pare
     loadPlayerName();
 
     // Use global settings
-    m_pollingInterval = s_globalPollingInterval;
-    m_maxLogLines = s_globalMaxLogLines;
+    const auto settings = APPLICATION->settings();
+    m_pollingInterval = s_globalPollingInterval < 0 ? settings->get("TerracottaPollInterval").toInt() : s_globalPollingInterval;
+    m_maxLogLines = s_globalMaxLogLines < 0 ? settings->get("TerracottaMaxLogLines").toInt() : s_globalMaxLogLines;
+    if (m_pollingInterval < 100 || m_pollingInterval > 10000)
+        m_pollingInterval = 1000;
+    if (m_maxLogLines < 0 || m_maxLogLines > 10000)
+        m_maxLogLines = 1000;
+    ui->plainTextEdit_logs->setMaximumBlockCount(m_maxLogLines);
 
     // Create delayed save timer for player name (saves 1 second after user stops typing)
     m_playerNameSaveTimer = new QTimer(this);
@@ -155,23 +161,36 @@ TerracottaOnlinePanel::TerracottaOnlinePanel(QWidget* parent) : QMainWindow(pare
     // Show current connection port and server button state
     updatePortDisplay();
     updateServerButtonState();
-
-    updateServerButtonState();
 }
 
 TerracottaOnlinePanel::~TerracottaOnlinePanel()
 {
+    if (m_playerNameSaveTimer->isActive())
+        savePlayerName();
     delete ui;
 }
 
 void TerracottaOnlinePanel::setPollingInterval(int intervalMs)
 {
     s_globalPollingInterval = intervalMs;
+    for (auto* window : QApplication::topLevelWidgets()) {
+        if (auto* panel = qobject_cast<TerracottaOnlinePanel*>(window)) {
+            panel->m_pollingInterval = intervalMs;
+            if (panel->m_statePollTimer)
+                panel->m_statePollTimer->setInterval(intervalMs);
+        }
+    }
 }
 
 void TerracottaOnlinePanel::setMaxLogLines(int maxLines)
 {
     s_globalMaxLogLines = maxLines;
+    for (auto* window : QApplication::topLevelWidgets()) {
+        if (auto* panel = qobject_cast<TerracottaOnlinePanel*>(window)) {
+            panel->m_maxLogLines = maxLines;
+            panel->ui->plainTextEdit_logs->setMaximumBlockCount(maxLines);
+        }
+    }
 }
 
 void TerracottaOnlinePanel::retranslate()
@@ -664,22 +683,6 @@ void TerracottaOnlinePanel::appendLog(const QString& message)
 {
     QString timestamp = QDateTime::currentDateTime().toString("hh:mm:ss");
     ui->plainTextEdit_logs->appendPlainText(QString("[%1] %2").arg(timestamp, message));
-
-    // Trim log to max lines if set (0 means unlimited)
-    if (m_maxLogLines > 0) {
-        QTextDocument* doc = ui->plainTextEdit_logs->document();
-        int lineCount = doc->blockCount();
-        if (lineCount > m_maxLogLines) {
-            // Remove excess lines from the beginning
-            QTextCursor cursor(doc);
-            cursor.movePosition(QTextCursor::Start);
-            while (doc->blockCount() > m_maxLogLines) {
-                cursor.select(QTextCursor::LineUnderCursor);
-                cursor.removeSelectedText();
-                cursor.deleteChar();  // Remove the newline
-            }
-        }
-    }
 }
 
 QString TerracottaOnlinePanel::getStateString(TerracottaTypes::State state) const

@@ -127,7 +127,7 @@ void ResourceFolderLoadTask::executeTask()
         mod->moveToThread(m_thread_to_spawn_into);
 
     if (m_aborted)
-        emit finished();
+        emitAborted();
     else
         emitSucceeded();
 }

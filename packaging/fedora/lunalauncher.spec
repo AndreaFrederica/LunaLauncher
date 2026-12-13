@@ -1,4 +1,4 @@
-%global forgeurl https://github.com/W-874/LunaLauncher
+%global forgeurl https://github.com/AndreaFrederica/LunaLauncher
 %global datadir_name LunaLauncher
 %global build_platform %(if [ -n "%{?fedora}" ]; then printf "fedora%s" "%{fedora}"; else printf "fedora"; fi)
 %bcond_with tests
@@ -9,7 +9,7 @@
 %endif
 
 Name:           lunalauncher
-Version:        11.0.2
+Version:        12.0.0
 Release:        1%{?dist}
 Summary:        Custom Minecraft launcher based on Prism Launcher
 
@@ -27,7 +27,8 @@ BuildRequires:  gcc-c++
 BuildRequires:  java-devel
 BuildRequires:  ninja-build
 BuildRequires:  pkgconf-pkg-config
-BuildRequires:  qt6-qtbase-devel
+BuildRequires:  qt6-qtbase-devel >= 6.8
+BuildRequires:  qt6-qtsvg-devel
 BuildRequires:  qt6-qtmultimedia-devel
 BuildRequires:  qt6-qtnetworkauth-devel
 BuildRequires:  qt6-qttools-devel
@@ -53,6 +54,8 @@ customization features.
 
 %build
 %cmake \
+    -DBUILD_SHARED_LIBS:BOOL=ON \
+    -DLIB_SUFFIX:STRING="$(libdir=%{_lib}; echo "${libdir#lib}")" \
     -DLauncher_BUILD_PLATFORM:STRING=%{build_platform} \
     -DLauncher_BUILD_ARTIFACT:STRING= \
     -DLauncher_UPDATER_GITHUB_REPO:STRING= \
@@ -110,6 +113,9 @@ fi
 %{_mandir}/man6/lunalauncher.6*
 
 %changelog
+* Mon Dec 14 2026 LunaLauncher maintainers - 12.0.0-1
+- Align the source package with the Prism 12 migration.
+
 * Sun May 24 2026 W-874 <1317825684@qq.com> - 11.0.2-1
 - Generalize Fedora packaging for COPR targets Fedora 42 through Rawhide
 

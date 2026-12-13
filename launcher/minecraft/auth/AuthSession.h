@@ -1,5 +1,7 @@
 #pragma once
 
+#include "AuthNetworkError.h"
+
 #include <QJsonObject>
 #include <QString>
 #include <memory>
@@ -39,6 +41,7 @@ struct AuthSession {
     QString xuid;
     // Did the auth server reply?
     bool auth_server_online = false;
+    AuthNetworkError offlineReason;
     // Did the user request online mode?
     bool wants_online = true;
 

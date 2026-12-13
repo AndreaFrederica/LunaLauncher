@@ -46,22 +46,26 @@
 void ScanModFolders::executeTask()
 {
     auto m_inst = dynamic_cast<MinecraftInstance*>(m_parent->instance());
+    m_modsDone = m_coreModsDone = m_nilModsDone = false;
 
     auto loaders = m_inst->loaderModList();
-    connect(loaders.get(), &ModFolderModel::updateFinished, this, &ScanModFolders::modsDone);
+    auto loaderConnection = connect(loaders.get(), &ModFolderModel::updateFinished, this, &ScanModFolders::modsDone, Qt::SingleShotConnection);
     if (!loaders->update()) {
+        disconnect(loaderConnection);
         m_modsDone = true;
     }
 
     auto cores = m_inst->coreModList();
-    connect(cores.get(), &ModFolderModel::updateFinished, this, &ScanModFolders::coreModsDone);
+    auto coreConnection = connect(cores.get(), &ModFolderModel::updateFinished, this, &ScanModFolders::coreModsDone, Qt::SingleShotConnection);
     if (!cores->update()) {
+        disconnect(coreConnection);
         m_coreModsDone = true;
     }
 
     auto nils = m_inst->nilModList();
-    connect(nils.get(), &ModFolderModel::updateFinished, this, &ScanModFolders::nilModsDone);
+    auto nilConnection = connect(nils.get(), &ModFolderModel::updateFinished, this, &ScanModFolders::nilModsDone, Qt::SingleShotConnection);
     if (!nils->update()) {
+        disconnect(nilConnection);
         m_nilModsDone = true;
     }
     checkDone();
@@ -87,7 +91,7 @@ void ScanModFolders::nilModsDone()
 
 void ScanModFolders::checkDone()
 {
-    if (m_modsDone && m_coreModsDone && m_nilModsDone) {
+    if (isRunning() && m_modsDone && m_coreModsDone && m_nilModsDone) {
         emitSucceeded();
     }
 }

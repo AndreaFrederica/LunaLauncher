@@ -98,6 +98,14 @@ class ConcurrentTask : public Task {
     void updateTransferRate();
 
     void startSubTask(Task::Ptr task);
+    bool isStopping() const { return m_stopping; }
+
+   private:
+    void finishAbortIfIdle();
+    bool m_stopping = false;
+    bool m_abortAccepted = true;
+    bool m_dispatchingAbort = false;
+    QSet<Task*> m_pendingStarts;
 
    protected:
     QQueue<Task::Ptr> m_queue;

@@ -356,7 +356,7 @@ bool ThemePackage::extract(const QString& archivePath, const QDir& destination, 
     qint64 total = 0;
     int count = 0;
     MMCZip::ArchiveReader archive(archivePath);
-    const bool ok = archive.parse([&](MMCZip::ArchiveReader::File* file) {
+    const auto ok = archive.parse([&](MMCZip::ArchiveReader::File* file) {
         if (cancelled && cancelled()) {
             error = QObject::tr("Theme installation cancelled.");
             return false;

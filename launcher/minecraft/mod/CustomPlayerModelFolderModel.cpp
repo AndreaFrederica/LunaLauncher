@@ -8,7 +8,7 @@
 CustomPlayerModelFolderModel::CustomPlayerModelFolderModel(const QDir& dir, BaseInstance* instance, QObject* parent)
     : ResourceFolderModel(dir, instance, false, true, parent)
 {
-    m_column_names = QStringList({ tr("Name"), tr("Author"), tr("Version"), tr("Last Modified"), tr("Size") });
+    m_column_names = QStringList({ "Name", "Author", "Version", "Last Modified", "Size" });
     m_column_names_translated = QStringList({ tr("Name"), tr("Author"), tr("Version"), tr("Last Modified"), tr("Size") });
     m_column_sort_keys = { SortType::NAME, SortType::NAME, SortType::VERSION, SortType::DATE, SortType::SIZE }; // Assuming Author sorts by Name
     m_column_resize_modes = { QHeaderView::Stretch, QHeaderView::ResizeToContents, QHeaderView::ResizeToContents, QHeaderView::Interactive, QHeaderView::Interactive };

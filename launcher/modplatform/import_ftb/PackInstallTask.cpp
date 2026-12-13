@@ -55,7 +55,9 @@ void PackInstallTask::copySettings()
     progress(2, 2);
 
     QString instanceConfigPath = FS::PathCombine(m_stagingPath, "instance.cfg");
-    MinecraftInstance instance(m_globalSettings, std::make_unique<INISettingsObject>(instanceConfigPath), m_stagingPath);
+    auto created = std::make_unique<MinecraftInstance>(m_globalSettings, std::make_unique<INISettingsObject>(instanceConfigPath), m_stagingPath);
+    auto& instance = *created;
+    m_createdInstance = std::move(created);
 
     {
         SettingsObject::Lock lock(instance.settings());
@@ -116,7 +118,7 @@ void PackInstallTask::copySettings()
             m_instIcon = "ftb_logo";
         instance.setIconKey(m_instIcon);
     }
-    emitSucceeded();
+    downloadFiles();
 }
 
 }  // namespace FTBImportAPP

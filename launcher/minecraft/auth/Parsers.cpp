@@ -5,6 +5,8 @@
 #include <QDebug>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <cmath>
+#include <limits>
 
 namespace Parsers {
 
@@ -40,7 +42,12 @@ bool getNumber(QJsonValue value, int64_t& out)
     if (!value.isDouble()) {
         return false;
     }
-    out = (int64_t)value.toDouble();
+    const double number = value.toDouble();
+    if (!std::isfinite(number) || std::trunc(number) != number ||
+        number < static_cast<double>(std::numeric_limits<int64_t>::min()) ||
+        number > static_cast<double>(std::numeric_limits<int64_t>::max()))
+        return false;
+    out = static_cast<int64_t>(number);
     return true;
 }
 

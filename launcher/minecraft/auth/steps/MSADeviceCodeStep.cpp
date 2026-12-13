@@ -66,7 +66,7 @@ void MSADeviceCodeStep::perform()
         { "Content-Type", "application/x-www-form-urlencoded" },
         { "Accept", "application/json" },
     };
-    auto [request, response] = Net::Upload::makeByteArray(url, payload);
+    auto [request, response] = Net::Request::makeByteArray(url, payload);
     m_request = request;
     m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
     m_request->enableAutoRetry(true);
@@ -113,6 +113,14 @@ DeviceAuthorizationResponse parseDeviceAuthorizationResponse(const QByteArray& d
 
 void MSADeviceCodeStep::deviceAuthorizationFinished(QByteArray* response)
 {
+    if (m_is_aborted)
+        return;
+    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode());
+    if (m_networkError.offline()) {
+        // This is an interactive login, not a refresh of a cached session.
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, m_networkError.description());
+        return;
+    }
     auto rsp = parseDeviceAuthorizationResponse(*response);
     if (!rsp.error.isEmpty() || !rsp.error_description.isEmpty()) {
         qWarning() << "Device authorization failed:" << rsp.error;
@@ -121,8 +129,7 @@ void MSADeviceCodeStep::deviceAuthorizationFinished(QByteArray* response)
         return;
     }
     if (!m_request->wasSuccessful() || m_request->error() != QNetworkReply::NoError) {
-        qWarning() << "Device authorization failed:" << *response;
-        emit finished(AccountTaskState::STATE_FAILED_HARD, tr("Failed to retrieve device authorization"));
+        emit finished(AccountTaskState::STATE_FAILED_HARD, tr("Device authorization failed: %1").arg(m_request->errorString()));
         return;
     }
 
@@ -136,6 +143,8 @@ void MSADeviceCodeStep::deviceAuthorizationFinished(QByteArray* response)
     }
     m_device_code = rsp.device_code;
     emit authorizeWithBrowser(rsp.verification_uri, rsp.user_code, rsp.expires_in);
+    if (m_is_aborted)
+        return;
     m_expiration_timer.setTimerType(Qt::VeryCoarseTimer);
     m_expiration_timer.setInterval(rsp.expires_in * 1000);
     m_expiration_timer.setSingleShot(true);
@@ -147,13 +156,15 @@ void MSADeviceCodeStep::deviceAuthorizationFinished(QByteArray* response)
 
 void MSADeviceCodeStep::abort()
 {
+    if (m_is_aborted)
+        return;
+    m_is_aborted = true;
     m_expiration_timer.stop();
     m_pool_timer.stop();
     if (m_request) {
         m_request->abort();
     }
-    m_is_aborted = true;
-    emit finished(AccountTaskState::STATE_FAILED_HARD, tr("Task aborted"));
+    emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Task aborted"));
 }
 
 void MSADeviceCodeStep::startPoolTimer()
@@ -182,7 +193,7 @@ void MSADeviceCodeStep::authenticateUser()
         { "Content-Type", "application/x-www-form-urlencoded" },
         { "Accept", "application/json" },
     };
-    auto [request, response] = Net::Upload::makeByteArray(url, payload);
+    auto [request, response] = Net::Request::makeByteArray(url, payload);
     m_request = request;
     m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
 
@@ -229,6 +240,8 @@ AuthenticationResponse parseAuthenticationResponse(const QByteArray& data)
 
 void MSADeviceCodeStep::authenticationFinished(QByteArray* response)
 {
+    if (m_is_aborted)
+        return;
     if (m_request->error() == QNetworkReply::TimeoutError) {
         // rfc8628#section-3.5
         // "On encountering a connection timeout, clients MUST unilaterally
@@ -236,6 +249,11 @@ void MSADeviceCodeStep::authenticationFinished(QByteArray* response)
         // exponential backoff algorithm to achieve this, such as doubling the
         // polling interval on each such connection timeout, is RECOMMENDED."
         interval *= 2;
+        startPoolTimer();
+        return;
+    }
+    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode());
+    if (m_networkError.offline()) {
         startPoolTimer();
         return;
     }

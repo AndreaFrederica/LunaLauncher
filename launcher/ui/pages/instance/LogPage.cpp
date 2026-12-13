@@ -48,6 +48,7 @@
 #include "settings/Setting.h"
 
 #include "ui/GuiUtil.h"
+#include "ui/dialogs/CustomMessageBox.h"
 #include "ui/themes/ThemeManager.h"
 
 #include <BuildConfig.h>
@@ -240,16 +241,16 @@ void LogPage::on_btnPaste_clicked()
     if (!m_model)
         return;
 
-    // FIXME: turn this into a proper task and move the upload logic out of GuiUtil!
     m_model->append(MessageLevel::Launcher,
                     QString("Log upload triggered at: %1").arg(QDateTime::currentDateTime().toString(Qt::RFC2822Date)));
     auto url = GuiUtil::uploadPaste(tr("Minecraft Log"), m_model->toPlainText(), this);
-    if (!url.has_value()) {
-        m_model->append(MessageLevel::Error, QString("Log upload canceled"));
-    } else if (url->isNull()) {
-        m_model->append(MessageLevel::Error, QString("Log upload failed!"));
+    if (!url) {
+        m_model->append(MessageLevel::Error, tr("Log upload failed: %1").arg(url.error()));
+        CustomMessageBox::selectable(this, tr("Failed to upload logs!"), url.error(), QMessageBox::Critical)->show();
+    } else if (!url->has_value()) {
+        m_model->append(MessageLevel::Launcher, tr("Log upload canceled"));
     } else {
-        m_model->append(MessageLevel::Launcher, QString("Log uploaded to: %1").arg(url.value()));
+        m_model->append(MessageLevel::Launcher, tr("Log uploaded to: %1").arg(**url));
     }
 }
 

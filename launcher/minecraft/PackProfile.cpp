@@ -80,6 +80,7 @@ PackProfile::PackProfile(MinecraftInstance* instance) : QAbstractListModel()
     d->interactionDisabled = instance->isRunning();
     connect(d->m_instance, &BaseInstance::runningStatusChanged, this, &PackProfile::disableInteraction);
     connect(&d->m_saveTimer, &QTimer::timeout, this, &PackProfile::save_internal);
+
 }
 
 PackProfile::~PackProfile()
@@ -592,9 +593,11 @@ QVariant PackProfile::data(const QModelIndex& index, int role) const
                 case VersionColumn: {
                     if (patch->isCustom()) {
                         return QString("%1 (Custom)").arg(patch->getVersion());
-                    } else {
-                        return patch->getVersion();
                     }
+                    if (patch->getID() == "net.minecraft" && !patch->isForeignFile() &&
+                        d->m_instance->settings()->get("UseLatestMinecraftVersion").toBool())
+                        return tr("%1 (auto-update)").arg(patch->getVersion());
+                    return patch->getVersion();
                 }
                 default:
                     return QVariant();
@@ -1029,6 +1032,16 @@ std::shared_ptr<LaunchProfile> PackProfile::getProfile() const
         }
     }
     return d->m_profile;
+}
+
+// Manual selection pins the game version. Metadata updates use setComponentVersion directly.
+bool PackProfile::selectComponentVersion(const QString& uid, const QString& version, bool important)
+{
+    if (!setComponentVersion(uid, version, important))
+        return false;
+    if (uid == "net.minecraft")
+        d->m_instance->settings()->set("UseLatestMinecraftVersion", false);
+    return true;
 }
 
 bool PackProfile::setComponentVersion(const QString& uid, const QString& version, bool important)

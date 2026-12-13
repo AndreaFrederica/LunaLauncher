@@ -11,6 +11,7 @@
 #include <QTimer>
 #include <QSet>
 #include <QUuid>
+#include <utility>
 
 #include "Application.h"
 #include "HardwareInfo.h"
@@ -38,6 +39,21 @@ struct LauncherApiStreams::Subscription {
 
 namespace {
 using namespace ApiSupport;
+QString pathKey(QString path)
+{
+    path = QDir::fromNativeSeparators(path);
+#ifdef Q_OS_WIN
+    return path.toLower();
+#else
+    return path;
+#endif
+}
+bool isInsidePath(const QString& root, const QString& candidate)
+{
+    const auto rootKey = pathKey(root);
+    const auto candidateKey = pathKey(candidate);
+    return candidateKey == rootKey || candidateKey.startsWith(rootKey + '/');
+}
 QString boundedLogPath(BaseInstance* instance, const QString& requested)
 {
     auto roots = instance->getLogFileSearchPaths();
@@ -46,7 +62,8 @@ QString boundedLogPath(BaseInstance* instance, const QString& requested)
         const auto rootPath = QFileInfo(root).canonicalFilePath();
         if (rootPath.isEmpty()) continue;
         const QFileInfo candidate(QDir::isAbsolutePath(requested) ? requested : QDir(root).filePath(requested));
-        if (candidate.isFile() && candidate.canonicalFilePath().startsWith(rootPath + '/')) return candidate.absoluteFilePath();
+        if (candidate.isFile() && isInsidePath(rootPath, candidate.canonicalFilePath()) &&
+            pathKey(candidate.canonicalFilePath()) != pathKey(rootPath)) return candidate.absoluteFilePath();
     }
     return {};
 }
@@ -236,12 +253,9 @@ QJsonObject LauncherApiStreams::subscribeTasks(const QJsonObject& p)
         append(sub, { { "kind", "task.snapshot" }, { "task", snapshot } });
     };
     QObject::connect(runtime, &AsyncTaskRuntime::taskChanged, &sub->context, forward);
-    const auto tasks = runtime->list().value("tasks").toArray();
-    for (const auto& task : tasks) {
-        if (wanted.isEmpty() || task.toObject().value("taskId").toString() == wanted) {
-            append(sub, { { "kind", "task.snapshot" }, { "task", task } });
-        }
-    }
+    const auto tasks = runtime->snapshots();
+    for (const auto& task : tasks)
+        forward(task.toObject());
     return OperationService::success(subscriptionJson(sub->id, sub->type, sub->instance));
 }
 
@@ -275,16 +289,29 @@ QJsonObject LauncherApiStreams::subscribeResources(const QJsonObject& p)
     auto sub = create("resources", instance->id());
     if (!sub) return OperationService::failure("At most 16 subscriptions may be active.", 2);
     auto* watcher = new QFileSystemWatcher(&sub->context);
-    QStringList paths{ instance->instanceRoot(), instance->gameRoot(), instance->modsRoot() };
+    const QStringList roots{ instance->instanceRoot(), instance->gameRoot(), instance->modsRoot() };
     const QDir gameRoot(instance->gameRoot());
-    for (const auto& name : gameRoot.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) paths.append(gameRoot.filePath(name));
-    for (const auto& path : paths) if (QFileInfo(path).isDir()) watcher->addPath(path);
+    const auto watchDirectories = [watcher, roots, gameRoot] {
+        const auto watched = watcher->directories();
+        QSet<QString> paths(roots.cbegin(), roots.cend());
+        // Enumerate from a fresh QDir so a previous directory listing cannot hide new folders.
+        const QDir current(gameRoot.path());
+        for (const auto& name : current.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+            paths.insert(current.filePath(name));
+        for (const auto& path : std::as_const(paths))
+            if (!watched.contains(path) && QFileInfo(path).isDir())
+                watcher->addPath(path);
+    };
     const auto weak = std::weak_ptr<Subscription>(sub);
     QObject::connect(watcher, &QFileSystemWatcher::directoryChanged, &sub->context,
-        [this, weak](const QString&) {
+        [this, weak, watchDirectories, roots](const QString& path) {
             const auto sub = weak.lock();
-            if (sub) append(sub, { { "kind", "resource.changed" } });
+            if (!sub) return;
+            if (roots.contains(path) || !QFileInfo(path).isDir())
+                watchDirectories();
+            append(sub, { { "kind", "resource.changed" } });
         });
+    watchDirectories();
     return OperationService::success(subscriptionJson(sub->id, sub->type, sub->instance));
 }
 

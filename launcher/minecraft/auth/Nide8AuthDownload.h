@@ -44,4 +44,5 @@ class Nide8AuthDownload : public Task {
     QNetworkReply* m_jarReply = nullptr;
 
     QString m_jarPath;
+    bool m_abortRequested = false;
 };

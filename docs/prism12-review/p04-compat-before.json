@@ -1,0 +1,259 @@
+{
+  "sources": {
+    "old": {
+      "sha256": "b309be82184770cf0d8a7c1101156ab4d25fb59a2498cb75a961d537290f82dd",
+      "versionExpr": "item.version || item.metadata?.version || '—'"
+    },
+    "new": {
+      "sha256": "6d925ba36e6eca0b42a1f338346ec59815db426a56aa1cb4e2eca983c52dda95",
+      "versionExpr": "item.version || item.metadata?.version || '—'"
+    }
+  },
+  "replay": {
+    "old-client/old-api": {
+      "archiveReads": 66,
+      "rowsWithLockFlagTrue": 0
+    },
+    "old-client/new-api": {
+      "archiveReads": 65,
+      "rowsWithLockFlagTrue": 0
+    },
+    "old-client/new-lock-api": {
+      "archiveReads": 72,
+      "rowsWithLockFlagTrue": 3
+    },
+    "new-client/old-api": {
+      "archiveReads": 66,
+      "rowsWithLockFlagTrue": 0
+    },
+    "new-client/new-api": {
+      "archiveReads": 65,
+      "rowsWithLockFlagTrue": 0
+    },
+    "new-client/new-lock-api": {
+      "archiveReads": 72,
+      "rowsWithLockFlagTrue": 3
+    }
+  },
+  "compared": {
+    "old": {
+      "matched": 60,
+      "missing": [],
+      "extra": [],
+      "changed": []
+    },
+    "new": {
+      "matched": 59,
+      "missing": [
+        "replaced/coremods/Other.jar"
+      ],
+      "extra": [],
+      "changed": []
+    },
+    "new-lock": {
+      "matched": 60,
+      "missing": [],
+      "extra": [],
+      "changed": []
+    }
+  },
+  "extraFolders": {
+    "old": {
+      "initial": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "disable-mods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "disable-coremods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "disable-nilmods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "rescanned": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "replaced": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "restart": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "enable-nilmods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "enable-coremods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "enable-mods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ]
+    },
+    "new": {
+      "initial": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "disable-mods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "disable-coremods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "disable-nilmods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "rescanned": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "replaced": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "restart": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "enable-nilmods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "enable-coremods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "enable-mods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ]
+    },
+    "new-lock": {
+      "initial": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "disable-mods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "disable-coremods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "disable-nilmods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "rescanned": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "locked": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "replaced": [
+        "mods",
+        "nilmods"
+      ],
+      "restart": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "enable-nilmods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "enable-coremods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ],
+      "enable-mods": [
+        "mods",
+        "coremods",
+        "nilmods"
+      ]
+    }
+  },
+  "cold": {
+    "old": [
+      "mods/Other.jar",
+      "mods/Shared.jar",
+      "coremods/Other.jar",
+      "coremods/Shared.jar",
+      "nilmods/Other.jar",
+      "nilmods/Shared.jar"
+    ],
+    "new": [
+      "mods/Shared.jar",
+      "mods/Other.jar",
+      "coremods/Shared.jar",
+      "coremods/Other.jar",
+      "nilmods/Shared.jar",
+      "nilmods/Other.jar"
+    ],
+    "new-lock": [
+      "mods/Shared.jar",
+      "mods/Other.jar",
+      "coremods/Shared.jar",
+      "coremods/Other.jar",
+      "nilmods/Shared.jar",
+      "nilmods/Other.jar"
+    ]
+  },
+  "apiErrors": {
+    "old": [],
+    "new": [
+      [
+        "replaced",
+        "coremods",
+        "row set"
+      ]
+    ],
+    "new-lock": []
+  }
+}

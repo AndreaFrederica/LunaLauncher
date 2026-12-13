@@ -24,7 +24,6 @@
 
 #include "Application.h"
 #include "minecraft/auth/Parsers.h"
-#include "net/NetUtils.h"
 
 UnifiedPassAuthStep::UnifiedPassAuthStep(AccountData* data, RequestType type) : AuthStep(data), m_requestType(type) {}
 
@@ -128,10 +127,10 @@ void UnifiedPassAuthStep::perform()
 
     auto headers = QList<Net::HeaderPair>{ { "Content-Type", "application/json" }, { "Accept", "application/json" } };
 
-    auto [request, response] = Net::Upload::makeByteArray(url, requestBody);
+    auto [request, response] = Net::Request::makeByteArray(url, requestBody);
     m_request = request;
     m_response = std::shared_ptr<QByteArray>(response, [](QByteArray*) {});
-    m_request->addHeaderProxy(new Net::RawHeaderProxy(headers));
+    m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
 
     m_task.reset(new NetJob("UnifiedPassAuthStep", APPLICATION->network()));
     m_task->setAskRetry(false);
@@ -143,7 +142,13 @@ void UnifiedPassAuthStep::perform()
 
 void UnifiedPassAuthStep::onRequestDone()
 {
-    if (m_request->error() != QNetworkReply::NoError) {
+    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode());
+    if (m_networkError.offline()) {
+        // UnifiedPass does not opt into cached local authentication.
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, m_networkError.description());
+        return;
+    }
+    if (m_networkError.kind == AuthNetworkError::Kind::Application) {
         if (m_request->error() == QNetworkReply::ContentNotFoundError) {
             // Validate request returns 204 No Content on success
             if (m_requestType == RequestType::Validate) {

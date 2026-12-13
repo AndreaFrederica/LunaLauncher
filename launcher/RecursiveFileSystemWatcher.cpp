@@ -58,11 +58,11 @@ void RecursiveFileSystemWatcher::setFiles(const QStringList& files)
 void RecursiveFileSystemWatcher::addFilesToWatcherRecursive(const QDir& dir)
 {
     m_watcher->addPath(dir.absolutePath());
-    for (const QString& directory : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    for (const QString& directory : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden)) {
         addFilesToWatcherRecursive(dir.absoluteFilePath(directory));
     }
     if (m_watchFiles) {
-        for (const QFileInfo& info : dir.entryInfoList(QDir::Files)) {
+        for (const QFileInfo& info : dir.entryInfoList(QDir::Files | QDir::Hidden)) {
             m_watcher->addPath(info.absoluteFilePath());
         }
     }
@@ -87,9 +87,20 @@ QStringList RecursiveFileSystemWatcher::scanRecursive(const QDir& directory)
 
 void RecursiveFileSystemWatcher::fileChange(const QString& path)
 {
+    if (m_isEnabled && QFileInfo::exists(path))
+        m_watcher->addPath(path);
     emit fileChanged(path);
 }
 void RecursiveFileSystemWatcher::directoryChange([[maybe_unused]] const QString& path)
 {
     setFiles(scanRecursive(m_root));
+    if (!m_isEnabled)
+        return;
+
+    // QFileSystemWatcher does not automatically watch directories created after
+    // the initial scan. Rebuild the recursive set so new files and directories
+    // remain visible to the watcher.
+    m_watcher->removePaths(m_watcher->files());
+    m_watcher->removePaths(m_watcher->directories());
+    addFilesToWatcherRecursive(m_root);
 }

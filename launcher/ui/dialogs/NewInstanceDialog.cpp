@@ -54,16 +54,22 @@
 #include "ProgressDialog.h"
 #include "VersionSelectDialog.h"
 
+#include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QDirIterator>
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QLayout>
 #include <QPushButton>
 #include <QRect>
 #include <QScreen>
+#include <QStyle>
 #include <QValidator>
+#include <QVBoxLayout>
 #include <utility>
 
+#include "server/ServerInstanceCreationTask.h"
 #include "ui/pages/modplatform/CustomPage.h"
 #include "ui/pages/modplatform/ImportPage.h"
 #include "ui/pages/modplatform/atlauncher/AtlPage.h"
@@ -116,13 +122,37 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     // move this below.
     m_buttons = new QDialogButtonBox(QDialogButtonBox::Help | QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
 
+    m_copyTemplateDirCheckbox = new QCheckBox(tr("Use instance template"), this);
+    m_copyTemplateDirCheckbox->setObjectName(QStringLiteral("copyTemplateDir"));
+    const auto templateDir = APPLICATION->settings()->get("TemplateDir").toString();
+    const bool templateAvailable = !templateDir.isEmpty() && QDir(templateDir).exists();
+    m_copyTemplateDirCheckbox->setEnabled(templateAvailable);
+    m_copyTemplateDirCheckbox->setChecked(templateAvailable);
+    if (!templateAvailable)
+        m_copyTemplateDirCheckbox->setToolTip(tr("Template directory does not exist."));
+#ifdef Q_OS_WIN
+    if (templateAvailable) {
+        QDirIterator it(templateDir, QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            if (it.nextFileInfo().isSymbolicLink()) {
+                m_copyTemplateDirCheckbox->setIcon(style()->standardIcon(QStyle::SP_VistaShield));
+                m_copyTemplateDirCheckbox->setToolTip(tr("On Windows, symbolic links may require admin permission to create."));
+                break;
+            }
+        }
+    }
+#endif
+
     m_container = new PageContainer(this, {}, this);
     m_container->useSidebarStyle(false);
     m_container->setSizePolicy(QSizePolicy::Policy::Preferred, QSizePolicy::Policy::Expanding);
     m_container->layout()->setContentsMargins(0, 0, 0, 0);
     ui->verticalLayout->insertWidget(2, m_container);
 
-    m_container->addButtons(m_buttons);
+    auto* actions = new QVBoxLayout;
+    actions->addWidget(m_copyTemplateDirCheckbox, 0, Qt::AlignRight);
+    actions->addWidget(m_buttons);
+    m_container->addButtons(actions);
     connect(m_container, &PageContainer::selectedPageChanged, this, [this](BasePage* previous, BasePage* selected) {
         m_buttons->button(QDialogButtonBox::Ok)->setEnabled(creationTask && !instName().isEmpty());
     });
@@ -149,9 +179,17 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
 
     if (!url.isEmpty()) {
         QUrl actualUrl(url);
-        m_container->selectPage("import");
-        importPage->setUrl(url);
-        importPage->setExtraInfo(extra_info);
+        if (actualUrl.scheme() == "modrinth" && !extra_info.value("pack_id").isEmpty()) {
+            if (auto* page = dynamic_cast<ModrinthPage*>(m_container->getPage("modrinth"))) {
+                m_searchTerm = "#" + extra_info.value("pack_id");
+                page->setSearchTerm(m_searchTerm);
+                m_container->selectPage(page->id());
+            }
+        } else {
+            m_container->selectPage("import");
+            importPage->setUrl(url);
+            importPage->setExtraInfo(extra_info);
+        }
     }
 
     updateDialogState();
@@ -237,6 +275,7 @@ NewInstanceDialog::~NewInstanceDialog()
 void NewInstanceDialog::setSuggestedPack(const QString& name, InstanceTask* task)
 {
     creationTask.reset(task);
+    m_copyTemplateDirCheckbox->setVisible(!dynamic_cast<ServerInstanceCreationTask*>(task));
     const bool importing = dynamic_cast<InstanceImportTask*>(task) != nullptr;
     ui->storeBox->setVisible(!importing);
     ui->storeLabel->setText(importing ? tr("Import format and destination will be selected after confirmation.") : tr("Install to:"));
@@ -256,6 +295,7 @@ void NewInstanceDialog::setSuggestedPack(const QString& name, InstanceTask* task
 void NewInstanceDialog::setSuggestedPack(const QString& name, QString version, InstanceTask* task)
 {
     creationTask.reset(task);
+    m_copyTemplateDirCheckbox->setVisible(!dynamic_cast<ServerInstanceCreationTask*>(task));
     const bool importing = dynamic_cast<InstanceImportTask*>(task) != nullptr;
     ui->storeBox->setVisible(!importing);
     ui->storeLabel->setText(importing ? tr("Import format and destination will be selected after confirmation.") : tr("Install to:"));
@@ -293,6 +333,11 @@ void NewInstanceDialog::setSuggestedIcon(const QString& key)
     ui->iconButton->setIcon(icon);
 }
 
+bool NewInstanceDialog::copyTemplateDir() const
+{
+    return !m_copyTemplateDirCheckbox->isHidden() && m_copyTemplateDirCheckbox->isChecked();
+}
+
 InstanceTask* NewInstanceDialog::extractTask()
 {
     InstanceTask* extracted = creationTask.release();
@@ -301,6 +346,8 @@ InstanceTask* NewInstanceDialog::extractTask()
     inst_name.setName(ui->instNameTextBox->text().trimmed());
     extracted->setName(inst_name);
 
+    extracted->setCopyTemplateDir(copyTemplateDir());
+    extracted->setSkipDownloadOnAbort(true);
     extracted->setGroup(instGroup());
     extracted->setIcon(iconKey());
     return extracted;

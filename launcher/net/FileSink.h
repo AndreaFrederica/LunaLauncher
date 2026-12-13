@@ -45,16 +45,16 @@ class FileSink : public Sink {
     virtual ~FileSink() = default;
 
    public:
-    auto init(QNetworkRequest& request) -> Task::State override;
-    auto write(QByteArray& data) -> Task::State override;
-    auto abort() -> Task::State override;
-    auto finalize(QNetworkReply& reply) -> Task::State override;
+    auto init(QNetworkRequest& request) -> InitResult override;
+    auto write(const QByteArray& data) -> ::Result<> override;
+    auto abort() -> void override;
+    auto finalize(QNetworkReply& reply) -> ::Result<> override;
 
     auto hasLocalData() -> bool override;
 
    protected:
-    virtual auto initCache(QNetworkRequest&) -> Task::State;
-    virtual auto finalizeCache(QNetworkReply& reply) -> Task::State;
+    virtual auto initCache(QNetworkRequest&) -> InitResult;
+    virtual auto finalizeCache(QNetworkReply& reply) -> ::Result<>;
 
    protected:
     QString m_filename;

@@ -7,6 +7,7 @@
 #include "ui/pages/BasePage.h"
 #include <QWidget>
 #include <QPlainTextEdit>
+#include "ServerConfigFile.h"
 #include "server/ServerInstance.h"
 
 class ServerYamlEditorPage : public QWidget, public BasePage
@@ -35,12 +36,12 @@ protected:
 
 private:
     void loadFile();
-    void saveFile();
     QString getFilePath() const;
 
 private:
     ServerInstance *m_instance;
     FileType m_fileType;
     QPlainTextEdit *m_editor;
+    ServerConfigFile m_file;
     QString m_originalText;
 };

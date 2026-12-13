@@ -23,7 +23,6 @@
 #include <FileSystem.h>
 #include <QAction>
 #include <QDialog>
-#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QKeyEvent>
@@ -31,28 +30,22 @@
 #include <QMenu>
 #include <QMimeDatabase>
 #include <QPainter>
-#include <QUrl>
 
 #include "Application.h"
 #include "settings/SettingsObject.h"
 #include "DesktopServices.h"
-#include "Json.h"
 #include "QObjectPtr.h"
 
-#include "minecraft/auth/Parsers.h"
-#include "minecraft/skins/CapeChange.h"
-#include "minecraft/skins/SkinDelete.h"
+#include "minecraft/skins/SkinRequests.h"
 #include "minecraft/skins/SkinList.h"
 #include "minecraft/skins/SkinModel.h"
-#include "minecraft/skins/SkinUpload.h"
 
-#include "net/Download.h"
+#include "net/Request.h"
 #include "net/NetJob.h"
 #include "tasks/Task.h"
 
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui/dialogs/ProgressDialog.h"
-#include "ui/instanceview/InstanceDelegate.h"
 
 SkinManageDialog::SkinManageDialog(QWidget* parent, MinecraftAccountPtr acct)
     : QDialog(parent), m_acct(acct), m_ui(new Ui::SkinManageDialog), m_list(this, APPLICATION->settings()->get("SkinsDir").toString(), acct)
@@ -68,23 +61,7 @@ SkinManageDialog::SkinManageDialog(QWidget* parent, MinecraftAccountPtr acct)
 
     setWindowModality(Qt::WindowModal);
 
-    auto contentsWidget = m_ui->listView;
-    contentsWidget->setViewMode(QListView::IconMode);
-    contentsWidget->setFlow(QListView::LeftToRight);
-    contentsWidget->setIconSize(QSize(48, 48));
-    contentsWidget->setMovement(QListView::Static);
-    contentsWidget->setResizeMode(QListView::Adjust);
-    contentsWidget->setSelectionMode(QAbstractItemView::SingleSelection);
-    contentsWidget->setSpacing(5);
-    contentsWidget->setWordWrap(false);
-    contentsWidget->setWrapping(true);
-    contentsWidget->setUniformItemSizes(true);
-    contentsWidget->setTextElideMode(Qt::ElideRight);
-    contentsWidget->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    contentsWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    contentsWidget->installEventFilter(this);
-    contentsWidget->setItemDelegate(new ListViewDelegate(this));
-
+    auto* contentsWidget = m_ui->listView;
     contentsWidget->setAcceptDrops(true);
     contentsWidget->setDropIndicatorShown(true);
     contentsWidget->viewport()->setAcceptDrops(true);
@@ -98,7 +75,7 @@ SkinManageDialog::SkinManageDialog(QWidget* parent, MinecraftAccountPtr acct)
 
     connect(contentsWidget->selectionModel(), &QItemSelectionModel::selectionChanged, this, &SkinManageDialog::selectionChanged);
     connect(m_ui->listView, &QListView::customContextMenuRequested, this, &SkinManageDialog::show_context_menu);
-    connect(m_ui->elytraCB, &QCheckBox::stateChanged, this, [this]() {
+    connect(m_ui->elytraCB, &QCheckBox::toggled, this, [this]() {
         if (m_skinPreview) {
             m_skinPreview->setElytraVisible(m_ui->elytraCB->isChecked());
         }
@@ -122,9 +99,6 @@ SkinManageDialog::SkinManageDialog(QWidget* parent, MinecraftAccountPtr acct)
 SkinManageDialog::~SkinManageDialog()
 {
     delete m_ui;
-    if (m_skinPreview) {
-        delete m_skinPreview;
-    }
 }
 
 void SkinManageDialog::activated(QModelIndex index)
@@ -133,7 +107,7 @@ void SkinManageDialog::activated(QModelIndex index)
     accept();
 }
 
-void SkinManageDialog::selectionChanged(QItemSelection selected, [[maybe_unused]] QItemSelection deselected)
+void SkinManageDialog::selectionChanged(const QItemSelection& selected, const QItemSelection&)
 {
     if (selected.empty())
         return;
@@ -228,7 +202,7 @@ void SkinManageDialog::setupCapes()
         }
         if (!cape.url.isEmpty()) {
             needsToDownload = true;
-            job->addNetAction(Net::Download::makeFile(cape.url, path));
+            job->addNetAction(Net::Request::makeFile(cape.url, path));
         }
     }
     if (needsToDownload) {
@@ -237,8 +211,8 @@ void SkinManageDialog::setupCapes()
     }
     for (auto& cape : accountData.minecraftProfile.capes) {
         index++;
-        QImage capeImage;
-        if (!m_capes.contains(cape.id)) {
+        QImage capeImage = m_capes.value(cape.id);
+        if (capeImage.isNull()) {
             auto path = FS::PathCombine(capesDir, cape.id + ".png");
             if (QFileInfo(path).exists() && capeImage.load(path)) {
                 m_capes[cape.id] = capeImage;
@@ -309,11 +283,11 @@ void SkinManageDialog::accept()
         return;
     }
 
-    skinUpload->addNetAction(SkinUpload::make(m_acct->accessToken(), skin->getPath(), skin->getModelString()));
+    skinUpload->addNetAction(makeSkinUploadRequest(m_acct->accessToken(), skin->getPath(), skin->getModelString()));
 
     auto selectedCape = skin->getCapeId();
     if (selectedCape != m_acct->accountData()->minecraftProfile.currentCape) {
-        skinUpload->addNetAction(CapeChange::make(m_acct->accessToken(), selectedCape));
+        skinUpload->addNetAction(makeCapeChangeRequest(m_acct->accessToken(), selectedCape));
     }
 
     skinUpload->addTask(m_acct->refresh().staticCast<Task>());
@@ -330,7 +304,7 @@ void SkinManageDialog::on_resetBtn_clicked()
 {
     ProgressDialog prog(this);
     NetJob::Ptr skinReset{ new NetJob(tr("Reset skin"), APPLICATION->network(), 1) };
-    skinReset->addNetAction(SkinDelete::make(m_acct->accessToken()));
+    skinReset->addNetAction(makeSkinDeleteRequest(m_acct->accessToken()));
     skinReset->addTask(m_acct->refresh().staticCast<Task>());
     if (prog.execWithTask(skinReset.get()) != QDialog::Accepted) {
         CustomMessageBox::selectable(this, tr("Skin Delete"), tr("Failed to delete current skin!"), QMessageBox::Warning)->exec();
@@ -406,165 +380,50 @@ void SkinManageDialog::on_action_Delete_Skin_triggered(bool)
 
 void SkinManageDialog::on_urlBtn_clicked()
 {
-    auto url = QUrl(m_ui->urlLine->text());
-    if (!url.isValid()) {
-        CustomMessageBox::selectable(this, tr("Invalid url"), tr("Invalid url"), QMessageBox::Critical)->show();
+    auto request = SkinImportRequest::fromUrl(m_ui->urlLine->text());
+    if (!request) {
+        CustomMessageBox::selectable(this, tr("Invalid url"), request.error(), QMessageBox::Critical)->show();
         return;
     }
-
-    NetJob::Ptr job{ new NetJob(tr("Download skin"), APPLICATION->network()) };
-    job->setAskRetry(false);
-
-    auto path = FS::PathCombine(m_list.getDir(), url.fileName());
-    job->addNetAction(Net::Download::makeFile(url, path));
     ProgressDialog dlg(this);
-    dlg.execWithTask(job.get());
-    SkinModel s(path);
-    if (!s.isValid()) {
-        CustomMessageBox::selectable(this, tr("URL is not a valid skin"),
-                                     QFileInfo::exists(path) ? tr("Skin images must be 64x64 or 64x32 pixel PNG files.")
-                                                             : tr("Unable to download the skin: '%1'.").arg(m_ui->urlLine->text()),
-                                     QMessageBox::Critical)
-            ->show();
-        QFile::remove(path);
+    dlg.execWithTask(request->task());
+    if (request->task()->getState() == Task::State::AbortedByUser)
+        return;
+    const auto installed = request->install(m_list, {}, {});
+    if (!installed) {
+        CustomMessageBox::selectable(this, tr("URL is not a valid skin"), installed.error(), QMessageBox::Critical)->show();
         return;
     }
-    m_ui->urlLine->setText("");
-    if (QFileInfo(path).suffix().isEmpty()) {
-        QFile::rename(path, path + ".png");
-    }
+    m_ui->urlLine->clear();
 }
-
-class WaitTask : public Task {
-   public:
-    WaitTask() : m_loop(), m_done(false) {};
-    virtual ~WaitTask() = default;
-
-   public slots:
-    void quit()
-    {
-        m_done = true;
-        m_loop.quit();
-    }
-
-   protected:
-    virtual void executeTask()
-    {
-        if (!m_done)
-            m_loop.exec();
-        emitSucceeded();
-    };
-
-   private:
-    QEventLoop m_loop;
-    bool m_done;
-};
 
 void SkinManageDialog::on_userBtn_clicked()
 {
-    auto user = m_ui->urlLine->text();
-    if (user.isEmpty()) {
+    const auto user = m_ui->urlLine->text().trimmed();
+    if (user.isEmpty())
+        return;
+    auto request = SkinImportRequest::fromUsername(user);
+    if (!request) {
+        CustomMessageBox::selectable(this, tr("Download user skin"), request.error(), QMessageBox::Critical)->show();
         return;
     }
-    MinecraftProfile mcProfile;
-    auto path = FS::PathCombine(m_list.getDir(), user + ".png");
-
-    NetJob::Ptr job{ new NetJob(tr("Download user skin"), APPLICATION->network(), 1) };
-    job->setAskRetry(false);
-
-    auto uuidLoop = makeShared<WaitTask>();
-    auto profileLoop = makeShared<WaitTask>();
-
-    auto [getUUID, uuidOut] = Net::Download::makeByteArray("https://api.minecraftservices.com/minecraft/profile/lookup/name/" + user);
-    auto [getProfile, profileOut] = Net::Download::makeByteArray(QUrl());
-    auto downloadSkin = Net::Download::makeFile(QUrl(), path);
-
-    QString failReason;
-
-    connect(getUUID.get(), &Task::aborted, uuidLoop.get(), &WaitTask::quit);
-    connect(getUUID.get(), &Task::failed, this, [&failReason](QString reason) {
-        qCritical() << "Couldn't get user UUID:" << reason;
-        failReason = tr("failed to get user UUID");
-    });
-    connect(getUUID.get(), &Task::failed, uuidLoop.get(), &WaitTask::quit);
-    connect(getProfile.get(), &Task::aborted, profileLoop.get(), &WaitTask::quit);
-    connect(getProfile.get(), &Task::failed, profileLoop.get(), &WaitTask::quit);
-    connect(getProfile.get(), &Task::failed, this, [&failReason](QString reason) {
-        qCritical() << "Couldn't get user profile:" << reason;
-        failReason = tr("failed to get user profile");
-    });
-    connect(downloadSkin.get(), &Task::failed, this, [&failReason](QString reason) {
-        qCritical() << "Couldn't download skin:" << reason;
-        failReason = tr("failed to download skin");
-    });
-
-    connect(getUUID.get(), &Task::succeeded, this, [uuidLoop, uuidOut, job, getProfile, &failReason] {
-        try {
-            QJsonParseError parse_error{};
-            QJsonDocument doc = QJsonDocument::fromJson(*uuidOut, &parse_error);
-            if (parse_error.error != QJsonParseError::NoError) {
-                qWarning() << "Error while parsing JSON response from Minecraft skin service at" << parse_error.offset
-                           << "reason:" << parse_error.errorString();
-                failReason = tr("failed to parse get user UUID response");
-                uuidLoop->quit();
-                return;
-            }
-            const auto root = doc.object();
-            auto id = root["id"].toString();
-            if (!id.isEmpty()) {
-                getProfile->setUrl("https://sessionserver.mojang.com/session/minecraft/profile/" + id);
-            } else {
-                failReason = tr("user id is empty");
-                job->abort();
-            }
-        } catch (const Exception& e) {
-            qCritical() << "Couldn't load skin json:" << e.cause();
-            failReason = tr("failed to parse get user UUID response");
-        }
-        uuidLoop->quit();
-    });
-
-    connect(getProfile.get(), &Task::succeeded, this, [profileLoop, profileOut, job, getProfile, &mcProfile, downloadSkin, &failReason] {
-        if (Parsers::parseMinecraftProfileMojang(*profileOut, mcProfile)) {
-            downloadSkin->setUrl(mcProfile.skin.url);
-        } else {
-            failReason = tr("failed to parse get user profile response");
-            job->abort();
-        }
-        profileLoop->quit();
-    });
-
-    job->addNetAction(getUUID);
-    job->addTask(uuidLoop);
-    job->addNetAction(getProfile);
-    job->addTask(profileLoop);
-    job->addNetAction(downloadSkin);
     ProgressDialog dlg(this);
-    dlg.execWithTask(job.get());
-
-    SkinModel s(path);
-    if (!s.isValid()) {
-        if (failReason.isEmpty()) {
-            failReason = tr("the skin is invalid");
-        }
+    dlg.execWithTask(request->task());
+    if (request->task()->getState() == Task::State::AbortedByUser)
+        return;
+    const auto installed = request->install(m_list, {}, m_capes.keys());
+    if (!installed) {
         CustomMessageBox::selectable(this, tr("Username not found"),
-                                     tr("Unable to find the skin for '%1'\n because: %2.").arg(user, failReason), QMessageBox::Critical)
+                                     tr("Unable to find the skin for '%1'\n because: %2.").arg(user, installed.error()), QMessageBox::Critical)
             ->show();
-        QFile::remove(path);
         return;
     }
-    m_ui->urlLine->setText("");
-    s.setModel(mcProfile.skin.variant.toUpper() == "SLIM" ? SkinModel::SLIM : SkinModel::CLASSIC);
-    s.setURL(mcProfile.skin.url);
-    if (m_capes.contains(mcProfile.currentCape)) {
-        s.setCapeId(mcProfile.currentCape);
-    }
-    m_list.updateSkin(&s);
+    m_ui->urlLine->clear();
 }
 
 void SkinManageDialog::resizeEvent(QResizeEvent* event)
 {
-    QWidget::resizeEvent(event);
+    QDialog::resizeEvent(event);
     QSize s = size() * (1. / 3);
 
     auto id = m_ui->capeCombo->currentData();

@@ -47,18 +47,14 @@ bool JavaInstall::operator>(const JavaInstall& rhs) const
 
 bool JavaInstall::operator<(BaseVersion& a) const
 {
-    try {
-        return operator<(dynamic_cast<JavaInstall&>(a));
-    } catch (const std::bad_cast&) {
-        return BaseVersion::operator<(a);
-    }
+    if (auto* other = dynamic_cast<JavaInstall*>(&a))
+        return operator<(*other);
+    return BaseVersion::operator<(a);
 }
 
 bool JavaInstall::operator>(BaseVersion& a) const
 {
-    try {
-        return operator>(dynamic_cast<JavaInstall&>(a));
-    } catch (const std::bad_cast&) {
-        return BaseVersion::operator>(a);
-    }
+    if (auto* other = dynamic_cast<JavaInstall*>(&a))
+        return operator>(*other);
+    return BaseVersion::operator>(a);
 }

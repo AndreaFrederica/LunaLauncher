@@ -552,5 +552,6 @@ void JavaWizardWidget::onSpinBoxValueChanged(int)
 
 JavaWizardWidget::~JavaWizardWidget()
 {
+    m_verticalLayout->removeItem(m_verticalSpacer);
     delete m_verticalSpacer;
 };

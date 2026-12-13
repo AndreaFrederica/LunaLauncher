@@ -43,7 +43,7 @@ void ArchiveDownloadTask::executeTask()
     const auto mirror = MirrorDownload::resolve(APPLICATION->settings());
     const auto urls = MirrorDownload::downloadUrls(officialUrl.toString(), mirror);
     const QUrl downloadUrl(urls.constFirst());
-    auto action = Net::Download::makeCached(downloadUrl, entry);
+    auto action = Net::Request::makeCached(downloadUrl, entry);
     MirrorDownload::configureFallbacks(action.get(), officialUrl.toString(), mirror);
     if (!m_checksum_hash.isEmpty() && !m_checksum_type.isEmpty()) {
         auto hashType = QCryptographicHash::Algorithm::Sha1;
@@ -61,7 +61,7 @@ void ArchiveDownloadTask::executeTask()
     connect(download.get(), &Task::status, this, &ArchiveDownloadTask::setStatus);
     connect(download.get(), &Task::details, this, &ArchiveDownloadTask::setDetails);
     connect(download.get(), &Task::aborted, this, &ArchiveDownloadTask::emitAborted);
-    connect(download.get(), &Task::succeeded, [this, fullPath] {
+    connect(download.get(), &Task::succeeded, this, [this, fullPath] {
         // This should do all of the extracting and creating folders
         extractJava(fullPath);
     });
@@ -74,8 +74,8 @@ void ArchiveDownloadTask::extractJava(QString input)
     setStatus(tr("Extracting Java"));
 
     MMCZip::ArchiveReader zip(input);
-    if (!zip.collectFiles()) {
-        emitFailed(tr("Unable to open supplied zip file."));
+    if (const auto result = zip.collectFiles(); !result) {
+        emitFailed(tr("Unable to open supplied zip file: %1").arg(result.error()));
         return;
     }
     auto files = zip.getFiles();
@@ -87,12 +87,12 @@ void ArchiveDownloadTask::extractJava(QString input)
     m_task = makeShared<MMCZip::ExtractZipTask>(input, m_final_path, firstFolderParts.value(0));
 
     auto progressStep = std::make_shared<TaskStepProgress>();
-    connect(m_task.get(), &Task::finished, this, [this, progressStep] {
+    connect(m_task.get(), &Task::succeeded, this, [this, progressStep] {
         progressStep->state = TaskStepState::Succeeded;
         propagateStepProgress(*progressStep);
+        emitSucceeded();
     });
 
-    connect(m_task.get(), &Task::succeeded, this, &ArchiveDownloadTask::emitSucceeded);
     connect(m_task.get(), &Task::aborted, this, &ArchiveDownloadTask::emitAborted);
     connect(m_task.get(), &Task::failed, this, [this, progressStep](QString reason) {
         progressStep->state = TaskStepState::Failed;
@@ -115,9 +115,9 @@ void ArchiveDownloadTask::extractJava(QString input)
 
 bool ArchiveDownloadTask::abort()
 {
-    auto aborted = canAbort();
-    if (m_task)
-        aborted = m_task->abort();
-    return aborted;
-};
+    if (!isRunning())
+        return false;
+    const auto stage = m_task;
+    return stage && stage->canAbort() && stage->abort();
+}
 }  // namespace Java

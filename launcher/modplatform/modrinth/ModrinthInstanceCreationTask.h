@@ -57,7 +57,6 @@ class ModrinthCreationTask final : public InstanceCreationTask {
     std::vector<File> m_files;
     Task::Ptr m_task;
 
-    std::optional<BaseInstance*> m_instance;
 
     QString m_root_path = "minecraft";
     bool m_pclPackDetected = false;

@@ -41,12 +41,27 @@
 TexturePackFolderModel::TexturePackFolderModel(const QDir& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent)
     : ResourceFolderModel(QDir(dir), instance, is_indexed, create_dir, parent)
 {
-    m_column_names = QStringList({ "Enable", "Image", "Name", "Last Modified", "Provider", "Size" });
-    m_column_names_translated = QStringList({ tr("Enable"), tr("Image"), tr("Name"), tr("Last Modified"), tr("Provider"), tr("Size") });
-    m_column_sort_keys = { SortType::ENABLED, SortType::NAME, SortType::NAME, SortType::DATE, SortType::PROVIDER, SortType::SIZE };
-    m_column_resize_modes = { QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Stretch,
-                              QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive };
-    m_columnsHideable = { false, true, false, true, true, true };
+    m_column_names = QStringList({ "Enable", "Name", "Last Modified", "Provider", "Size", "Version", "File Name" });
+    m_column_names_translated = QStringList({ tr("Enable"), tr("Name"), tr("Last Modified"), tr("Provider"), tr("Size"), tr("Version"), tr("File Name") });
+    m_column_sort_keys = { SortType::ENABLED, SortType::NAME, SortType::DATE, SortType::PROVIDER, SortType::SIZE, SortType::VERSION, SortType::FILENAME };
+    m_column_resize_modes = { QHeaderView::Fixed, QHeaderView::Stretch,
+                              QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive };
+    m_columnsHideable = { false, false, true, true, true, true, true };
+}
+
+void TexturePackFolderModel::onParseSucceeded(int ticket, QString resourceId)
+{
+    const int row = m_resources_index.value(resourceId, -1);
+    auto task = m_active_parse_tasks.value(ticket);
+    if (!task || row < 0 || row >= size() || at(row).resolutionTicket() != ticket)
+        return;
+    auto* parsed = static_cast<LocalTexturePackParseTask*>(task.get());
+    auto& pack = at(row);
+    pack.setDescription(parsed->description());
+    if (!parsed->image().isNull())
+        pack.setImage(parsed->image());
+    pack.finishResolution(ticket);
+    ResourceFolderModel::onParseSucceeded(ticket, resourceId);
 }
 
 Task* TexturePackFolderModel::createParseTask(Resource& resource)
@@ -61,21 +76,20 @@ QVariant TexturePackFolderModel::data(const QModelIndex& index, int role) const
 
     int row = index.row();
     int column = index.column();
+    if (column == VersionColumn && role == Qt::DisplayRole)
+        return at(index.row()).version();
+    if (column == FileNameColumn && role == Qt::DisplayRole)
+        return at(index.row()).fileinfo().fileName();
 
     switch (role) {
         case Qt::BackgroundRole:
             return rowBackground(row);
-        case Qt::DecorationRole: {
-            if (column == ImageColumn) {
+        case ThumbnailRole: {
+            if (column == NameColumn) {
                 return at(row).image({ 32, 32 }, Qt::AspectRatioMode::KeepAspectRatioByExpanding);
             }
             break;
         }
-        case Qt::SizeHintRole:
-            if (column == ImageColumn) {
-                return QSize(32, 32);
-            }
-            break;
     }
 
     // map the columns to the base equivilents
@@ -107,13 +121,24 @@ QVariant TexturePackFolderModel::data(const QModelIndex& index, int role) const
 
 QVariant TexturePackFolderModel::headerData(int section, [[maybe_unused]] Qt::Orientation orientation, int role) const
 {
+    if (orientation == Qt::Horizontal && section == VersionColumn) {
+        if (role == Qt::DisplayRole)
+            return columnNames().at(section);
+        if (role == Qt::ToolTipRole)
+            return tr("The version of the resource.");
+    }
+    if (orientation == Qt::Horizontal && section == FileNameColumn) {
+        if (role == Qt::DisplayRole)
+            return columnNames().at(section);
+        if (role == Qt::ToolTipRole)
+            return tr("The file name of the resource.");
+    }
     switch (role) {
         case Qt::DisplayRole:
             switch (section) {
                 case ActiveColumn:
                 case NameColumn:
                 case DateColumn:
-                case ImageColumn:
                 case ProviderColumn:
                 case SizeColumn:
                     return columnNames().at(section);

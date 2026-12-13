@@ -39,6 +39,8 @@
 #pragma once
 
 #include <QPointer>
+#include <QStringList>
+#include <optional>
 #include "ExternalResourcesPage.h"
 #include "ui/dialogs/ResourceDownloadDialog.h"
 
@@ -68,7 +70,7 @@ class ModFolderPage : public ExternalResourcesPage {
 
     void downloadMods();
     void downloadDialogFinished(int result);
-    void updateMods(bool includeDeps = false);
+    void updateMods(bool includeDeps = false, std::optional<QStringList> releaseTypeOverride = std::nullopt);
     void deleteModMetadata();
     void exportModMetadata();
     void changeModVersion();

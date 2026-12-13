@@ -3,6 +3,7 @@
 #include "AsyncTaskRuntime.h"
 
 #include <QDateTime>
+#include <QDebug>
 #include <QEventLoop>
 #include <QDir>
 #include <QFile>
@@ -51,7 +52,7 @@
 #include "minecraft/mod/PluginFolderModel.h"
 #include "minecraft/mod/ResourceFolderModel.h"
 #include "meta/CleanroomMeta.h"
-#include "net/Download.h"
+#include "net/Request.h"
 #include "net/NetJob.h"
 #include "server/ServerInstance.h"
 #include "SyncProfile.h"
@@ -427,8 +428,10 @@ QJsonObject AsyncTaskRuntime::start(const QString& operation, const QJsonObject&
     if (!idempotencyKey.isEmpty()) {
         for (const auto& id : m_order) {
             const auto& old = m_records.value(id);
-            if (old.idempotencyKey == idempotencyKey && old.idempotencyKey == idempotencyKey)
-                return { { "ok", true }, { "data", snapshot(old) }, { "deduplicated", true } };
+            if (old.idempotencyKey != idempotencyKey) continue;
+            if (old.operation != operation)
+                return { { "ok", false }, { "error", tr("This idempotency key is already used by another operation.") } };
+            return { { "ok", true }, { "data", snapshot(old) }, { "deduplicated", true } };
         }
     }
 
@@ -531,17 +534,7 @@ void AsyncTaskRuntime::armDeadline(const QString& id)
     if (record.deadlineMs <= 0) return;
     record.deadline = new QTimer(this);
     record.deadline->setSingleShot(true);
-    connect(record.deadline, &QTimer::timeout, this, [this, id]() {
-        if (!m_records.contains(id) || m_records[id].finished) return;
-        if (!cancel(id).value("ok").toBool()) return;
-        if (m_records.contains(id)) {
-            m_records[id].error = "任务超时";
-            m_records[id].state = "failed";
-            m_records[id].finished = true;
-            saveJournal();
-            emitChanged(m_records[id]);
-        }
-    });
+    connect(record.deadline, &QTimer::timeout, this, [this, id] { stop(id, StopReason::Deadline); });
     record.deadline->start(record.deadlineMs);
 }
 
@@ -551,8 +544,13 @@ void AsyncTaskRuntime::finish(const QString& taskId, bool success, const QString
     auto& record = m_records[taskId];
     if (record.finished) return;
     record.finished = true;
-    record.state = record.cancelRequested ? "cancelled" : (success ? "succeeded" : "failed");
-    record.error = error;
+    if (record.stopReason == StopReason::Deadline) {
+        record.state = "failed";
+        record.status = record.error = QStringLiteral("任务超时");
+    } else {
+        record.state = record.stopReason == StopReason::User ? "cancelled" : (success ? "succeeded" : "failed");
+        record.error = error;
+    }
     if (success && record.operation == QStringLiteral("instance.update") && !instanceId.isEmpty()) {
         const auto synced = autoSyncAfterUpdate(instanceId);
         if (synced > 0)
@@ -610,7 +608,7 @@ QJsonObject AsyncTaskRuntime::snapshot(const Record& record) const
         { "childrenTruncated", taskProgress.value("childrenTruncated") },
         { "steps", children },
         { "finished", record.finished },
-        { "cancelRequested", record.cancelRequested },
+        { "cancelRequested", record.stopReason == StopReason::User },
         { "conflictKey", record.conflictKey },
         { "reads", reads },
         { "writes", writes },
@@ -633,13 +631,18 @@ QJsonObject AsyncTaskRuntime::status(const QString& taskId) const
     return { { "ok", true }, { "data", snapshot(m_records.value(taskId)) } };
 }
 
-QJsonObject AsyncTaskRuntime::list() const
+QJsonArray AsyncTaskRuntime::snapshots() const
 {
     QJsonArray tasks;
     for (auto it = m_order.crbegin(); it != m_order.crend(); ++it) {
         if (m_records.contains(*it)) tasks.append(snapshot(m_records.value(*it)));
     }
-    return { { "ok", true }, { "data", QJsonObject{ { "tasks", tasks } } } };
+    return tasks;
+}
+
+QJsonObject AsyncTaskRuntime::list() const
+{
+    return { { "ok", true }, { "data", QJsonObject{ { "tasks", snapshots() } } } };
 }
 
 QJsonObject AsyncTaskRuntime::respond(const QJsonObject& parameters)
@@ -654,32 +657,41 @@ QJsonObject AsyncTaskRuntime::respond(const QJsonObject& parameters)
 
 QJsonObject AsyncTaskRuntime::cancel(const QString& taskId)
 {
+    return stop(taskId, StopReason::User);
+}
+
+QJsonObject AsyncTaskRuntime::stop(const QString& taskId, StopReason reason)
+{
     if (!m_records.contains(taskId)) return { { "ok", false }, { "error", "Unknown async task." } };
     auto& record = m_records[taskId];
-    if (record.finished) return { { "ok", true }, { "data", snapshot(record) } };
+    if (record.finished || record.stopReason != StopReason::NotRequested)
+        return { { "ok", true }, { "data", snapshot(record) } };
     const bool wasRunning = record.state == "running";
     if (wasRunning && record.operation == "startup.migrate")
         return { { "ok", false }, { "error", tr("Migration must finish copying before another operation can start.") } };
-    record.cancelRequested = true;
+    // Choose the outcome before abort(): a synchronous finished() must never
+    // publish a cancellation first and then overwrite it with a timeout.
+    record.stopReason = reason;
+    const bool timedOut = reason == StopReason::Deadline;
     // File imports/conversions now finish cooperatively after their worker has
     // removed temporary trees. Keep the store lock and task visible until that
     // completion, instead of publishing "cancelled" while files are still in use.
     if (wasRunning && record.task &&
         QStringList{"instance.import", "instance.convert.import", "instance.convert.export"}.contains(record.operation)) {
         if (record.deadline) record.deadline->stop();
-        record.status = tr("正在取消并清理临时文件");
+        record.status = timedOut ? tr("任务超时，正在清理临时文件") : tr("正在取消并清理临时文件");
         record.task->abort();
         saveJournal();
         // abort() can synchronously finish the task and pump the queue, so do
         // not keep using the earlier QHash reference after it returns.
-        const auto& updated = m_records[taskId];
-        emitChanged(updated);
-        return {{"ok", true}, {"data", snapshot(updated)}};
+        const auto updated = m_records.constFind(taskId);
+        if (updated != m_records.cend() && !updated->finished) emitChanged(*updated);
+        return status(taskId);
     }
     record.finished = true;
-    record.state = "cancelled";
-    record.error = "cancelled";
-    record.status = "已取消";
+    record.state = timedOut ? "failed" : "cancelled";
+    record.error = timedOut ? "任务超时" : "cancelled";
+    record.status = timedOut ? "任务超时" : "已取消";
     record.finishedAt = QDateTime::currentMSecsSinceEpoch();
     if (record.deadline) {
         record.deadline->stop();
@@ -695,9 +707,10 @@ QJsonObject AsyncTaskRuntime::cancel(const QString& taskId)
     }
     if (record.task) record.task->abort();
     saveJournal();
-    emitChanged(record);
+    const auto updated = m_records.constFind(taskId);
+    if (updated != m_records.cend()) emitChanged(*updated);
     pump();
-    return { { "ok", true }, { "data", snapshot(record) } };
+    return status(taskId);
 }
 
 void AsyncTaskRuntime::startRecord(const Record& record)
@@ -711,19 +724,19 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         stored.holder = task;
         stored.status = record.operation == "instance.convert.import" ? QStringLiteral("准备导入") : QStringLiteral("准备导出");
         connect(task.get(), &Task::status, this, [this, id](const QString& status) {
-            if (m_records.contains(id)) {
+            if (m_records.contains(id) && !m_records[id].finished) {
                 m_records[id].status = status;
                 emitChanged(m_records[id]);
             }
         });
         connect(task.get(), &Task::progress, this, [this, id](qint64 current, qint64 total) {
-            if (!m_records.contains(id)) return;
+            if (!m_records.contains(id) || m_records[id].finished) return;
             m_records[id].progress = current;
             m_records[id].total = total;
             emitChanged(m_records[id]);
         });
         connect(task.get(), &Task::details, this, [this, id](const QString& details) {
-            if (m_records.contains(id)) {
+            if (m_records.contains(id) && !m_records[id].finished) {
                 m_records[id].status = details;
                 emitChanged(m_records[id]);
             }
@@ -932,7 +945,7 @@ void AsyncTaskRuntime::startRecord(const Record& record)
             return;
         }
 
-        if (!profile->setComponentVersion(uid, version, important)) {
+        if (!profile->selectComponentVersion(uid, version, important)) {
             finish(id, false, "The component version could not be changed.");
             return;
         }
@@ -972,13 +985,13 @@ void AsyncTaskRuntime::startRecord(const Record& record)
             // allowing Neo UI to answer instead of treating it as cancelled.
             parameters = record.parameters;
         } else if (record.operation == "modpack.install") {
-            for (const auto key : { "provider", "projectId", "versionId", "name", "group", "icon", "optionalMods", "privateCode", "offline", "targetStoreId" })
+            for (const auto key : { "provider", "projectId", "versionId", "name", "group", "icon", "optionalMods", "privateCode", "offline", "targetStoreId", "copyTemplateDir", "downloadGameFiles" })
                 if (record.parameters.contains(key)) parameters.insert(key, record.parameters.value(key));
         } else if (record.operation == "resource.install-version") {
             for (const auto key : { "provider", "kind", "projectId", "versionId", "instance", "world", "replace", "minecraftVersion", "loaders", "pluginLoaders", "includeChangelog" })
                 if (record.parameters.contains(key)) parameters.insert(key, record.parameters.value(key));
         } else if (record.operation == "instance.import") {
-            for (const auto key : { "source", "name", "group", "icon", "optionalMods", "targetStoreId", "targetFormat" })
+            for (const auto key : { "source", "name", "group", "icon", "optionalMods", "targetStoreId", "targetFormat", "copyTemplateDir", "downloadGameFiles" })
                 if (record.parameters.contains(key)) parameters.insert(key, record.parameters.value(key));
         } else if (record.operation == "resource.install-with-dependencies") {
             parameters = record.parameters;
@@ -1134,7 +1147,7 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         stored.status = "正在等待 Microsoft 登录";
         connect(task.get(), &AuthFlow::authorizeWithBrowserWithExtra, this,
                 [this, id](const QString& url, const QString& code, int expiresIn) {
-                    if (!m_records.contains(id)) return;
+                    if (!m_records.contains(id) || m_records[id].finished) return;
                     auto& record = m_records[id];
                     record.deviceUrl = url;
                     record.deviceCode = code;
@@ -1144,7 +1157,7 @@ void AsyncTaskRuntime::startRecord(const Record& record)
                 });
         connect(task.get(), &AuthFlow::authorizeWithBrowser, this,
                 [this, id, useDeviceCode](const QUrl& url) {
-                    if (!m_records.contains(id)) return;
+                    if (!m_records.contains(id) || m_records[id].finished) return;
                     auto& record = m_records[id];
                     record.deviceUrl = url.toString();
                     record.deviceExpiresIn = 0;
@@ -1152,9 +1165,11 @@ void AsyncTaskRuntime::startRecord(const Record& record)
                     emitChanged(record);
                     if (!useDeviceCode) DesktopServices::openUrl(url);
                 });
-        connect(task.get(), &Task::status, this, [this, id](const QString& status) { if (m_records.contains(id)) m_records[id].status = status; });
+        connect(task.get(), &Task::status, this, [this, id](const QString& status) {
+            if (m_records.contains(id) && !m_records[id].finished) m_records[id].status = status;
+        });
         connect(task.get(), &Task::progress, this, [this, id](qint64 current, qint64 total) {
-            if (!m_records.contains(id)) return;
+            if (!m_records.contains(id) || m_records[id].finished) return;
             m_records[id].progress = current;
             m_records[id].total = total;
         });
@@ -1225,7 +1240,7 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         if (fileName.isEmpty()) { finish(id, false, "The resource URL does not contain a file name."); return; }
         localPath = FS::getUniqueResourceName(QDir(m_temp.path()).filePath(fileName));
         auto job = makeShared<NetJob>("NeoTask::DownloadResource", APPLICATION->network());
-        job->addNetAction(Net::Download::makeFile(url, localPath));
+        job->addNetAction(Net::Request::makeFile(url, localPath));
         auto& stored = m_records[id];
         stored.task = job.get();
         stored.holder = job;
@@ -1269,29 +1284,47 @@ QString journalPath()
     return QDir(APPLICATION->dataRoot()).filePath("neo-tasks.json");
 }
 
+// A login provider may echo request data in progress or error messages.
+// Keep local terminal reasons, not arbitrary provider text, in crash history.
+static QString loginJournalError(const QString& error)
+{
+    if (error == QStringLiteral("任务超时") || error == QStringLiteral("cancelled") || error == QStringLiteral("启动器已重启，任务状态未知"))
+        return error;
+    return {};
+}
+
 void AsyncTaskRuntime::loadJournal()
 {
     QFile file(journalPath());
     if (!file.open(QIODevice::ReadOnly)) return;
     const auto document = QJsonDocument::fromJson(file.readAll());
+    file.close();
     if (!document.isArray()) return;
+    bool legacy = false;
     for (const auto& value : document.array()) {
         const auto object = value.toObject();
+        legacy |= object.contains("parameters") || object.contains("deviceCode") || object.contains("deviceUrl");
         const auto id = object.value("taskId").toString();
         if (id.isEmpty() || m_records.contains(id)) continue;
         Record record;
         record.id = id;
         record.operation = object.value("operation").toString();
-        record.parameters = object.value("parameters").toObject();
+        // Restored tasks are history, never resumed. Only their display name
+        // is needed; old parameter bags may contain credentials at any depth.
+        if (record.operation != "account.login") {
+            const auto name = object.contains("name") ? object.value("name") : object.value("parameters").toObject().value("name");
+            if (name.isString()) record.parameters.insert("name", name);
+        }
         record.state = object.value("state").toString("interrupted");
         record.status = object.value("status").toString();
         record.error = object.value("error").toString();
+        if (record.operation == "account.login") {
+            record.status.clear();
+            record.error = loginJournalError(record.error);
+        }
         record.instanceId = object.value("instanceId").toString();
         record.createdInstanceId = object.value("createdInstanceId").toString();
         record.pid = static_cast<qint64>(object.value("pid").toDouble());
-        record.deviceCode = object.value("deviceCode").toString();
-        record.deviceUrl = object.value("deviceUrl").toString();
-        record.deviceExpiresIn = object.value("deviceExpiresIn").toInt();
         record.conflictKey = object.value("conflictKey").toString();
         record.startedAt = static_cast<qint64>(object.value("startedAt").toDouble());
         for (const auto& key : object.value("reads").toArray()) record.reads.insert(key.toString());
@@ -1309,6 +1342,8 @@ void AsyncTaskRuntime::loadJournal()
         m_records.insert(id, record);
         m_order.append(id);
     }
+    // Scrub valid pre-upgrade journals even if the user only lists tasks.
+    if (legacy) saveJournal();
 }
 
 void AsyncTaskRuntime::saveJournal() const
@@ -1318,21 +1353,19 @@ void AsyncTaskRuntime::saveJournal() const
     for (int i = start; i < m_order.size(); ++i) {
         if (!m_records.contains(m_order.at(i))) continue;
         const auto& record = m_records.value(m_order.at(i));
+        const bool login = record.operation == "account.login";
         QJsonObject object{
             { "taskId", record.id },
             { "operation", record.operation },
-            { "parameters", record.parameters },
+            { "name", login ? QString() : record.parameters.value("name").toString() },
             { "state", record.state },
-            { "status", record.status },
-            { "error", record.error },
+            { "status", login ? QString() : record.status },
+            { "error", login ? loginJournalError(record.error) : record.error },
             { "progress", static_cast<double>(record.progress) },
             { "total", static_cast<double>(record.total) },
             { "instanceId", record.instanceId },
             { "createdInstanceId", record.createdInstanceId },
             { "pid", static_cast<double>(record.pid) },
-            { "deviceCode", record.deviceCode },
-            { "deviceUrl", record.deviceUrl },
-            { "deviceExpiresIn", record.deviceExpiresIn },
             { "conflictKey", record.conflictKey },
             { "reads", QJsonArray::fromStringList(QStringList(record.reads.begin(), record.reads.end())) },
             { "writes", QJsonArray::fromStringList(QStringList(record.writes.begin(), record.writes.end())) },
@@ -1344,7 +1377,7 @@ void AsyncTaskRuntime::saveJournal() const
         tasks.append(object);
     }
     QSaveFile file(journalPath());
-    if (!file.open(QIODevice::WriteOnly)) return;
-    file.write(QJsonDocument(tasks).toJson(QJsonDocument::Compact));
-    file.commit();
+    const auto bytes = QJsonDocument(tasks).toJson(QJsonDocument::Compact);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+        qWarning() << "Could not update the Neo task journal:" << file.errorString();
 }

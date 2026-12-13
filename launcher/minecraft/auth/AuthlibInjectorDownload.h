@@ -54,4 +54,6 @@ class AuthlibInjectorDownload : public Task {
     QString m_expectedChecksum;
     QString m_version;
     QJsonObject m_metadataObj;
+    bool m_triedOfficial = false;
+    bool m_abortRequested = false;
 };

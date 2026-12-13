@@ -170,7 +170,10 @@ void TerracottaDownload::downloadExecutableFinished()
             emitFailed(tr("Failed to open temporary file for writing: %1").arg(file.errorString()));
             return;
         }
-        file.write(exeData);
+        if (file.write(exeData) != exeData.size()) {
+            emitFailed(tr("Failed to write temporary Terracotta archive: %1").arg(file.errorString()));
+            return;
+        }
         file.close();
 
         QString extractPath = FS::PathCombine(tempDir.path(), "extracted");
@@ -199,7 +202,10 @@ void TerracottaDownload::downloadExecutableFinished()
             return;
         }
 
-        file.write(exeData);
+        if (file.write(exeData) != exeData.size()) {
+            emitFailed(tr("Failed to write Terracotta executable: %1").arg(file.errorString()));
+            return;
+        }
         file.close();
     }
 

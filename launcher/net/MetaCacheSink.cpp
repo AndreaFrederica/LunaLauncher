@@ -34,6 +34,7 @@
  */
 
 #include "MetaCacheSink.h"
+#include "HttpDate.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -54,10 +55,10 @@ MetaCacheSink::MetaCacheSink(MetaEntryPtr entry, ChecksumValidator* md5sum, bool
     addValidator(md5sum);
 }
 
-Task::State MetaCacheSink::initCache(QNetworkRequest& request)
+Sink::InitResult MetaCacheSink::initCache(QNetworkRequest& request)
 {
     if (!m_entry->isStale()) {
-        return Task::State::Succeeded;
+        return InitType::CacheHit;
     }
 
     // check if file exists, if it does, use its information for the request
@@ -71,22 +72,22 @@ Task::State MetaCacheSink::initCache(QNetworkRequest& request)
         }
     }
 
-    return Task::State::Running;
+    return InitType::Ok;
 }
 
-Task::State MetaCacheSink::finalizeCache(QNetworkReply& reply)
+Result<> MetaCacheSink::finalizeCache(QNetworkReply& reply)
 {
     QFileInfo output_file_info(m_filename);
 
-    if (m_wroteAnyData) {
-        m_entry->setMD5Sum(m_md5Node->hash().toHex().constData());
-    }
-
-    m_entry->setETag(reply.rawHeader("ETag").constData());
-
-    if (reply.hasRawHeader("Last-Modified")) {
-        m_entry->setRemoteChangedTimestamp(reply.rawHeader("Last-Modified").constData());
-    }
+    const bool unchanged = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 304;
+    if (!output_file_info.isFile())
+        return std::unexpected(QStringLiteral("Missing cache file: %1").arg(m_filename));
+    if (!unchanged)
+        m_entry->setMD5Sum(QString::fromLatin1(m_md5Node->hash().toHex()));
+    if (!unchanged || reply.hasRawHeader("ETag"))
+        m_entry->setETag(QString::fromLatin1(reply.rawHeader("ETag")));
+    if (!unchanged || reply.hasRawHeader("Last-Modified"))
+        m_entry->setRemoteChangedTimestamp(QString::fromLatin1(reply.rawHeader("Last-Modified")));
 
     m_entry->setLocalChangedTimestamp(output_file_info.lastModified().toUTC().toMSecsSinceEpoch());
 
@@ -98,17 +99,22 @@ Task::State MetaCacheSink::finalizeCache(QNetworkReply& reply)
             auto cache_control_header = reply.rawHeader("Cache-Control");
             qCDebug(taskMetaCacheLogC) << "Parsing 'Cache-Control' header with" << cache_control_header;
 
-            static const QRegularExpression s_maxAgeExpr("max-age=([0-9]+)");
-            qint64 max_age = s_maxAgeExpr.match(cache_control_header).captured(1).toLongLong();
-            m_entry->setMaximumAge(max_age);
+            static const QRegularExpression maxAge(R"re((?:^|,)\s*max-age\s*=\s*"?([0-9]+)"?\s*(?:,|$))re",
+                                                   QRegularExpression::CaseInsensitiveOption);
+            static const QRegularExpression revalidate(R"((?:^|,)\s*(?:no-cache|no-store)\s*(?:,|=|$))",
+                                                       QRegularExpression::CaseInsensitiveOption);
+            const auto directives = QString::fromLatin1(cache_control_header);
+            m_entry->setMaximumAge(revalidate.match(directives).hasMatch() ? 0 : maxAge.match(directives).captured(1).toLongLong());
 
         } else if (reply.hasRawHeader("Expires")) {
             auto expires_header = reply.rawHeader("Expires");
             qCDebug(taskMetaCacheLogC) << "Parsing 'Expires' header with" << expires_header;
 
-            qint64 max_age = QDateTime::fromString(expires_header).toSecsSinceEpoch() - QDateTime::currentSecsSinceEpoch();
-            m_entry->setMaximumAge(max_age);
-        } else {
+            const auto expires = parseHttpDate(expires_header);
+            const auto date = parseHttpDate(reply.rawHeader("Date"));
+            const auto origin = date.isValid() ? date : QDateTime::currentDateTimeUtc();
+            m_entry->setMaximumAge(expires.isValid() ? qMax<qint64>(0, origin.secsTo(expires)) : 0);
+        } else if (!unchanged) {
             m_entry->setMaximumAge(MAX_TIME_TO_EXPIRE);
         }
 
@@ -117,16 +123,17 @@ Task::State MetaCacheSink::finalizeCache(QNetworkReply& reply)
             qCDebug(taskMetaCacheLogC) << "Parsing 'Age' header with" << age_header;
 
             qint64 current_age = age_header.toLongLong();
-            m_entry->setCurrentAge(current_age);
+            m_entry->setCurrentAge(qMax<qint64>(0, current_age));
         } else {
             m_entry->setCurrentAge(0);
         }
     }
 
+    m_entry->setLastRefresh(QDateTime::currentSecsSinceEpoch());
     m_entry->setStale(false);
     APPLICATION->metacache()->updateEntry(m_entry);
 
-    return Task::State::Succeeded;
+    return {};
 }
 
 bool MetaCacheSink::hasLocalData()

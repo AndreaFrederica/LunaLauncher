@@ -53,7 +53,7 @@
 #include "net/ChecksumValidator.h"
 #include "settings/INISettingsObject.h"
 
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 
 #include "Application.h"
 #include "BuildConfig.h"
@@ -63,6 +63,21 @@
 namespace ATLauncher {
 
 static Meta::Version::Ptr getComponentVersion(const QString& uid, const QString& version);
+
+static bool isSafeRelativePackPath(const QString& path)
+{
+    if (path.isEmpty() || QFileInfo(path).isAbsolute())
+        return false;
+
+    const auto normalized = QDir::fromNativeSeparators(path);
+    if (normalized.startsWith('/') || normalized.startsWith("//"))
+        return false;
+
+    const auto components = normalized.split('/', Qt::SkipEmptyParts);
+    return std::none_of(components.cbegin(), components.cend(), [](const auto& component) {
+        return component == QStringLiteral("..") || component == QStringLiteral(".");
+    });
+}
 
 PackInstallTask::PackInstallTask(UserInteractionSupport* support, QString packName, QString version, InstallMode installMode)
 {
@@ -76,7 +91,9 @@ PackInstallTask::PackInstallTask(UserInteractionSupport* support, QString packNa
 
 bool PackInstallTask::abort()
 {
-    if (abortable) {
+    if (m_gameFilesTask)
+        return InstanceTask::abort();
+    if (abortable && jobPtr) {
         return jobPtr->abort();
     }
     return false;
@@ -89,7 +106,7 @@ void PackInstallTask::executeTask()
     auto searchUrl =
         QString(BuildConfig.ATL_DOWNLOAD_SERVER_URL + "packs/%1/versions/%2/Configs.json").arg(m_pack_safe_name).arg(m_version_name);
 
-    auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(searchUrl));
+    auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(searchUrl));
     netJob->addNetAction(action);
 
     connect(netJob.get(), &NetJob::succeeded, this, [this, response] { onDownloadSucceeded(response); });
@@ -111,9 +128,7 @@ void PackInstallTask::onDownloadSucceeded(QByteArray* responsePtr)
     QJsonParseError parse_error{};
     QJsonDocument doc = QJsonDocument::fromJson(response, &parse_error);
     if (parse_error.error != QJsonParseError::NoError) {
-        qWarning() << "Error while parsing JSON response from ATLauncher at" << parse_error.offset
-                   << "reason:" << parse_error.errorString();
-        qWarning() << response;
+        emitFailed(tr("Could not parse pack manifest at byte %1: %2").arg(parse_error.offset).arg(parse_error.errorString()));
         return;
     }
     auto obj = doc.object();
@@ -172,6 +187,7 @@ void PackInstallTask::onDownloadSucceeded(QByteArray* responsePtr)
 
 void PackInstallTask::onDownloadFailed(QString reason)
 {
+    abortable = false;
     qDebug() << "PackInstallTask::onDownloadFailed:" << QThread::currentThreadId();
     jobPtr.reset();
     emitFailed(reason);
@@ -179,6 +195,7 @@ void PackInstallTask::onDownloadFailed(QString reason)
 
 void PackInstallTask::onDownloadAborted()
 {
+    abortable = false;
     jobPtr.reset();
     emitAborted();
 }
@@ -640,7 +657,7 @@ void PackInstallTask::installConfigs()
     auto entry = APPLICATION->metacache()->resolveEntry("ATLauncherPacks", path);
     entry->setStale(true);
 
-    auto dl = Net::ApiDownload::makeCached(url, entry);
+    auto dl = Net::ApiRequest::makeCached(url, entry);
     if (!m_version.configs.sha1.isEmpty()) {
         dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha1, m_version.configs.sha1));
     }
@@ -657,7 +674,7 @@ void PackInstallTask::installConfigs()
         jobPtr.reset();
         emitFailed(reason);
     });
-    connect(jobPtr.get(), &NetJob::progress, [this](qint64 current, qint64 total) {
+    connect(jobPtr.get(), &NetJob::progress, this, [this](qint64 current, qint64 total) {
         abortable = true;
         setProgress(current, total);
     });
@@ -723,6 +740,15 @@ void PackInstallTask::downloadMods()
         if (mod.optional && !selectedMods.contains(mod.name))
             continue;
 
+        if (!isSafeRelativePackPath(mod.file)) {
+            emitFailed(tr("Invalid ATLauncher file path: %1").arg(mod.file));
+            return;
+        }
+        if (mod.type == ModType::Decomp && !isSafeRelativePackPath(mod.decompFile)) {
+            emitFailed(tr("Invalid ATLauncher decompression path: %1").arg(mod.decompFile));
+            return;
+        }
+
         QString url;
         switch (mod.download) {
             case DownloadType::Server:
@@ -747,7 +773,7 @@ void PackInstallTask::downloadMods()
             auto entry = APPLICATION->metacache()->resolveEntry("ATLauncherPacks", cacheName);
             modsToExtract.insert(entry->getFullPath(), mod);
 
-            auto dl = Net::ApiDownload::makeCached(url, entry);
+            auto dl = Net::ApiRequest::makeCached(url, entry);
             if (!mod.md5.isEmpty()) {
                 dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Md5, mod.md5));
             }
@@ -756,7 +782,7 @@ void PackInstallTask::downloadMods()
             auto entry = APPLICATION->metacache()->resolveEntry("ATLauncherPacks", cacheName);
             modsToDecomp.insert(entry->getFullPath(), mod);
 
-            auto dl = Net::ApiDownload::makeCached(url, entry);
+            auto dl = Net::ApiRequest::makeCached(url, entry);
             if (!mod.md5.isEmpty()) {
                 dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Md5, mod.md5));
             }
@@ -768,7 +794,7 @@ void PackInstallTask::downloadMods()
 
             auto entry = APPLICATION->metacache()->resolveEntry("ATLauncherPacks", cacheName);
 
-            auto dl = Net::ApiDownload::makeCached(url, entry);
+            auto dl = Net::ApiRequest::makeCached(url, entry);
             if (!mod.md5.isEmpty()) {
                 dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Md5, mod.md5));
             }
@@ -841,6 +867,11 @@ void PackInstallTask::downloadMods()
                 if (modIter == blocked_mods.end())
                     continue;
                 auto mod = *modIter;
+                if (!isSafeRelativePackPath(mod.file) ||
+                    (mod.type == ModType::Decomp && !isSafeRelativePackPath(mod.decompFile))) {
+                    emitFailed(tr("Invalid ATLauncher blocked-mod path: %1").arg(mod.file));
+                    return;
+                }
                 if (mod.type == ModType::Extract || mod.type == ModType::TexturePackExtract || mod.type == ModType::ResourcePackExtract) {
                     modsToExtract.insert(blocked.localPath, mod);
                 } else if (mod.type == ModType::Decomp) {
@@ -878,15 +909,15 @@ void PackInstallTask::downloadMods()
     }
 
     connect(jobPtr.get(), &NetJob::succeeded, this, &PackInstallTask::onModsDownloaded);
-    connect(jobPtr.get(), &NetJob::progress, [this](qint64 current, qint64 total) {
+    connect(jobPtr.get(), &NetJob::progress, this, [this](qint64 current, qint64 total) {
         setDetails(tr("%1 out of %2 complete").arg(current).arg(total));
         abortable = true;
         setProgress(current, total);
     });
     connect(jobPtr.get(), &Task::transferRate, this, &Task::setTransferRate);
     connect(jobPtr.get(), &NetJob::stepProgress, this, &PackInstallTask::propagateStepProgress);
-    connect(jobPtr.get(), &NetJob::aborted, &PackInstallTask::emitAborted);
-    connect(jobPtr.get(), &NetJob::failed, &PackInstallTask::emitFailed);
+    connect(jobPtr.get(), &NetJob::aborted, this, &PackInstallTask::onDownloadAborted);
+    connect(jobPtr.get(), &NetJob::failed, this, &PackInstallTask::onDownloadFailed);
 
     jobPtr->start();
 }
@@ -947,6 +978,8 @@ bool PackInstallTask::extractMods(const QMap<QString, VersionMod>& toExtract,
             folderToExtract = mod.extractFolder;
             static const QRegularExpression s_regex("^/");
             folderToExtract.remove(s_regex);
+            if (!folderToExtract.isEmpty() && !isSafeRelativePackPath(folderToExtract))
+                return false;
         }
 
         qDebug() << "Extracting " + mod.file + " to " + extractToDir;
@@ -960,6 +993,8 @@ bool PackInstallTask::extractMods(const QMap<QString, VersionMod>& toExtract,
         auto& modPath = iter.key();
         auto& mod = iter.value();
         auto extractToDir = getDirForModType(mod.decompType, mod.decompType_raw);
+        if (!isSafeRelativePackPath(mod.decompFile))
+            return false;
 
         QDir extractDir(m_stagingPath);
         auto extractToPath = FS::PathCombine(extractDir.absolutePath(), "minecraft", extractToDir, mod.decompFile);
@@ -1000,7 +1035,9 @@ void PackInstallTask::install()
     setStatus(tr("Installing modpack"));
 
     auto instanceConfigPath = FS::PathCombine(m_stagingPath, "instance.cfg");
-    MinecraftInstance instance(m_globalSettings, std::make_unique<INISettingsObject>(instanceConfigPath), m_stagingPath);
+    auto created = std::make_unique<MinecraftInstance>(m_globalSettings, std::make_unique<INISettingsObject>(instanceConfigPath), m_stagingPath);
+    auto& instance = *created;
+    m_createdInstance = std::move(created);
     {
         SettingsObject::Lock lock(instance.settings());
         auto components = instance.getPackProfile();
@@ -1061,7 +1098,7 @@ void PackInstallTask::install()
 
         jarmods.clear();
     }
-    emitSucceeded();
+    downloadFiles();
 }
 
 static Meta::Version::Ptr getComponentVersion(const QString& uid, const QString& version)

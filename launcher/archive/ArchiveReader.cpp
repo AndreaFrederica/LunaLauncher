@@ -44,14 +44,19 @@ QStringList ArchiveReader::getFiles()
     return m_fileNames;
 }
 
-bool ArchiveReader::collectFiles(bool onlyFiles)
+Result<> ArchiveReader::collectFiles(bool onlyFiles)
 {
-    return parse([this, onlyFiles](File* f) {
+    m_fileNames.clear();
+    QStringList entries;
+    const auto result = parse([&entries, onlyFiles](File* f) {
         if (!onlyFiles || f->isFile()) {
-            m_fileNames << f->filename();
+            entries << f->filename();
         }
         return f->skip();
     });
+    if (result)
+        m_fileNames = std::move(entries);
+    return result;
 }
 
 using getPathFunc = std::function<const char*(archive_entry*)>;
@@ -261,34 +266,36 @@ bool ArchiveReader::File::writeFile(archive* out, const QString& targetFileName,
     return (r >= ARCHIVE_WARN);
 }
 
-bool ArchiveReader::parse(const std::function<bool(File*, bool&)>& doStuff)
+Result<> ArchiveReader::parse(const std::function<bool(File*, bool&)>& doStuff)
 {
     auto f = std::make_unique<File>();
     auto* a = f->m_archive.get();
     configureReader(a, m_passphrase);
     std::wstring fileName(m_archivePath.size(), L'\0');
     fileName.resize(m_archivePath.toWCharArray(fileName.data()));
-    if (archive_read_open_filename_w(a, fileName.data(), m_blockSize) != ARCHIVE_OK) {
-        qCritical() << "Failed to open archive file:" << m_archivePath << "-" << f->error();
-        return false;
-    }
+    const auto error = [&] (const QString& fallback) -> Result<> {
+        const auto detail = QString::fromLocal8Bit(f->error());
+        return std::unexpected(detail.isEmpty() ? fallback : detail);
+    };
+    if (archive_read_open_filename_w(a, fileName.data(), m_blockSize) != ARCHIVE_OK)
+        return error(QObject::tr("Could not open archive."));
 
-    bool breakControl = false;
-    int headerStatus;
-    while ((headerStatus = f->readNextHeader()) == ARCHIVE_OK) {
-        if (f && !doStuff(f.get(), breakControl)) {
-            qCritical() << "Failed to parse file:" << f->filename() << "-" << f->error();
-            return false;
-        }
-        if (breakControl) {
+    bool stop = false;
+    while (!stop) {
+        const int status = f->readNextHeader();
+        if (status == ARCHIVE_EOF)
             break;
-        }
+        if (status != ARCHIVE_OK)
+            return error(QObject::tr("Could not read archive header."));
+        if (!doStuff(f.get(), stop))
+            return error(QObject::tr("Could not process archive entry %1.").arg(f->filename()));
     }
-
-    return (breakControl || headerStatus == ARCHIVE_EOF) && archive_read_close(a) == ARCHIVE_OK;
+    if (archive_read_close(a) != ARCHIVE_OK)
+        return error(QObject::tr("Could not close archive."));
+    return {};
 }
 
-bool ArchiveReader::parse(const std::function<bool(File*)>& doStuff)
+Result<> ArchiveReader::parse(const std::function<bool(File*)>& doStuff)
 {
     return parse([doStuff](File* f, bool&) { return doStuff(f); });
 }

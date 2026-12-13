@@ -42,6 +42,8 @@ class DataPack : public Resource {
 
     /** Gets the numerical ID of the pack format. */
     int packFormat() const { return m_pack_format; }
+    auto minimumPackFormat() const { return m_min_format; }
+    auto maximumPackFormat() const { return m_max_format; }
 
     /** Gets the description of the data pack. */
     QString description() const { return m_description; }

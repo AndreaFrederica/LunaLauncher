@@ -1,0 +1,29 @@
+路径,变更,状态,影响及用例或不适用理由
+installer-shell/.gitignore,A,已审,R01 保留仅忽略本包 /target/ 的规则，Cargo.lock、预览和 Windows 图标仍由源码管理。
+installer-shell/Cargo.lock,A,已审,R01 保留 shell 独立锁定的 eframe 0.33.3、sevenz-rust2 0.20.2 和 zip 2.6.1，Prism 12 未提供替代 Rust 锁文件。后续覆盖 Compact 与 ZIP 包。
+installer-shell/Cargo.toml,A,已审,R01 保留 Rust 1.89、edition 2024、Windows 注册表和 Shell API 特性。0.1.0 是安装器包版本，不能用作启动器升级排序依据。
+installer-shell/LICENSE-MPL-2.0,A,已审,R01 保留安装器自身的 MPL 2.0 文本，发行清单应区分安装器和内含启动器的许可。
+installer-shell/README.md,A,已审,R01 L06 保留独立安装与便携子目录说明。文中协议列表未列现有 modrinth，ZIP 说明也未覆盖 7z，按源码范围不改文档。回归两种载荷与卸载保留数据。
+installer-shell/build.rs,A,已审,R01 保留从根 meson.build 读取产品版本及 RC 重建依赖。当前根项目仍为 11.0.2，Prism 12 切版须同步根版本和 launcher_version_*，核对卸载项显示版本。
+installer-shell/resources/luna-installer-shell.rc,A,已审,R01 U02 资源 ID 1 引用同目录 lunalauncher.ico，保留 Setup 的 Luna 品牌，检查资源管理器和卸载副本图标。
+installer-shell/resources/lunalauncher.ico,A,已审,U02 R01 ICO 可读出 256×256 图层，保留原资源供 RC 嵌入，检查高 DPI 大图标视图。
+installer-shell/resources/preview-classicui.png,A,已审,U02 保留 1646×943 Classic 预览，供单选与双入口并排布局使用，检查缩放时纵横比。
+installer-shell/resources/preview-neoui.png,A,已审,U02 保留 1801×1235 NeoUI 预览，与 Classic 宽高比不同，检查窄窗并排和单选切换。
+installer-shell/src/app.rs,A,已审,R01 L06 安装记录改在启动前保存，启动失败仍能按本地记录恢复。卸载要求本地记录或路径匹配的旧记录，避免对未登记目录安排清理。覆盖移动副本与误选目录。
+installer-shell/src/archive.rs,A,已审,R01 F01 先激活程序再移入旧 UserData，失败时回退目录并明确报告无法恢复的备份位置。ZIP 收集排除既有输出，暂存写完再发布。覆盖目录占用、中文路径和源树内重复打包。
+installer-shell/src/bin/assemble-sfx.rs,A,已审,R01 保留 stub、payload、output 三参数传给 append_payload 的接口，核对 ZIP 和 Compact 7z 两种载荷的长度输出与组装结果。
+installer-shell/src/bin/create-zip.rs,A,已审,R01 从源树 lunalauncher.exe 探测版本并写入包版本项，保留无启动器时生成普通 ZIP 的路径。覆盖 12.0.0 日期修订版。
+installer-shell/src/config.rs,A,已审,R01 L06 保留旧记录缺字段默认值和本地 .luna-install.json 读回时重定位安装目录，检查搬迁后双入口及自定义数据目录不被全局记录覆盖。
+installer-shell/src/elevation.rs,A,已审,R01 保留 Windows 提权取消与子进程退出码区分及 UTF-16 参数转义，覆盖带空格、末尾反斜杠目录和用户取消后重试。
+installer-shell/src/engine.rs,A,已审,R01 F01 将载荷列表与哈希检查提前到 before_install 之前，损坏包不应触发停止启动器或准备数据目录，保留原地及暂存两种安装路径。
+installer-shell/src/i18n.rs,A,已审,U02 R01 保留英文环境选择与未识别环境简中回退，核对语言切换、数据目录、安装和仅解压按钮文案。
+installer-shell/src/lib.rs,A,已审,R01 保留 archive、sfx、migration、update 和 version 等共享模块导出，两个打包工具继续共享安装器的载荷实现，无 Qt 接口迁移。
+installer-shell/src/main.rs,A,已审,R01 将 --no-launch 传入图形安装入口，与命令行安装和升级一致。覆盖无命令启动、显式安装、仅解压与双入口禁启。
+installer-shell/src/migration.rs,A,已审,L06 F01 无法读取的 luna.settings.json 不再按不存在处理，预览复用原始快照，确认时读取异常中止。覆盖 HMCL 与 PCL 冲突、旧设置不可读及预览后修改。
+installer-shell/src/platform.rs,A,已审,L01 L06 R01 对齐 InstanceStoreRegistry 的 v1 和 stores 优先级，拒绝未知版本，变更时原子保存并保留非活动根清单。卸载按目标和参数核对快捷方式。沿用已有三协议注册改动，覆盖多副本接管和便携切换。
+installer-shell/src/sfx.rs,A,已审,R01 维持版本 1 的固定头、载荷偏移与 SHA-256 范围，保留外部包无头读取。覆盖带签名尾部、载荷截断和哈希不符。
+installer-shell/src/ui.rs,A,已审,R01 U01 向导遵守禁启选项，忙时阻止关闭和切换归档页，通道断开显示失败，仅解压终态不再被安装完成覆盖。检查 Classic、Neo、双入口及重试。
+installer-shell/src/update.rs,A,已审,R01 L06 保留同版本修复与升级分支、锁内复核、Neo 文件缺失拒绝、备份及恢复流程。覆盖 11 到 12、拒绝降级、失败回退和自定义数据根重启。
+installer-shell/src/update_job.rs,A,已审,R01 保留 --repair-version 与 --upgrade-to 区分及重启入口透传。提权子任务不代替原用户启动，检查失败标记、日志和禁启参数。
+installer-shell/src/upgrade_prompt.rs,A,已审,R01 保留显式目标优先、已安装外壳同版直接启动、独立包同版询问修复和目录外工作副本。覆盖多安装目录及取消确认。
+installer-shell/src/version.rs,A,已审,R01 三段数字按数值比较，支持 12.0.0 与日期及 rN 修订，不需硬编码主版本。核对 LunaLauncher --version 输出、包版本项与 11.0.2 跨版排序。

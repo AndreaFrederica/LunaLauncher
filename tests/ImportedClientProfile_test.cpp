@@ -475,7 +475,7 @@ private slots:
         QVERIFY(descriptors.first().provenance.mixed);
         QVERIFY(!descriptors.first().provenance.hasProvider("hmcl"));
         auto global = std::make_unique<JSONSettingsObject>(temp.filePath("global.json"));
-        for (const auto& key : { "ShowGameTime", "RecordGameTime", "PreLaunchCommand", "WrapperCommand", "PostExitCommand",
+        for (const auto& key : { "ShowGameTime", "RecordGameTime", "PreLoadCommand", "PreLaunchCommand", "WrapperCommand", "PostExitCommand",
                                  "ShowConsole", "AutoCloseConsole", "ShowConsoleOnError", "LogPrePostOutput", "ConsoleMaxLines", "ConsoleOverflowStop" })
             global->registerSetting(key, false);
         auto settings = std::make_unique<JSONSettingsObject>(QDir(target).filePath("luna.settings.json"));

@@ -1,10 +1,10 @@
-import ctypes, json, os, tempfile, time
+import ctypes, json, os, sys, tempfile, time
 
-DLL = r"D:\Projcets\PrismLauncher\libraries\PCL.Download\publish-aot\PCL.Download.dll"
+DLL = os.path.abspath(sys.argv[1])
 lib = ctypes.CDLL(DLL)
 lib.pcl_download_init.restype = ctypes.c_int
-lib.pcl_download_file.restype = ctypes.c_int
-lib.pcl_download_file.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int64]
+lib.pcl_download_start_v2.restype = ctypes.c_int
+lib.pcl_download_start_v2.argtypes = [ctypes.c_char_p]
 lib.pcl_download_set_event_callback.argtypes = [ctypes.c_void_p]
 
 CALLBACK = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_int, ctypes.c_int64, ctypes.c_int64, ctypes.c_int64, ctypes.c_int)
@@ -26,7 +26,8 @@ def run(name, url, timeout=120):
     for p in (target, target + ".PCLDownloading"):
         if os.path.exists(p):
             os.remove(p)
-    tid = lib.pcl_download_file(json.dumps([url]).encode(), target.encode(), None, -1)
+    tid = lib.pcl_download_start_v2(json.dumps([dict(sources=[dict(url=url)], localPath=target)]).encode())
+    assert tid > 0
     print(f"task {tid}: {url}")
     deadline = time.time() + timeout
     while time.time() < deadline and tid not in finished:
@@ -34,9 +35,17 @@ def run(name, url, timeout=120):
     ok = finished.get(tid) == 1 and os.path.exists(target)
     size = os.path.getsize(target) if os.path.exists(target) else 0
     print(f"  => {'OK' if ok else 'FAIL'} size={size}\n")
+    if tid not in finished:
+        lib.pcl_download_abort(tid)
+        deadline = time.time() + 10
+        while time.time() < deadline and tid not in finished:
+            time.sleep(0.1)
+    assert tid in finished, "missing terminal event"
+    lib.pcl_download_release(tid)
     return ok
 
 # small file (forgecdn, like the screenshot case)
-run("pcl_t_small.jar", "https://edge.forgecdn.net/files/2777/74/ThaumicComputers-MC1.12.2-0.5.1.jar")
+assert run("pcl_t_small.jar", "https://edge.forgecdn.net/files/2777/74/ThaumicComputers-MC1.12.2-0.5.1.jar")
 # ~10 MB file to see ongoing progress/speed
-run("pcl_t_big.bin", "https://speed.hetzner.de/10MB.bin")
+assert run("pcl_t_big.bin", "https://speed.hetzner.de/10MB.bin")
+lib.pcl_download_shutdown()

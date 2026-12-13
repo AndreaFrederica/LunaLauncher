@@ -248,6 +248,8 @@ fn is_curseforge_page(url: &Url) -> bool {
 
 fn validate_file_name(file_name: &str) -> bool {
     !file_name.is_empty()
+        && !matches!(file_name, "." | "..")
+        && !file_name.contains(['/', '\\'])
         && Path::new(file_name)
             .file_name()
             .is_some_and(|leaf| leaf == file_name)
@@ -318,7 +320,11 @@ fn parse_request() -> Result<DownloadRequest, String> {
     fs::create_dir_all(&request.download_directory).map_err(|error| error.to_string())?;
 
     let total_items = request.total_items.unwrap_or(request.items.len());
-    if request.start_index == 0 || request.start_index + request.items.len() - 1 != total_items {
+    let last_index = request
+        .start_index
+        .checked_add(request.items.len() - 1)
+        .ok_or("the download queue range is invalid")?;
+    if request.start_index == 0 || last_index != total_items {
         return Err("the download queue range is invalid".into());
     }
     proxy_url(&request.proxy)?;

@@ -31,7 +31,7 @@ if (typeof window !== 'undefined' && window.self === window.top && isTauri()) {
   const runtime = Object.freeze({
     getSnapshot: session.getSnapshot,
     subscribe: session.subscribe,
-    start: async () => { await session.start(); await session.refresh(); },
+    start: session.startAndRefresh,
     refresh: session.refresh,
     refreshIcons: session.refreshIcons,
     selectInstance: session.selectInstance,

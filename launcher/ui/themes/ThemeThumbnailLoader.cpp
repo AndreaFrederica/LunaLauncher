@@ -30,10 +30,8 @@ void saveImage(const QString& path, const QByteArray& bytes)
         QFile::remove(entry.absoluteFilePath());
     }
     QSaveFile file(path);
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(bytes);
+    if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size())
         file.commit();
-    }
 }
 }  // namespace
 

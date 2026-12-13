@@ -49,8 +49,8 @@ class MetaCacheSink : public FileSink {
     QByteArray md5Sum() { return m_md5Node->hash(); }
 
    protected:
-    auto initCache(QNetworkRequest& request) -> Task::State override;
-    auto finalizeCache(QNetworkReply& reply) -> Task::State override;
+    auto initCache(QNetworkRequest& request) -> InitResult override;
+    auto finalizeCache(QNetworkReply& reply) -> ::Result<> override;
 
    private:
     MetaEntryPtr m_entry;

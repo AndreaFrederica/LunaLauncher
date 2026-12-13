@@ -2,7 +2,7 @@
 #include <QObject>
 
 #include "minecraft/auth/AuthStep.h"
-#include "net/Download.h"
+#include "net/Request.h"
 #include "net/NetJob.h"
 
 class GetSkinStep : public AuthStep {

@@ -37,6 +37,8 @@
 
 #pragma once
 
+#include <QPointer>
+
 #include <QAbstractListModel>
 #include <QDir>
 #include <QHash>
@@ -59,9 +61,9 @@ class QFileSystemWatcher;
 class ModFolderModel : public ResourceFolderModel {
     Q_OBJECT
    public:
+    bool supportsImage() const override { return true; }
     enum Columns {
         ActiveColumn = 0,
-        ImageColumn,
         NameColumn,
         VersionColumn,
         DateColumn,
@@ -73,18 +75,19 @@ class ModFolderModel : public ResourceFolderModel {
         ReleaseTypeColumn,
         RequiresColumn,
         RequiredByColumn,
-        NUM_COLUMNS
+        FileNameColumn, NUM_COLUMNS
     };
-    ModFolderModel(const QDir& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent = nullptr);
+    ModFolderModel(const QString& id, const QDir& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent = nullptr);
 
-    virtual QString id() const override { return "mods"; }
+    QString id() const override { return m_id; }
+
 
     QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
     int columnCount(const QModelIndex& parent) const override;
 
-    [[nodiscard]] Resource* createResource(const QFileInfo& file) override { return new Mod(file); }
+    [[nodiscard]] ResourceFactory resourceFactory() const override { return &makeResource<Mod>; }
     [[nodiscard]] Task* createParseTask(Resource&) override;
 
     bool isValid();
@@ -105,6 +108,11 @@ class ModFolderModel : public ResourceFolderModel {
     void onParseFinished();
 
    private:
-    QHash<QString, QSet<Mod*>> m_requiredBy;
-    QHash<QString, QSet<Mod*>> m_requires;
+    const QString m_id;
+    using Relations = QHash<QString, QList<QPointer<Mod>>>;
+    Relations m_requiredBy;
+    Relations m_requires;
+    int currentRow(Mod* mod) const;
+    QSet<Mod*> collectMods(const QSet<Mod*>& roots, const Relations& edges, bool enable) const;
+    QStringList dependencyNames(const Relations& edges, const QString& id) const;
 };

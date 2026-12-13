@@ -6,9 +6,8 @@
 #include "Application.h"
 #include "Logging.h"
 #include "minecraft/auth/Parsers.h"
-#include "net/NetUtils.h"
 #include "net/RawHeaderProxy.h"
-#include "net/Upload.h"
+#include "net/Request.h"
 
 LauncherLoginStep::LauncherLoginStep(AccountData* data) : AuthStep(data) {}
 
@@ -36,7 +35,7 @@ void LauncherLoginStep::perform()
         { "Accept", "application/json" },
     };
 
-    auto [request, response] = Net::Upload::makeByteArray(url, requestBody.toUtf8());
+    auto [request, response] = Net::Request::makeByteArray(url, requestBody.toUtf8());
     m_request = request;
     m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
     m_request->enableAutoRetry(true);
@@ -54,14 +53,11 @@ void LauncherLoginStep::perform()
 void LauncherLoginStep::onRequestDone(QByteArray* response)
 {
     qCDebug(authCredentials()) << *response;
-    if (m_request->error() != QNetworkReply::NoError) {
+    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode());
+    if (m_networkError.kind != AuthNetworkError::Kind::None) {
         qWarning() << "Reply error:" << m_request->error();
-        if (m_request->replyStatusCode() < 500 && Net::isApplicationError(m_request->error())) {
-            emit finished(AccountTaskState::STATE_FAILED_SOFT,
-                          tr("Failed to get Minecraft access token: %1").arg(m_request->errorString()));
-        } else {
-            emit finished(AccountTaskState::STATE_OFFLINE, tr("Failed to get Minecraft access token: %1").arg(m_request->errorString()));
-        }
+        emit finished(m_networkError.offline() ? AccountTaskState::STATE_OFFLINE : AccountTaskState::STATE_FAILED_SOFT,
+                      tr("Failed to get Minecraft access token: %1").arg(m_request->errorString()));
         return;
     }
 

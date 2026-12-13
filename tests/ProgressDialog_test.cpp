@@ -5,6 +5,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -17,6 +18,7 @@
 
 #include "DataMigrationTask.h"
 #include "ui/dialogs/ProgressDialog.h"
+#include "ui/dialogs/ResourceUpdateItem.h"
 
 class ObservedProgressTask : public Task {
    public:
@@ -42,6 +44,35 @@ class ProgressDialogTest : public QObject {
 #endif
     }
 
+    void sameNameUpdatesKeepTheirOwnTasks()
+    {
+        class Probe final : public ConcurrentTask {
+            void executeTask() override { emitSucceeded(); }
+        };
+        QTreeWidget tree;
+        tree.setColumnCount(2);
+        QList<ConcurrentTask::Ptr> tasks;
+        for (int i = 0; i < 4; ++i) {
+            tasks.append(makeShared<Probe>());
+            auto* row = new ResourceUpdateItem(&tree, i < 2 ? "Resource" : "Dependency", tasks.last(), i % 2 == 0);
+            row->setText(1, QString::number(i));
+        }
+        tree.sortItems(1, Qt::DescendingOrder);
+        QCOMPARE(ResourceUpdateItem::checkedTasks(tree), (QList<ConcurrentTask::Ptr>{ tasks[2], tasks[0] }));
+        for (int i = 0; i < tree.topLevelItemCount(); ++i) {
+            auto* row = tree.topLevelItem(i);
+            row->setCheckState(0, row->checkState(0) == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+        }
+        auto selected = ResourceUpdateItem::checkedTasks(tree);
+        QCOMPARE(selected, (QList<ConcurrentTask::Ptr>{ tasks[3], tasks[1] }));
+        tree.clear();
+        QVERIFY(ResourceUpdateItem::checkedTasks(tree).isEmpty());
+        for (const auto& task : selected)
+            task->start();
+        for (int i = 0; i < tasks.size(); ++i)
+            QCOMPARE(tasks[i]->wasSuccessful(), i % 2 == 1);
+    }
+
     void observesNestedDownloadsAlreadyInProgress()
     {
         ObservedProgressTask root, wrapper, client, metadata;
@@ -59,7 +90,7 @@ class ProgressDialogTest : public QObject {
 
         ProgressDialog dialog;
         dialog.setWindowTitle("Import instance");
-        dialog.setSkipButton(true, "Abort");
+        dialog.showSkipButton("Abort");
         dialog.refreshFromTask(&root);
         dialog.show();
         QCoreApplication::processEvents();
@@ -67,7 +98,9 @@ class ProgressDialogTest : public QObject {
         QCOMPARE(status->text(), root.getStatus());
         QVERIFY(status->height() >= status->heightForWidth(status->width()));
         QCOMPARE(dialog.findChildren<SubTaskProgressBar*>().size(), 2);
-        QVERIFY(!dialog.findChild<QScrollArea*>("taskProgressScrollArea")->isHidden());
+        auto* area = dialog.findChild<QScrollArea*>("taskProgressScrollArea");
+        QVERIFY(!area->isHidden());
+        QTRY_COMPARE(area->verticalScrollBar()->maximum(), 0);
         QString labels;
         bool foundByteProgress = false, foundIndeterminateProgress = false;
         for (auto* row : dialog.findChildren<SubTaskProgressBar*>()) {
@@ -131,7 +164,7 @@ class ProgressDialogTest : public QObject {
         task.start();
         cleanup.start();
         ProgressDialog dialog;
-        dialog.setSkipButton(true, "Abort");
+        dialog.showSkipButton("Abort");
         dialog.refreshFromTask(&task);
         QSignalSpy cancel(&dialog, &ProgressDialog::cancelRequested);
         auto* button = dialog.findChild<QPushButton*>("skipButton");
@@ -166,7 +199,7 @@ class ProgressDialogTest : public QObject {
             return true;
         }, legacy, config);
         ProgressDialog dialog;
-        dialog.setSkipButton(true, "Cancel");
+        dialog.showSkipButton("Cancel");
         QTimer poll;
         connect(&poll, &QTimer::timeout, &dialog, [&] {
             if (scanning.tryAcquire()) {
@@ -258,7 +291,7 @@ class ProgressDialogTest : public QObject {
     void clearsDestroyedTaskAndCanObserveNextPhase()
     {
         ProgressDialog dialog;
-        dialog.setSkipButton(true, "Abort");
+        dialog.showSkipButton("Abort");
         {
             ObservedProgressTask task;
             task.start();

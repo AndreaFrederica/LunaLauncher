@@ -984,6 +984,10 @@ bool LocalModParseTask::abort()
 
 void LocalModParseTask::executeTask()
 {
+    if (m_aborted.load()) {
+        emitAborted();
+        return;
+    }
     Mod mod{ m_modFile };
     ModUtils::process(mod, ModUtils::ProcessingLevel::Full);
 

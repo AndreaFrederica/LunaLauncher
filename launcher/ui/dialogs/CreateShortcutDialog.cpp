@@ -66,9 +66,10 @@ CreateShortcutDialog::CreateShortcutDialog(BaseInstance* instance, QWidget* pare
 
     auto mInst = dynamic_cast<MinecraftInstance*>(instance);
     m_QuickJoinSupported = mInst && mInst->traits().contains("feature:is_quick_play_singleplayer");
-    auto worldList = mInst->worldList();
-    worldList->update();
-    if (!m_QuickJoinSupported || worldList->empty()) {
+    auto worldList = mInst ? mInst->worldList() : nullptr;
+    if (worldList)
+        worldList->update();
+    if (!m_QuickJoinSupported || !worldList || worldList->empty()) {
         ui->worldTarget->hide();
         ui->worldSelectionBox->hide();
         ui->serverTarget->setChecked(true);

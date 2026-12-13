@@ -72,6 +72,7 @@ void LogView::setColorLines(bool colorLines)
 void LogView::setModel(QAbstractItemModel* model)
 {
     if (m_model) {
+        disconnect(m_model, &QAbstractItemModel::destroyed, this, &LogView::modelDestroyed);
         disconnect(m_model, &QAbstractItemModel::modelReset, this, &LogView::repopulate);
         disconnect(m_model, &QAbstractItemModel::rowsInserted, this, &LogView::rowsInserted);
         disconnect(m_model, &QAbstractItemModel::rowsAboutToBeInserted, this, &LogView::rowsAboutToBeInserted);

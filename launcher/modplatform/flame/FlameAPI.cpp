@@ -11,8 +11,7 @@
 #include "Json.h"
 #include "modplatform/ModApiMirror.h"
 #include "modplatform/ModIndex.h"
-#include "net/ApiDownload.h"
-#include "net/ApiUpload.h"
+#include "net/ApiRequest.h"
 #include "net/NetJob.h"
 
 std::pair<Task::Ptr, QByteArray*> FlameAPI::matchFingerprints(const QList<uint>& fingerprints)
@@ -29,7 +28,7 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::matchFingerprints(const QList<uint>&
 
     QJsonDocument body(body_obj);
     auto body_raw = body.toJson();
-    auto [action, response] = Net::ApiUpload::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/fingerprints"), body_raw);
+    auto [action, response] = Net::ApiRequest::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/fingerprints"), body_raw);
     netJob->addNetAction(action);
 
     return { netJob, response };
@@ -41,7 +40,7 @@ QString FlameAPI::getModFileChangelog(int modId, int fileId)
     QString changelog;
 
     auto netJob = makeShared<NetJob>(QString("Flame::FileChangelog"), APPLICATION->network());
-    auto [action, response] = Net::ApiDownload::makeByteArray(
+    auto [action, response] = Net::ApiRequest::makeByteArray(
         QString(ModApiMirror::curseForgeBaseUrl() + "/mods/%1/files/%2/changelog")
             .arg(QString::fromStdString(std::to_string(modId)), QString::fromStdString(std::to_string(fileId))));
     netJob->addNetAction(action);
@@ -76,7 +75,7 @@ QString FlameAPI::getModDescription(int modId)
 
     auto netJob = makeShared<NetJob>(QString("Flame::ModDescription"), APPLICATION->network());
     auto [action, response] =
-        Net::ApiDownload::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/mods/%1/description").arg(QString::number(modId)));
+        Net::ApiRequest::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/mods/%1/description").arg(QString::number(modId)));
     netJob->addNetAction(action);
 
     QObject::connect(netJob.get(), &NetJob::succeeded, [&netJob, response, &description] {
@@ -116,7 +115,7 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::getProjects(QStringList addonIds) co
 
     QJsonDocument body(body_obj);
     auto body_raw = body.toJson();
-    auto [action, response] = Net::ApiUpload::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/mods"), body_raw);
+    auto [action, response] = Net::ApiRequest::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/mods"), body_raw);
     netJob->addNetAction(action);
 
     QObject::connect(netJob.get(), &NetJob::failed, [body_raw] { qDebug() << body_raw; });
@@ -148,7 +147,7 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::getFiles(const QStringList& fileIds)
     QJsonDocument body(body_obj);
     auto body_raw = body.toJson();
 
-    auto [action, response] = Net::ApiUpload::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/mods/files"), body_raw);
+    auto [action, response] = Net::ApiRequest::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/mods/files"), body_raw);
     netJob->addNetAction(action);
 
     QObject::connect(netJob.get(), &NetJob::failed, [body_raw] { qDebug() << body_raw; });
@@ -160,7 +159,7 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::getFile(const QString& addonId, cons
 {
     auto netJob = makeShared<NetJob>(QString("Flame::GetFile"), APPLICATION->network());
     auto [action, response] =
-        Net::ApiDownload::makeByteArray(QUrl(QString(ModApiMirror::curseForgeBaseUrl() + "/mods/%1/files/%2").arg(addonId, fileId)));
+        Net::ApiRequest::makeByteArray(QUrl(QString(ModApiMirror::curseForgeBaseUrl() + "/mods/%1/files/%2").arg(addonId, fileId)));
     netJob->addNetAction(action);
 
     QObject::connect(netJob.get(), &NetJob::failed, [addonId, fileId] { qDebug() << "Flame API file failure" << addonId << fileId; });
@@ -184,7 +183,7 @@ QList<ResourceAPI::SortingMethod> FlameAPI::getSortingMethods() const
 std::pair<Task::Ptr, QByteArray*> FlameAPI::getCategories(ModPlatform::ResourceType type)
 {
     auto netJob = makeShared<NetJob>(QString("Flame::GetCategories"), APPLICATION->network());
-    auto [action, response] = Net::ApiDownload::makeByteArray(
+    auto [action, response] = Net::ApiRequest::makeByteArray(
         QUrl(QString(ModApiMirror::curseForgeBaseUrl() + "/categories?gameId=432&classId=%1").arg(getClassId(type))));
     netJob->addNetAction(action);
     QObject::connect(netJob.get(), &Task::failed, [](QString msg) { qDebug() << "Flame failed to get categories:" << msg; });
@@ -227,40 +226,33 @@ QList<ModPlatform::Category> FlameAPI::loadModCategories(const QByteArray& respo
     return categories;
 };
 
-std::optional<ModPlatform::IndexedVersion> FlameAPI::getLatestVersion(QList<ModPlatform::IndexedVersion> versions,
+std::optional<ModPlatform::IndexedVersion> FlameAPI::getLatestVersion(const QList<ModPlatform::IndexedVersion>& versions,
                                                                       QList<ModPlatform::ModLoaderType> instanceLoaders,
                                                                       ModPlatform::ModLoaderTypes modLoaders,
-                                                                      bool checkLoaders)
+                                                                      bool checkLoaders,
+                                                                      const QStringList& releaseTypes,
+                                                                      const QDateTime& newerThan)
 {
-    static const auto noLoader = ModPlatform::ModLoaderType(0);
-    if (!checkLoaders) {
-        std::optional<ModPlatform::IndexedVersion> ver;
-        for (auto file_tmp : versions) {
-            if (!ver.has_value() || file_tmp.date > ver->date) {
-                ver = file_tmp;
-            }
-        }
-        return ver;
-    }
-    QHash<ModPlatform::ModLoaderType, ModPlatform::IndexedVersion> bestMatch;
-    auto checkVersion = [&bestMatch](const ModPlatform::IndexedVersion& version, const ModPlatform::ModLoaderType& loader) {
-        if (bestMatch.contains(loader)) {
-            auto best = bestMatch.value(loader);
-            if (version.date > best.date) {
-                bestMatch[loader] = version;
-            }
-        } else {
-            bestMatch[loader] = version;
-        }
+    constexpr auto noLoader = ModPlatform::ModLoaderType(0);
+    struct Match {
+        QDateTime date;
+        const ModPlatform::IndexedVersion* version = nullptr;
     };
-    for (auto file_tmp : versions) {
-        auto loaders = ModPlatform::modLoaderTypesToList(file_tmp.loaders);
-        if (loaders.isEmpty()) {
-            checkVersion(file_tmp, noLoader);
-        } else {
-            for (auto loader : loaders) {
-                checkVersion(file_tmp, loader);
-            }
+    QHash<ModPlatform::ModLoaderType, Match> bestMatch;
+    for (const auto& version : versions) {
+        if (!releaseTypes.isEmpty() && !releaseTypes.contains(version.version_type.toString()))
+            continue;
+        const auto date = QDateTime::fromString(version.date, Qt::ISODate);
+        if (!date.isValid() || (newerThan.isValid() && date <= newerThan))
+            continue;
+
+        auto loaders = checkLoaders ? ModPlatform::modLoaderTypesToList(version.loaders) : QList<ModPlatform::ModLoaderType>{};
+        if (loaders.isEmpty())
+            loaders.append(noLoader);
+        for (auto loader : loaders) {
+            auto& best = bestMatch[loader];
+            if (!best.version || date > best.date)
+                best = { date, &version };
         }
     }
     // edge case: mod has installed for forge but the instance is fabric => fabric version will be prioritizated on update
@@ -274,10 +266,10 @@ std::optional<ModPlatform::IndexedVersion> FlameAPI::getLatestVersion(QList<ModP
             if (loader != noLoader && bestMatch.contains(noLoader) && bestMatch.size() == 2) {
                 auto bestForNoLoader = bestMatch.value(noLoader);
                 if (bestForNoLoader.date > bestForLoader.date) {
-                    return bestForNoLoader;
+                    return *bestForNoLoader.version;
                 }
             }
-            return bestForLoader;
+            return *bestForLoader.version;
         }
     }
     return {};

@@ -26,6 +26,20 @@ bool AuthSession::MakeOffline(QString offline_playername)
     session = "-";
     access_token = "0";
     player_name = offline_playername;
+    uuid = offlineMinecraftUuid(player_name).toString(QUuid::Id128);
+    user_type = "offline";
+    clientId.clear();
+    xuid.clear();
+    auth_server_online = false;
+    wants_online = false;
+    demo = false;
+    yggdrasil = false;
+    localYggdrasilFallback = false;
+    yggdrasilApiUrl.clear();
+    yggdrasilPrefetched.clear();
+    unifiedPass = false;
+    unifiedPassServerId.clear();
+    status = PlayableOffline;
     return true;
 }
 
@@ -43,6 +57,8 @@ bool AuthSession::useLocalYggdrasil(const QJsonObject& response, const QString& 
     access_token = response.value("accessToken").toString();
     session = "token:" + access_token + ":" + uuid;
     user_type = "mojang";
+    clientId.clear();
+    xuid.clear();
     yggdrasil = true;
     unifiedPass = false;
     yggdrasilApiUrl = apiUrl;
@@ -63,5 +79,18 @@ void AuthSession::MakeDemo(QString name, QString u)
     session = "-";
     access_token = "0";
     player_name = name;
+    user_type = "offline";
+    clientId.clear();
+    xuid.clear();
+    auth_server_online = false;
+    wants_online = false;
+    demo = true;
+    yggdrasil = false;
+    localYggdrasilFallback = false;
+    yggdrasilApiUrl.clear();
+    yggdrasilPrefetched.clear();
+    unifiedPass = false;
+    unifiedPassServerId.clear();
+    status = PlayableOffline;
     launchMode = LaunchMode::Demo;
 };

@@ -28,7 +28,10 @@ class LocalResourceUpdateTask : public Task {
    public:
     using Ptr = shared_qobject_ptr<LocalResourceUpdateTask>;
 
-    explicit LocalResourceUpdateTask(QDir index_dir, ModPlatform::IndexedPack& project, ModPlatform::IndexedVersion& version);
+    explicit LocalResourceUpdateTask(const QDir& index_dir,
+                                     ModPlatform::IndexedPack project,
+                                     ModPlatform::IndexedVersion version,
+                                     bool lockUpdate = false);
 
     auto canAbort() const -> bool override { return true; }
     auto abort() -> bool override;
@@ -44,4 +47,6 @@ class LocalResourceUpdateTask : public Task {
     QDir m_index_dir;
     ModPlatform::IndexedPack m_project;
     ModPlatform::IndexedVersion m_version;
+    // False preserves an existing lock; unlocking is a separate operation.
+    bool m_lockUpdate = false;
 };

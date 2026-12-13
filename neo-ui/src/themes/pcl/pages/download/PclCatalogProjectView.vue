@@ -52,7 +52,7 @@
         </div>
         <div class="pcl-project-field">
           <label>{{ t('pcl.auto2.k989d1affa0') }}</label>
-          <PclSelect v-model="version" :options="versionOptions" :placeholder="t('pcl.auto2.kf7dc468fc8')" :disabled="detailLoading || !versions.length" />
+          <PclSelect v-model="version" :options="versionOptions" :placeholder="t('pcl.auto2.kf7dc468fc8')" :disabled="!versions.length" />
           <small v-if="!detailLoading && !versions.length">{{ t('pcl.auto2.k30a123c455') }}</small>
         </div>
         <PclCheckbox v-if="!packs && props.kind !== 'worlds' && providerMetaFor(project.provider)?.dependencyResolution" v-model="optional" :label="t('pcl.auto2.k4fdbdee574')" class="pcl-optional" />

@@ -9,17 +9,36 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QBuffer>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include "minecraft/MirrorDownload.h"
-#include "net/Download.h"
+#include "net/Request.h"
+#include "net/ByteArraySink.h"
 #include "net/HttpMetaCache.h"
 
 class DownloadIntegrityTest : public QObject {
     Q_OBJECT
 
    private slots:
+    void sizeOnlyValidatorResetsBetweenSources()
+    {
+        Net::ByteArraySink sink;
+        sink.setExpectedSize(4);
+        QVERIFY(sink.hasValidators());
+        QBuffer input;
+        input.setData("abc");
+        QVERIFY(input.open(QIODevice::ReadOnly));
+        const auto shortRead = sink.validateExternalData(input);
+        QVERIFY(!shortRead.has_value());
+        QVERIFY(shortRead.error().contains("size mismatch"));
+        input.close();
+        input.setData("abcd");
+        QVERIFY(input.open(QIODevice::ReadOnly));
+        QVERIFY(sink.validateExternalData(input).has_value());
+    }
+
     void artifactCacheIsOptInAndTemporaryFilesAreNotIndexed()
     {
         QTemporaryDir data;
@@ -126,11 +145,11 @@ class DownloadIntegrityTest : public QObject {
         QVERIFY(dir.isValid());
         const QString path = writeFile(dir, "payload.bin", "hello world\n");
 
-        Net::Download dl;
-        dl.setExpectedIntegrity(QStringLiteral("sha1"), sha1("hello world\n"), 12);
+        auto dl = Net::Request::makeFile(QUrl(), QString());
+        dl->setExpectedIntegrity(QStringLiteral("sha1"), sha1("hello world\n"), 12);
 
         QString error;
-        QVERIFY2(dl.verifyFileIntegrity(path, &error), qPrintable(error));
+        QVERIFY2(dl->verifyFileIntegrity(path, &error), qPrintable(error));
     }
 
     void rejectsWrongChecksum()
@@ -139,11 +158,11 @@ class DownloadIntegrityTest : public QObject {
         QVERIFY(dir.isValid());
         const QString path = writeFile(dir, "payload.bin", "hello world\n");
 
-        Net::Download dl;
-        dl.setExpectedIntegrity(QStringLiteral("sha1"), QStringLiteral("0000000000000000000000000000000000000000"), 12);
+        auto dl = Net::Request::makeFile(QUrl(), QString());
+        dl->setExpectedIntegrity(QStringLiteral("sha1"), QStringLiteral("0000000000000000000000000000000000000000"), 12);
 
         QString error;
-        QVERIFY(!dl.verifyFileIntegrity(path, &error));
+        QVERIFY(!dl->verifyFileIntegrity(path, &error));
         QVERIFY(error.contains(QStringLiteral("mismatch")));
     }
 
@@ -153,21 +172,21 @@ class DownloadIntegrityTest : public QObject {
         QVERIFY(dir.isValid());
         const QString path = writeFile(dir, "payload.bin", "hello world\n");
 
-        Net::Download dl;
-        dl.setExpectedIntegrity(QStringLiteral("sha1"), sha1("hello world\n"), 999);
+        auto dl = Net::Request::makeFile(QUrl(), QString());
+        dl->setExpectedIntegrity(QStringLiteral("sha1"), sha1("hello world\n"), 999);
 
         QString error;
-        QVERIFY(!dl.verifyFileIntegrity(path, &error));
+        QVERIFY(!dl->verifyFileIntegrity(path, &error));
         QVERIFY(error.contains(QStringLiteral("size mismatch")));
     }
 
     void rejectsMissingFile()
     {
-        Net::Download dl;
-        dl.setExpectedIntegrity(QStringLiteral("sha1"), sha1("anything"), 8);
+        auto dl = Net::Request::makeFile(QUrl(), QString());
+        dl->setExpectedIntegrity(QStringLiteral("sha1"), sha1("anything"), 8);
 
         QString error;
-        QVERIFY(!dl.verifyFileIntegrity(QStringLiteral("does-not-exist.bin"), &error));
+        QVERIFY(!dl->verifyFileIntegrity(QStringLiteral("does-not-exist.bin"), &error));
         QVERIFY(!error.isEmpty());
     }
 
@@ -177,11 +196,11 @@ class DownloadIntegrityTest : public QObject {
         QVERIFY(dir.isValid());
         const QString path = writeFile(dir, "payload.bin", "hello world\n");
 
-        Net::Download dl;
-        dl.setExpectedIntegrity(QStringLiteral("crc32"), QStringLiteral("deadbeef"), -1);
+        auto dl = Net::Request::makeFile(QUrl(), QString());
+        dl->setExpectedIntegrity(QStringLiteral("crc32"), QStringLiteral("deadbeef"), -1);
 
         QString error;
-        QVERIFY2(dl.verifyFileIntegrity(path, &error), qPrintable(error));
+        QVERIFY2(dl->verifyFileIntegrity(path, &error), qPrintable(error));
     }
 
    private:

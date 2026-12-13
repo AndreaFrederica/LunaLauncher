@@ -16,7 +16,7 @@ public static class Exports
     private sealed class TaskHandle
     {
         public required LoaderDownload Loader { get; init; }
-        public ManualResetEventSlim Done { get; } = new(false);
+        public TaskCompletionSource<int> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public object EventSync { get; } = new();
         public string? ErrorMessage;
         public bool TerminalEventSent;
@@ -83,7 +83,6 @@ public static class Exports
             foreach (var pair in Tasks)
             {
                 try { pair.Value.Loader.Abort(); } catch { /* best effort */ }
-                pair.Value.Done.Dispose();
             }
             Tasks.Clear();
             Interlocked.Exchange(ref _initialized, 0);
@@ -91,111 +90,86 @@ public static class Exports
         catch { /* never throw across the ABI boundary */ }
     }
 
-    // ========== 单文件下载 ==========
-
-    /// <summary>
-    /// Start a single-file download.
-    /// urlsJson: JSON array of URL strings (tried in order, failover).
-    /// localPath: absolute target file path (UTF-8).
-    /// hash: expected MD5/SHA1/SHA256 hex string, or null/empty to skip hash check.
-    /// expectedSize: expected file size in bytes, or -1 if unknown.
-    /// Returns task id (&gt; 0) or -1 on immediate error.
-    /// </summary>
-    [UnmanagedCallersOnly(EntryPoint = "pcl_download_file")]
-    public static int DownloadFile(IntPtr urlsJsonPtr, IntPtr localPathPtr, IntPtr hashPtr, long expectedSize)
-    {
-        try
-        {
-            var urls = ParseStringArray(Marshal.PtrToStringUTF8(urlsJsonPtr));
-            var localPath = Marshal.PtrToStringUTF8(localPathPtr) ?? "";
-            var hash = Marshal.PtrToStringUTF8(hashPtr);
-            if (urls.Length == 0 || localPath.Length == 0)
-                return -1;
-
-            FileChecker? checker = !string.IsNullOrEmpty(hash) || expectedSize >= 0
-                ? new FileChecker(actualSize: expectedSize, hash: string.IsNullOrEmpty(hash) ? null : hash)
-                : null;
-            var file = new DownloadFile(urls, localPath, checker);
-            var loader = new LoaderDownload($"Download {file.LocalName}", new List<DownloadFile> { file });
-            var id = Register(loader);
-            loader.Start();
-            return id;
-        }
-        catch (Exception ex)
-        {
-            LogHelper.Log(ex, "[Export] pcl_download_file failed");
-            return -1;
-        }
-    }
 
     /// <summary>Block until the task completes. Returns 0=success, 1=failed, 2=cancelled.</summary>
-    [UnmanagedCallersOnly(EntryPoint = "pcl_download_file_wait")]
-    public static int DownloadFileWait(int taskId) => WaitForTask(taskId);
+    [UnmanagedCallersOnly(EntryPoint = "pcl_download_wait")]
+    public static int DownloadWait(int taskId) => WaitForTask(taskId);
 
-    [UnmanagedCallersOnly(EntryPoint = "pcl_download_file_abort")]
-    public static void DownloadFileAbort(int taskId) => AbortTask(taskId);
+    [UnmanagedCallersOnly(EntryPoint = "pcl_download_abort")]
+    public static void DownloadAbort(int taskId) => AbortTask(taskId);
 
     [UnmanagedCallersOnly(EntryPoint = "pcl_download_release")]
     public static void ReleaseTask(int taskId)
     {
         try
         {
-            if (Tasks.TryRemove(taskId, out var handle))
-                handle.Done.Dispose();
+            Tasks.TryRemove(taskId, out _);
         }
         catch { /* best effort */ }
     }
 
-    // ========== 批量下载 ==========
-
-    /// <summary>
-    /// Start a batch download. filesJson: JSON array of
-    /// {"urls": ["..."], "localPath": "...", "hash": "...", "expectedSize": -1}.
-    /// Returns batch id (&gt; 0) or -1 on immediate error.
-    /// </summary>
-    [UnmanagedCallersOnly(EntryPoint = "pcl_download_batch_start")]
-    public static int BatchStart(IntPtr filesJsonPtr)
+    // v2 accepts one or more files. Each source owns its headers, not the whole batch.
+    // [{ "localPath":"...", "sources":[{"url":"https://...", "headers":{"Accept":"..."}}] }]
+    [UnmanagedCallersOnly(EntryPoint = "pcl_download_start_v2")]
+    public static int StartV2(IntPtr filesJsonPtr)
     {
         try
         {
-            var files = ParseBatchFileList(Marshal.PtrToStringUTF8(filesJsonPtr));
-            if (files.Count == 0)
-                return -1;
-            var loader = new LoaderDownload($"Batch download ({files.Count} files)", files);
+            using var document = JsonDocument.Parse(Marshal.PtrToStringUTF8(filesJsonPtr) ?? "");
+            var files = new List<DownloadFile>();
+            foreach (var entry in document.RootElement.EnumerateArray())
+            {
+                var path = entry.GetProperty("localPath").GetString();
+                if (string.IsNullOrWhiteSpace(path)) return -1;
+                var size = entry.TryGetProperty("expectedSize", out var sizeNode) ? sizeNode.GetInt64() : -1;
+                var hash = entry.TryGetProperty("hash", out var hashNode) ? hashNode.GetString() : null;
+                var urls = new List<string>();
+                var headers = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+                foreach (var source in entry.GetProperty("sources").EnumerateArray())
+                {
+                    var url = source.GetProperty("url").GetString();
+                    if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                        uri.Scheme is not ("http" or "https") || urls.Contains(url)) return -1;
+                    urls.Add(url);
+                    if (!source.TryGetProperty("headers", out var fields)) continue;
+                    var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var field in fields.EnumerateObject())
+                    {
+                        var value = field.Value.GetString();
+                        if (value is null || value.Contains('\r') || value.Contains('\n') ||
+                            field.Name.ToLowerInvariant() is "host" or "range" or "if-range" or "content-length" or
+                                "transfer-encoding" or "connection" or "proxy-authorization") return -1;
+                        values.Add(field.Name, value);
+                    }
+                    if (values.Count != 0) headers.Add(url, values);
+                }
+                if (urls.Count == 0) return -1;
+                var checker = !string.IsNullOrEmpty(hash) || size >= 0 ? new FileChecker(actualSize: size, hash: hash) : null;
+                var file = new DownloadFile(urls, path, checker);
+                foreach (var pair in headers) file.SourceHeaders.Add(pair.Key, pair.Value);
+                files.Add(file);
+            }
+            if (files.Count == 0) return -1;
+            var loader = new LoaderDownload($"Download ({files.Count} files)", files);
             var id = Register(loader);
-            loader.Start();
-            return id;
+            try
+            {
+                loader.Start();
+                return id;
+            }
+            catch
+            {
+                Tasks.TryRemove(id, out _);
+                throw;
+            }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            LogHelper.Log(ex, "[Export] pcl_download_batch_start failed");
+            // Do not include the JSON descriptor or its header values in diagnostics.
             return -1;
         }
     }
 
-    /// <summary>0=running, 1=finished, 2=failed, 3=aborted, -1=unknown task.</summary>
-    [UnmanagedCallersOnly(EntryPoint = "pcl_download_batch_get_state")]
-    public static int BatchGetState(int batchId) => GetTaskState(batchId);
-
-    /// <summary>Aggregate progress, 0.0 ~ 1.0.</summary>
-    [UnmanagedCallersOnly(EntryPoint = "pcl_download_batch_get_progress")]
-    public static double BatchGetProgress(int batchId) => GetTaskProgress(batchId);
-
-    /// <summary>
-    /// Detailed per-file progress as a JSON string.
-    /// The caller must free the returned pointer with pcl_free_string.
-    /// </summary>
-    [UnmanagedCallersOnly(EntryPoint = "pcl_download_batch_get_progress_detail")]
-    public static IntPtr BatchGetProgressDetail(int batchId) => GetTaskProgressDetail(batchId);
-
-    /// <summary>Block until the batch completes. Returns 0=success, 1=failed, 2=cancelled.</summary>
-    [UnmanagedCallersOnly(EntryPoint = "pcl_download_batch_wait")]
-    public static int BatchWait(int batchId) => WaitForTask(batchId);
-
-    [UnmanagedCallersOnly(EntryPoint = "pcl_download_batch_abort")]
-    public static void BatchAbort(int batchId) => AbortTask(batchId);
-
-    // ========== 单文件任务状态（与批量共用同一注册表） ==========
 
     /// <summary>0=running, 1=finished, 2=failed, 3=aborted, -1=unknown task.</summary>
     [UnmanagedCallersOnly(EntryPoint = "pcl_download_get_state")]
@@ -319,8 +293,7 @@ public static class Exports
         {
             if (!Tasks.TryGetValue(taskId, out var handle))
                 return 1;
-            handle.Done.Wait();
-            return WaitResultOf(handle.Loader.State);
+            return handle.Done.Task.GetAwaiter().GetResult();
         }
         catch
         {
@@ -353,7 +326,7 @@ public static class Exports
                     return;
                 handle.TerminalEventSent = true;
                 handle.ErrorMessage = loader.Error?.ToString();
-                handle.Done.Set();
+                handle.Done.TrySetResult(WaitResultOf(newState));
                 var eventType = newState switch
                 {
                     LoadState.Finished => EventFinished,
@@ -502,74 +475,4 @@ public static class Exports
         return sb.ToString();
     }
 
-    private static string[] ParseStringArray(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json))
-            return [];
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array)
-                return [];
-            var list = new List<string>();
-            foreach (var element in doc.RootElement.EnumerateArray())
-            {
-                if (element.ValueKind == JsonValueKind.String)
-                {
-                    var value = element.GetString();
-                    if (!string.IsNullOrWhiteSpace(value))
-                        list.Add(value!);
-                }
-            }
-            return list.ToArray();
-        }
-        catch
-        {
-            return [];
-        }
-    }
-
-    private static List<DownloadFile> ParseBatchFileList(string? json)
-    {
-        var result = new List<DownloadFile>();
-        if (string.IsNullOrWhiteSpace(json))
-            return result;
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array)
-                return result;
-            foreach (var element in doc.RootElement.EnumerateArray())
-            {
-                if (element.ValueKind != JsonValueKind.Object)
-                    continue;
-
-                var urls = element.TryGetProperty("urls", out var urlsProp)
-                    ? ParseStringArray(urlsProp.GetRawText())
-                    : [];
-                var localPath = element.TryGetProperty("localPath", out var pathProp)
-                    ? pathProp.GetString() ?? ""
-                    : "";
-                var hash = element.TryGetProperty("hash", out var hashProp) && hashProp.ValueKind == JsonValueKind.String
-                    ? hashProp.GetString()
-                    : null;
-                var expectedSize = element.TryGetProperty("expectedSize", out var sizeProp) && sizeProp.ValueKind == JsonValueKind.Number
-                    ? sizeProp.GetInt64()
-                    : -1;
-
-                if (urls.Length == 0 || localPath.Length == 0)
-                    continue;
-
-                FileChecker? checker = !string.IsNullOrEmpty(hash) || expectedSize >= 0
-                    ? new FileChecker(actualSize: expectedSize, hash: hash)
-                    : null;
-                result.Add(new DownloadFile(urls, localPath, checker));
-            }
-        }
-        catch (Exception ex)
-        {
-            LogHelper.Log(ex, "[Export] ParseBatchFileList failed");
-        }
-        return result;
-    }
 }

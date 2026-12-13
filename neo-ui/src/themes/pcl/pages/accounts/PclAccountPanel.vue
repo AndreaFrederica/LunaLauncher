@@ -44,14 +44,18 @@
           />
           <div v-else class="pcl-skin-empty">{{ t('account.skinEquipped') }}</div>
 
-          <label class="pcl-field">
-            <span>{{ t('account.skinPath') }}</span>
+          <div class="pcl-field">
+            <span>{{ t('skinLibrary.source') }}</span>
+            <PclSelect v-model="skinSource" :options="skinOptions" :aria-label="t('skinLibrary.source')" :disabled="busy || importing" />
             <div class="pcl-field-row">
-              <PclInput v-model="skinPath" placeholder="D:\skins\skin.png" />
-              <PclIconButton icon="folder-open" :label="t('account.chooseSkin')" :size="32" :disabled="busy" @click="chooseSkinFile" />
-              <PclButton icon="file-input" :disabled="busy || importing || !skinPath" @click="installSkin">{{ t(importing ? 'skinLibrary.importing' : 'account.import') }}</PclButton>
+              <PclInput v-model="skinInput" :placeholder="skinHint" :disabled="busy || importing" @enter="installSkin" @keydown.esc="clearSkinInput" />
+              <PclIconButton v-if="skinSource === 'path'" icon="folder-open" :label="t('account.chooseSkin')" :size="32" :disabled="busy || importing" @click="chooseSkinFile" />
             </div>
-          </label>
+            <div class="pcl-field-row">
+              <PclButton icon="file-input" :disabled="busy || importing || !skinParams" @click="installSkin">{{ t(importing ? 'skinLibrary.importing' : 'account.import') }}</PclButton>
+              <PclButton v-if="skinInput" variant="ghost" :disabled="importing" @click="clearSkinInput">{{ t('account.cancel') }}</PclButton>
+            </div>
+          </div>
 
           <div class="pcl-field-row">
             <label class="pcl-field">
@@ -116,6 +120,7 @@ import PclInput from '../../components/PclInput.vue';
 import PclListItem from '../../components/PclListItem.vue';
 import PclSelect from '../../components/PclSelect.vue';
 import PclSkinPreview from './PclSkinPreview.vue';
+import { useSkinInstall } from '../../../../common/useSkinInstall';
 import { pickPclFile } from '../../composables/usePclFileDialog';
 import { useLauncherSessionStore } from '../../../../common/launcher-session';
 
@@ -126,8 +131,9 @@ const launcherSession = useLauncherSessionStore();
 
 const selected = ref<any>(''), profile = ref<any>(null), skins = ref<any[]>([]);
 const activeCapeUrl = computed(() => profile.value?.capes?.find((cape: { current: boolean }) => cape.current)?.url);
-const skinPath = ref<any>(''), skinName = ref<any>(''), variant = ref<any>('classic'), error = ref<any>('');
-const importing = ref(false), skinNotice = ref('');
+const skinName = ref<any>(''), variant = ref<any>('classic'), error = ref<any>('');
+const { skinSource, skinOptions, skinInput, skinHint, skinParams, importing, clearSkinInput } = useSkinInstall(selected);
+const skinNotice = ref('');
 const skinNames = ref<string[]>([]);
 const variantOptions = [{ label: 'Classic', value: 'classic' }, { label: 'Slim', value: 'slim' }];
 
@@ -253,8 +259,9 @@ async function move(account: any, delta: number) { await attempt(async () => { a
 async function setDefault(account: any) { await attempt(async () => { await props.execute('account.set-default', { account: accountRef(account) }); launcherSession.selectAccount(accountRef(account)); emit('changed'); }); }
 async function remove(account: any) { await attempt(async () => { await props.execute('account.remove', { account: accountRef(account), confirm: true }); selectionGeneration += 1; selectedSnapshotKey = ''; profile.value = null; skins.value = []; skinNames.value = []; selected.value = ''; if (launcherSession.selectedAccountId === accountRef(account)) launcherSession.selectAccount(''); emit('changed'); }); }
 async function chooseSkinFile() {
-  const selected = await pickPclFile({ title: t('account.chooseSkin'), filters: [{ name: t('account.pngImage'), extensions: ['png'] }] });
-  if (selected) skinPath.value = selected;
+  const reference = selected.value;
+  const path = await pickPclFile({ title: t('account.chooseSkin'), filters: [{ name: t('account.pngImage'), extensions: ['png'] }] });
+  if (path && selected.value === reference && skinSource.value === 'path' && !importing.value) skinInput.value = path;
 }
 
 async function selectByReference(reference: string) {
@@ -262,15 +269,16 @@ async function selectByReference(reference: string) {
   if (account) await select(account);
 }
 async function installSkin() {
-  if (importing.value || props.busy || !skinPath.value || !selected.value) return;
-  const reference = selected.value, path = skinPath.value;
+  const params = skinParams.value;
+  if (importing.value || props.busy || !params) return;
+  const reference = params.account;
   importing.value = true; skinNotice.value = '';
   try {
     await attempt(async () => {
-      const installed = await props.execute('account.skin.install', { account: reference, path });
-      // Account selection can change while the backend copies the file.
+      const installed = await props.execute('account.skin.install', params);
+      // Account selection can change while the skin is being imported.
       if (selected.value !== reference) return;
-      skinPath.value = '';
+      clearSkinInput();
       await selectByReference(reference);
       if (selected.value !== reference || error.value) return;
       const imported = skins.value.find(skin => skin.path === installed?.path || skin.name === installed?.name);

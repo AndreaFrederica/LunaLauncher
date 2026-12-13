@@ -18,12 +18,14 @@
 #include "net/PclDownloadTask.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QNetworkRequest>
+#include <QUuid>
+#include <filesystem>
 
 #include "Application.h"
 #include "BuildConfig.h"
@@ -40,44 +42,58 @@ namespace {
 // 1 week in seconds — mirrors MetaCacheSink's private MAX_TIME_TO_EXPIRE.
 constexpr qint64 kPclDefaultCacheMaxAge = 1 * 7 * 24 * 60 * 60;
 
-class PclValidationReply final : public QNetworkReply {
-   public:
-    explicit PclValidationReply(const QUrl& url)
-    {
-        setUrl(url);
-        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
-        open(QIODevice::ReadOnly);
-        setFinished(true);
-    }
 
-    void abort() override {}
-
-   protected:
-    qint64 readData(char*, qint64) override { return -1; }
-};
 }  // namespace
 
 namespace Net {
 
-PclDownloadTask::PclDownloadTask(QString path) : Download(), m_targetPath(std::move(path))
+PclDownloadTask::PclDownloadTask(QString path) : Request(), m_targetPath(std::move(path))
 {
     logCat = taskDownloadLogC;
     connect(&m_stallTimer, &QTimer::timeout, this, &PclDownloadTask::checkStall);
 }
 
-QJsonObject PclDownloadTask::batchDescriptor() const
+void PclDownloadTask::prepareOutput()
 {
-    QJsonArray urls;
-    for (const auto& url : downloadUrls()) urls.append(url.toString());
-    QJsonObject object{ { "urls", urls }, { "localPath", m_targetPath }, { "expectedSize", expectedSize() } };
-    const auto hash = expectedHash();
-    if (!hash.isEmpty())
-        object.insert("hash", hash);
+    m_outputPath = m_targetPath;
+    if (m_sink->hasValidators())
+        m_outputPath += '.' + QUuid::createUuid().toString(QUuid::Id128) + ".pclpart";
+}
+
+void PclDownloadTask::discardStagedOutput()
+{
+    if (!m_outputPath.isEmpty() && m_outputPath != m_targetPath) {
+        QFile::remove(m_outputPath);
+        m_outputPath.clear();
+    }
+}
+
+QJsonObject PclDownloadTask::fileDescriptor() const
+{
+    QJsonArray sources;
+    for (const auto& url : downloadUrls()) {
+        QNetworkRequest request(url);
+#if defined(LAUNCHER_APPLICATION)
+        request.setHeader(QNetworkRequest::UserAgentHeader, APPLICATION->getUserAgent().toUtf8());
+#else
+        request.setHeader(QNetworkRequest::UserAgentHeader, BuildConfig.USER_AGENT.toUtf8());
+#endif
+        for (const auto& proxy : m_headerProxies)
+            proxy->writeHeaders(request);
+        QJsonObject headers;
+        for (const auto& name : request.rawHeaderList())
+            headers.insert(QString::fromLatin1(name), QString::fromUtf8(request.rawHeader(name)));
+        sources.append(QJsonObject{ { "url", url.toString(QUrl::FullyEncoded) }, { "headers", headers } });
+    }
+    QJsonObject object{ { "sources", sources }, { "localPath", m_outputPath }, { "expectedSize", expectedSize() } };
+    if (!expectedHash().isEmpty())
+        object.insert("hash", expectedHash());
     return object;
 }
 
 void PclDownloadTask::startBatchProxy()
 {
+    prepareOutput();
     m_batchProxy = true;
     m_finished = false;
     m_error = QNetworkReply::NoError;
@@ -91,7 +107,12 @@ bool PclDownloadTask::finishBatchProxy()
 {
     if (!m_batchProxy || m_finished)
         return wasSuccessful();
+    if (m_abortRequested) {
+        failBatchProxy(tr("Download aborted"));
+        return false;
+    }
     m_finished = true;
+    m_batchProxy = false;
     finishDownload();
     return wasSuccessful();
 }
@@ -101,6 +122,8 @@ void PclDownloadTask::failBatchProxy(const QString& reason)
     if (!m_batchProxy || m_finished)
         return;
     m_finished = true;
+    m_batchProxy = false;
+    discardStagedOutput();
     failOrAbort(reason);
 }
 
@@ -112,28 +135,25 @@ bool PclDownloadTask::shouldUseFor(const QUrl& url)
     if (APPLICATION->settings()->get("DownloadBackend").toInt() != 2) {
         return false;
     }
-    if (!PclDownloadLibrary::instance().isLoaded() && !PclDownloadLibrary::instance().load()) {
-        return false;
-    }
     return url.scheme() == "http" || url.scheme() == "https";
 }
 
-Download::Ptr PclDownloadTask::makeFile(QUrl url, QString path, Options options)
+Request::Ptr PclDownloadTask::makeFile(QUrl url, QString path, Options options)
 {
     auto dl = makeShared<PclDownloadTask>(path);
     dl->m_url = std::move(url);
     dl->setObjectName(QString("PCL_FILE:") + dl->m_url.toString());
-    dl->m_options = options;
+    dl->initializeOptions(options);
     dl->m_sink.reset(new FileSink(path));
     return dl;
 }
 
-Download::Ptr PclDownloadTask::makeCached(QUrl url, MetaEntryPtr entry, Options options)
+Request::Ptr PclDownloadTask::makeCached(QUrl url, MetaEntryPtr entry, Options options)
 {
     auto dl = makeShared<PclDownloadTask>(entry->getFullPath());
     dl->m_url = std::move(url);
     dl->setObjectName(QString("PCL_CACHE:") + dl->m_url.toString());
-    dl->m_options = options;
+    dl->initializeOptions(options);
     dl->m_cacheEntry = entry;
     dl->m_isEternal = options.testFlag(Option::MakeEternal);
     auto md5Node = new ChecksumValidator(QCryptographicHash::Md5);
@@ -150,21 +170,20 @@ void PclDownloadTask::executeTask()
     // would ignore all native events (m_finished) and hang forever.
     m_finished = false;
     m_usingPcl = false;
+    m_stalled = false;
     m_taskId = -1;
     m_statusCode = -1;
     m_error = QNetworkReply::NoError;
     m_errorString.clear();
 
     if (!shouldUseFor(m_url)) {
-        Download::executeTask();
+        Request::executeTask();
         return;
     }
 
     setStatus(tr("Requesting %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
 
-    if (getState() == Task::State::AbortedByUser) {
-        emit aborted();
-        emit finished();
+    if (!isRunning() || m_abortRequested) {
         return;
     }
 
@@ -174,6 +193,10 @@ void PclDownloadTask::executeTask()
     }
 
     auto& lib = PclDownloadLibrary::instance();
+    if (!lib.load()) {
+        startQtFallback(lib.errorString());
+        return;
+    }
     auto* bridge = lib.bridge();
     if (!bridge) {
         startQtFallback(tr("PCL.Download event bridge is unavailable"));
@@ -182,19 +205,18 @@ void PclDownloadTask::executeTask()
 
     // Connect before starting so no event is missed. Events are queued to the
     // main thread, so m_taskId is always assigned before any handler runs.
-    connect(bridge, &PclDownloadBridge::taskEvent, this, &PclDownloadTask::onTaskEvent);
+    connect(bridge, &PclDownloadBridge::taskEvent, this, &PclDownloadTask::onTaskEvent, Qt::UniqueConnection);
 
-    QStringList urls;
-    for (const auto& url : downloadUrls()) urls.append(url.toString());
-    m_taskId = lib.startFileDownload(urls, m_targetPath, expectedHash(), expectedSize());
+    prepareOutput();
+    m_taskId = lib.startDownload(QJsonArray{ fileDescriptor() });
     if (m_taskId < 0) {
         startQtFallback(tr("PCL.Download failed to start the download"));
         return;
     }
 
     m_usingPcl = true;
-    setStatus(tr("Downloading with PCL.Download: %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
     startStallWatch();
+    setStatus(tr("Downloading with PCL.Download: %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
 
     // Safety net: handle a terminal state that might have been reached before
     // the connection was fully set up (should not happen in practice).
@@ -236,9 +258,9 @@ void PclDownloadTask::onTaskEvent(int taskId, int eventType, qint64 downloaded, 
             stopStallWatch();
             m_finished = true;
             lib.releaseTask(m_taskId);
-            if (m_state == State::AbortedByUser) {
-                emit aborted();
-                emit finished();
+            if (m_abortRequested) {
+                discardStagedOutput();
+                emitAborted();
                 return;
             }
             finishDownload();
@@ -250,7 +272,13 @@ void PclDownloadTask::onTaskEvent(int taskId, int eventType, qint64 downloaded, 
             m_finished = true;
             const QString error = lib.taskErrorString(m_taskId);
             lib.releaseTask(m_taskId);
-            failOrAbort(error);
+            discardStagedOutput();
+            if (m_stalled && !m_abortRequested) {
+                m_usingPcl = false;
+                startQtFallback(m_errorString);
+            } else {
+                failOrAbort(error);
+            }
             break;
         }
     }
@@ -258,7 +286,7 @@ void PclDownloadTask::onTaskEvent(int taskId, int eventType, qint64 downloaded, 
 
 void PclDownloadTask::finishDownload()
 {
-    QFileInfo targetInfo(m_targetPath);
+    QFileInfo targetInfo(m_outputPath);
     if (!targetInfo.exists() || !targetInfo.isFile()) {
         m_error = QNetworkReply::UnknownContentError;
         m_errorString = tr("PCL.Download finished but produced no file: %1").arg(m_targetPath);
@@ -269,37 +297,45 @@ void PclDownloadTask::finishDownload()
     m_statusCode = 200;
 
     if (m_sink->hasValidators()) {
-        QFile input(m_targetPath);
+        QFile input(m_outputPath);
         if (!input.open(QIODevice::ReadOnly)) {
             m_error = QNetworkReply::ContentAccessDenied;
             m_errorString = tr("Could not open PCL.Download output file %1: %2").arg(m_targetPath, input.errorString());
+            discardStagedOutput();
             emitFailed(m_errorString);
             return;
         }
 
-        QNetworkRequest request(m_url);
-        for (const auto& headerProxy : m_headerProxies) {
-            headerProxy->writeHeaders(request);
-        }
-        PclValidationReply reply(m_url);
-        if (!m_sink->validateExternalData(input, request, reply)) {
-            input.close();
-            QFile::remove(m_targetPath);
-            if (m_cacheEntry) {
-                m_cacheEntry->setStale(true);
-                APPLICATION->metacache()->updateEntry(m_cacheEntry);
-            }
+        const auto result = m_sink->validateExternalData(input);
+        input.close();
+        if (!result) {
+            discardStagedOutput();
             m_error = QNetworkReply::UnknownContentError;
-            m_errorString = tr("PCL.Download output validation failed for %1: %2").arg(m_targetPath, m_sink->failReason());
+            m_errorString = tr("PCL.Download output validation failed for %1: %2").arg(m_targetPath, result.error());
             emitFailed(m_errorString);
             return;
         }
     }
 
+    if (m_outputPath != m_targetPath) {
+        std::error_code error;
+        std::filesystem::rename(targetInfo.filesystemFilePath(), QFileInfo(m_targetPath).filesystemFilePath(), error);
+        if (error) {
+            discardStagedOutput();
+            m_error = QNetworkReply::ContentAccessDenied;
+            m_errorString = tr("Could not replace %1: %2").arg(m_targetPath, QString::fromStdString(error.message()));
+            emitFailed(m_errorString);
+            return;
+        }
+        m_outputPath.clear();
+        targetInfo.setFile(m_targetPath);
+    }
+
     // For the cached (MetaCacheSink) case only: update the cache metadata manually,
-    // mirroring Aria2Download::finishFromTempFile. PCL.Download gives us no HTTP
-    // headers, so ETag and Last-Modified are left untouched.
+    // clearing HTTP validators that belonged to the previous file.
     if (m_cacheEntry) {
+        m_cacheEntry->setETag({});
+        m_cacheEntry->setRemoteChangedTimestamp({});
         if (auto* cacheSink = dynamic_cast<MetaCacheSink*>(m_sink.get())) {
             m_cacheEntry->setMD5Sum(QString::fromLatin1(cacheSink->md5Sum().toHex()));
         }
@@ -310,6 +346,7 @@ void PclDownloadTask::finishDownload()
             m_cacheEntry->setMaximumAge(kPclDefaultCacheMaxAge);
         }
         m_cacheEntry->setCurrentAge(0);
+        m_cacheEntry->setLastRefresh(QDateTime::currentSecsSinceEpoch());
         m_cacheEntry->setStale(false);
         APPLICATION->metacache()->updateEntry(m_cacheEntry);
     }
@@ -320,9 +357,10 @@ void PclDownloadTask::finishDownload()
 
 void PclDownloadTask::failOrAbort(const QString& reason)
 {
-    if (m_state == State::AbortedByUser) {
-        emit aborted();
-        emit finished();
+    if (m_abortRequested) {
+        m_error = QNetworkReply::OperationCanceledError;
+        m_errorString = tr("Download aborted");
+        emitAborted();
         return;
     }
     m_error = QNetworkReply::UnknownNetworkError;
@@ -332,23 +370,29 @@ void PclDownloadTask::failOrAbort(const QString& reason)
 
 void PclDownloadTask::startQtFallback(const QString& reason)
 {
-    qCWarning(taskDownloadLogC) << getUid().toString() << "Falling back to Qt download for" << m_url << "because" << reason;
     if (!APPLICATION->settings()->get("PclDownloadFallbackToQt").toBool()) {
         m_error = QNetworkReply::UnknownNetworkError;
         m_errorString = reason;
         emitFailed(reason);
         return;
     }
-    Download::executeTask();
+    qCWarning(taskDownloadLogC) << getUid().toString() << "Falling back to Qt download for" << m_url << "because" << reason;
+    Request::executeTask();
 }
 
 bool PclDownloadTask::abort()
 {
+    if (!isRunning() || m_abortRequested)
+        return true;
     stopStallWatch();
-    if (!m_usingPcl) {
-        return Download::abort();
+    if (m_batchProxy) {
+        m_abortRequested = true;
+        return true;
     }
-    m_state = State::AbortedByUser;
+    if (!m_usingPcl) {
+        return Request::abort();
+    }
+    m_abortRequested = true;
     if (m_taskId >= 0 && !m_finished) {
         PclDownloadLibrary::instance().abortDownload(m_taskId);
     }
@@ -400,24 +444,13 @@ void PclDownloadTask::handleStall()
     const QString reason = tr("PCL.Download received no data for %1 s from %2").arg(seconds).arg(m_url.toString());
     qCWarning(taskDownloadLogC) << getUid().toString() << reason;
 
-    // Stop listening before touching the native task: its terminal event will
-    // arrive after this attempt has already been abandoned.
-    m_finished = true;
-    m_usingPcl = false;
+    // The terminal callback owns release and fallback, after native writes stop.
+    m_stalled = true;
     m_error = QNetworkReply::TimeoutError;
     m_errorString = reason;
 
-    if (stalledTask >= 0) {
+    if (stalledTask >= 0)
         PclDownloadLibrary::instance().abortDownload(stalledTask);
-        // Native abort is asynchronous; release our reference a little later so
-        // that a late terminal event cannot hit an already released task.
-        QTimer::singleShot(10000, QCoreApplication::instance(), [stalledTask]() { PclDownloadLibrary::instance().releaseTask(stalledTask); });
-    }
-
-    // Same recovery the launcher already uses when the native library is
-    // unusable: retry through the Qt downloader (which has its own transfer
-    // timeout and is retried by NetJob).
-    startQtFallback(reason);
 }
 
 }  // namespace Net

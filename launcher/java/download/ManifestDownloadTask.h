@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QUrl>
 #include "tasks/Task.h"
 
@@ -29,12 +30,13 @@ class ManifestDownloadTask : public Task {
     ManifestDownloadTask(QUrl url, QString final_path, QString checksumType = "", QString checksumHash = "");
     virtual ~ManifestDownloadTask() = default;
 
-    bool canAbort() const override { return true; }
+    bool canAbort() const override { return !m_task || m_task->canAbort(); }
     void executeTask() override;
-    virtual bool abort() override;
+    bool abort() override;
 
-   private slots:
-    void downloadJava(const QJsonDocument& doc);
+   private:
+    void startStage(Task::Ptr stage);
+    void downloadJava(const QJsonObject& files);
 
    protected:
     QUrl m_url;

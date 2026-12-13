@@ -11,10 +11,14 @@ public static class FileDownloader
 {
     private static SocketsHttpHandler SharedHttpHandler = CreateHttpHandler();
 
-    private static SocketsHttpHandler CreateHttpHandler()
+    private static HttpMessageInvoker SourceTransport = new(CreateHttpHandler(false));
+
+    private static SocketsHttpHandler CreateHttpHandler(bool followRedirects = true)
     {
         var handler = new SocketsHttpHandler
         {
+            AllowAutoRedirect = followRedirects,
+            UseCookies = followRedirects,
             MaxConnectionsPerServer = 64,
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
@@ -28,6 +32,7 @@ public static class FileDownloader
     {
         // Active downloads retain their handler. New downloads atomically pick up the new proxy.
         Interlocked.Exchange(ref SharedHttpHandler, CreateHttpHandler());
+        Interlocked.Exchange(ref SourceTransport, new HttpMessageInvoker(CreateHttpHandler(false)));
     }
 
     /// <summary>
@@ -125,7 +130,7 @@ public static class FileDownloader
             BlockTimeout = 60000,
             DownloadFileExtension = DownloadConfig.NetDownloadEnd,
             EnableAutoResumeDownload = true,
-            CustomHttpClientFactory = () => GetHttpClient(url),
+            CustomHttpClientFactory = () => GetHttpClient(url, trackedFile),
             MinimumSizeOfChunking = 1024 * 1024L,
             MaximumMemoryBufferBytes = 256L * 1024 * 1024,
         };
@@ -267,8 +272,55 @@ public static class FileDownloader
         }
     }
 
-    private static HttpClient GetHttpClient(string url)
+    // Downloader creates separate requests for probes, ranges and retries. Inject
+    // headers on each send, before the pooled transport sees the request.
+    private sealed class SourceHandler(Uri source, IReadOnlyDictionary<string, string> fields,
+                                       HttpMessageInvoker transport) : HttpMessageHandler
     {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var target = request.RequestUri ?? throw new InvalidOperationException("Missing download URL");
+            for (int redirects = 0; ; ++redirects)
+            {
+                using var outgoing = new HttpRequestMessage(request.Method, target)
+                {
+                    Version = request.Version,
+                    VersionPolicy = request.VersionPolicy,
+                };
+                var sameOrigin = source.Scheme == target.Scheme && source.IdnHost == target.IdnHost && source.Port == target.Port;
+                foreach (var header in request.Headers)
+                {
+                    if (fields.ContainsKey(header.Key) || header.Key.Equals("Host", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!sameOrigin && header.Key.ToLowerInvariant() is not ("range" or "if-range" or "accept" or "user-agent")) continue;
+                    outgoing.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+                if (sameOrigin)
+                    foreach (var field in fields)
+                        if (!outgoing.Headers.TryAddWithoutValidation(field.Key, field.Value))
+                            throw new InvalidOperationException("Unsupported download header");
+
+                var response = await transport.SendAsync(outgoing, token).ConfigureAwait(false);
+                if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) ||
+                    response.Headers.Location is not { } location)
+                    return response;
+                response.Dispose();
+                var next = new Uri(target, location);
+                if (redirects >= 10 || next.Scheme is not ("http" or "https") ||
+                    (target.Scheme == "https" && next.Scheme != "https"))
+                    throw new HttpRequestException("Invalid download redirect");
+                target = next;
+            }
+        }
+    }
+
+    private static HttpClient GetHttpClient(string url, DownloadFile? file)
+    {
+        if (file != null && file.SourceHeaders.TryGetValue(url, out var fields))
+            return new HttpClient(new SourceHandler(new Uri(url), fields, Volatile.Read(ref SourceTransport)))
+            {
+                DefaultRequestVersion = System.Net.HttpVersion.Version20,
+                DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+            };
         if (HttpClientFactory is not null)
             return HttpClientFactory(url);
 

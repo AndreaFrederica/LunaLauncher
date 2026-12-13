@@ -31,20 +31,20 @@
 
 namespace DataPackUtils {
 
-bool process(DataPack* pack, ProcessingLevel level)
+bool process(DataPack* pack, ProcessingLevel level, QImage* image)
 {
     switch (pack->type()) {
         case ResourceType::FOLDER:
-            return DataPackUtils::processFolder(pack, level);
+            return DataPackUtils::processFolder(pack, level, image);
         case ResourceType::ZIPFILE:
-            return DataPackUtils::processZIP(pack, level);
+            return DataPackUtils::processZIP(pack, level, image);
         default:
             qWarning() << "Invalid type for data pack parse task!";
             return false;
     }
 }
 
-bool processFolder(DataPack* pack, ProcessingLevel level)
+bool processFolder(DataPack* pack, ProcessingLevel level, QImage* image)
 {
     Q_ASSERT(pack->type() == ResourceType::FOLDER);
 
@@ -87,7 +87,7 @@ bool processFolder(DataPack* pack, ProcessingLevel level)
 
         auto data = pack_png_file.readAll();
 
-        bool pack_png_result = DataPackUtils::processPackPNG(pack, std::move(data));
+        bool pack_png_result = DataPackUtils::processPackPNG(pack, std::move(data), image);
 
         pack_png_file.close();
         if (!pack_png_result) {
@@ -100,7 +100,7 @@ bool processFolder(DataPack* pack, ProcessingLevel level)
     return true;  // all tests passed
 }
 
-bool processZIP(DataPack* pack, ProcessingLevel level)
+bool processZIP(DataPack* pack, ProcessingLevel level, QImage* image)
 {
     Q_ASSERT(pack->type() == ResourceType::ZIPFILE);
 
@@ -111,7 +111,7 @@ bool processZIP(DataPack* pack, ProcessingLevel level)
     bool mcmeta_result = false;
     bool pack_png_result = false;
     if (!zip.parse(
-            [&metaParsed, &iconParsed, &mcmeta_result, &pack_png_result, pack, level](MMCZip::ArchiveReader::File* f, bool& breakControl) {
+            [&metaParsed, &iconParsed, &mcmeta_result, &pack_png_result, pack, level, image](MMCZip::ArchiveReader::File* f, bool& breakControl) {
                 bool skip = true;
                 if (!metaParsed && f->filename() == "pack.mcmeta") {
                     metaParsed = true;
@@ -130,7 +130,7 @@ bool processZIP(DataPack* pack, ProcessingLevel level)
                     skip = false;
                     auto data = f->readAll();
 
-                    pack_png_result = DataPackUtils::processPackPNG(pack, std::move(data));
+                    pack_png_result = DataPackUtils::processPackPNG(pack, std::move(data), image);
                     if (!pack_png_result) {
                         breakControl = true;
                         return true;  // pack.png invalid
@@ -300,11 +300,14 @@ QString processComponent(const QJsonValue& value, bool strikethrough, bool under
     return {};
 }
 
-bool processPackPNG(const DataPack* pack, QByteArray&& raw_data)
+bool processPackPNG(const DataPack* pack, QByteArray&& raw_data, QImage* image)
 {
     auto img = QImage::fromData(raw_data);
     if (!img.isNull()) {
-        pack->setImage(img);
+        if (image)
+            *image = img.scaled(64, 64, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        else
+            pack->setImage(img);
     } else {
         qWarning() << "Failed to parse pack.png.";
         return false;
@@ -375,14 +378,35 @@ bool validateResourcePack(QFileInfo file)
 
 }  // namespace DataPackUtils
 
-LocalDataPackParseTask::LocalDataPackParseTask(int token, DataPack* dp) : Task(false), m_token(token), m_data_pack(dp) {}
+LocalDataPackParseTask::LocalDataPackParseTask(const QFileInfo& file) : Task(false), m_file(file) {}
 
 void LocalDataPackParseTask::executeTask()
 {
-    if (!DataPackUtils::process(m_data_pack)) {
+    if (m_aborted.load()) {
+        emitAborted();
+        return;
+    }
+    DataPack snapshot(m_file);
+    const bool valid = DataPackUtils::process(&snapshot, DataPackUtils::ProcessingLevel::Full, &m_image);
+    if (m_aborted.load()) {
+        emitAborted();
+        return;
+    }
+    if (!valid) {
         emitFailed("process failed");
         return;
     }
-
+    m_format = snapshot.packFormat();
+    m_minimum = snapshot.minimumPackFormat();
+    m_maximum = snapshot.maximumPackFormat();
+    m_description = snapshot.description();
     emitSucceeded();
+}
+
+void LocalDataPackParseTask::applyTo(DataPack& pack) const
+{
+    pack.setPackFormat(m_format, m_minimum, m_maximum);
+    pack.setDescription(m_description);
+    if (!m_image.isNull())
+        pack.setImage(m_image);
 }

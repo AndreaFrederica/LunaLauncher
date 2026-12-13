@@ -9,6 +9,7 @@
   kdePackages,
   libnbtplusplus,
   ninja,
+  pkg-config,
   qrencode,
   self,
   stripJavaArchivesHook,
@@ -38,8 +39,8 @@ let
 in
 
 stdenv.mkDerivation {
-  pname = "prismlauncher-unwrapped";
-  version = "10.0-unstable-${date}";
+  pname = "lunalauncher-unwrapped";
+  version = "12.0.0-unstable-${date}";
 
   src = lib.fileset.toSource {
     root = ../.;
@@ -61,9 +62,16 @@ stdenv.mkDerivation {
     ln -s ${libnbtplusplus} source/libraries/libnbtplusplus
   '';
 
+  # Instance shortcuts need the same runtime environment as the launcher.
+  postPatch = lib.optionalString stdenv.hostPlatform.isLinux ''
+    substituteInPlace launcher/minecraft/ShortcutUtils.cpp \
+      --replace-fail 'QApplication::applicationFilePath()' 'QProcessEnvironment::systemEnvironment().value(QStringLiteral("NIX_LAUNCHER_WRAPPER"), QApplication::applicationFilePath())'
+  '';
+
   nativeBuildInputs = [
     cmake
     ninja
+    pkg-config
     extra-cmake-modules
     jdk17
     stripJavaArchivesHook
@@ -106,13 +114,13 @@ stdenv.mkDerivation {
       their own mods, texture packs, saves, etc) and helps you manage them and
       their associated options with a simple interface.
     '';
-    homepage = "https://prismlauncher.org/";
+    homepage = "https://github.com/AndreaFrederica/LunaLauncher";
     license = lib.licenses.gpl3Only;
     maintainers = with lib.maintainers; [
       Scrumplex
       getchoo
     ];
-    mainProgram = "prismlauncher";
+    mainProgram = "lunalauncher";
     platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };
 }

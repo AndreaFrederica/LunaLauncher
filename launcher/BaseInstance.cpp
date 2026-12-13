@@ -104,6 +104,7 @@ BaseInstance::BaseInstance(SettingsObject* globalSettings, std::unique_ptr<Setti
 
     // Custom Commands
     auto commandSetting = m_settings->registerSetting({ "OverrideCommands", "OverrideLaunchCmd" }, false);
+    m_settings->registerOverride(globalSettings->getSetting("PreLoadCommand"), commandSetting);
     m_settings->registerOverride(globalSettings->getSetting("PreLaunchCommand"), commandSetting);
     m_settings->registerOverride(globalSettings->getSetting("WrapperCommand"), commandSetting);
     m_settings->registerOverride(globalSettings->getSetting("PostExitCommand"), commandSetting);
@@ -134,6 +135,11 @@ BaseInstance::BaseInstance(SettingsObject* globalSettings, std::unique_ptr<Setti
 }
 
 BaseInstance::~BaseInstance() {}
+
+QString BaseInstance::getPreLoadCommand()
+{
+    return settings()->get("PreLoadCommand").toString();
+}
 
 QString BaseInstance::getPreLaunchCommand()
 {
@@ -271,7 +277,7 @@ BaseInstance::Status BaseInstance::currentStatus() const
 
 QString BaseInstance::id() const
 {
-    return QFileInfo(instanceRoot()).fileName();
+    return m_storeInstanceId.isEmpty() ? QFileInfo(instanceRoot()).fileName() : m_storeInstanceId;
 }
 
 bool BaseInstance::isRunning() const
@@ -451,7 +457,7 @@ QList<ShortcutData> BaseInstance::shortcuts() const
 
         QString shortcutName = dict["name"].toString();
         QString filePath = dict["filePath"].toString();
-        if (!QDir(filePath).exists()) {
+        if (!QFileInfo::exists(filePath)) {
             qWarning() << "Shortcut" << shortcutName << "for instance" << name() << "have non-existent path" << filePath;
             continue;
         }

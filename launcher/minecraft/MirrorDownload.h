@@ -23,7 +23,7 @@
 #include <array>
 
 class SettingsObject;
-namespace Net { class NetRequest; }
+namespace Net { class Request; }
 
 class MirrorDownload {
 public:
@@ -99,7 +99,7 @@ public:
 
     /// Install every remaining URL from downloadUrls() as fallbacks on a
     /// request whose current URL is the first item in that list.
-    static void configureFallbacks(Net::NetRequest* request, const QString& officialUrl, const ResolvedMirror& mirror);
+    static void configureFallbacks(Net::Request* request, const QString& officialUrl, const ResolvedMirror& mirror);
 
     /// Convenience overload that resolves the mirror from the given settings first.
     static QString rewriteUrl(const QString& url, SettingsObject* settings);

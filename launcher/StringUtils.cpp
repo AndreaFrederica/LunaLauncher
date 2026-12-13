@@ -187,6 +187,8 @@ QPair<QString, QString> StringUtils::splitFirst(const QString& s, const QString&
 {
     QString left, right;
     auto index = s.indexOf(sep, 0, cs);
+    if (index < 0)
+        return qMakePair(s, QString());
     left = s.mid(0, index);
     right = s.mid(index + sep.length());
     return qMakePair(left, right);

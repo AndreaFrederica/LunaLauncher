@@ -37,13 +37,19 @@
 #include "ui_ExternalToolsPage.h"
 
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QHeaderView>
 #include <QMessageBox>
+#include <QPersistentModelIndex>
+#include <QPushButton>
 #include <QStandardPaths>
 #include <QTabBar>
+#include <QTreeWidget>
 
 #include <FileSystem.h>
 #include <tools/MCEditTool.h>
 #include "Application.h"
+#include "Json.h"
 #include "modplatform/flame/CurseForgeDownloadPageService.h"
 #include "settings/SettingsObject.h"
 #include "tools/BaseProfiler.h"
@@ -57,6 +63,14 @@ ExternalToolsPage::ExternalToolsPage(QWidget* parent) : QWidget(parent), ui(new 
     ui->mceditLink->setOpenExternalLinks(true);
     ui->jvisualvmLink->setOpenExternalLinks(true);
     ui->jprofilerLink->setOpenExternalLinks(true);
+
+    auto* header = ui->worldToolTree->header();
+    header->setStretchLastSection(false);
+    header->setSectionResizeMode(0, QHeaderView::Interactive);
+    header->setSectionResizeMode(1, QHeaderView::Stretch);
+    header->setSectionResizeMode(2, QHeaderView::Interactive);
+    header->resizeSection(0, 150);
+    header->resizeSection(2, 36);
     loadSettings();
 }
 
@@ -77,7 +91,62 @@ void ExternalToolsPage::loadSettings()
 
     // Editors
     ui->jsonEditorTextBox->setText(s->get("JsonEditor").toString());
+
+    ui->worldToolTree->clear();
+    const auto tools = Json::toMap(s->get("WorldTools").toString());
+    for (auto it = tools.cbegin(); it != tools.cend(); ++it) {
+        if (it.value().typeId() == QMetaType::QString)
+            addWorldTool(it.key(), it.value().toString());
+    }
 }
+
+QTreeWidgetItem* ExternalToolsPage::addWorldTool(const QString& name, const QString& command)
+{
+    auto* tree = ui->worldToolTree;
+    auto* item = new QTreeWidgetItem(tree, QStringList{ name, command });
+    item->setFlags(item->flags() | Qt::ItemIsEditable);
+    auto* browse = new QPushButton("...", tree);
+    browse->setFixedWidth(30);
+    browse->setToolTip(tr("Select Executable"));
+    tree->setItemWidget(item, 2, browse);
+    connect(browse, &QPushButton::clicked, this, [this, tree, row = QPersistentModelIndex(tree->indexFromItem(item))] {
+#ifdef Q_OS_WIN
+        const QString filter = tr("Executables (*.exe *.bat);;All Files (*)");
+#else
+        const QString filter = tr("All Files (*)");
+#endif
+        QString path = QFileDialog::getOpenFileName(this, tr("Select Executable"), {}, filter);
+        if (path.isEmpty() || !row.isValid())
+            return;
+        const QFileInfo info(path);
+        if (!info.isFile() || !info.isExecutable()) {
+            QMessageBox::warning(this, tr("Invalid command"), tr("The selected file is not executable"));
+            return;
+        }
+        // Commandline::process uses backslash escapes in quotes, unlike QProcess::splitCommand.
+        path.replace('\\', "\\\\").replace('"', "\\\"");
+        auto* target = tree->itemFromIndex(row);
+        target->setText(1, QStringLiteral("\"%1\" ${WORLD_PATH}").arg(path));
+        if (target->text(0).trimmed().isEmpty())
+            target->setText(0, info.baseName());
+    });
+    return item;
+}
+
+void ExternalToolsPage::on_worldToolAddBtn_clicked()
+{
+    auto* item = addWorldTool({}, {});
+    ui->worldToolTree->setCurrentItem(item);
+    ui->worldToolTree->editItem(item, 0);
+}
+
+void ExternalToolsPage::on_worldToolRemoveBtn_clicked()
+{
+    const auto selected = ui->worldToolTree->selectedItems();
+    for (auto* item : selected)
+        delete item;
+}
+
 void ExternalToolsPage::applySettings()
 {
     auto s = APPLICATION->settings();
@@ -99,6 +168,16 @@ void ExternalToolsPage::applySettings()
         }
     }
     s->set("JsonEditor", jsonEditor);
+
+    QVariantMap tools;
+    for (int i = 0; i < ui->worldToolTree->topLevelItemCount(); ++i) {
+        const auto* item = ui->worldToolTree->topLevelItem(i);
+        const auto name = item->text(0).trimmed();
+        const auto command = item->text(1).trimmed();
+        if (!name.isEmpty() && !command.isEmpty())
+            tools.insert(name, command);
+    }
+    s->set("WorldTools", Json::fromMap(tools));
 }
 
 void ExternalToolsPage::on_jprofilerPathBtn_clicked()

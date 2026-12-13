@@ -80,9 +80,10 @@
       <div class="ef-section-bar">
         <EfSelect v-model="resourceKind" :options="resourceKinds" />
         <EfButton size="sm" icon="download" :disabled="busy" @click="openResourceDownload(resourceKind)">下载</EfButton>
-        <EfButton size="sm" icon="refresh" :disabled="busy" @click="refreshResources">刷新</EfButton>
+        <EfButton size="sm" icon="refresh" :disabled="busy || locking" @click="refreshResources">刷新</EfButton>
       </div>
-      <ResourceFileDrop :instance="instance.id" :kind="resourceKind" :busy="busy" :execute="execute" @installed="loadResources">
+      <p v-if="lockError" role="alert">{{ lockError }}</p>
+      <ResourceFileDrop :instance="instance.id" :kind="resourceKind" :busy="busy || locking" :execute="execute" @installed="loadResources">
       <div v-if="resources.length" class="ef-rows">
         <article v-for="resource in resources" :key="resource.id || resource.fileName || resource.name" class="ef-row">
           <div class="ef-row__main">
@@ -90,7 +91,10 @@
             <small>{{ resource.version || resource.fileName || '—' }}</small>
           </div>
           <span class="ef-row__state">{{ resource.enabled === false ? '禁用' : '启用' }}</span>
-          <EfButton size="sm" variant="red" :disabled="busy" @click="removeResource(resource)">删除</EfButton>
+          <EfButton v-if="canLock(resource)" size="sm" :disabled="busy || locking || resourceLoading" @click="setLock([resource], !resource.lockUpdate)">
+            {{ t(resource.lockUpdate ? 'resource.unlockUpdates' : 'resource.lockUpdates') }}
+          </EfButton>
+          <EfButton size="sm" variant="red" :disabled="busy || locking" @click="removeResource(resource)">删除</EfButton>
         </article>
       </div>
       <EfEmpty v-else title="没有资源" description="当前类型下没有已安装文件。" icon="folder_open" />
@@ -160,6 +164,8 @@ import EfStat from '../components/data/EfStat.vue';
 import EfSettingsList from '../components/data/EfSettingsList.vue';
 import { launcher } from '../../../boot/launcher-api';
 import { onResourceChanged } from '../../../common/runtime/resource-events';
+import { useI18n } from 'vue-i18n';
+import { canLock, matchesLock, useUpdateLock } from '../../../common/runtime/resource-update-lock';
 import ResourceFileDrop from '../../../components/ResourceFileDrop.vue';
 
 const props = defineProps<{
@@ -196,6 +202,10 @@ const notes = ref('');
 const components = ref<any[]>([]);
 const resources = ref<any[]>([]);
 const resourceKind = ref('mods');
+const { t } = useI18n();
+const { locking, lockError, setLock } = useUpdateLock(() => props.instance?.id || '', () => resourceKind.value, props.execute);
+let resourceRequest = 0;
+const resourceLoading = ref(false);
 const logFiles = ref<any[]>([]);
 const logFile = ref('');
 const fileLog = ref('');
@@ -251,11 +261,14 @@ async function refreshResources() {
 }
 
 async function loadResources() {
+  const token = ++resourceRequest;
+  resourceLoading.value = !!props.instance?.id;
   if (!props.instance?.id) return;
   try {
     const result: any = await props.execute('resource.list', { instance: props.instance.id, kind: resourceKind.value, includeIcons: false });
-    resources.value = Array.isArray(result) ? result : [];
-  } catch { resources.value = []; }
+    if (token === resourceRequest) resources.value = Array.isArray(result) ? result : [];
+  } catch { if (token === resourceRequest) resources.value = []; }
+  finally { if (token === resourceRequest) resourceLoading.value = false; }
 }
 async function loadLogs() {
   if (!props.instance?.id) return;
@@ -314,15 +327,17 @@ async function pingServer(server: any) {
   }
 }
 
+watch([() => props.instance?.id, resourceKind], () => { resourceRequest++; resources.value = []; }, { flush: 'sync' });
 watch(() => props.instance?.id, () => { void reloadAll(); }, { immediate: true });
 watch(resourceKind, () => { void loadResources(); });
 const stopResourceEvents = onResourceChanged(payload => {
+  if (payload.source === 'update-lock' && !matchesLock(payload, props.instance?.id, resourceKind.value)) return;
   if (!props.instance?.id || !payload.instanceId || String(payload.instanceId) === String(props.instance.id)) {
     void loadResources();
     if (payload.kind === 'modpacks') void loadComponents();
   }
 });
-onBeforeUnmount(stopResourceEvents);
+onBeforeUnmount(() => { resourceRequest++; stopResourceEvents(); });
 
 async function readLog() {
   if (!props.instance?.id || !logFile.value) return;
@@ -425,7 +440,7 @@ async function saveSetting(key: string, value: unknown) {
 }
 async function resetSetting(key: string) {
   try {
-    await props.execute('settings.set', { scope: 'instance', instance: props.instance.id, key, value: null });
+    await props.execute('settings.reset', { scope: 'instance', instance: props.instance.id, key });
     emit('toast', 'success', '设置已重置', key);
     await loadSettings();
   } catch { /* shell toast */ }

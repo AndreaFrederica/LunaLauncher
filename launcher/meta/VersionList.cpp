@@ -309,6 +309,18 @@ Version::Ptr VersionList::getRecommendedForParent(const QString& uid, const QStr
     return nullptr;
 }
 
+Version::Ptr VersionList::getLatest(bool onlyRelease) const
+{
+    Version::Ptr latest;
+    for (const auto& version : m_versions) {
+        if (!version || version->descriptor().isEmpty() || version->rawTime() <= 0 || (onlyRelease && version->type() != "release"))
+            continue;
+        if (!latest || version->rawTime() > latest->rawTime())
+            latest = version;
+    }
+    return latest;
+}
+
 Version::Ptr VersionList::getLatestForParent(const QString& uid, const QString& version)
 {
     Version::Ptr latestCompat = nullptr;

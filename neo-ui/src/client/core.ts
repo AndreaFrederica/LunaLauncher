@@ -7,6 +7,7 @@ import type {
   LauncherEvent,
   LunaClient,
   StreamBatch,
+  StreamReplay,
 } from './types';
 import { formatError } from '../common/formatError';
 
@@ -46,12 +47,6 @@ const TASK_CONTROL = new Set([
   'task.list',
   'task.status',
   'task.cancel',
-  'neo.task.start',
-  'neo.task.status',
-  'neo.task.list',
-  'neo.task.cancel',
-  'neo.task.respond',
-  'neo.task.capabilities',
   'api.describe',
   'event.poll',
   'event.subscriptions',
@@ -76,7 +71,8 @@ export function createLunaClient(options: ClientOptions): LunaClient {
     }
   }
 
-  function request<T>(method: string, parameters: Record<string, unknown>): Promise<T> {
+  async function request<T>(method: string, parameters: Record<string, unknown>): Promise<T> {
+    requireDesktop();
     return transport.invoke<T>('launcher_request', { method, parameters })
       .catch(error => { throw new Error(formatError(error)); });
   }
@@ -99,7 +95,10 @@ export function createLunaClient(options: ClientOptions): LunaClient {
 
   function invalidate(operation: string): void {
     // Other native windows can mutate data without passing through this client.
-    for (const key of cache.keys()) if (key.startsWith(`${operation}:`)) cache.delete(key);
+    const prefix = `${operation}:`;
+    for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+    // A read started before the change must neither satisfy nor evict its replacement.
+    for (const key of inflight.keys()) if (key.startsWith(prefix)) inflight.delete(key);
   }
 
   function getStats(): ClientStat[] {
@@ -141,7 +140,7 @@ export function createLunaClient(options: ClientOptions): LunaClient {
 
   function execute<T = unknown>(operation: string, parameters: Record<string, unknown> = {}): Promise<ApiResult<T>> {
     requireDesktop();
-    if (TASK_CONTROL.has(operation)) {
+    if (operation.startsWith('neo.task.') || TASK_CONTROL.has(operation)) {
       return request<ApiResult<T>>('launcher/execute', { operation, parameters });
     }
 
@@ -150,8 +149,8 @@ export function createLunaClient(options: ClientOptions): LunaClient {
       const pending = inflight.get(key);
       if (pending) return pending as Promise<ApiResult<T>>;
       const startedAt = now();
-      const promise = request<ApiResult<T>>('launcher/execute', { operation, parameters }).finally(() => {
-        inflight.delete(key);
+      const promise: Promise<ApiResult<T>> = request<ApiResult<T>>('launcher/execute', { operation, parameters }).finally(() => {
+        if (inflight.get(key) === promise) inflight.delete(key);
         record(operation, startedAt);
       });
       inflight.set(key, promise);
@@ -178,7 +177,7 @@ export function createLunaClient(options: ClientOptions): LunaClient {
         priority: HIGH_PRIORITY.has(operation) ? 'high' : 'normal',
         resolve: value => {
           resolve(value as ApiResult<T>);
-          if (ttl > 0 && value.ok) cache.set(key, { expires: Date.now() + ttl, value });
+          if (ttl > 0 && value.ok && inflight.get(key) === promise) cache.set(key, { expires: Date.now() + ttl, value });
           if (ttl === 0) cache.clear();
         },
         reject,
@@ -187,7 +186,9 @@ export function createLunaClient(options: ClientOptions): LunaClient {
     });
     if (ttl > 0) {
       inflight.set(key, promise as Promise<ApiResult<any>>);
-      void promise.finally(() => inflight.delete(key)).catch(() => {});
+      void promise.finally(() => {
+        if (inflight.get(key) === promise) inflight.delete(key);
+      }).catch(() => {});
     }
     return promise;
   }
@@ -201,9 +202,80 @@ export function createLunaClient(options: ClientOptions): LunaClient {
     return transport.listen<LauncherEvent>('launcher-event', handler);
   }
 
-  function onStream(handler: (batch: StreamBatch) => void): Promise<() => void> {
+  async function onStream(handler: (batch: StreamBatch) => void, replay?: StreamReplay): Promise<() => void> {
     requireDesktop();
-    return transport.listen<StreamBatch>('launcher-stream', handler);
+    if (!replay) return transport.listen<StreamBatch>('launcher-stream', handler);
+
+    // The host broadcasts before listen() resolves. Its poll cursor is independent
+    // of notifications. While replaying, remember only the highest wake-up cursor.
+    const { subscriptionId, recover } = replay;
+    let cursor = 0, target = 0;
+    let closed = false, polling = false, ready = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function deliver(batch: StreamBatch) {
+      const events = (batch.events || []).filter(event => event.sequence > cursor);
+      if (!events.length) return;
+      handler({ ...batch, events });
+      cursor = events[events.length - 1].sequence;
+    }
+    async function catchUp() {
+      if (closed || polling || !ready) return;
+      polling = true;
+      clearTimeout(timer);
+      let delay = 15000; // A lost final push has no subsequent sequence to expose the gap.
+      try {
+        let after = cursor;
+        let evicted = false;
+        while (!closed) {
+          const result = await execute<StreamBatch>('event.poll', { subscriptionId, after, limit: 256 });
+          if (closed) return;
+          const batch = result.data;
+          if (!result.ok || batch?.subscriptionId !== subscriptionId) throw new Error(result.error || 'Stream unavailable');
+          const dropped = Number(batch.dropped || 0);
+          if (dropped > 0) evicted = true;
+          if (evicted) {
+            // Skip all stale pages before refreshing. A single oversized event
+            // can leave an empty ring with nextCursor unchanged. Commit only
+            // after a successful refresh so failures retry the entire gap.
+            const next = Math.max(after + dropped, Number(batch.nextCursor || 0));
+            if (batch.hasMore && batch.events?.length && next > after) {
+              after = next;
+              continue;
+            }
+            await recover();
+            if (closed) return;
+            cursor = next;
+            evicted = false;
+          } else {
+            deliver(batch);
+          }
+          if ((!batch.hasMore && cursor >= target) || cursor === after) break;
+          after = cursor;
+        }
+      } catch {
+        delay = 1000; // Retry from the last delivered sequence, not the last notification.
+      } finally {
+        polling = false;
+        if (!closed) timer = setTimeout(catchUp, delay);
+      }
+    }
+    const unlisten = await transport.listen<StreamBatch>('launcher-stream', batch => {
+      if (closed || batch?.subscriptionId !== subscriptionId) return;
+      const events = batch.events || [];
+      target = Math.max(target, Number(batch.nextCursor || 0), Number(events[events.length - 1]?.sequence || 0));
+      if (!ready || polling) return;
+      const fresh = events.filter(event => event.sequence > cursor);
+      if (!batch.dropped && fresh.every((event, index) => event.sequence === cursor + index + 1)) deliver(batch);
+      if (batch.dropped || batch.hasMore || cursor < target) void catchUp();
+    });
+    ready = true;
+    void catchUp();
+    return () => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      unlisten();
+    };
   }
 
   function onExit(handler: (reason: { message?: string }) => void): Promise<() => void> {

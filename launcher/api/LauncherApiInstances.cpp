@@ -579,6 +579,16 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
     if (!pending)
         return OperationService::failure(QObject::tr("Could not create an instance task."));
 
+    // Desktop imports enter here with the dialog's choices already on the task.
+    for (const auto key : { "copyTemplateDir", "downloadGameFiles" }) {
+        if (parameters.contains(key) && !parameters.value(key).isBool())
+            return OperationService::failure(QObject::tr("%1 must be a boolean.").arg(QString::fromLatin1(key)), 2);
+    }
+    if (parameters.contains("copyTemplateDir") && !dynamic_cast<ServerInstanceCreationTask*>(pending.get()))
+        pending->setCopyTemplateDir(parameters.value("copyTemplateDir").toBool());
+    if (parameters.contains("downloadGameFiles"))
+        pending->setDownloadGameFiles(parameters.value("downloadGameFiles").toBool());
+
     QString targetError;
     const auto target = chooseInstanceStoreTarget(parameters, interaction, &targetError);
     if (!target)
@@ -586,13 +596,13 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
     if (parameters.value(QStringLiteral("type")).toString().trimmed().compare(QStringLiteral("server"), Qt::CaseInsensitive) == 0 && target->isVanilla())
         return OperationService::failure(QObject::tr("Server instances can only be installed into a Prism / MMC store."), 2);
 
-    QSet<QString> previousIds;
-    for (int i = 0; i < APPLICATION->instances()->count(); ++i)
-        previousIds.insert(APPLICATION->instances()->at(i)->id());
     const auto requestedName = pending->name();
     const auto requestedGroup = pending->group();
 
     if (target->isVanilla()) {
+        QSet<QString> previousIds;
+        for (int i = 0; i < APPLICATION->instances()->count(); ++i)
+            previousIds.insert(APPLICATION->instances()->at(i)->id());
         const auto install = [&]() -> QJsonObject {
             QTemporaryDir staging;
             if (!staging.isValid())
@@ -608,8 +618,15 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
             QString error;
             if (!waitForTask(stagedTask.get(), interaction, &error, &api))
                 return OperationService::failure(error);
+            // This path bypasses InstanceStaging. Apply the template to the
+            // private MMC tree before export, never to a preserved source profile.
+            const bool preserved = directoryImport && !directoryImport->vanillaSource().isEmpty();
+            if (!preserved)
+                stagedTask->applyTemplate();
+            else if (stagedTask->shouldCopyTemplateDir())
+                warnings.append(QObject::tr("Instance template skipped to preserve the original vanilla profile."));
             for (const auto& warning : stagedTask->warnings()) warnings.append(warning);
-            if (directoryImport && !directoryImport->vanillaSource().isEmpty()) {
+            if (preserved) {
                 const auto source = directoryImport->vanillaSource();
                 const auto name = requestedName.isEmpty() ? QFileInfo(source).fileName() : requestedName;
                 const auto versions = QDir(VanillaConverter::gameRootForStore(target->store.path)).filePath("versions");
@@ -682,21 +699,19 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
         return result;
     }
 
+    auto* installation = pending.get();  // Owned by wrapped until the result is read.
     Task::Ptr wrapped(APPLICATION->instances()->wrapInstanceTask(pending.release(), target->store.path));
     QString error;
     if (!waitForTask(wrapped.get(), interaction, &error, &api))
         return OperationService::failure(error);
     for (const auto& warning : wrapped->warnings()) warnings.append(warning);
     APPLICATION->instances()->saveNow();
-    for (int i = 0; i < APPLICATION->instances()->count(); ++i) {
-        auto* instance = APPLICATION->instances()->at(i);
-        if (!previousIds.contains(instance->id()))
-            return OperationService::success(QJsonObject{ { "id", instance->id() },
-                                                           { "name", instance->name() },
-                                                           { "root", instance->instanceRoot() },
-                                                           { "format", "prism" },
-                                                           { "warnings", warnings } });
-    }
+    if (auto* instance = APPLICATION->instances()->getInstanceById(installation->committedInstanceId()))
+        return OperationService::success(QJsonObject{ { "id", instance->id() },
+                                                       { "name", instance->name() },
+                                                       { "root", instance->instanceRoot() },
+                                                       { "format", "prism" },
+                                                       { "warnings", warnings } });
     return OperationService::success(QJsonObject{ { "name", parameters.value(QStringLiteral("name")).toString() },
                                                    { "format", "prism" },
                                                    { "warnings", warnings } });
@@ -740,7 +755,7 @@ void registerInstanceApiOperations(LauncherApi& api)
         ApiSupport::schema({ { "instance", ApiSupport::string("Installed instance ID.") }, { "source", ApiSupport::string("Selected version download URL or local pack file.") },
             { "versionId", ApiSupport::string("Selected provider version ID; resolves the archive when source is omitted.") }, { "confirm", ApiSupport::boolean() } }, { "instance", "confirm" }), "instances", true },
         [&api](const QJsonObject& p, UserInteraction& interaction) {
-            auto inst = findInstance(p.value("instance").toString());
+            QPointer<BaseInstance> inst = findInstance(p.value("instance").toString());
             if (!inst || !inst->isManagedPack()) return OperationService::failure("Managed instance not found.", 2);
             if (inst->isRunning() || !p.value("confirm").toBool()) return OperationService::failure("Stop the instance and confirm the pack update.", 2);
             auto source = p.value("source").toString();
@@ -757,6 +772,7 @@ void registerInstanceApiOperations(LauncherApi& api)
                 if (selected.isEmpty()) return OperationService::failure("Pack version not found.", 2);
                 source = selected.value("downloadUrl").toString();
                 if (source.isEmpty() && type == "flame") {
+                    if (!inst) return OperationService::failure("Managed instance was removed.", 2);
                     const auto project = api.execute("resource.project", { { "provider", "curseforge" }, { "kind", "modpacks" },
                         { "projectId", inst->getManagedPackID() } }, interaction);
                     if (!project.value("ok").toBool()) return project;
@@ -771,12 +787,13 @@ void registerInstanceApiOperations(LauncherApi& api)
             }
             const auto url = QFileInfo(source).isFile() ? QUrl::fromLocalFile(QFileInfo(source).absoluteFilePath()) : QUrl(source);
             if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https" && !url.isLocalFile())) return OperationService::failure("Invalid pack source.", 2);
+            if (!inst || inst->isRunning()) return OperationService::failure("Managed instance is no longer available for update.", 2);
             const auto id = inst->id();
             auto raw = new InstanceImportTask(url, nullptr, { { "pack_id", inst->getManagedPackID() },
                 { "pack_version_id", p.value("versionId").toString() }, { "original_instance_id", id } });
             raw->setName(inst->name()); raw->setGroup(APPLICATION->instances()->getInstanceGroup(id)); raw->setIcon(inst->iconKey());
             raw->setConfirmUpdate(false);
-            auto task = APPLICATION->instances()->wrapInstanceTask(raw);
+            auto task = APPLICATION->instances()->wrapInstanceTask(raw, QFileInfo(inst->instanceRoot()).absolutePath());
             QString error;
             if (!waitForTask(task, interaction, &error, &api)) return OperationService::failure(error);
             APPLICATION->instances()->saveNow();
@@ -791,6 +808,8 @@ void registerInstanceApiOperations(LauncherApi& api)
                                            { "source", stringProperty("Local path or URL to an instance pack.") },
                                            { "targetStoreId", stringProperty("Optional enabled writable Prism or vanilla-compatible Store ID for the new instance.") },
                                            { "targetFormat", stringProperty("prism or vanilla-compatible.") },
+                                           { "copyTemplateDir", ApiSupport::boolean() },
+                                           { "downloadGameFiles", ApiSupport::boolean() },
                                            { "name", stringProperty("Instance name.") }, { "group", stringProperty("Instance group.") },
                                            { "icon", stringProperty("Icon key.") }, { "executable", stringProperty("Server executable.") },
                                            { "arguments", QJsonObject{ { "description", "Server arguments." } } } }) },
@@ -799,6 +818,8 @@ void registerInstanceApiOperations(LauncherApi& api)
                             objectSchema({ { "source", stringProperty("Local path or URL to an instance pack.") },
                                            { "targetStoreId", stringProperty("Optional enabled writable Prism or vanilla-compatible Store ID.") },
                                            { "targetFormat", stringProperty("prism or vanilla-compatible; interactive choice when omitted without targetStoreId.") },
+                                           { "copyTemplateDir", ApiSupport::boolean() },
+                                           { "downloadGameFiles", ApiSupport::boolean() },
                                            { "name", stringProperty("Optional instance name.") },
                                            { "group", stringProperty("Optional instance group.") },
                                            { "icon", stringProperty("Optional instance icon key.") } },

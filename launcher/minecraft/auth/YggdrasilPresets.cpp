@@ -26,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QUrl>
 
 static const QString CUSTOM_PRESETS_FILE = "yggdrasil-presets.json";
 
@@ -111,6 +112,18 @@ static QJsonArray loadCustomPresets()
     return doc.array();
 }
 
+static bool isUsablePreset(const YggdrasilPreset& preset)
+{
+    if (preset.name.trimmed().isEmpty())
+        return false;
+    if (preset.managedLocal || preset.official)
+        return true;
+    const QUrl authUrl(preset.authUrl);
+    const QUrl sessionUrl(preset.sessionUrl);
+    return authUrl.isValid() && !authUrl.scheme().isEmpty() && !authUrl.host().isEmpty() && sessionUrl.isValid() &&
+           !sessionUrl.scheme().isEmpty() && !sessionUrl.host().isEmpty();
+}
+
 static bool saveCustomPresets(const QJsonArray& array)
 {
     const auto path = getPresetsFilePath();
@@ -128,6 +141,9 @@ static bool saveCustomPresets(const QJsonArray& array)
 
 bool YggdrasilPresets::addCustomPreset(const YggdrasilPreset& preset, const QString& replaceName)
 {
+    if (!isUsablePreset(preset))
+        return false;
+
     auto array = loadCustomPresets();
     int replaceIndex = -1;
     for (int i = 0; i < array.size(); ++i)
@@ -171,6 +187,7 @@ bool YggdrasilPresets::addCustomPreset(const YggdrasilPreset& preset, const QStr
         obj["tokenType"] = "Standard";
     }
     obj["managedLocal"] = preset.managedLocal;
+    obj["official"] = preset.official;
     if (replaceIndex >= 0) array[replaceIndex] = obj;
     else array.append(obj);
 
@@ -221,6 +238,11 @@ QVector<YggdrasilPreset> YggdrasilPresets::getCustomPresets()
             preset.tokenType = YggdrasilTokenType::Standard;
         }
         preset.managedLocal = obj.value("managedLocal").toBool(false);
+        preset.official = obj.value("official").toBool(false);
+        if (!isUsablePreset(preset)) {
+            qWarning() << "Ignoring invalid custom Yggdrasil preset:" << preset.name;
+            continue;
+        }
         presets.append(preset);
     }
 

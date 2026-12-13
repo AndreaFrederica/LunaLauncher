@@ -152,7 +152,10 @@ QString pingServer(const QJsonObject& parameters, QJsonObject& result)
     timeout.start(8000);
     task.start();
     if (!task.isFinished()) loop.exec(QEventLoop::ExcludeUserInputEvents);
-    if (!task.isFinished()) return "The server did not respond within 8 seconds.";
+    if (!task.isFinished()) {
+        task.abort();
+        return "The server did not respond within 8 seconds.";
+    }
     if (!task.wasSuccessful()) return task.failReason().isEmpty() ? "The server did not respond." : task.failReason();
     result = task.m_outputData;
     result["address"] = target.address;

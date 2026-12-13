@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <QDateTime>
 #include <QList>
 #include <cstdint>
 #include "Json.h"
@@ -18,10 +19,12 @@ class FlameAPI : public ResourceAPI {
     QString getModFileChangelog(int modId, int fileId);
     QString getModDescription(int modId);
 
-    std::optional<ModPlatform::IndexedVersion> getLatestVersion(QList<ModPlatform::IndexedVersion> versions,
+    std::optional<ModPlatform::IndexedVersion> getLatestVersion(const QList<ModPlatform::IndexedVersion>& versions,
                                                                 QList<ModPlatform::ModLoaderType> instanceLoaders,
                                                                 ModPlatform::ModLoaderTypes fallback,
-                                                                bool checkLoaders);
+                                                                bool checkLoaders,
+                                                                const QStringList& releaseTypes,
+                                                                const QDateTime& newerThan = {});
 
     std::pair<Task::Ptr, QByteArray*> getProjects(QStringList addonIds) const;
     Task::Ptr getProjects(QStringList addonIds, std::shared_ptr<QByteArray> response) const override;

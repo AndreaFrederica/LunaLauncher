@@ -30,7 +30,7 @@
 #include <algorithm>
 
 #include "modplatform/jsapi/JSAPIManager.h"
-#include "net/NetRequest.h"
+#include "net/Request.h"
 #include "settings/SettingsObject.h"
 
 namespace {
@@ -319,7 +319,7 @@ QList<QString> MirrorDownload::downloadUrls(const QString& url, const ResolvedMi
     return result;
 }
 
-void MirrorDownload::configureFallbacks(Net::NetRequest* request, const QString& officialUrl, const ResolvedMirror& mirror)
+void MirrorDownload::configureFallbacks(Net::Request* request, const QString& officialUrl, const ResolvedMirror& mirror)
 {
     if (!request)
         return;

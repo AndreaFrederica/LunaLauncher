@@ -1,5 +1,12 @@
 # PCL.Download 集成到 LunaLauncher — 交接文档
 
+> Prism 12 工作树的原生接口以 `Exports.cs` 和 `PclDownloadLibrary.h` 为准。下方记录的是早期方案和旧版验证结果。
+> 启动器与原生库同期分发。Windows 从程序目录加载 DLL。单项和批量均调用 `pcl_download_start_v2`，传入 UTF-8 JSON 数组，每项包含 `localPath`、按优先级排列的 `sources`（各自包含 `url` 和可选 `headers`）、可选的 `hash` 和 `expectedSize`。
+> 共用 `pcl_download_get_state`、`pcl_download_get_progress`、`pcl_download_get_progress_detail`、`pcl_download_abort` 和 `pcl_download_wait`。收到终态并读取结果后调用 `pcl_download_release`。测试脚本的第一个参数为目标库路径。
+
+## 历史记录
+
+
 > 编写日期：2026-08-20
 > 状态：**已实现**（2026-08-21）
 >

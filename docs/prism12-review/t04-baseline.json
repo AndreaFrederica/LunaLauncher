@@ -1,0 +1,185 @@
+{
+  "label": "baseline",
+  "install": {
+    "buildCliMatched": null,
+    "files": 425,
+    "cliSha256": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+    "manifestSha256": "014fefa75e77d04c1df319db8c0d5baf2216b76a2c2ba4a890745222cb9c5f29",
+    "stableSeconds": 6,
+    "sourceAndCopyMatch": true
+  },
+  "synchronous": [
+    {
+      "operation": "external-launchers.list-recognizers",
+      "trace": [
+        "sync:queued",
+        "sync:running",
+        "sync:succeeded"
+      ],
+      "durationMs": 6
+    },
+    {
+      "operation": "external-launchers.list-recognizers",
+      "trace": [
+        "sync:queued",
+        "sync:running",
+        "sync:succeeded"
+      ],
+      "durationMs": 6
+    },
+    {
+      "operation": "external-launchers.list-recognizers",
+      "trace": [
+        "sync:queued",
+        "sync:running",
+        "sync:succeeded"
+      ],
+      "durationMs": 15
+    },
+    {
+      "operation": "instance.export",
+      "trace": [
+        "sync:queued",
+        "sync:running",
+        "sync:failed"
+      ],
+      "durationMs": 2
+    },
+    {
+      "operation": "instance.export",
+      "trace": [
+        "sync:queued",
+        "sync:running",
+        "sync:failed"
+      ],
+      "durationMs": 2
+    },
+    {
+      "operation": "instance.export",
+      "trace": [
+        "sync:queued",
+        "sync:running",
+        "sync:failed"
+      ],
+      "durationMs": 2
+    }
+  ],
+  "syncQueue": {
+    "initiallyQueued": 7,
+    "trace": [
+      "burst-0:queued",
+      "burst-0:running",
+      "burst-1:queued",
+      "burst-2:queued",
+      "burst-3:queued",
+      "burst-4:queued",
+      "burst-5:queued",
+      "burst-6:queued",
+      "burst-7:queued",
+      "burst-0:succeeded",
+      "burst-1:running",
+      "burst-1:succeeded",
+      "burst-2:running",
+      "burst-2:succeeded",
+      "burst-3:running",
+      "burst-3:succeeded",
+      "burst-4:running",
+      "burst-4:succeeded",
+      "burst-5:running",
+      "burst-5:succeeded",
+      "burst-6:running",
+      "burst-6:succeeded",
+      "burst-7:running",
+      "burst-7:succeeded"
+    ]
+  },
+  "prism": {
+    "writes": [
+      "instances",
+      "interactive-install"
+    ],
+    "copyProgress": [
+      11648,
+      665739
+    ],
+    "stagedFiles": 3501,
+    "ackMs": 27.07,
+    "ackState": "running",
+    "followerAfterAck": "queued",
+    "successorLagMs": 4,
+    "activeStagingGone": true,
+    "cleanAtEvents": [
+      "cancelled",
+      "running"
+    ],
+    "followerMarker": true,
+    "trace": [
+      "active:queued",
+      "active:running",
+      "queued:queued",
+      "next:queued",
+      "queued:cancelled",
+      "active:cancelled",
+      "next:running",
+      "next:succeeded"
+    ]
+  },
+  "vanilla-compatible": {
+    "writes": [
+      "instances",
+      "interactive-install"
+    ],
+    "copyProgress": [
+      31824,
+      665600
+    ],
+    "stagedFiles": 311,
+    "ackMs": 14.12,
+    "ackState": "running",
+    "followerAfterAck": "queued",
+    "successorLagMs": 5,
+    "activeStagingGone": true,
+    "cleanAtEvents": [
+      "cancelled",
+      "running"
+    ],
+    "followerMarker": true,
+    "trace": [
+      "active:queued",
+      "active:running",
+      "queued:queued",
+      "next:queued",
+      "queued:cancelled",
+      "active:cancelled",
+      "next:running",
+      "next:succeeded"
+    ]
+  },
+  "zipSha256Unchanged": [
+    "df9296c582ceedd7fcf4d234f3b165dca532c1ebd5fcf2e140287d14268029ad",
+    "e655b362fbd1b4f1aa9569491f56d4f64d7ec91fae8f5d13b181fabe4cc32d88"
+  ],
+  "migration": {
+    "writes": [
+      "accounts",
+      "instances",
+      "java",
+      "launcher-configuration"
+    ],
+    "filesWhenCancelled": 18,
+    "rejection": "Migration must finish copying before another operation can start.",
+    "unchangedSource": true,
+    "matchingAssets": 3200,
+    "existingPreserved": true,
+    "trace": [
+      "migrate:queued",
+      "migrate:running",
+      "next:queued",
+      "migrate:succeeded",
+      "next:running",
+      "next:failed"
+    ]
+  },
+  "scriptSha256": "3f0a7805fa3d6a85886d2b63bbe73138f4d2ba00d94c78b4c7adac583aa90938",
+  "completed": "2026-12-13T22:54:45+08:00"
+}

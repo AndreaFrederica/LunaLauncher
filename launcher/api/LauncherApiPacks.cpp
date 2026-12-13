@@ -23,7 +23,7 @@
 #include "modplatform/legacy_ftb/PrivatePackManager.h"
 #include "modplatform/import_ftb/PackHelpers.h"
 #include "modplatform/import_ftb/PackInstallTask.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "settings/SettingsObject.h"
 #include <QCryptographicHash>
 #include <QBuffer>
@@ -57,7 +57,7 @@ struct Fetch {
             return file.readAll();
         }
         auto job = makeShared<NetJob>("Pack catalog", APPLICATION->network());
-        auto [request, response] = Net::ApiDownload::makeByteArray(url);
+        auto [request, response] = Net::ApiRequest::makeByteArray(url);
         job->addNetAction(request);
         if (!wait(api, job, ui, error)) return {};
         QDir().mkpath(QFileInfo(cache).absolutePath());
@@ -180,7 +180,7 @@ QString downloadPackIcon(LauncherApi& api, const QUrl& url, UserInteraction& ui,
     }
     auto job = makeShared<NetJob>(QObject::tr("Downloading pack cover"), APPLICATION->network());
     job->setAskRetry(false);
-    auto [request, response] = Net::ApiDownload::makeByteArray(url);
+    auto [request, response] = Net::ApiRequest::makeByteArray(url);
     job->addNetAction(request);
     if (!wait(api, job, ui, error)) return {};
     return savePackIcon(QImage::fromData(*response), error);
@@ -412,6 +412,8 @@ void registerLauncherApiPackOperations(LauncherApi& api)
         if (action == "install") {
             for (const auto key : { "name", "group", "icon" }) properties.insert(key, string(QString::fromLatin1(key)));
             properties.insert("optionalMods", strings());
+            properties.insert("copyTemplateDir", boolean());
+            properties.insert("downloadGameFiles", boolean());
             properties.insert("targetStoreId", string("Optional enabled writable Prism or vanilla-compatible Store ID."));
         }
         QJsonArray required{ "provider" };
@@ -433,11 +435,17 @@ void registerLauncherApiPackOperations(LauncherApi& api)
             return OperationService::success(result);
         });
     api.registerOperation({ "modpack.ftb-local.import", "Copy an FTB App instance using the existing migration task.",
-        schema({ { "path", string("FTB App instance directory.") }, { "name", string("New instance name.") }, { "group", string("Instance group.") }, { "icon", string("Instance icon.") } }, { "path" }), "modpacks", true },
+        schema({ { "path", string("FTB App instance directory.") }, { "name", string("New instance name.") }, { "group", string("Instance group.") }, { "icon", string("Instance icon.") },
+                 { "copyTemplateDir", boolean() }, { "downloadGameFiles", boolean() },
+                 { "targetStoreId", string("Optional enabled writable Prism or vanilla-compatible Store ID.") } }, { "path" }), "modpacks", true },
         [&api](const QJsonObject& p, UserInteraction& ui) {
             const auto pack = FTBImportAPP::parseDirectory(p.value("path").toString());
             if (pack.path.isEmpty()) return OperationService::failure("Invalid FTB App instance.", 2);
-            return install(api, new FTBImportAPP::PackInstallTask(pack), p, pack.name, ui, {}, pack.icon.pixmap(128, 128).toImage());
+            // Local FTB migration is a copy operation. Only fetch game files on explicit request.
+            auto options = p;
+            if (!options.contains("downloadGameFiles"))
+                options.insert("downloadGameFiles", false);
+            return install(api, new FTBImportAPP::PackInstallTask(pack), options, pack.name, ui, {}, pack.icon.pixmap(128, 128).toImage());
         });
     api.registerOperation({ "modpack.atlauncher.share-code", "Resolve an ATLauncher share code, including optional mod choices.",
         schema({ { "code", string("Share code.") }, { "offline", boolean() } }, { "code" }), "modpacks" },

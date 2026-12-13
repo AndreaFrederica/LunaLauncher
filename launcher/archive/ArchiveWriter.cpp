@@ -58,7 +58,10 @@ bool ArchiveWriter::open()
     }
 
     auto format = m_format.toUtf8();
-    archive_write_set_format_by_name(m_archive, format.constData());
+    if (archive_write_set_format_by_name(m_archive, format.constData()) != ARCHIVE_OK) {
+        qCritical() << "Failed to set archive format:" << m_filename << "-" << archive_error_string(m_archive);
+        return false;
+    }
 
     if (archive_write_set_options(m_archive, "hdrcharset=UTF-8") != ARCHIVE_OK) {
         qCritical() << "Failed to open archive file:" << m_filename << "-" << archive_error_string(m_archive);

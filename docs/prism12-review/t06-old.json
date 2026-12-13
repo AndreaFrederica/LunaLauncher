@@ -1,0 +1,57 @@
+{
+  "version": "old",
+  "t06.py": "247e902a4d201aef045667486229e696f3f077ef02bc299f22dcd0bd66e5d413",
+  "cli": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+  "files_matched": 425,
+  "manifest_sha256": "014fefa75e77d04c1df319db8c0d5baf2216b76a2c2ba4a890745222cb9c5f29",
+  "console": {
+    "starts": 2,
+    "distinct_replies": 2,
+    "state": [
+      true,
+      false,
+      true,
+      false
+    ],
+    "reset": [
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "log": {
+    "tail_chunks": [
+      32768,
+      32768,
+      24464
+    ],
+    "append_offset": 90004,
+    "resets": [
+      "truncate",
+      "longer_replace",
+      "restore"
+    ],
+    "unavailable": 1,
+    "outside_denied": true
+  },
+  "multiplayer": {
+    "reset_chars": 0,
+    "matches_buffer": true,
+    "terracotta_denied": true
+  },
+  "resource_events": 2,
+  "new_directory_child_events_1200ms": 0,
+  "second_child_by_subscription": [
+    0,
+    1
+  ],
+  "memory_samples": 2,
+  "release": {
+    "push_poll_match": 5,
+    "post_release_old_pushes": 0,
+    "reallocated": 16,
+    "denied_17": true,
+    "remaining": 0
+  }
+}

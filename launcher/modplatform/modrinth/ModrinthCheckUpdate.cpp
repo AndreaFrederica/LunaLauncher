@@ -18,8 +18,9 @@ static const ModrinthAPI g_api;
 ModrinthCheckUpdate::ModrinthCheckUpdate(QList<Resource*>& resources,
                                          std::vector<Version>& mcVersions,
                                          QList<ModPlatform::ModLoaderType> loadersList,
-                                         ResourceFolderModel* resourceModel)
-    : CheckUpdateTask(resources, mcVersions, std::move(loadersList), resourceModel)
+                                         ResourceFolderModel* resourceModel,
+                                         QStringList releaseTypes)
+    : CheckUpdateTask(resources, mcVersions, std::move(loadersList), resourceModel, std::move(releaseTypes))
     , m_hashType(ModPlatform::ProviderCapabilities::hashType(ModPlatform::ResourceProvider::MODRINTH).first())
 {
     if (!m_loadersList.isEmpty()) {  // this is for mods so append all the other posible loaders to the initial list
@@ -105,7 +106,7 @@ void ModrinthCheckUpdate::getUpdateModsForLoader(std::optional<ModPlatform::ModL
         return;
     }
 
-    auto [job, response] = g_api.latestVersions(hashes, m_hashType, m_gameVersions, loader);
+    auto [job, response] = g_api.latestVersions(hashes, m_hashType, m_gameVersions, loader, m_releaseTypes);
 
     connect(job.get(), &Task::succeeded, this, [this, response, loader] { checkVersionsResponse(response, loader); });
 
@@ -165,6 +166,10 @@ void ModrinthCheckUpdate::checkVersionsResponse(QByteArray* response, std::optio
             // Such is the pain of having arbitrary files for a given version .-.
 
             auto project_ver = Modrinth::loadIndexedPackVersion(project_obj, m_hashType, loader_filter);
+            if (!m_releaseTypes.isEmpty() && !m_releaseTypes.contains(project_ver.version_type.toString())) {
+                ++iter;
+                continue;
+            }
             if (project_ver.downloadUrl.isEmpty()) {
                 qCritical() << "Modrinth mod without download url!" << project_ver.fileName;
                 ++iter;
@@ -178,7 +183,7 @@ void ModrinthCheckUpdate::checkVersionsResponse(QByteArray* response, std::optio
             pack->addonId = resource->metadata()->project_id;
             pack->provider = ModPlatform::ResourceProvider::MODRINTH;
             if ((project_ver.hash != hash && project_ver.is_preferred) || (resource->status() == ResourceStatus::NOT_INSTALLED)) {
-                auto download_task = makeShared<ResourceDownloadTask>(pack, project_ver, m_resourceModel);
+                auto download_task = makeShared<ResourceDownloadTask>(pack, project_ver, m_resourceModel, true, QStringLiteral("update"));
 
                 QString old_version = resource->metadata()->version_number;
                 if (old_version.isEmpty()) {

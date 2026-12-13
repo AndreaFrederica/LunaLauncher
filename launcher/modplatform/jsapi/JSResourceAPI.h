@@ -128,6 +128,9 @@ public:
      */
     static QList<std::shared_ptr<JSResourceAPI>> getRegisteredAPIs();
 
+    /** Drop the global registry before reloading API instances. */
+    static void clearRegisteredAPIs();
+
     /**
      * 根据资源类型获取可用的 JS API
      */

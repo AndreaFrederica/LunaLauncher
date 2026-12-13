@@ -1,0 +1,27 @@
+{
+  "sha256": "dbd64c58dd855cbfcd90969b2389fb2ef5d90a2d48e5e8bf844368be8803c002",
+  "cold": [
+    "deny:meta.prismlauncher.org:443",
+    "deny:meta.prismlauncher.org:443",
+    "deny:meta.prismlauncher.org:443",
+    "deny:api.curseforge.com:443",
+    "deny:meta.prismlauncher.org:443",
+    "deny:meta.prismlauncher.org:443",
+    "/v2/tag/category",
+    "/v2/project/cold77",
+    "deny:meta.prismlauncher.org:443",
+    "/v2/project/cold77/version"
+  ],
+  "warm": [
+    "deny:meta.prismlauncher.org:443",
+    "deny:meta.prismlauncher.org:443",
+    "deny:meta.prismlauncher.org:443",
+    "deny:api.curseforge.com:443",
+    "deny:meta.prismlauncher.org:443",
+    "deny:meta.prismlauncher.org:443",
+    "/v2/tag/category",
+    "/v2/project/warm77",
+    "deny:meta.prismlauncher.org:443",
+    "/v2/project/warm77/version"
+  ]
+}

@@ -39,11 +39,13 @@ bool ServerPropertyPage::shouldDisplay() const { return true; }
 
 void ServerPropertyPage::openedImpl()
 {
-    loadProps();
+    if (editedProperties() == m_originalProps)
+        loadProps();
 }
 
 void ServerPropertyPage::loadProps()
 {
+    m_originalProps.clear();
     m_table->setRowCount(0);
 
     QFile propFile(m_instance->instanceRoot() + "/server.properties");
@@ -60,8 +62,6 @@ void ServerPropertyPage::loadProps()
         return;
     }
 
-    m_fileExistedAtLoad = true;
-    m_originalProps.clear();
     m_table->setRowCount(props.size());
     int row = 0;
     for (auto it = props.begin(); it != props.end(); ++it) {
@@ -77,9 +77,8 @@ void ServerPropertyPage::loadProps()
     }
 }
 
-bool ServerPropertyPage::apply()
+QMap<QString, QString> ServerPropertyPage::editedProperties() const
 {
-    // Build new map from table
     QMap<QString, QString> newProps;
     for (int i = 0; i < m_table->rowCount(); ++i) {
         auto keyItem = m_table->item(i, 0);
@@ -89,18 +88,20 @@ bool ServerPropertyPage::apply()
         }
     }
 
-    QString path = m_instance->instanceRoot() + "/server.properties";
-    // If file existed when page loaded, never overwrite unless explicitly changed by user
-    if (m_fileExistedAtLoad) {
-        return true;
-    }
-    // If file exists now and content unchanged, skip writing
-    if (QFileInfo::exists(path) && newProps == m_originalProps) {
-        return true;
-    }
+    return newProps;
+}
 
-    // Write only when changed or new
+bool ServerPropertyPage::apply()
+{
+    const auto newProps = editedProperties();
+    const QString path = m_instance->instanceRoot() + "/server.properties";
+    if (newProps == m_originalProps) return true;
+
     PropertiesFile props;
+    if (!props.loadFile(path) || props != m_originalProps) {
+        QMessageBox::critical(this, tr("Error"), tr("Cannot save server.properties. Reload the changed or unreadable file first."));
+        return false;
+    }
     for (auto it = newProps.begin(); it != newProps.end(); ++it) {
         props.insert(it.key(), it.value());
     }
@@ -108,5 +109,6 @@ bool ServerPropertyPage::apply()
          QMessageBox::critical(this, tr("Error"), tr("Failed to save server.properties"));
          return false;
     }
+    m_originalProps = newProps;
     return true;
 }

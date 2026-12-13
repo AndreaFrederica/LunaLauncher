@@ -1,0 +1,60 @@
+{
+  "source_sha256": {
+    "installer-shell/src/platform.rs": "36ac23b9d303e8aad3ba75a08a53752d2ae3f6fa1b71889e0c07eb0a70d9a934",
+    "installer-shell/src/app.rs": "41381c2b400598283d904528ac4a2a2b085c1e16937681045bef778ab0c14a34",
+    "installer-shell/src/update.rs": "cd515fd8b42fa06e4f83b531c92e9185523db190b63799d630034bbd54b1a9fb",
+    "program_info/win_install.nsi.in": "a646f2b0b3b9192e4737ab0161f689134c87fcb6a52fd577438eec43e00a1922",
+    "program_info/org.lunalauncher.LunaLauncher.desktop.in": "6cf188fafa99fcddd2c6ad69eee3ebb858416a2def72126b8063bcc857e3bcff",
+    "cmake/MacOSXBundleInfo.plist.in": "f04a63765be527894cffa984ead15e0c0046ef3c950f2cef5fe5a198280dbc5e",
+    "launcher/Application.cpp": "371f7da8422fde1846a8f9d0dfaa3279854db07a33abbb110d98acd5589b0d03",
+    "launcher/ui/MainWindow.cpp": "fa2fbdbfa47ac8b2cbe5b721f1c1b131a442431cf852f2d51b32ab296522d1c9",
+    "launcher/ui/dialogs/NewInstanceDialog.cpp": "084fce09eca10ed9f61193214c6bea312ba79fcb4de7c0542b23b7563ea56cd3",
+    "launcher/ui/pages/modplatform/modrinth/ModrinthPage.cpp": "b1fedddc7e94f5487be465061cb25eaafdbfb3b833d0337373d183e5d9683b37",
+    "launcher/ui/pages/modplatform/modrinth/ModrinthModel.cpp": "ced75246f2a7eee5155a2fb13e592c574af4883f69da4b1fe770ca70d1c035e7",
+    "tests/ModrinthUrl_test.cpp": "487a6b6a342edad1103e0edf6cdc9763b5ecc6768318368031f1e84a152203f0",
+    "launcher/modplatform/modrinth/ModrinthAPI.cpp": "aa5edbc8abbfac387b49bee1d4670b8ccf349ee190c3f03bf2a56327b9d0c9cc",
+    "launcher/modplatform/ResourceAPI.cpp": "a51bee393c9ae5e3131db16bff8575b5f0e756ce7302beb50acc55b855b7541d"
+  },
+  "compact_policy_examples_not_os": {
+    "owned": "remove",
+    "normalized": "remove",
+    "second install": "keep",
+    "missing install": "keep",
+    "another handler": "keep",
+    "extra option": "keep",
+    "unquoted URL": "keep",
+    "missing command": "keep"
+  },
+  "static_checks": [
+    "Compact register/update/portable gate",
+    "Compact uninstall directory and command guards",
+    "NSIS registration and guarded cleanup",
+    "Linux desktop",
+    "macOS plist",
+    "Classic positional import and peer dispatch",
+    "invalid link branch",
+    "dialog #project routing",
+    "single result selection guard",
+    "query replacement and terminal callbacks"
+  ],
+  "gaps": [],
+  "script": "b3b08c4619427cc30171551db5e73744679829fa9d8af93228a9efbeb7dab24b",
+  "qt_parser": {
+    "binary": "db9411f447f7c88a9c94a615bad01906b48a93f53e53913d21490dc679988fce",
+    "dlls": {
+      "Qt6Core.dll": "9fbea00b87ceae5f9e319c23010eacb903ed460c661b9b1b17bcabd02bf1eec2",
+      "Qt6Gui.dll": "63c31e9f79faee8e6ac3919f13be59d293c4fa5f091d200cb683c9f1ea4e6ae7",
+      "Qt6Test.dll": "e4527903dc54aced538c2ec9d22e197dab5d4a8c31b918ad58980ad14273f2fc"
+    },
+    "passed": [
+      "official",
+      "trailing slash",
+      "case insensitive host",
+      "wrong scheme",
+      "missing slug",
+      "unsupported resource",
+      "extra path"
+    ],
+    "totals": "Totals: 9 passed, 0 failed, 0 skipped, 0 blacklisted, 2ms"
+  }
+}

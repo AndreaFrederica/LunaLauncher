@@ -301,25 +301,42 @@ pub fn extract_atomic_with_progress(
         None
     };
 
-    if let Some(backup) = &backup {
-        if preserve_user_data {
-            let old_data = backup.join("UserData");
-            let new_data = staging.path().join("UserData");
-            if old_data.exists() {
-                if new_data.exists() {
-                    fs::remove_dir_all(&new_data)?;
+    // Keep the original tree intact until the staged program is in place.
+    // In particular, TempDir cleanup must never own the only copy of UserData.
+    let mut activated = false;
+    let result = (|| -> Result<()> {
+        let old_data = backup.as_ref().map(|path| path.join("UserData"));
+        let transfer = match old_data {
+            Some(path) if preserve_user_data && path.try_exists()? => Some(path),
+            _ => None,
+        };
+        if transfer.is_some() && staging.path().join("UserData").try_exists()? {
+            fs::remove_dir_all(staging.path().join("UserData"))?;
+        }
+        fs::rename(staging.path(), destination)
+            .with_context(|| format!("activate installation at {}", destination.display()))?;
+        activated = true;
+        if let Some(data) = transfer {
+            fs::rename(data, destination.join("UserData")).context("restore portable UserData")?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        if let Some(backup) = &backup {
+            let rollback = (|| -> std::io::Result<()> {
+                if activated {
+                    fs::rename(destination, staging.path())?;
                 }
-                fs::rename(old_data, new_data)?;
+                fs::rename(backup, destination)
+            })();
+            if let Err(reason) = rollback {
+                return Err(error.context(format!(
+                    "rollback failed ({reason}); recover the original installation from {}",
+                    backup.display()
+                )));
             }
         }
-    }
-
-    if let Err(error) = fs::rename(staging.path(), destination) {
-        if let Some(backup) = &backup {
-            let _ = fs::rename(backup, destination);
-        }
-        return Err(error)
-            .with_context(|| format!("activate installation at {}", destination.display()));
+        return Err(error);
     }
     let _ = staging.keep();
     if let Some(backup) = backup {
@@ -352,9 +369,6 @@ pub fn create_zip_with_version(
     if let Some(parent) = output.parent() {
         fs::create_dir_all(parent)?;
     }
-    let output_file =
-        File::create(output).with_context(|| format!("create ZIP output: {}", output.display()))?;
-    let mut writer = ZipWriter::new(output_file);
     let source = source.canonicalize()?;
     let mut paths = Vec::new();
     collect_entries(&source, &source, &mut paths)?;
@@ -366,6 +380,14 @@ pub fn create_zip_with_version(
         && !relative.components().next().is_some_and(|part| part.as_os_str().eq_ignore_ascii_case("UserData")));
     paths.sort_by(|left, right| left.0.cmp(&right.0));
 
+    // Collect before opening the output so an in-tree ZIP never archives itself.
+    if output.try_exists()? {
+        let previous = output.canonicalize()?;
+        paths.retain(|(relative, _)| source.join(relative) != previous);
+    }
+    let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    let mut writer = ZipWriter::new(staged.as_file_mut());
     let mut count = 0;
     for (relative, is_directory) in paths {
         let name = relative.to_string_lossy().replace('\\', "/");
@@ -393,6 +415,7 @@ pub fn create_zip_with_version(
         count += 1;
     }
     writer.finish()?;
+    staged.persist(output).with_context(|| format!("publish ZIP output: {}", output.display()))?;
     Ok(count)
 }
 

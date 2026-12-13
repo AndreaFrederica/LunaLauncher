@@ -26,6 +26,7 @@
 #endif
 
 #include <stdlib.h>
+#include <string.h>
 #include <stdio.h>
 
 #ifdef _WIN32
@@ -39,7 +40,7 @@
 static void writePAM(FILE *f, simplewebp_u32 width, simplewebp_u32 height, const simplewebp_u8 *rgba)
 {
 	fprintf(f, "P7\nWIDTH %u\nHEIGHT %u\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", width, height);
-	fwrite(rgba, 4, width * height, f);
+	fwrite(rgba, 4, (size_t) width * height, f);
 }
 
 static simplewebp_u8 *readcontents(FILE *f, size_t *out_size)
@@ -54,7 +55,9 @@ static simplewebp_u8 *readcontents(FILE *f, size_t *out_size)
 
 		if (readed > 0)
 		{
-			simplewebp_u8 *new_output = realloc(output, output_size + readed);
+			simplewebp_u8 *new_output = NULL;
+			if (readed <= (size_t)-1 - output_size)
+				new_output = realloc(output, output_size + readed);
 			if (!new_output)
 			{
 				free(output);
@@ -76,13 +79,13 @@ static simplewebp_u8 *readcontents(FILE *f, size_t *out_size)
 
 int main(int argc, char *argv[])
 {
-	simplewebp_input swebp_input;
-	simplewebp *webp;
+	simplewebp *webp = NULL;
+	int status = 1;
 	simplewebp_error err;
 	size_t contents_size;
 	simplewebp_u8 *contents;
 	size_t width, height;
-	simplewebp_u8 *rgba;
+	simplewebp_u8 *rgba = NULL;
 	simplewebp_bool fromstdin = 1, tostdout = 1;
 	FILE *infile = stdin, *outfile = stdout;
 
@@ -102,43 +105,58 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	if (argc >= 3)
-	{
-		outfile = fopen(argv[2], "wb");
-		tostdout = 0;
-		if (!outfile)
-		{
-			fprintf(stderr, "Cannot open file %s\n", argv[2]);
-			return 1;
-		}
-	}
-
 	contents = readcontents(infile, &contents_size);
+	if (!contents || ferror(infile))
+	{
+		fprintf(stderr, "Cannot read webp\n");
+		goto cleanup;
+	}
 
 	err = simplewebp_load_from_memory(contents, contents_size, NULL, &webp);
 	if (err != SIMPLEWEBP_NO_ERROR)
 	{
 		fprintf(stderr, "Cannot open webp: %d\n", (int) err);
-		return 1;
+		webp = NULL;
+		goto cleanup;
 	}
 
 	simplewebp_get_dimensions(webp, &width, &height);
+	if (!height || !width || width > (size_t)-1 / 4 / height)
+		goto cleanup;
 	rgba = malloc(width * height * 4);
+	if (!rgba)
+		goto cleanup;
 
 	err = simplewebp_decode(webp, rgba, NULL);
 	if (err != SIMPLEWEBP_NO_ERROR)
 	{
 		fprintf(stderr, "Cannot decode webp: %d\n", (int) err);
-		simplewebp_unload(webp);
-		return 1;
+		goto cleanup;
 	}
-	simplewebp_unload(webp);
+
+	if (argc >= 3)
+	{
+		outfile = fopen(argv[2], "wb");
+		if (!outfile)
+		{
+			fprintf(stderr, "Cannot open file %s\n", argv[2]);
+			goto cleanup;
+		}
+	tostdout = 0;
+	}
 
 	writePAM(outfile, (simplewebp_u32) width, (simplewebp_u32) height, rgba);
+	status = ferror(outfile) || fflush(outfile) != 0;
+
+cleanup:
+	if (webp)
+		simplewebp_unload(webp);
+	free(rgba);
+	free(contents);
 	if (!fromstdin)
 		fclose(infile);
-	if (!tostdout)
-		fclose(outfile);
+	if (!tostdout && fclose(outfile) != 0)
+		status = 1;
 
-	return 0;
+	return status;
 }

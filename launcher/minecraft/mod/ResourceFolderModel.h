@@ -1,11 +1,15 @@
 #pragma once
 
+#include <QThreadPool>
+
 #include <QAbstractListModel>
 #include <QAction>
 #include <QDir>
 #include <QFileSystemWatcher>
 #include <QHeaderView>
 #include <QMutex>
+#include <QQueue>
+#include <QReadWriteLock>
 #include <QSet>
 #include <QSortFilterProxyModel>
 #include <QTreeView>
@@ -14,7 +18,8 @@
 
 #include "BaseInstance.h"
 
-#include "tasks/ConcurrentTask.h"
+#include <atomic>
+#include <memory>
 #include "tasks/Task.h"
 
 class QSortFilterProxyModel;
@@ -62,6 +67,7 @@ class ResourceFolderModel : public QAbstractListModel {
     Q_OBJECT
    public:
     ResourceFolderModel(const QDir& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent = nullptr);
+    BaseInstance* instance() const { return m_instance; }
     ~ResourceFolderModel() override;
 
     virtual QString id() const { return "resource"; }
@@ -108,6 +114,7 @@ class ResourceFolderModel : public QAbstractListModel {
      *  Returns whether the action was successfully applied to all resources.
      */
     virtual bool setResourceEnabled(const QModelIndexList& indexes, EnableAction action);
+    bool setUpdateLock(const QModelIndexList& indexes, EnableAction action);
 
     /** Creates a new update task and start it. Returns false if no update was done, like when an update is already underway. */
     virtual bool update();
@@ -143,7 +150,7 @@ class ResourceFolderModel : public QAbstractListModel {
     /* Qt behavior */
 
     /* Basic columns */
-    enum Columns { ActiveColumn = 0, NameColumn, DateColumn, ProviderColumn, SizeColumn, NUM_COLUMNS };
+    enum Columns { ActiveColumn = 0, NameColumn, DateColumn, ProviderColumn, SizeColumn, VersionColumn, FileNameColumn, NUM_COLUMNS };
 
     QStringList columnNames(bool translated = true) const { return translated ? m_column_names_translated : m_column_names; }
 
@@ -166,6 +173,8 @@ class ResourceFolderModel : public QAbstractListModel {
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
 
     void setupHeaderAction(QAction* act, int column);
+    enum { ThumbnailRole = Qt::UserRole + 401 };
+    virtual bool supportsImage() const { return false; }
     void saveColumns(QTreeView* tree);
     void loadColumns(QTreeView* tree);
     QMenu* createHeaderContextMenu(QTreeView* tree);
@@ -205,7 +214,14 @@ class ResourceFolderModel : public QAbstractListModel {
      */
     [[nodiscard]] Task* createUpdateTask();
 
-    [[nodiscard]] virtual Resource* createResource(const QFileInfo& info) { return new Resource(info); }
+    // Choose the concrete type on the model thread. A scan must not call back into a destroyed model.
+    using ResourceFactory = Resource* (*)(const QFileInfo&);
+    template <typename T>
+    static Resource* makeResource(const QFileInfo& info)
+    {
+        return new T(info);
+    }
+    [[nodiscard]] virtual ResourceFactory resourceFactory() const { return &makeResource<Resource>; }
 
     /** This creates a new parse task to be executed by onUpdateSucceeded().
      *
@@ -214,13 +230,8 @@ class ResourceFolderModel : public QAbstractListModel {
      */
     [[nodiscard]] virtual Task* createParseTask(Resource&) { return nullptr; }
 
-    /** Standard implementation of the model update logic.
-     *
-     *  It uses set operations to find differences between the current state and the updated state,
-     *  to act only on those disparities.
-     *
-     */
-    void applyUpdates(QSet<QString>& current_set, QSet<QString>& new_set, QMap<QString, Resource::Ptr>& new_resources);
+    void rebuildResourceIndex();
+    void applyUpdates(QMap<QString, Resource::Ptr>& new_resources);
 
    protected slots:
     void directoryChanged(QString);
@@ -245,12 +256,12 @@ class ResourceFolderModel : public QAbstractListModel {
    protected:
     // Represents the relationship between a column's index (represented by the list index), and it's sorting key.
     // As such, the order in with they appear is very important!
-    QList<SortType> m_column_sort_keys = { SortType::ENABLED, SortType::NAME, SortType::DATE, SortType::PROVIDER, SortType::SIZE };
-    QStringList m_column_names = { "Enable", "Name", "Last Modified", "Provider", "Size" };
-    QStringList m_column_names_translated = { tr("Enable"), tr("Name"), tr("Last Modified"), tr("Provider"), tr("Size") };
+    QList<SortType> m_column_sort_keys = { SortType::ENABLED, SortType::NAME, SortType::DATE, SortType::PROVIDER, SortType::SIZE, SortType::VERSION, SortType::FILENAME };
+    QStringList m_column_names = { "Enable", "Name", "Last Modified", "Provider", "Size", "Version", "File Name" };
+    QStringList m_column_names_translated = { tr("Enable"), tr("Name"), tr("Last Modified"), tr("Provider"), tr("Size"), tr("Version"), tr("File Name") };
     QList<QHeaderView::ResizeMode> m_column_resize_modes = { QHeaderView::Interactive, QHeaderView::Stretch, QHeaderView::Interactive,
-                                                             QHeaderView::Interactive, QHeaderView::Interactive };
-    QList<bool> m_columnsHideable = { false, false, true, true, true };
+                                                             QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive };
+    QList<bool> m_columnsHideable = { false, false, true, true, true, true, true };
 
     QDir m_dir;
     BaseInstance* m_instance;
@@ -262,6 +273,7 @@ class ResourceFolderModel : public QAbstractListModel {
     bool m_loaded = false;
 
     Task::Ptr m_current_update_task = nullptr;
+    QThreadPool m_scanPool;
     bool m_scheduled_update = false;
 
     QList<Resource::Ptr> m_resources;
@@ -269,9 +281,14 @@ class ResourceFolderModel : public QAbstractListModel {
     // Represents the relationship between a resource's internal ID and it's row position on the model.
     QMap<QString, int> m_resources_index;
 
-    // Runs off-thread
-    ConcurrentTask m_resourceResolver;
-    bool m_resourceResolverRunning = false;
+    struct ParseLifetime {
+        QReadWriteLock lock;
+        bool closed = false;
+    };
+    std::shared_ptr<ParseLifetime> m_parseLifetime = std::make_shared<ParseLifetime>();
+    QQueue<int> m_pendingParses;
+    int m_submittedParses = 0;
+    void dispatchParses();
 
     QMap<int, Task::Ptr> m_active_parse_tasks;
     std::atomic<int> m_next_resolution_ticket = 0;

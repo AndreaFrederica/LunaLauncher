@@ -155,6 +155,7 @@ class BaseInstance : public QObject {
     QString notes() const;
     void setNotes(QString val);
 
+    QString getPreLoadCommand();
     QString getPreLaunchCommand();
     QString getPostExitCommand();
     QString getWrapperCommand();
@@ -307,6 +308,8 @@ class BaseInstance : public QObject {
 
    protected: /* data */
     QString m_rootDir;
+    friend class InstanceList;
+    QString m_storeInstanceId;
     std::unique_ptr<SettingsObject> m_settings;
     // InstanceFlags m_flags;
     bool m_isRunning = false;

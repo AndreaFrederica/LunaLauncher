@@ -3,6 +3,8 @@
  *  Copyright (C) 2025 AndreaFrederica <andreafrederica@outlook.com>
 */
 #include "ServerSettingsPage.h"
+#include "Commandline.h"
+#include <QProcess>
 #include "server/ServerInstance.h"
 #include <QVBoxLayout>
 #include <QFormLayout>
@@ -74,7 +76,10 @@ bool ServerSettingsPage::shouldDisplay() const { return true; }
 bool ServerSettingsPage::apply()
 {
     m_instance->setExecutablePath(m_exePathEdit->text());
-    m_instance->setArguments(m_argsEdit->text().split(' ', Qt::SkipEmptyParts));
+    if (m_argsEdit->isModified()) {
+        m_instance->setArguments(QProcess::splitCommand(m_argsEdit->text()));
+        m_argsEdit->setModified(false);
+    }
     m_instance->setWorkingDir(m_workDirEdit->text());
     m_instance->setStopCommand(m_stopCommandEdit->text());
     m_instance->setAuthlibInjectorEnabled(m_authlibEnabled->isChecked());
@@ -85,7 +90,9 @@ bool ServerSettingsPage::apply()
 void ServerSettingsPage::load()
 {
     m_exePathEdit->setText(m_instance->executablePath());
-    m_argsEdit->setText(m_instance->arguments().join(' '));
+    QStringList quotedArguments;
+    for (const auto& argument : m_instance->arguments()) quotedArguments.append(Commandline::quoteForSplitCommand(argument));
+    m_argsEdit->setText(quotedArguments.join(' '));
     m_workDirEdit->setText(m_instance->workingDir());
     m_stopCommandEdit->setText(m_instance->stopCommand());
     m_authlibEnabled->setChecked(m_instance->authlibInjectorEnabled());

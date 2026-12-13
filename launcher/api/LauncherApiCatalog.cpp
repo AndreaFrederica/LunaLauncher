@@ -47,7 +47,7 @@
 #include "modplatform/jsapi/JSAPIManager.h"
 #include "minecraft/VersionFile.h"
 #include "mcmod/McModIndex.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/NetJob.h"
 #include "tasks/SequentialTask.h"
 #include "Json.h"
@@ -234,7 +234,7 @@ class LunaPostSearch final : public SequentialTask {
    private:
     void enqueuePage()
     {
-        auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(service.getSearchURL(args).value()));
+        auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(service.getSearchURL(args).value()));
         auto job = makeShared<NetJob>(objectName(), APPLICATION->network());
         job->setAskRetry(false);
         job->addNetAction(action);
@@ -730,15 +730,16 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
     }
     Filters filters;
     if (!filters.parse(p)) return OperationService::failure("Set a valid Minecraft version and loader filters before checking updates.", 2);
-    QStringList releases{ "release" };
+    auto releases = ModPlatform::IndexedVersionType::normalizeReleaseTypes(
+        Json::toStringList(APPLICATION->settings()->get("ModUpdateReleaseTypes").toString()));
     if (p.contains("releaseTypes")) {
+        if (!p.value("releaseTypes").isArray()) return OperationService::failure("Release types must be an array.", 2);
         releases.clear();
         for (const auto& value : p.value("releaseTypes").toArray()) {
             const auto type = value.toString();
             if (type != "release" && type != "beta" && type != "alpha") return OperationService::failure("Unknown release type.", 2);
             releases.append(type);
         }
-        if (releases.isEmpty()) return OperationService::failure("Select at least one release type.", 2);
     }
     const auto entries = model->indexDir().entryInfoList({ "*.pw.toml" }, QDir::Files, QDir::Name);
     UpdatePlan plan;
@@ -748,14 +749,21 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
     plan.world = p.value("world").toString();
     plan.root = QFileInfo(model->dir().absolutePath()).canonicalFilePath();
     plan.indexRoot = QFileInfo(model->indexDir().absolutePath()).canonicalFilePath();
-    if (!entries.isEmpty() && plan.indexRoot != plan.root + "/.index")
+    // Shader packs keep their Packwiz indexes beside the archives, not in .index.
+    const bool inlineIndex = model->indexDir().absolutePath() == model->dir().absolutePath();
+    const auto expectedIndex = inlineIndex ? plan.root : plan.root + "/.index";
+    if (!entries.isEmpty() && (plan.root.isEmpty() || plan.indexRoot != expectedIndex))
         return OperationService::failure("The resource index must be inside the resource directory.", 2);
     QJsonArray updates, skipped;
     QSet<QString> indexedFiles, projects;
     for (const auto& entry : entries) {
+        if (inlineIndex)
+            indexedFiles.insert(entry.fileName());
         QCoreApplication::processEvents();
         if (api.isCancellationRequested()) return OperationService::failure("Update check cancelled; no plan was created.");
         const auto skip = [&](const QString& reason) { skipped.append(QJsonObject{ { "index", entry.fileName() }, { "reason", reason } }); };
+        const auto indexHash = fingerprint(api, entry.absoluteFilePath());
+        if (indexHash.isEmpty()) { skip("missing-or-unreadable-file"); continue; }
         const auto meta = Metadata::get(model->indexDir(), entry.fileName());
         if (!meta.isValid() || !safeFilename(meta.filename) || !safeFilename(meta.slug) || entry.isSymLink()) { skip("invalid-metadata"); continue; }
         const auto source = meta.provider == ModPlatform::ResourceProvider::LUNAPOST ? QString("lunapost") :
@@ -773,12 +781,19 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
             skip("both-enabled-and-disabled-files-exist"); continue;
         }
         if (!QFileInfo::exists(model->dir().filePath(item.oldName))) item.oldName += ".disabled";
+        if (meta.lockUpdate) {
+            indexedFiles.insert(item.oldName);
+            skip("update-locked");
+            continue;
+        }
         item.disabled = item.oldName.endsWith(".disabled");
         indexedFiles.insert(item.oldName);
         item.indexName = entry.fileName();
         item.fileHash = fingerprint(api, model->dir().filePath(item.oldName));
-        item.indexHash = fingerprint(api, entry.absoluteFilePath());
-        if (item.fileHash.isEmpty() || item.indexHash.isEmpty()) { skip("missing-or-unreadable-file"); continue; }
+        if (item.fileHash.isEmpty()) { skip("missing-or-unreadable-file"); continue; }
+        // Hashing the archive can dispatch events that replace the index.
+        if (fingerprint(api, entry.absoluteFilePath()) != indexHash) { skip("metadata-changed-during-check"); continue; }
+        item.indexHash = indexHash;
         item.pack = std::make_shared<Pack>();
         item.pack->addonId = meta.project_id;
         item.pack->provider = meta.provider;
@@ -798,6 +813,9 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
         Reply<QList<PackVersion>> reply;
         interaction.status(QString("Checking resource updates: %1").arg(meta.name));
         if (!reply.finish(api, service->getProjectVersions(std::move(args), reply.callbacks()), interaction)) { skip(reply.error); continue; }
+        if (meta.provider == ModPlatform::ResourceProvider::FLAME) {
+            reply.data.removeIf([&](const auto& version) { return version.addonId.toString() != meta.project_id.toString(); });
+        }
         QDateTime currentDate;
         for (const auto& version : reply.data)
             if (version.fileId.toString() == meta.file_id.toString()) currentDate = QDateTime::fromString(version.date, Qt::ISODate);
@@ -805,7 +823,7 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
         QDateTime newest = currentDate;
         for (const auto& version : reply.data) {
             const auto date = QDateTime::fromString(version.date, Qt::ISODate);
-            if (!date.isValid() || date <= newest || !releases.contains(version.version_type.toString())) continue;
+            if (!date.isValid() || date <= newest || (!releases.isEmpty() && !releases.contains(version.version_type.toString()))) continue;
             if (!version.mcVersion.contains(p.value("minecraftVersion").toString())) continue;
             if (filters.loaders && !(version.loaders & *filters.loaders)) continue;
             if (filters.plugins && !(version.pluginLoaders & *filters.plugins)) continue;
@@ -840,6 +858,13 @@ QString validateUpdate(LauncherApi& api, const UpdatePlan& plan, const UpdateIte
         QFileInfo(model.indexDir().absolutePath()).canonicalFilePath() != plan.indexRoot) return "Resource directories changed since the update check.";
     if (fingerprint(api, model.dir().filePath(item.oldName)) != item.fileHash ||
         fingerprint(api, model.indexDir().filePath(item.indexName)) != item.indexHash) return "Resource or metadata changed since the update check.";
+    // Fingerprinting processes events, so read the current lock after it returns.
+    const auto current = Metadata::get(model.indexDir(), item.indexName);
+    if (!current.isValid()) return "Resource metadata is no longer available.";
+    if (current.lockUpdate) return "Resource updates are locked.";
+    const auto alternate = item.disabled ? item.oldName.chopped(9) : item.oldName + ".disabled";
+    if (!QFileInfo(model.dir().filePath(item.oldName)).isFile() || QFileInfo::exists(model.dir().filePath(alternate)))
+        return "Resource enable state changed since the update check.";
     // Check enabled and disabled names so an update cannot accidentally load both.
     for (const auto& name : { item.version.fileName, item.version.fileName + ".disabled" })
         if (name != item.oldName && QFileInfo::exists(model.dir().filePath(name))) return "An unrelated resource occupies the destination filename.";
@@ -883,7 +908,9 @@ QJsonObject applyUpdates(LauncherApi& api, UpdatePlans& state, const QJsonObject
         QJsonObject result{ { "itemId", item.id }, { "versionId", item.version.fileId.toString() } };
         QString error;
         bool installed = false;
-        if (!api.isCancellationRequested()) {
+        if (!api.isCancellationRequested())
+            error = validateUpdate(api, plan, item, *model);
+        if (error.isEmpty() && !api.isCancellationRequested()) {
             QTemporaryDir staging(QDir(plan.root).filePath(".api-update-XXXXXX"));
             if (!staging.isValid()) error = "Could not create a resource staging directory.";
             else {
@@ -898,8 +925,20 @@ QJsonObject applyUpdates(LauncherApi& api, UpdatePlans& state, const QJsonObject
                         const auto oldPath = model->dir().filePath(item.oldName);
                         const auto destination = model->dir().filePath(item.destination());
                         const auto backup = QDir(staging.path()).filePath("original.backup");
-                        QSaveFile targetIndex(model->indexDir().filePath(item.indexName));
-                        if (content.isEmpty() || !targetIndex.open(QIODevice::WriteOnly) || targetIndex.write(content) != content.size())
+                        const auto indexPath = model->indexDir().filePath(item.indexName);
+                        const auto guard = Metadata::beginIndexReplacement();
+                        // A lock change may have won the race after validateUpdate. Do not pump events here.
+                        QFile original(indexPath);
+                        QCryptographicHash digest(QCryptographicHash::Sha256);
+                        const QFileInfo info(indexPath);
+                        const bool unchanged = info.isFile() && !info.isSymLink() && info.canonicalPath() == plan.indexRoot &&
+                                               original.open(QIODevice::ReadOnly) && digest.addData(&original) &&
+                                               original.error() == QFileDevice::NoError && digest.result() == item.indexHash;
+                        original.close();
+                        QSaveFile targetIndex(indexPath);
+                        if (!unchanged) error = "Resource metadata changed before installation.";
+                        else if (content.isEmpty() || index.error() != QFileDevice::NoError || !targetIndex.open(QIODevice::WriteOnly) ||
+                                 targetIndex.write(content) != content.size())
                             error = "Could not prepare the updated resource index.";
                         else if (!QFile::rename(oldPath, backup)) error = "Could not move the original resource to its backup.";
                         else {
@@ -1039,7 +1078,7 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
         });
     using namespace ApiSupport;
     const auto plans = std::make_shared<UpdatePlans>();
-    api.registerOperation({ "resource.updates.check", "Check indexed resources and create a session update plan valid for ten minutes. Defaults to release builds and instance compatibility filters.",
+    api.registerOperation({ "resource.updates.check", "Check indexed resources and create a session update plan valid for ten minutes. Defaults to the launcher release-channel preference and instance compatibility filters. An explicit empty releaseTypes array allows all channels.",
         schema({ { "instance", string("Installed instance ID.") }, { "kind", string("mods, plugins, resourcepacks, shaderpacks, or datapacks.") },
             { "world", string("Optional world folder for datapacks.") }, { "minecraftVersion", string("Override the instance Minecraft version filter.") }, { "loaders", strings() },
             { "pluginLoaders", strings() }, { "releaseTypes", strings() } }, { "instance", "kind" }), "catalog" },

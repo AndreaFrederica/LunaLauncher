@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
@@ -32,6 +33,7 @@ class AsyncTaskRuntime final : public QObject {
 
     QJsonObject start(const QString& operation, const QJsonObject& parameters, UserInteraction& interaction);
     QJsonObject status(const QString& taskId) const;
+    QJsonArray snapshots() const;
     QJsonObject list() const;
     QJsonObject cancel(const QString& taskId);
     QJsonObject respond(const QJsonObject& parameters);
@@ -46,6 +48,8 @@ class AsyncTaskRuntime final : public QObject {
     void taskChanged(const QJsonObject& snapshot);
 
    private:
+    enum class StopReason { NotRequested, User, Deadline };
+
     struct Pending {
         QString id;
     };
@@ -71,7 +75,7 @@ class AsyncTaskRuntime final : public QObject {
         qint64 progress = 0;
         qint64 total = 0;
         bool finished = false;
-        bool cancelRequested = false;
+        StopReason stopReason = StopReason::NotRequested;
         int priority = 0;
         int deadlineMs = 0;
         qint64 queuedAt = 0;
@@ -91,6 +95,7 @@ class AsyncTaskRuntime final : public QObject {
     void release(const Record& record);
     void startRecord(const Record& record);
     void armDeadline(const QString& id);
+    QJsonObject stop(const QString& taskId, StopReason reason);
     void finish(const QString& taskId, bool success, const QString& error = {}, const QString& instanceId = {});
     void emitChanged(const Record& record);
     QJsonObject snapshot(const Record& record) const;

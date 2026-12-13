@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import type { ApiResult, LauncherEvent, LauncherInstance, LunaClient } from './types';
+import type { LauncherEvent, LauncherInstance, LunaClient } from './types';
 
 export type LauncherAccount = Record<string, any>;
 
@@ -32,6 +32,7 @@ export interface LunaSession {
   getSnapshot(): LauncherSessionSnapshot;
   subscribe(listener: (snapshot: LauncherSessionSnapshot) => void): () => void;
   start(): Promise<void>;
+  startAndRefresh(): Promise<void>;
   refresh(): Promise<void>;
   refreshIcons(): Promise<Record<string, string>>;
   selectInstance(value: string | LauncherInstance | null | undefined): void;
@@ -80,13 +81,17 @@ function initialState(): LauncherSessionState {
   };
 }
 
-export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'>, options: SessionOptions = {}): LunaSession {
+export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'> & Partial<Pick<LunaClient, 'invalidate'>>, options: SessionOptions = {}): LunaSession {
   const state = options.state ?? initialState();
   const listeners = new Set<(snapshot: LauncherSessionSnapshot) => void>();
   let refreshPromise: Promise<void> | undefined;
   let startPromise: Promise<void> | undefined;
   let stopEvents: (() => void) | undefined;
   let iconRequest = 0;
+  let iconsRequested = false;
+  let generation = 0;
+  let reading = false;
+  let refreshAgain = false;
 
   const debug = (kind: string, source: string, message: string, data?: unknown) => options.onDebug?.(kind, source, message, data);
 
@@ -214,36 +219,57 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
 
   async function refresh(): Promise<void> {
     if (options.enabled && !options.enabled()) return;
-    if (refreshPromise) return refreshPromise;
-    debug('refresh', 'launcher-session', 'refresh requested');
-    refreshPromise = (async () => {
+    if (refreshPromise) {
+      // A different window may have invalidated the lists during this read.
+      if (reading) refreshAgain = true;
+      return refreshPromise;
+    }
+    const current = generation;
+    refreshPromise = Promise.resolve().then(async () => {
+      if (current !== generation) return;
       state.loading = true;
-      notify();
       try {
-        const [instanceResult, accountResult] = await Promise.all([
-          client.execute<LauncherInstance[]>('instance.list'),
-          client.execute<LauncherAccount[]>('account.list'),
-        ]);
-        if (!instanceResult.ok) throw new Error(instanceResult.error || 'instance.list');
-        if (!accountResult.ok) throw new Error(accountResult.error || 'account.list');
-        replaceInstances((instanceResult.data || []) as LauncherInstance[]);
-        replaceAccounts((accountResult.data || []) as LauncherAccount[]);
-        state.error = '';
-        state.ready = true;
-        debug('refresh', 'launcher-session', 'refresh completed');
-      } catch (cause) {
-        state.error = String(cause);
-        debug('error', 'launcher-session', 'refresh failed', String(cause));
-      } finally {
-        state.loading = false;
-        refreshPromise = undefined;
+        debug('refresh', 'launcher-session', 'refresh requested');
         notify();
+        do {
+          if (current !== generation) return;
+          refreshAgain = false;
+          reading = true;
+          try {
+            const [instances, accounts] = await Promise.all([
+              client.execute<LauncherInstance[]>('instance.list'),
+              client.execute<LauncherAccount[]>('account.list'),
+            ]);
+            if (current !== generation || refreshAgain) continue;
+            if (!instances.ok || !Array.isArray(instances.data)) throw new Error(instances.error || 'instance.list');
+            if (!accounts.ok || !Array.isArray(accounts.data)) throw new Error(accounts.error || 'account.list');
+            replaceInstances(instances.data);
+            if (current !== generation) return;
+            replaceAccounts(accounts.data);
+            if (current !== generation) return;
+            state.error = '';
+            state.ready = true;
+            debug('refresh', 'launcher-session', 'refresh completed');
+          } catch (cause) {
+            if (current !== generation || refreshAgain) continue;
+            state.error = String(cause);
+            debug('error', 'launcher-session', 'refresh failed', state.error);
+          }
+        } while (current === generation && refreshAgain);
+      } finally {
+        if (current === generation) {
+          reading = false;
+          state.loading = false;
+          refreshPromise = undefined;
+          notify();
+        }
       }
-    })();
+    });
     return refreshPromise;
   }
 
   async function refreshIcons(): Promise<Record<string, string>> {
+    iconsRequested = true;
     const request = ++iconRequest;
     const fallback = async () => {
       await Promise.all(state.instances.map(async instance => {
@@ -280,40 +306,80 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
   async function start(): Promise<void> {
     if (stopEvents) return;
     if (startPromise) return startPromise;
+    const current = generation;
     startPromise = (async () => {
       try {
-        stopEvents = await client.onEvent((event: LauncherEvent) => {
-          const operation = String(event?.operation || event?.data?.operation || '');
+        const stop = await client.onEvent((event: LauncherEvent) => {
+          if (current !== generation) return;
           const kind = String(event?.kind || '');
-          if (kind.includes('instance') || kind.includes('account') || operation.startsWith('instance.') || operation.startsWith('account.')) {
-            debug('event', 'launcher-event', 'instance/account domain event received', { kind, operation });
-            void refresh();
+          const task = kind === 'task' ? event.task ?? event.data : undefined;
+          if (task && !task.finished && !['succeeded', 'failed', 'cancelled', 'interrupted'].includes(String(task.state || ''))) return;
+          const operation = String(event?.operation || event?.data?.operation || task?.operation || '');
+          const instances = kind.includes('instance') || operation.startsWith('instance.') ||
+            operation === 'modpack.install' || operation === 'vanilla.loader.install';
+          const accounts = kind.includes('account') || operation.startsWith('account.');
+          if (!instances && !accounts) return;
+          if (instances) {
+            client.invalidate?.('instance.list');
+            client.invalidate?.('instance.info');
+            client.invalidate?.('instance.icons');
           }
+          if (accounts) client.invalidate?.('account.list');
+          debug('event', 'launcher-event', 'instance/account domain event received', { kind, operation });
+          // Keep icon loading lazy and let a newer explicit request take precedence.
+          const reloadIcons = instances && iconsRequested;
+          const request = reloadIcons ? ++iconRequest : iconRequest;
+          void refresh().then(() => {
+            if (reloadIcons && request === iconRequest && current === generation) void refreshIcons();
+          });
         });
+        if (current === generation) stopEvents = stop;
+        else stop();
       } catch { /* Event bridge is optional for older native hosts. */ }
     })();
-    try { await startPromise; } finally { startPromise = undefined; }
+    try { await startPromise; } finally {
+      if (current === generation) startPromise = undefined;
+    }
+  }
+
+  async function startAndRefresh(): Promise<void> {
+    const current = generation;
+    await start();
+    if (current === generation) await refresh();
   }
 
   function subscribe(listener: (snapshot: LauncherSessionSnapshot) => void): () => void {
+    const current = generation;
     listeners.add(listener);
-    listener(getSnapshot());
-    if (options.startOnSubscribe !== false) {
-      void start().then(() => refresh()).catch(() => {});
+    try { listener(getSnapshot()); } catch (error) {
+      listeners.delete(listener);
+      throw error;
     }
-    return () => { listeners.delete(listener); };
+    if (current === generation && options.startOnSubscribe !== false) {
+      void startAndRefresh().catch(() => {});
+    }
+    return () => { if (current === generation) listeners.delete(listener); };
   }
 
   function dispose(): void {
-    stopEvents?.();
+    ++generation;
+    ++iconRequest;
+    iconsRequested = false;
+    const stop = stopEvents;
     stopEvents = undefined;
+    startPromise = undefined;
+    refreshPromise = undefined;
+    reading = refreshAgain = false;
+    state.loading = false;
     listeners.clear();
+    stop?.();
   }
 
   return {
     getSnapshot,
     subscribe,
     start,
+    startAndRefresh,
     refresh,
     refreshIcons,
     selectInstance,

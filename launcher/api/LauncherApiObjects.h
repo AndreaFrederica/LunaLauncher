@@ -348,6 +348,7 @@ class ResourceObject {
                             { "modified", resource->dateTimeChanged().toString(Qt::ISODate) },
                             { "provider", resource->provider() }, { "homepage", resource->homepage() },
                             { "valid", resource->valid() }, { "resolved", resource->isResolved() },
+                            { "lockUpdate", resource->lockUpdate() },
                             { "resolving", resource->isResolving() } };
     }
 

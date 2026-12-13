@@ -38,6 +38,11 @@
 
 #include "FTBPackInstallTask.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+
 #include "FileSystem.h"
 #include "Json.h"
 #include "minecraft/MinecraftInstance.h"
@@ -53,6 +58,43 @@
 #include "cli/HeadlessBlockedMods.h"
 
 namespace FTB {
+namespace {
+// FTB supplies a relative directory and a single leaf separately. Validate
+// before joining: cleaning the combined path would discard the original root.
+QString stagedFilePath(const QString& stagingPath, QString folder, const QString& name)
+{
+    const QFileInfo staging(stagingPath);
+    if (stagingPath.isEmpty() || !staging.isDir() || staging.isSymLink() || staging.isJunction())
+        return {};
+
+    folder.replace('\\', '/');
+    if (folder.startsWith('/') || name.isEmpty() || name.contains('/') || name.contains('\\') || name == ".")
+        return {};
+
+    QString path = staging.absoluteFilePath();
+    auto parts = folder.split('/', Qt::SkipEmptyParts);
+    parts.prepend(QStringLiteral(".minecraft"));
+    parts.append(name);
+    for (qsizetype i = 0; i < parts.size(); ++i) {
+        const auto& part = parts.at(i);
+        if (part == ".")
+            continue;
+        if (part == ".." || part.contains(':') || part.contains(QChar(u'\0')) || part.endsWith('.') || part.endsWith(' '))
+            return {};
+#ifdef Q_OS_WIN
+        static const QRegularExpression device(QStringLiteral(R"(^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9\x{B9}\x{B2}\x{B3}]) *(?:\.|$))"),
+                                               QRegularExpression::CaseInsensitiveOption);
+        if (device.match(part).hasMatch())
+            return {};
+#endif
+        const QFileInfo child(QDir(path), part);
+        if (child.isSymLink() || child.isJunction() || (child.exists() && (i + 1 == parts.size() ? !child.isFile() : !child.isDir())))
+            return {};
+        path = child.absoluteFilePath();
+    }
+    return path;
+}
+}  // namespace
 
 PackInstallTask::PackInstallTask(Modpack pack, QString version, QWidget* parent)
     : m_pack(std::move(pack)), m_versionName(std::move(version)), m_parent(parent)
@@ -60,6 +102,8 @@ PackInstallTask::PackInstallTask(Modpack pack, QString version, QWidget* parent)
 
 bool PackInstallTask::abort()
 {
+    if (m_gameFilesTask)
+        return InstanceTask::abort();
     if (!canAbort())
         return false;
 
@@ -93,7 +137,7 @@ void PackInstallTask::executeTask()
 
     auto searchUrl = QString(BuildConfig.FTB_API_BASE_URL + "/modpack/%1/%2").arg(m_pack.id).arg(version.id);
 
-    auto [action, response] = Net::Download::makeByteArray(QUrl(searchUrl));
+    auto [action, response] = Net::Request::makeByteArray(QUrl(searchUrl));
     netJob->addNetAction(action);
 
     QObject::connect(netJob.get(), &NetJob::succeeded, this, [this, response] { onManifestDownloadSucceeded(response); });
@@ -246,7 +290,9 @@ void PackInstallTask::createInstance()
     auto instanceConfigPath = FS::PathCombine(m_stagingPath, "instance.cfg");
     auto instanceSettings = std::make_unique<INISettingsObject>(instanceConfigPath);
 
-    MinecraftInstance instance(m_globalSettings, std::move(instanceSettings), m_stagingPath);
+    auto created = std::make_unique<MinecraftInstance>(m_globalSettings, std::move(instanceSettings), m_stagingPath);
+    auto& instance = *created;
+    m_createdInstance = std::move(created);
     auto components = instance.getPackProfile();
     components->buildingFromScratch();
 
@@ -302,20 +348,24 @@ void PackInstallTask::onCreateInstanceSucceeded()
 
 void PackInstallTask::downloadPack()
 {
-    setStatus(tr("Downloading mods..."));
+    if (!isRunning())
+        return;
     setAbortable(false);
+    setStatus(tr("Downloading mods..."));
 
     auto jobPtr = makeShared<NetJob>(tr("Mod download"), APPLICATION->network());
     for (const auto& file : m_version.files) {
         if (file.serverOnly || file.url.isEmpty())
             continue;
 
-        auto path = FS::PathCombine(m_stagingPath, ".minecraft", file.path, file.name);
+        const auto path = stagedFilePath(m_stagingPath, file.path, file.name);
+        if (path.isEmpty()) {
+            emitFailed(tr("Invalid FTB download destination: %1/%2").arg(file.path, file.name));
+            return;  // No requests in this batch have started.
+        }
         qDebug() << "Will try to download" << file.url << "to" << path;
 
-        QFileInfo file_info(file.name);
-
-        auto dl = Net::Download::makeFile(file.url, path);
+        auto dl = Net::Request::makeFile(file.url, path);
         if (!file.sha1.isEmpty()) {
             dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha1, file.sha1));
         }
@@ -338,11 +388,15 @@ void PackInstallTask::downloadPack()
 
 void PackInstallTask::onModDownloadSucceeded()
 {
+    if (!isRunning())
+        return;
+    setAbortable(false);
     m_net_job.reset();
-    if (!m_blockedMods.isEmpty()) {
+    if (!m_blockedMods.isEmpty())
         copyBlockedMods();
-    }
-    emitSucceeded();
+    // copyBlockedMods reports failures via emitFailed(), not a return value.
+    if (isRunning())
+        downloadFiles();
 }
 
 void PackInstallTask::onManifestDownloadFailed(QString reason)
@@ -369,7 +423,6 @@ void PackInstallTask::onModDownloadFailed(QString reason)
 void PackInstallTask::copyBlockedMods()
 {
     setStatus(tr("Copying Blocked Mods..."));
-    setAbortable(false);
     int i = 0;
     int total = m_blockedMods.length();
     setProgress(i, total);
@@ -379,21 +432,20 @@ void PackInstallTask::copyBlockedMods()
             continue;
         }
 
-        auto dest_path = FS::PathCombine(m_stagingPath, ".minecraft", mod.targetFolder, mod.name);
-
         setStatus(tr("Copying Blocked Mods (%1 out of %2 are done)").arg(QString::number(i), QString::number(total)));
-
-        qDebug() << "Will try to copy" << mod.localPath << "to" << dest_path;
-
-        if (!FS::copy(mod.localPath, dest_path)()) {
-            qDebug() << "Copy of" << mod.localPath << "to" << dest_path << "Failed";
+        const auto destination = stagedFilePath(m_stagingPath, mod.targetFolder, mod.name);
+        if (destination.isEmpty()) {
+            emitFailed(tr("Invalid FTB blocked mod destination: %1/%2").arg(mod.targetFolder, mod.name));
+            return;
+        }
+        if (!QFileInfo(mod.localPath).isFile() || !FS::ensureFilePathExists(destination) || !QFile::copy(mod.localPath, destination)) {
+            emitFailed(tr("Failed to copy blocked mod %1.").arg(mod.name));
+            return;
         }
 
         i++;
         setProgress(i, total);
     }
-
-    setAbortable(true);
 }
 
 }  // namespace FTB

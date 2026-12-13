@@ -67,8 +67,17 @@ class ResourceInstallTask final : public Task {
     std::unique_ptr<ResourceAPI> m_api;
     ModPlatform::IndexedPack::Ptr m_rootPack;
     ModPlatform::IndexedVersion m_rootVersion;
-    QQueue<ModPlatform::Dependency> m_dependencies;
+    struct PendingDependency {
+        ModPlatform::Dependency dependency;
+        QString parentVersion;
+    };
+    struct InstallEntry {
+        ModPlatform::IndexedPack::Ptr pack;
+        ModPlatform::IndexedVersion version;
+        QString parentVersion;
+    };
+    QQueue<PendingDependency> m_dependencies;
     QSet<QString> m_visited;
-    QList<QPair<ModPlatform::IndexedPack::Ptr, ModPlatform::IndexedVersion>> m_install;
+    QList<InstallEntry> m_install;
     Task::Ptr m_current;
 };

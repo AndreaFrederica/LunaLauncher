@@ -555,6 +555,32 @@ It is most likely you will need to change the path - please refer to the mod's w
             </widget>
            </item>
            <item>
+            <widget class="QGroupBox" name="latestMCVersionGroupBox">
+             <property name="title">
+              <string>Always use the latest Minecraft version</string>
+             </property>
+             <property name="checkable">
+              <bool>true</bool>
+             </property>
+             <layout class="QVBoxLayout" name="latestVersionLayout">
+              <item>
+               <widget class="QRadioButton" name="releaseRadioButton">
+                <property name="text">
+                 <string>Release</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QRadioButton" name="anyRadioButton">
+                <property name="text">
+                 <string>Any</string>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
             <spacer name="verticalSpacer_2">
              <property name="orientation">
               <enum>Qt::Vertical</enum>
@@ -719,6 +745,30 @@ It is most likely you will need to change the path - please refer to the mod's w
               </item>
               <item row="6" column="1">
                <widget class="QLineEdit" name="lineEditOpenALPath">
+                <property name="enabled">
+                 <bool>false</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="9" column="0" colspan="2">
+               <widget class="QCheckBox" name="useNativeSDLCheck">
+                <property name="text">
+                 <string>Use system installation of SDL</string>
+                </property>
+               </widget>
+              </item>
+              <item row="10" column="0">
+               <widget class="QLabel" name="labelSDLPath">
+                <property name="text">
+                 <string>&amp;SDL library path:</string>
+                </property>
+                <property name="buddy">
+                 <cstring>lineEditSDLPath</cstring>
+                </property>
+               </widget>
+              </item>
+              <item row="10" column="1">
+               <widget class="QLineEdit" name="lineEditSDLPath">
                 <property name="enabled">
                  <bool>false</bool>
                 </property>
@@ -981,6 +1031,8 @@ It is most likely you will need to change the path - please refer to the mod's w
   <tabstop>lineEditGLFWPath</tabstop>
   <tabstop>useNativeOpenALCheck</tabstop>
   <tabstop>lineEditOpenALPath</tabstop>
+  <tabstop>useNativeSDLCheck</tabstop>
+  <tabstop>lineEditSDLPath</tabstop>
   <tabstop>enableFeralGamemodeCheck</tabstop>
   <tabstop>enableMangoHud</tabstop>
   <tabstop>useDiscreteGpuCheck</tabstop>

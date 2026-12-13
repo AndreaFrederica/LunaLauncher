@@ -65,6 +65,14 @@ export const settingMetadata: Record<string, {label:string;group:string;minimum?
     "label": "neo.schema.kaca0121202",
     "group": "compatibility"
   },
+  "UseNativeSDL": {
+    "label": "neo.nativeSDL.enabled",
+    "group": "compatibility"
+  },
+  "CustomSDLPath": {
+    "label": "neo.nativeSDL.path",
+    "group": "compatibility"
+  },
   "EnableFeralGamemode": {
     "label": "neo.schema.k903512cd37",
     "group": "compatibility"
@@ -84,6 +92,14 @@ export const settingMetadata: Record<string, {label:string;group:string;minimum?
   "UseZink": {
     "label": "neo.schema.kedb41c0c52",
     "group": "compatibility"
+  },
+  "UseLatestMinecraftVersion": {
+    "label": "neo.latestMinecraft.enabled",
+    "group": "launch"
+  },
+  "UseLatestMinecraftVersionType": {
+    "label": "neo.latestMinecraft.channel",
+    "group": "launch"
   },
   "JoinServerOnLaunch": {
     "label": "neo.schema.kcf39d8520b",
@@ -142,6 +158,10 @@ export const settingMetadata: Record<string, {label:string;group:string;minimum?
     "label": "neo.schema.k5f68598ff5",
     "group": "java"
   },
+  "PinnedJavaPaths": {
+    "label": "按主版本固定 Java 路径",
+    "group": "java"
+  },
   "PermGen": {
     "label": "PermGen（MiB）",
     "group": "java",
@@ -168,6 +188,7 @@ export const settingMetadata: Record<string, {label:string;group:string;minimum?
     "label": "neo.schema.k14469bb314",
     "group": "java"
   },
+  "PreLoadCommand": { "label": "preLoadCommand", "group": "launch" },
   "PreLaunchCommand": {
     "label": "neo.schema.k7e026da625",
     "group": "launch"

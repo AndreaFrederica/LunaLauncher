@@ -24,7 +24,7 @@
 #include "minecraft/auth/AuthStep.h"
 #include "minecraft/auth/AccountData.h"
 #include "net/NetJob.h"
-#include "net/Upload.h"
+#include "net/Request.h"
 #include "net/RawHeaderProxy.h"
 
 class YggdrasilAuthStep : public AuthStep {
@@ -50,6 +50,6 @@ class YggdrasilAuthStep : public AuthStep {
 
     RequestType m_requestType;
     std::shared_ptr<QByteArray> m_response;
-    Net::Upload::Ptr m_request;
+    Net::Request::Ptr m_request;
     NetJob::Ptr m_task;
 };

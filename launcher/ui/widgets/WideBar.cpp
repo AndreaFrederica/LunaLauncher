@@ -2,7 +2,9 @@
 
 #include <QContextMenuEvent>
 #include <QCryptographicHash>
-#include <QDebug>
+#include <algorithm>
+#include <utility>
+#include <QLayout>
 #include <QToolButton>
 
 class ActionButton : public QToolButton {
@@ -11,7 +13,7 @@ class ActionButton : public QToolButton {
     ActionButton(QAction* action, QWidget* parent = nullptr, bool use_default_action = false)
         : QToolButton(parent), m_action(action), m_use_default_action(use_default_action)
     {
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
         setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         // workaround for breeze and breeze forks
         setProperty("_kde_toolButton_alignment", Qt::AlignLeft);
@@ -28,18 +30,27 @@ class ActionButton : public QToolButton {
    public slots:
     void actionChanged()
     {
+        const auto previousText = text();
         setEnabled(m_action->isEnabled());
-        // better pop up mode
-        if (m_action->menu()) {
-            setPopupMode(QToolButton::MenuButtonPopup);
-        }
+        setPopupMode(m_action->menu() ? QToolButton::MenuButtonPopup : QToolButton::DelayedPopup);
         if (!m_use_default_action) {
-            setChecked(m_action->isChecked());
+            if (menu() != m_action->menu())
+                setMenu(m_action->menu());
             setCheckable(m_action->isCheckable());
+            setChecked(m_action->isChecked());
             setText(m_action->text());
             setIcon(m_action->icon());
             setToolTip(m_action->toolTip());
             setHidden(!m_action->isVisible());
+        }
+        // A vertical toolbar caches the width of custom widgets. Notify its
+        // layout when a translated label needs more room (or shrinks again).
+        if (previousText != text()) {
+            updateGeometry();
+            if (auto* bar = qobject_cast<QToolBar*>(parentWidget())) {
+                bar->layout()->invalidate();
+                bar->updateGeometry();
+            }
         }
         setFocusPolicy(Qt::NoFocus);
     }
@@ -75,6 +86,8 @@ void WideBar::addAction(QAction* action)
     entry.type = BarEntry::Type::Action;
 
     m_entries.push_back(entry);
+    if (m_uniform_widths)
+        setUniformWidths(true);
 
     m_menu_state = MenuState::Dirty;
 }
@@ -90,9 +103,9 @@ void WideBar::addSeparator()
 
 auto WideBar::getMatching(QAction* act) -> QList<BarEntry>::iterator
 {
-    auto iter = std::find_if(m_entries.begin(), m_entries.end(), [act](BarEntry const& entry) { return entry.menu_action == act; });
-
-    return iter;
+    return std::ranges::find_if(m_entries, [act](const BarEntry& entry) {
+        return act && (entry.menu_action == act || entry.bar_action == act);
+    });
 }
 
 void WideBar::insertActionBefore(QAction* before, QAction* action)
@@ -107,6 +120,8 @@ void WideBar::insertActionBefore(QAction* before, QAction* action)
     entry.type = BarEntry::Type::Action;
 
     m_entries.insert(iter, entry);
+    if (m_uniform_widths)
+        setUniformWidths(true);
 
     m_menu_state = MenuState::Dirty;
 }
@@ -132,17 +147,21 @@ void WideBar::insertActionAfter(QAction* after, QAction* action)
     entry.type = BarEntry::Type::Action;
 
     m_entries.insert(iter, entry);
+    if (m_uniform_widths)
+        setUniformWidths(true);
 
     m_menu_state = MenuState::Dirty;
 }
 
-void WideBar::insertWidgetBefore(QAction* before, QWidget* widget)
+QAction* WideBar::insertWidgetBefore(QAction* before, QWidget* widget)
 {
-    auto iter = getMatching(before);
+    const auto iter = getMatching(before);
     if (iter == m_entries.end())
-        return;
+        return nullptr;
 
-    insertWidget(iter->bar_action, widget);
+    auto* action = insertWidget(iter->bar_action, widget);
+    m_entries.insert(iter, BarEntry{ BarEntry::Type::None, action, nullptr });
+    return action;
 }
 
 void WideBar::insertSpacer(QAction* action)
@@ -160,17 +179,18 @@ void WideBar::insertSpacer(QAction* action)
     m_entries.insert(iter, entry);
 }
 
-void WideBar::insertSeparator(QAction* before)
+QAction* WideBar::insertSeparator(QAction* before)
 {
     auto iter = getMatching(before);
     if (iter == m_entries.end())
-        return;
+        return nullptr;
 
     BarEntry entry;
     entry.bar_action = QToolBar::insertSeparator(iter->bar_action);
     entry.type = BarEntry::Type::Separator;
 
     m_entries.insert(iter, entry);
+    return entry.bar_action;
 }
 
 QMenu* WideBar::createContextMenu(QWidget* parent, const QString& title)
@@ -211,9 +231,7 @@ void WideBar::showVisibilityMenu(QPoint const& position)
     }
 
     if (m_menu_state == MenuState::Dirty) {
-        for (auto* old_action : m_bar_menu->actions())
-            old_action->deleteLater();
-
+        // Only generated toggles belong to the menu. MainWindow owns the shared actions.
         m_bar_menu->clear();
 
         m_bar_menu->addActions(m_context_menu_actions);
@@ -224,17 +242,17 @@ void WideBar::showVisibilityMenu(QPoint const& position)
             if (entry.type != BarEntry::Type::Action)
                 continue;
 
-            auto act = new QAction();
+            auto* act = new QAction(m_bar_menu.get());
             copyAction(entry.menu_action, act);
 
             act->setCheckable(true);
             act->setChecked(entry.bar_action->isVisible());
 
-            connect(act, &QAction::toggled, entry.bar_action, [this, &entry](bool toggled) {
-                entry.bar_action->setVisible(toggled);
-
-                // NOTE: This is needed so that disabled actions get reflected on the button when it is made visible.
-                static_cast<ActionButton*>(widgetForAction(entry.bar_action))->actionChanged();
+            auto* barAction = entry.bar_action;
+            connect(act, &QAction::toggled, barAction, [this, barAction](bool toggled) {
+                barAction->setVisible(toggled);
+                if (auto* button = qobject_cast<ActionButton*>(widgetForAction(barAction)))
+                    button->actionChanged();
             });
 
             m_bar_menu->addAction(act);
@@ -249,6 +267,7 @@ void WideBar::showVisibilityMenu(QPoint const& position)
 void WideBar::addContextMenuAction(QAction* action)
 {
     m_context_menu_actions.append(action);
+    m_menu_state = MenuState::Dirty;
 }
 
 QByteArray WideBar::getVisibilityState() const
@@ -278,6 +297,7 @@ void WideBar::setVisibilityState(QByteArray&& state)
     // If the actions changed, we better not try to load the old one to avoid unwanted hiding
     if (!checkHash(hash))
         return;
+    m_menu_state = MenuState::Dirty;
 
     qsizetype i = 0;
     for (auto& entry : m_entries) {
@@ -316,53 +336,35 @@ void WideBar::removeAction(QAction* action)
     if (iter == m_entries.end())
         return;
 
-    iter->bar_action->setVisible(false);
-    removeAction(iter->bar_action);
+    auto* barAction = iter->bar_action;
     m_entries.erase(iter);
+    m_menu_state = MenuState::Dirty;
+    QToolBar::removeAction(barAction);
+    barAction->deleteLater();
+    if (m_uniform_widths)
+        setUniformWidths(true);
 }
 
 void WideBar::setUniformWidths(bool enabled)
 {
     m_uniform_widths = enabled;
 
-    if (!enabled) {
-        // Reset to natural widths - iterate through all children directly
-        for (auto* child : findChildren<QToolButton*>()) {
-            child->setMinimumWidth(0);
-            child->setMaximumWidth(16777215);
-            child->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-            child->setStyleSheet("");
-            child->updateGeometry();
-        }
-        updateGeometry();
-        return;
-    }
-
-    // Find the maximum width among all action buttons
-    int maxWidth = 0;
     QList<QToolButton*> buttons;
-    for (auto* child : findChildren<QToolButton*>()) {
-        // Skip the toolbar extension button
-        if (child->objectName() == "qt_toolbar_ext_button")
+    int width = 0;
+    for (const auto& entry : std::as_const(m_entries)) {
+        auto* button = qobject_cast<QToolButton*>(widgetForAction(entry.bar_action));
+        if (!button)
             continue;
-        child->setMinimumWidth(0);
-        child->setMaximumWidth(16777215);
-        int w = child->sizeHint().width();
-        qDebug() << "Button:" << child->text() << "width:" << w << "ptr:" << child;
-        maxWidth = qMax(maxWidth, w);
-        buttons.append(child);
+        button->setMinimumWidth(0);
+        button->setMaximumWidth(QWIDGETSIZE_MAX);
+        width = qMax(width, button->sizeHint().width());
+        buttons.append(button);
     }
-
-    // Add some padding
-    maxWidth += 10;
-    qDebug() << "Max button width:" << maxWidth << "Total buttons:" << buttons.count();
-
-    // Apply the maximum width to all action buttons using stylesheet
-    QString style = QString("QToolButton { max-width: %1px; min-width: %1px; }").arg(maxWidth);
-    for (auto* button : buttons) {
-        button->setStyleSheet(style);
-        qDebug() << "Set button" << button->text() << "to fixed width:" << maxWidth;
+    if (enabled) {
+        for (auto* button : buttons)
+            button->setFixedWidth(width + 10);
     }
+    updateGeometry();
 }
 
 #include "WideBar.moc"

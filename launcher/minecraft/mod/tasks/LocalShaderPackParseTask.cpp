@@ -106,7 +106,7 @@ bool validate(QFileInfo file)
 
 }  // namespace ShaderPackUtils
 
-LocalShaderPackParseTask::LocalShaderPackParseTask(int token, ShaderPack& sp) : Task(false), m_token(token), m_shader_pack(sp) {}
+LocalShaderPackParseTask::LocalShaderPackParseTask(const QFileInfo& file) : Task(false), m_file(file) {}
 
 bool LocalShaderPackParseTask::abort()
 {
@@ -116,13 +116,16 @@ bool LocalShaderPackParseTask::abort()
 
 void LocalShaderPackParseTask::executeTask()
 {
-    if (!ShaderPackUtils::process(m_shader_pack)) {
-        emitFailed("this is not a shader pack");
+    if (m_aborted.load()) {
+        emitAborted();
         return;
     }
 
-    if (m_aborted)
+    const bool valid = ShaderPackUtils::validate(m_file);
+    if (m_aborted.load())
         emitAborted();
+    else if (!valid)
+        emitFailed("this is not a shader pack");
     else
         emitSucceeded();
 }

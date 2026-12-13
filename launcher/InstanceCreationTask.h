@@ -11,7 +11,6 @@ class InstanceCreationTask : public InstanceTask {
     virtual ~InstanceCreationTask() = default;
 
     bool abort() override;
-    QList<Task*> getSubTasks() const override;
 
    protected:
     void executeTask() final override;
@@ -44,11 +43,8 @@ class InstanceCreationTask : public InstanceTask {
    protected:
     bool m_abort = false;
 
-    QStringList m_filesToRemove;
-    ShouldDeleteSaves m_shouldDeleteSaves;
+    ShouldDeleteSaves m_shouldDeleteSaves = ShouldDeleteSaves::NotAsked;
 
    private:
     QString m_error_message;
-    std::unique_ptr<BaseInstance> m_instance;
-    Task::Ptr m_gameFilesTask;
 };

@@ -27,6 +27,8 @@
 
 class QDir;
 
+#include <QMutex>
+
 namespace Packwiz {
 
 class V1 {
@@ -54,6 +56,7 @@ class V1 {
         QString version_number{};
 
         QList<ModPlatform::Dependency> dependencies;
+        bool lockUpdate = false;
 
        public:
         // This is a totally heuristic, but should work for now.
@@ -62,7 +65,9 @@ class V1 {
         // Different providers can use different names for the same thing
         // Modrinth-specific
         auto mod_id() -> QVariant& { return project_id; }
+        auto mod_id() const -> const QVariant& { return project_id; }
         auto version() -> QVariant& { return file_id; }
+        auto version() const -> const QVariant& { return file_id; }
     };
 
     /* Generates the object representing the information in a mod.pw.toml file via
@@ -74,15 +79,18 @@ class V1 {
      * This creates a new index if one does not exist already
      * TODO: Ask the user if they want to override, and delete the old mod's files, or keep the old one.
      * */
-    static void updateModIndex(const QDir& index_dir, Mod& mod);
+    static bool updateModIndex(const QDir& index_dir, const Mod& mod);
+    static bool setUpdateLock(const QDir& indexDir, const Mod& expected, bool locked);
+    // For direct archive/index replacements only. Do not dispatch events or call other writers while held.
+    [[nodiscard]] static QMutexLocker<QMutex> beginIndexReplacement();
 
     /* Deletes the metadata for the mod with the given slug. If the metadata doesn't exist, it does nothing. */
-    static void deleteModIndex(const QDir& index_dir, QString& mod_slug);
+    static void deleteModIndex(const QDir& index_dir, const QString& mod_slug);
 
     /* Gets the metadata for a mod with a particular file name.
      * If the mod doesn't have a metadata, it simply returns an empty Mod object.
      * */
-    static auto getIndexForMod(const QDir& index_dir, QString slug) -> Mod;
+    static auto getIndexForMod(const QDir& index_dir, const QString& slug) -> Mod;
 
     /* Gets the metadata for a mod with a particular id.
      * If the mod doesn't have a metadata, it simply returns an empty Mod object.

@@ -216,6 +216,8 @@
           # Grab our packages from it and set the default
           packages = {
             inherit (prismPackages) prismlauncher-unwrapped prismlauncher;
+            lunalauncher = prismPackages.prismlauncher;
+            lunalauncher-unwrapped = prismPackages.prismlauncher-unwrapped;
             default = prismPackages.prismlauncher;
           };
         in

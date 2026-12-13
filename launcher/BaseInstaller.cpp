@@ -28,9 +28,8 @@ bool BaseInstaller::isApplied(MinecraftInstance* on)
 
 bool BaseInstaller::add(MinecraftInstance* to)
 {
-    if (!patchesDir(to->instanceRoot()).exists()) {
-        QDir(to->instanceRoot()).mkdir("patches");
-    }
+    if (!to || !FS::ensureFolderPathExists(patchesDir(to->instanceRoot()).absolutePath()))
+        return false;
 
     if (isApplied(to)) {
         if (!remove(to)) {

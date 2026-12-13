@@ -19,7 +19,7 @@
 #include "FileSystem.h"
 #include "Json.h"
 #include "modplatform/helpers/HashUtils.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/ChecksumValidator.h"
 #include "net/HttpMetaCache.h"
 #include "net/Mode.h"
@@ -40,32 +40,19 @@ class ParsingValidator : public Net::Validator {
     virtual ~ParsingValidator() = default;
 
    public: /* methods */
-    bool init(QNetworkRequest&) override
+    void init() override { m_data.clear(); }
+    void write(const QByteArray& data) override { m_data.append(data); }
+    void abort() override { m_data.clear(); }
+    Result<> validate() override
     {
-        m_data.clear();
-        return true;
-    }
-    bool write(QByteArray& data) override
-    {
-        this->m_data.append(data);
-        return true;
-    }
-    bool abort() override
-    {
-        m_data.clear();
-        return true;
-    }
-    bool validate(QNetworkReply&) override
-    {
-        auto fname = m_entity->localFilename();
+        const auto fname = m_entity->localFilename();
         try {
             auto doc = Json::requireDocument(m_data, fname);
             auto obj = Json::requireObject(doc, fname);
             m_entity->parse(obj);
-            return true;
+            return {};
         } catch (const Exception& e) {
-            qWarning() << "Unable to parse response:" << e.cause();
-            return false;
+            return std::unexpected(QStringLiteral("Unable to parse %1: %2").arg(fname, e.cause()));
         }
     }
 
@@ -172,7 +159,7 @@ void BaseEntityLoadTask::executeTask()
     entry->setStale(true);
     // Metadata needs request-level URLs, HTTP cache headers and validators even
     // when the file downloader is configured to batch through a native backend.
-    auto dl = Net::ApiDownload::makeCached(url, entry, Net::Download::Option::ForceQt);
+    auto dl = Net::ApiRequest::makeCached(url, entry, Net::Request::Option::ForceQt);
     dl->setProgress(0, -1);
     dl->setProperty("progressSource", QVariantMap{ { "kind", "metadata" }, { "fileName", m_entity->localFilename() },
                                                   { "url", m_entity->sourceUrl().toString() } });
@@ -191,6 +178,7 @@ void BaseEntityLoadTask::executeTask()
     m_task->addNetAction(dl);
     m_task->setAskRetry(false);
     connect(m_task.get(), &Task::failed, this, &BaseEntityLoadTask::emitFailed);
+    connect(m_task.get(), &Task::aborted, this, &BaseEntityLoadTask::emitAborted);
     connect(m_task.get(), &Task::succeeded, this, &BaseEntityLoadTask::emitSucceeded);
     connect(m_task.get(), &Task::succeeded, this, [this]() {
         m_entity->m_load_status = BaseEntity::LoadStatus::Remote;
@@ -212,11 +200,8 @@ bool BaseEntityLoadTask::canAbort() const
 
 bool BaseEntityLoadTask::abort()
 {
-    if (m_task) {
-        Task::abort();
-        return m_task->abort();
-    }
-    return Task::abort();
+    auto task = m_task;
+    return isRunning() && task && task->canAbort() && task->abort();
 }
 
 }  // namespace Meta

@@ -4,6 +4,7 @@
  */
 #include "SchematicsPage.h"
 #include <QInputDialog>
+#include <QPersistentModelIndex>
 #include <QMessageBox>
 #include "ui_ExternalResourcesPage.h"
 
@@ -28,16 +29,23 @@ void SchematicsPage::renameItem()
     auto selection = m_filterModel->mapSelectionToSource(ui->treeView->selectionModel()->selection());
     if (selection.indexes().isEmpty()) return;
 
-    auto index = selection.indexes().first();
-    Resource& resource = m_model->ResourceFolderModel::at(index.row());
+    const QPersistentModelIndex index = selection.indexes().first();
+    const QFileInfo fileInfo = m_model->ResourceFolderModel::at(index.row()).fileinfo();
     
     bool ok;
-    QString oldName = resource.fileinfo().fileName();
+    const QString oldName = fileInfo.fileName();
     QString newName = QInputDialog::getText(this, tr("Rename"),
                                             tr("New name:"), QLineEdit::Normal,
                                             oldName, &ok);
     if (ok && !newName.isEmpty() && newName != oldName) {
-        QFileInfo fileInfo = resource.fileinfo();
+        if (!index.isValid() || m_model->ResourceFolderModel::at(index.row()).fileinfo().absoluteFilePath() != fileInfo.absoluteFilePath()) {
+            QMessageBox::warning(this, tr("Rename"), tr("The selection changed. Please select the file again."));
+            return;
+        }
+        if (newName == "." || newName == ".." || newName.contains('/') || newName.contains('\\') || !QDir::isRelativePath(newName)) {
+            QMessageBox::warning(this, tr("Rename"), tr("Enter a file name without a path."));
+            return;
+        }
         QString newPath = fileInfo.dir().filePath(newName);
         
         if (QFile::exists(newPath)) {

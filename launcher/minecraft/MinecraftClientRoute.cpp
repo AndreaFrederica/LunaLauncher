@@ -20,25 +20,47 @@ QStringList MinecraftClientRoute::applyToClassPath(const QStringList& jars) cons
     if (m_clientJar.isEmpty() || !QFileInfo::exists(m_clientJar))
         return jars;
 
-    const auto normalizedClientJar = QDir::fromNativeSeparators(QFileInfo(m_clientJar).absoluteFilePath()).toLower();
-    const auto cachedClientName = QStringLiteral("minecraft-%1-client.jar").arg(m_version).toLower();
+    const auto normalizedClientJar = QDir::fromNativeSeparators(QFileInfo(m_clientJar).absoluteFilePath());
+    const auto cachedClientName = QStringLiteral("minecraft-%1-client.jar").arg(m_version);
     const auto clientDirectoryMarker = QStringLiteral("/com/mojang/minecraft/");
+    const auto pathKey = [](QString path) {
+        path = QDir::fromNativeSeparators(QFileInfo(path).absoluteFilePath());
+#ifdef Q_OS_WIN
+        return path.toLower();
+#else
+        return path;
+#endif
+    };
+    const auto fileNameKey = [](QString name) {
+#ifdef Q_OS_WIN
+        return name.toLower();
+#else
+        return name;
+#endif
+    };
+    const auto normalizedClientKey = pathKey(normalizedClientJar);
+    const auto cachedClientNameKey = fileNameKey(cachedClientName);
+    const auto clientDirectoryMarkerKey = fileNameKey(clientDirectoryMarker);
     QStringList filtered;
+    QStringList filteredKeys;
     for (const auto& jar : jars) {
-        const auto normalized = QDir::fromNativeSeparators(QFileInfo(jar).absoluteFilePath()).toLower();
+        const auto normalized = QDir::fromNativeSeparators(QFileInfo(jar).absoluteFilePath());
         const auto fileName = QFileInfo(normalized).fileName();
-        const bool isForeignClient = normalized == normalizedClientJar;
-        const bool isMojangClient = normalized.contains(clientDirectoryMarker)
-            || fileName == cachedClientName
-            || fileName == QStringLiteral("minecraft-game-client.jar");
+        const auto normalizedKey = pathKey(normalized);
+        const auto isForeignClient = normalizedKey == normalizedClientKey;
+        const auto isMojangClient = fileNameKey(normalized).contains(clientDirectoryMarkerKey)
+            || fileNameKey(fileName) == cachedClientNameKey
+            || fileNameKey(fileName) == fileNameKey(QStringLiteral("minecraft-game-client.jar"));
         if (isMojangClient && !isForeignClient)
             continue;
-        if (!filtered.contains(jar, Qt::CaseInsensitive))
+        if (!filteredKeys.contains(normalizedKey)) {
             filtered.append(jar);
+            filteredKeys.append(normalizedKey);
+        }
     }
 
     const auto clientPath = QFileInfo(m_clientJar).absoluteFilePath();
-    if (!filtered.contains(clientPath, Qt::CaseInsensitive))
+    if (!filteredKeys.contains(normalizedClientKey))
         filtered.append(clientPath);
     return filtered;
 }

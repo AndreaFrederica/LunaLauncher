@@ -6,13 +6,11 @@ ARG QT_ABI=gcc_64
 ARG QT_ARCH=
 ARG QT_HOST=linux
 ARG QT_TARGET=desktop
-ARG QT_VERSION=6.10.2
+ARG QT_VERSION=6.10.3
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update \
-  && apt-get --assume-yes upgrade \
-  && apt-get --assume-yes autopurge
+RUN apt-get update && apt-get --assume-yes upgrade
 
 # Use Adoptium for Java 17
 RUN apt-get --assume-yes --no-install-recommends install \
@@ -65,6 +63,8 @@ RUN rm -rf \
   "$QT_PLUGIN_PATH"/qmlls \
   "$QT_PLUGIN_PATH"/qmltooling \
   "$QT_PLUGIN_PATH"/sqldrivers
+
+RUN apt-get --assume-yes autopurge
 
 # Setup workspace
 RUN mkdir /work

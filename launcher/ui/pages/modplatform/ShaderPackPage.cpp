@@ -42,12 +42,4 @@ QMap<QString, QString> ShaderPackResourcePage::urlHandlers() const
     return map;
 }
 
-void ShaderPackResourcePage::addResourceToPage(ModPlatform::IndexedPack::Ptr pack,
-                                               ModPlatform::IndexedVersion& version,
-                                               ResourceFolderModel* base_model)
-{
-    bool is_indexed = !APPLICATION->settings()->get("ModMetadataDisabled").toBool();
-    m_model->addPack(pack, version, base_model, is_indexed);
-}
-
 }  // namespace ResourceDownload

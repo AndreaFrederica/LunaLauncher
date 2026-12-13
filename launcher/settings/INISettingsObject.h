@@ -62,4 +62,7 @@ class INISettingsObject : public SettingsObject {
    protected:
     INIFile m_ini;
     QString m_filePath;
+
+   private:
+    bool m_reloading = false;
 };

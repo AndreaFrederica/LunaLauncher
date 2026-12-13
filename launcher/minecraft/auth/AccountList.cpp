@@ -155,6 +155,22 @@ void AccountList::addAccount(const MinecraftAccountPtr account)
     onListChanged();
 }
 
+bool AccountList::replaceAuthenticatedAccount(MinecraftAccountPtr previous, MinecraftAccountPtr replacement)
+{
+    if (!previous || !replacement || !m_accounts.contains(previous))
+        return false;
+    if (previous == replacement)
+        return true;
+    // A different login must not evict the original account or its offline snapshot.
+    if (replacement->profileId().isEmpty() || previous->profileId() != replacement->profileId())
+        return false;
+    const bool wasDefault = previous == m_defaultAccount;
+    addAccount(replacement);
+    if (wasDefault)
+        emit defaultAccountChanged();
+    return true;
+}
+
 void AccountList::removeAccount(QModelIndex index)
 {
     int row = index.row();
@@ -317,7 +333,7 @@ QVariant AccountList::data(const QModelIndex& index, int role) const
     if (!index.isValid())
         return QVariant();
 
-    if (index.row() > count())
+    if (index.row() < 0 || index.row() >= count())
         return QVariant();
 
     MinecraftAccountPtr account = at(index.row());

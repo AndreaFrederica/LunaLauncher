@@ -1,3 +1,4 @@
+#include "Json.h"
 // SPDX-License-Identifier: GPL-3.0-only
 /*
  *  Prism Launcher - Minecraft Launcher
@@ -50,15 +51,8 @@ class MetaComponentParseTest : public QObject {
     {
         QString source = QFINDTESTDATA("testdata/MetaComponentParse");
 
-        QString comp_rp = FS::PathCombine(source, name);
-
-        QFile file;
-        file.setFileName(comp_rp);
-        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
-        QString data = file.readAll();
-        file.close();
-
-        QJsonDocument doc = QJsonDocument::fromJson(data.toUtf8());
+        const auto doc = Json::requireDocument(FS::PathCombine(source, name));
+        QVERIFY(doc.isObject());
         QJsonObject obj = doc.object();
 
         QJsonValue description_json = obj.value("description");

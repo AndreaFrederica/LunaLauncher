@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include <QDebug>
 #include <QObject>
 
@@ -30,13 +32,13 @@ namespace TexturePackUtils {
 
 enum class ProcessingLevel { Full, BasicInfoOnly };
 
-bool process(TexturePack& pack, ProcessingLevel level = ProcessingLevel::Full);
+bool process(TexturePack& pack, ProcessingLevel level = ProcessingLevel::Full, QImage* image = nullptr);
 
-bool processZIP(TexturePack& pack, ProcessingLevel level = ProcessingLevel::Full);
-bool processFolder(TexturePack& pack, ProcessingLevel level = ProcessingLevel::Full);
+bool processZIP(TexturePack& pack, ProcessingLevel level = ProcessingLevel::Full, QImage* image = nullptr);
+bool processFolder(TexturePack& pack, ProcessingLevel level = ProcessingLevel::Full, QImage* image = nullptr);
 
 bool processPackTXT(TexturePack& pack, QByteArray&& raw_data);
-bool processPackPNG(const TexturePack& pack, QByteArray&& raw_data);
+bool processPackPNG(const TexturePack& pack, QByteArray&& raw_data, QImage* image = nullptr);
 
 /// processes ONLY the pack.png (rest of the pack may be invalid)
 bool processPackPNG(const TexturePack& pack);
@@ -60,7 +62,13 @@ class LocalTexturePackParseTask : public Task {
    private:
     int m_token;
 
-    TexturePack& m_texture_pack;
+    QFileInfo m_file;
+    QString m_description;
+    QImage m_image;
 
-    bool m_aborted = false;
+    std::atomic<bool> m_aborted = false;
+
+   public:
+    const QString& description() const { return m_description; }
+    const QImage& image() const { return m_image; }
 };

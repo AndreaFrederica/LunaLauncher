@@ -77,7 +77,7 @@ class CurseForgeDownloadPageService final : public QObject {
     QVector<CurseForgeDownloadPage> m_pages;
     QSet<int> m_acceptedIndexes;
     NetJob::Ptr m_downloadJob;
-    Net::Download::Ptr m_activeDownload;
+    Net::Request::Ptr m_activeDownload;
     int m_currentIndex = 1;
     bool m_restartRequested = false;
     bool m_failureReported = false;

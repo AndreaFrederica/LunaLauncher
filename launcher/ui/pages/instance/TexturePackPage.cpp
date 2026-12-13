@@ -73,6 +73,8 @@ TexturePackPage::TexturePackPage(MinecraftInstance* instance, TexturePackFolderM
     ui->actionChangeVersion->setToolTip(tr("Change a texture pack's version."));
     connect(ui->actionChangeVersion, &QAction::triggered, this, &TexturePackPage::changeTexturePackVersion);
     ui->actionsToolbar->insertActionAfter(ui->actionUpdateItem, ui->actionChangeVersion);
+    ui->actionsToolbar->insertActionAfter(ui->actionChangeVersion, ui->actionLockUpdates);
+    ui->actionsToolbar->insertActionAfter(ui->actionLockUpdates, ui->actionUnlockUpdates);
 
     ui->actionViewHomepage->setToolTip(tr("View the homepages of all selected texture packs."));
 }
@@ -125,7 +127,7 @@ void TexturePackPage::downloadDialogFinished(int result)
         }
 
         ProgressDialog loadDialog(this);
-        loadDialog.setSkipButton(true, tr("Abort"));
+        loadDialog.showSkipButton();
         loadDialog.execWithTask(tasks);
 
         m_model->update();
@@ -205,7 +207,7 @@ void TexturePackPage::updateTexturePacks()
         }
 
         ProgressDialog loadDialog(this);
-        loadDialog.setSkipButton(true, tr("Abort"));
+        loadDialog.showSkipButton();
         loadDialog.execWithTask(tasks);
 
         m_model->update();

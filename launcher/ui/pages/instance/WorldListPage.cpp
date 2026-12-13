@@ -42,18 +42,25 @@
 
 #include <ui/widgets/PageContainer.h>
 #include <QClipboard>
+#include <QCursor>
 #include <QDialogButtonBox>
 #include <QEvent>
+#include <QFileInfo>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPersistentModelIndex>
+#include <QProcess>
 #include <QPushButton>
 #include <QSortFilterProxyModel>
 #include <QTreeView>
 #include <Qt>
 
+#include "Commandline.h"
 #include "FileSystem.h"
+#include "Json.h"
+#include "settings/SettingsObject.h"
 #include "tools/MCEditTool.h"
 
 #include "DesktopServices.h"
@@ -87,7 +94,7 @@ class WorldListProxyModel : public QSortFilterProxyModel {
 };
 
 WorldListPage::WorldListPage(MinecraftInstance* inst, WorldList* worlds, QWidget* parent)
-    : QMainWindow(parent), m_inst(inst), ui(new Ui::WorldListPage), m_worlds(worlds)
+    : QMainWindow(parent), m_inst(inst), ui(new Ui::WorldListPage), m_worlds(worlds), m_worldToolsMenu(new QMenu(this))
 {
     ui->setupUi(this);
 
@@ -109,13 +116,26 @@ WorldListPage::WorldListPage(MinecraftInstance* inst, WorldList* worlds, QWidget
     head->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     head->setSectionResizeMode(4, QHeaderView::ResizeToContents);
 
-    connect(ui->worldTreeView->selectionModel(), &QItemSelectionModel::currentChanged, this, &WorldListPage::worldChanged);
-    worldChanged(QModelIndex(), QModelIndex());
+    connect(ui->worldTreeView->selectionModel(), &QItemSelectionModel::selectionChanged, this, &WorldListPage::worldChanged);
+    connect(proxy, &QAbstractItemModel::rowsRemoved, this, &WorldListPage::worldChanged);
+    connect(proxy, &QAbstractItemModel::modelReset, this, &WorldListPage::worldChanged);
+
+    ui->actionWorldTools->setMenu(m_worldToolsMenu);
+    connect(ui->actionWorldTools, &QAction::triggered, this, [this] {
+        if (getSelectedWorld().isValid() && !m_worldToolsMenu->isEmpty())
+            m_worldToolsMenu->popup(QCursor::pos());
+    });
+    if (const auto tools = APPLICATION->settings()->getSetting("WorldTools")) {
+        connect(tools.get(), &Setting::SettingChanged, this, &WorldListPage::populateWorldToolsMenu);
+        connect(tools.get(), &Setting::settingReset, this, &WorldListPage::populateWorldToolsMenu);
+    }
+    worldChanged();
 }
 
 void WorldListPage::openedImpl()
 {
     m_worlds->startWatching();
+    populateWorldToolsMenu();
 
     if (!m_inst || !m_inst->traits().contains("feature:is_quick_play_singleplayer")) {
         ui->toolBar->removeAction(ui->actionJoin);
@@ -162,6 +182,7 @@ bool WorldListPage::shouldDisplay() const
 void WorldListPage::retranslate()
 {
     ui->retranslateUi(this);
+    populateWorldToolsMenu();
 }
 
 bool WorldListPage::worldListFilter(QKeyEvent* keyEvent)
@@ -278,10 +299,11 @@ void WorldListPage::on_actionReset_Icon_triggered()
 
 QModelIndex WorldListPage::getSelectedWorld()
 {
-    auto index = ui->worldTreeView->selectionModel()->currentIndex();
-
-    auto proxy = (QSortFilterProxyModel*)ui->worldTreeView->model();
-    return proxy->mapToSource(index);
+    const auto selected = ui->worldTreeView->selectionModel()->selectedRows();
+    if (selected.size() != 1)
+        return {};
+    auto* proxy = static_cast<QSortFilterProxyModel*>(ui->worldTreeView->model());
+    return proxy->mapToSource(selected.first());
 }
 
 void WorldListPage::on_actionCopy_Seed_triggered()
@@ -365,12 +387,68 @@ void WorldListPage::mceditState(LoggedProcess::State state)
     }
 }
 
-void WorldListPage::worldChanged([[maybe_unused]] const QModelIndex& current, [[maybe_unused]] const QModelIndex& previous)
+void WorldListPage::populateWorldToolsMenu()
+{
+    m_worldToolsMenu->clear();
+    const auto tools = Json::toMap(APPLICATION->settings()->get("WorldTools").toString());
+    for (auto it = tools.cbegin(); it != tools.cend(); ++it) {
+        const auto name = it.key().trimmed();
+        if (name.isEmpty() || it.value().typeId() != QMetaType::QString)
+            continue;
+        auto* action = m_worldToolsMenu->addAction(QString(name).replace('&', "&&"));
+        connect(action, &QAction::triggered, this, [this, name, command = it.value().toString()] { launchWorldTool(name, command); });
+    }
+    if (m_worldToolsMenu->isEmpty()) {
+        m_worldToolsMenu->addAction(tr("No Tools Added"))->setEnabled(false);
+        m_worldToolsMenu->addSeparator();
+        auto* settings = m_worldToolsMenu->addAction(tr("Open Settings"));
+        // Applying settings rebuilds this menu and deletes the triggering action.
+        connect(settings, &QAction::triggered, this, [this] { APPLICATION->ShowGlobalSettings(this, "external-tools"); }, Qt::QueuedConnection);
+    }
+    ui->actionWorldTools->setEnabled(getSelectedWorld().isValid());
+}
+
+void WorldListPage::launchWorldTool(const QString& name, QString command)
+{
+    const QPersistentModelIndex world = getSelectedWorld();
+    if (!world.isValid())
+        return;
+    const auto folder = world.data(WorldList::FolderRole).toString();
+    // The world watcher can reset or reorder the model while the safety dialog is open.
+    if (!worldSafetyNagQuestion(name))
+        return;
+    if (!world.isValid() || world != getSelectedWorld() || world.data(WorldList::FolderRole).toString() != folder)
+        return;
+    if (folder.isEmpty() || !QFileInfo(folder).isDir()) {
+        QMessageBox::warning(this, tr("Tool failed to start!"), tr("The selected world folder no longer exists."));
+        return;
+    }
+
+    QProcessEnvironment variables;
+    variables.insert("WORLD_PATH", folder);
+    auto args = Commandline::process(command, variables);
+    if (args.isEmpty()) {
+        QMessageBox::warning(this, tr("Invalid command"), tr("The tool command is empty."));
+        return;
+    }
+
+    // The editor must outlive the instance dialog, just like Luna's standalone MCEdit.
+    QProcess process;
+    process.setProgram(args.takeFirst());
+    process.setArguments(args);
+    process.setWorkingDirectory(folder);
+    if (!process.startDetached()) {
+        QMessageBox::warning(this, tr("Tool failed to start!"), tr("The tool could not be started.\nError: %1").arg(process.errorString()));
+    }
+}
+
+void WorldListPage::worldChanged()
 {
     QModelIndex index = getSelectedWorld();
     bool enable = index.isValid();
     ui->actionCopy_Seed->setEnabled(enable);
     ui->actionMCEdit->setEnabled(enable);
+    ui->actionWorldTools->setEnabled(enable);
     ui->actionRemove->setEnabled(enable);
     ui->actionCopy->setEnabled(enable);
     ui->actionRename->setEnabled(enable);
@@ -388,7 +466,7 @@ void WorldListPage::worldChanged([[maybe_unused]] const QModelIndex& current, [[
 
 void WorldListPage::on_actionAdd_triggered()
 {
-    auto list = GuiUtil::BrowseForFiles(displayName(), tr("Select a Minecraft world zip"), tr("Minecraft World Zip File") + " (*.zip)",
+    auto list = GuiUtil::browseForFiles(displayName(), tr("Select a Minecraft world zip"), tr("Minecraft World Zip File") + " (*.zip)",
                                         QString(), this->parentWidget());
     if (!list.empty()) {
         m_worlds->stopWatching();

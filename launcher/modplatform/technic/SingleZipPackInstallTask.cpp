@@ -23,7 +23,7 @@
 
 #include "Application.h"
 
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 
 Technic::SingleZipPackInstallTask::SingleZipPackInstallTask(const QUrl& sourceUrl, const QString& minecraftVersion)
 {
@@ -33,7 +33,7 @@ Technic::SingleZipPackInstallTask::SingleZipPackInstallTask(const QUrl& sourceUr
 
 bool Technic::SingleZipPackInstallTask::abort()
 {
-    if (m_abortable) {
+    if (m_abortable && m_filesNetJob) {
         return m_filesNetJob->abort();
     }
     return false;
@@ -47,7 +47,7 @@ void Technic::SingleZipPackInstallTask::executeTask()
     auto entry = APPLICATION->metacache()->resolveEntry("general", path);
     entry->setStale(true);
     m_filesNetJob.reset(new NetJob(tr("Modpack download"), APPLICATION->network()));
-    m_filesNetJob->addNetAction(Net::ApiDownload::makeCached(m_sourceUrl, entry));
+    m_filesNetJob->addNetAction(Net::ApiRequest::makeCached(m_sourceUrl, entry));
     m_archivePath = entry->getFullPath();
     auto job = m_filesNetJob.get();
     connect(job, &NetJob::succeeded, this, &Technic::SingleZipPackInstallTask::downloadSucceeded);
@@ -55,6 +55,11 @@ void Technic::SingleZipPackInstallTask::executeTask()
     connect(job, &Task::transferRate, this, &Task::setTransferRate);
     connect(job, &NetJob::stepProgress, this, &Technic::SingleZipPackInstallTask::propagateStepProgress);
     connect(job, &NetJob::failed, this, &Technic::SingleZipPackInstallTask::downloadFailed);
+    connect(job, &NetJob::aborted, this, [this] {
+        m_abortable = false;
+        emitAborted();
+    });
+    m_abortable = true;
     m_filesNetJob->start();
 }
 

@@ -80,9 +80,21 @@ set_files = bind('set_thread_limit', [ctypes.c_int], None)
 set_chunks = bind('set_chunk_limit', [ctypes.c_int], None)
 bind('set_smart_concurrency', [ctypes.c_int], None)(0)
 bind('set_proxy', [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_char_p], None)(b'None', b'', 0, b'', b'')
-start_batch = bind('batch_start', [ctypes.c_char_p])
-state = bind('batch_get_state', [ctypes.c_int])
+start_batch = bind('start_v2', [ctypes.c_char_p])
+state = bind('get_state', [ctypes.c_int])
 error = bind('get_error', [ctypes.c_int], ctypes.c_void_p)
+lib.pcl_free_string.argtypes = [ctypes.c_void_p]
+lib.pcl_free_string.restype = None
+
+def task_error(task):
+    ptr = error(task)
+    if not ptr:
+        return state(task)
+    try:
+        return ctypes.string_at(ptr).decode()
+    finally:
+        lib.pcl_free_string(ptr)
+
 release = bind('release', [ctypes.c_int], None)
 server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
 server.daemon_threads = True
@@ -97,13 +109,13 @@ try:
             file_peak = chunk_peak = 0
             set_files(files); set_chunks(chunks)
             folder = Path(temp)/f'{files}-{chunks}'
-            records = [dict(urls=[f'http://127.0.0.1:{server.server_port}/{files}-{chunks}/{i}.jar'],
+            records = [dict(sources=[dict(url=f'http://127.0.0.1:{server.server_port}/{files}-{chunks}/{i}.jar')],
                             localPath=str(folder/f'{i}.jar'), expectedSize=len(payload), hash=hashlib.sha1(payload).hexdigest()) for i in range(6)]
             task = start_batch(json.dumps(records).encode())
             assert task > 0
             deadline = time.monotonic()+60
             while state(task) == 0 and time.monotonic() < deadline: time.sleep(.02)
-            assert state(task) == 1, ctypes.string_at(error(task)).decode() if error(task) else state(task)
+            assert state(task) == 1, task_error(task)
             assert all(Path(r['localPath']).read_bytes() == payload for r in records)
             assert file_peak <= files, (files, chunks, file_peak)
             assert chunk_peak <= chunks, (files, chunks, chunk_peak)

@@ -10,7 +10,7 @@
 #include "BuildConfig.h"
 #include "settings/SettingsObject.h"
 
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 
 LegacyFMLLibrariesTask::LegacyFMLLibrariesTask(MinecraftInstance* inst)
 {
@@ -62,7 +62,7 @@ void LegacyFMLLibrariesTask::executeTask()
     setStatus(tr("Downloading FML libraries..."));
     NetJob::Ptr dljob{ new NetJob("FML libraries", APPLICATION->network()) };
     auto metacache = APPLICATION->metacache();
-    Net::Download::Options options = Net::Download::Option::MakeEternal;
+    Net::Request::Options options = Net::Request::Option::MakeEternal;
 
     // Check for legacy FML libraries URL override setting, then fall back to
     // the mirror's Maven root and finally to the built-in official location.
@@ -78,7 +78,7 @@ void LegacyFMLLibrariesTask::executeTask()
         auto entry = metacache->resolveEntry("fmllibs", lib.filename);
         const QUrl officialUrl(BuildConfig.LEGACY_FMLLIBS_BASE_URL + lib.filename);
         QString urlString = fmlLibsUrl + lib.filename;
-        auto dl = Net::ApiDownload::makeCached(QUrl(urlString), entry, options);
+        auto dl = Net::ApiRequest::makeCached(QUrl(urlString), entry, options);
         if (QUrl(urlString) != officialUrl)
             dl->setFallbackUrl(officialUrl);
         dljob->addNetAction(dl);

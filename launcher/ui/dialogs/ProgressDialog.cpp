@@ -72,16 +72,23 @@ ProgressDialog::ProgressDialog(QWidget* parent) : QDialog(parent), ui(new Ui::Pr
     setAttribute(Qt::WidgetAttribute::WA_QuitOnClose, true);
     changeProgress(0, 100);
     updateSize(true);
-    setSkipButton(false);
+    hideSkipButton();
 }
 
-void ProgressDialog::setSkipButton(bool present, QString label)
+void ProgressDialog::hideSkipButton()
+{
+    ui->skipButton->setEnabled(false);
+    ui->skipButton->setVisible(false);
+    updateSize();
+}
+
+void ProgressDialog::showSkipButton(const QString& label)
 {
     ui->skipButton->setAutoDefault(false);
     ui->skipButton->setDefault(false);
     ui->skipButton->setFocusPolicy(Qt::ClickFocus);
-    ui->skipButton->setEnabled(present);
-    ui->skipButton->setVisible(present);
+    ui->skipButton->setEnabled(!m_cancelRequested && (!m_task || (m_task->isRunning() && m_task->canAbort())));
+    ui->skipButton->setVisible(true);
     ui->skipButton->setText(label);
     updateSize();
 }
@@ -115,8 +122,21 @@ void ProgressDialog::updateSize(bool recenterParent)
     int minHeight = ui->globalStatusDetailsLabel->minimumSize().height() + (ui->verticalLayout->spacing() * 2);
     minHeight += ui->globalProgressBar->minimumSize().height() + ui->verticalLayout->spacing();
     minHeight += ui->globalSpeedWidget->minimumSizeHint().height() + ui->verticalLayout->spacing();
-    if (!ui->taskProgressScrollArea->isHidden())
-        minHeight += ui->taskProgressScrollArea->minimumSizeHint().height() + ui->verticalLayout->spacing();
+    if (!ui->taskProgressScrollArea->isHidden()) {
+        // Keep two full rows visible at the current font size. Larger batches scroll.
+        auto* area = ui->taskProgressScrollArea;
+        const auto margins = ui->taskProgressLayout->contentsMargins();
+        int rowsHeight = margins.top() + margins.bottom() + 2 * area->frameWidth();
+        int shown = 0;
+        for (int i = 0; i < ui->taskProgressLayout->count() && shown < 2; ++i) {
+            auto* row = ui->taskProgressLayout->itemAt(i)->widget();
+            if (!row || row->isHidden()) continue;
+            if (shown++) rowsHeight += ui->taskProgressLayout->spacing();
+            rowsHeight += row->sizeHint().height();
+        }
+        area->setMinimumHeight(std::max(100, rowsHeight));
+        minHeight += area->minimumHeight() + ui->verticalLayout->spacing();
+    }
     if (ui->skipButton->isVisible())
         minHeight += ui->skipButton->height() + ui->verticalLayout->spacing();
     minHeight = std::max(minHeight, 60);
@@ -171,7 +191,11 @@ int ProgressDialog::execWithTask(Task* task)
     this->m_taskConnections.push_back(connect(task, &Task::progress, this, &ProgressDialog::changeProgress));
     this->m_taskConnections.push_back(connect(task, &Task::transferRate, this, &ProgressDialog::changeTransferRate));
     this->m_taskConnections.push_back(connect(task, &Task::aborted, this, &ProgressDialog::hide));
-    this->m_taskConnections.push_back(connect(task, &Task::abortStatusChanged, ui->skipButton, &QPushButton::setEnabled));
+    m_taskConnections.push_back(connect(task, &Task::abortStatusChanged, this, [this, task](bool enabled) {
+        if (m_task == task && m_task) {
+            ui->skipButton->setEnabled(enabled && !ui->skipButton->isHidden() && !m_cancelRequested && m_task->isRunning());
+        }
+    }));
     this->m_taskConnections.push_back(connect(task, &Task::abortButtonTextChanged, ui->skipButton, &QPushButton::setText));
 
     m_is_multi_step = task->isMultiStep();
@@ -284,7 +308,7 @@ void ProgressDialog::refreshFromTask(Task* task)
     changeTransferRate(transferRate);
     // File-copy phases also report bytes, but they are not network transfers.
     ui->globalSpeedWidget->setVisible(transferRate > 0);
-    ui->skipButton->setEnabled(!m_cancelRequested && task->isRunning() && task->canAbort());
+    ui->skipButton->setEnabled(!ui->skipButton->isHidden() && !m_cancelRequested && task->isRunning() && task->canAbort());
     updateSize();
 }
 
@@ -381,6 +405,10 @@ void ProgressDialog::changeTransferRate(qint64 bytesPerSecond)
 
 void ProgressDialog::keyPressEvent(QKeyEvent* e)
 {
+    if (e->key() == Qt::Key_Escape && m_task && m_task->isRunning() && ui->skipButton->isHidden()) {
+        e->accept();
+        return;
+    }
     if (ui->skipButton->isVisible()) {
         if (e->key() == Qt::Key_Escape) {
             on_skipButton_clicked(true);

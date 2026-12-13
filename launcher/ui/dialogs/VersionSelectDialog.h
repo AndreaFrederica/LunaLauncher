@@ -56,6 +56,7 @@ class VersionSelectDialog : public QDialog {
 
    private:
     QString m_currentVersion;
+    QString m_dialogTitle;
     VersionSelectWidget* m_versionWidget = nullptr;
     QVBoxLayout* m_verticalLayout = nullptr;
     QHBoxLayout* m_horizontalLayout = nullptr;

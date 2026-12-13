@@ -55,7 +55,7 @@ let
 in
 
 symlinkJoin {
-  name = "prismlauncher-${prismlauncher'.version}";
+  name = "lunalauncher-${prismlauncher'.version}";
 
   paths = [ prismlauncher' ];
 
@@ -71,6 +71,9 @@ symlinkJoin {
   ) kdePackages.qtwayland;
 
   postBuild = ''
+    ${lib.optionalString stdenv.hostPlatform.isLinux ''
+      qtWrapperArgs+=("--set" "NIX_LAUNCHER_WRAPPER" "$out/bin/${prismlauncher'.meta.mainProgram}")
+    ''}
     wrapQtAppsHook
   '';
 
@@ -113,7 +116,7 @@ symlinkJoin {
       ++ additionalPrograms;
 
     in
-    [ "--prefix PRISMLAUNCHER_JAVA_PATHS : ${lib.makeSearchPath "bin/java" jdks}" ]
+    [ "--prefix LUNALAUNCHER_JAVA_PATHS : ${lib.makeSearchPath "bin/java" jdks}" ]
     ++ lib.optionals stdenv.hostPlatform.isLinux [
       "--set LD_LIBRARY_PATH ${addDriverRunpath.driverLink}/lib:${lib.makeLibraryPath runtimeLibs}"
       "--prefix PATH : ${lib.makeBinPath runtimePrograms}"

@@ -26,7 +26,7 @@
 #include "meta/Version.h"
 #include "meta/VersionList.h"
 #include "minecraft/Component.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/NetJob.h"
 
 namespace {
@@ -194,7 +194,7 @@ class CleanroomListLoadTask : public Task {
             return;
         }
 
-        auto pair = Net::ApiDownload::makeByteArray(QUrl(uid == QLatin1String(Meta::Cleanroom::outlandsUid)
+        auto pair = Net::ApiRequest::makeByteArray(QUrl(uid == QLatin1String(Meta::Cleanroom::outlandsUid)
                                                           ? QString(OUTLANDS_MAVEN_BASE) + "maven-metadata.xml"
                                                           : QString(CLEANROOM_MAVEN_METADATA)));
         m_response = pair.second;
@@ -358,7 +358,7 @@ class PackageDownloadTask : public Task {
             return;
         }
 
-        auto pair = Net::ApiDownload::makeByteArray(QUrl(m_urls.takeFirst()));
+        auto pair = Net::ApiRequest::makeByteArray(QUrl(m_urls.takeFirst()));
         auto job = makeShared<NetJob>(QObject::tr("Download %1 package").arg(Meta::Cleanroom::name(m_uid)), APPLICATION->network());
         job->addNetAction(pair.first);
         job->setAskRetry(false);

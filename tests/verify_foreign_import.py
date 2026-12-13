@@ -102,6 +102,10 @@ def main(args):
             try:
                 prism = root / 'mmc'
                 s.ok('instance-store.add', id='mmc', name='MMC', path=str(prism), format='prism', enabled=True, writable=True)
+                # Fresh profiles now include a writable vanilla store.
+                s.ok('instance-store.remove', id='luna-vanilla')
+                stores = s.ok('instance-store.list')['stores']
+                assert not any(store['format'] == 'vanilla-compatible' for store in stores), stores
                 # No vanilla store: fail before extracting or writing an instance.
                 result = s.execute('instance.import', source=str(pack), targetFormat='vanilla-compatible', name='NoStore')
                 assert not result['ok'], result

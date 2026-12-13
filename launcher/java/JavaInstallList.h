@@ -17,6 +17,7 @@
 
 #include <QAbstractListModel>
 #include <QObject>
+#include <QPointer>
 
 #include "BaseVersionList.h"
 #include "java/JavaChecker.h"
@@ -75,7 +76,7 @@ class JavaListLoadTask : public Task {
 
    protected:
     Task::Ptr m_job;
-    JavaInstallList* m_list;
+    QPointer<JavaInstallList> m_list;
     JavaInstall* m_current_recommended;
     QList<JavaChecker::Result> m_results;
     bool m_only_managed_versions;

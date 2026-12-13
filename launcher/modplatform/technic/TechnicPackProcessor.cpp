@@ -52,8 +52,8 @@ void Technic::TechnicPackProcessor::run(SettingsObject* globalSettings,
     QString fmlMinecraftVersion;
     if (QFile::exists(modpackJar)) {
         MMCZip::ArchiveReader zipFile(modpackJar);
-        if (!zipFile.collectFiles()) {
-            emit failed(tr("Unable to open \"bin/modpack.jar\" file!"));
+        if (const auto result = zipFile.collectFiles(); !result) {
+            emit failed(tr("Unable to open \"bin/modpack.jar\" file: %1").arg(result.error()));
             return;
         }
         if (zipFile.exists("/version.json")) {

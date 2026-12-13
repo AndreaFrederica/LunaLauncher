@@ -32,9 +32,9 @@ namespace ModPlatform {
 enum class ResourceType { Mod, Plugin, ResourcePack, ShaderPack, Modpack, DataPack, World, Screenshots, TexturePack, Unknown };
 
 namespace ResourceTypeUtils {
-static const std::set<ResourceType> VALID_RESOURCES = { ResourceType::DataPack,   ResourceType::ResourcePack, ResourceType::TexturePack,
-                                                        ResourceType::ShaderPack, ResourceType::World,        ResourceType::Mod,
-                                                        ResourceType::Plugin };
+inline const std::set<ResourceType> VALID_RESOURCES = { ResourceType::DataPack, ResourceType::ResourcePack, ResourceType::TexturePack,
+                                                       ResourceType::ShaderPack, ResourceType::World, ResourceType::Mod, ResourceType::Plugin };
+inline const auto& g_VALID_RESOURCES = VALID_RESOURCES;
 QString getName(ResourceType type);
 }  // namespace ResourceTypeUtils
 }  // namespace ModPlatform

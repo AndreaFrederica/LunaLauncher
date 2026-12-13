@@ -33,6 +33,8 @@
  *      limitations under the License.
  */
 
+#include <QFile>
+#include <QPersistentModelIndex>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -87,7 +89,7 @@ class ResourceFolderModelTest : public QObject {
 
             QEventLoop loop;
 
-            ModFolderModel m(tempDir.path(), nullptr, true, true);
+            ModFolderModel m("mods", tempDir.path(), nullptr, true, true);
 
             connect(&m, &ModFolderModel::updateFinished, &loop, &QEventLoop::quit);
 
@@ -111,7 +113,7 @@ class ResourceFolderModelTest : public QObject {
             QString folder = source + '/';
             QTemporaryDir tempDir;
             QEventLoop loop;
-            ModFolderModel m(tempDir.path(), nullptr, true, true);
+            ModFolderModel m("mods", tempDir.path(), nullptr, true, true);
 
             connect(&m, &ModFolderModel::updateFinished, &loop, &QEventLoop::quit);
 
@@ -134,7 +136,7 @@ class ResourceFolderModelTest : public QObject {
     void test_addFromWatch()
     {
         QString source = QFINDTESTDATA("testdata/Resources");
-        ModFolderModel model(source, nullptr, false, true);
+        ModFolderModel model("mods", source, nullptr, false, true);
 
         QCOMPARE(model.size(), 0);
 
@@ -191,6 +193,64 @@ class ResourceFolderModelTest : public QObject {
         qDebug() << "Removed second mod.";
 
         model.stopWatching();
+    }
+
+    void test_directRenameRepeatedRefresh()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto source = QFINDTESTDATA("testdata/Resources/supercoolmod.jar");
+        QVERIFY(QFile::copy(source, tmp.filePath("Other.jar")));
+        QVERIFY(QFile::copy(source, tmp.filePath("Shared.jar")));
+        ResourceFolderModel model(tmp.path(), nullptr, false, false);
+        { EXEC_UPDATE_TASK(model.update(), QVERIFY) }
+        QCOMPARE(model.size(), 2);
+
+        // Match the API path: enable() changes the loaded object directly. Pick
+        // row zero regardless of QSet order so a stale key would hit its neighbour.
+        const auto original = model.at(0).internal_id();
+        const auto neighbour = model.at(1).internal_id();
+        const QPersistentModelIndex other(model.index(1, 0));
+        for (const bool enabled : { false, true }) {
+            QVERIFY(model.at(0).enable(enabled ? EnableAction::ENABLE : EnableAction::DISABLE));
+            const auto expected = enabled ? original : original + ".disabled";
+            for (int pass = 0; pass < 2; ++pass) {
+                { EXEC_UPDATE_TASK(model.update(), QVERIFY) }
+                QCOMPARE(model.size(), 2);
+                QVERIFY(other.isValid());
+                QCOMPARE(model.at(other.row()).internal_id(), neighbour);
+                QCOMPARE(model.at(0).internal_id(), expected);
+                QCOMPARE(model.at(0).enabled(), enabled);
+                QVERIFY(QFile::exists(tmp.filePath(expected)));
+                QVERIFY(QFile::exists(tmp.filePath(neighbour)));
+            }
+        }
+    }
+
+    void test_directRenameWithNeighbourRemoved()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto source = QFINDTESTDATA("testdata/Resources/supercoolmod.jar");
+        QVERIFY(QFile::copy(source, tmp.filePath("Other.jar")));
+        QVERIFY(QFile::copy(source, tmp.filePath("Shared.jar")));
+        ResourceFolderModel model(tmp.path(), nullptr, false, false);
+        { EXEC_UPDATE_TASK(model.update(), QVERIFY) }
+        QCOMPARE(model.size(), 2);
+
+        // The renamed resource must remain addressable when a real deletion
+        // shifts its row in the same scan.
+        const auto original = model.at(1).internal_id();
+        QVERIFY(model.at(1).enable(EnableAction::DISABLE));
+        QVERIFY(QFile::remove(model.at(0).fileinfo().absoluteFilePath()));
+        { EXEC_UPDATE_TASK(model.update(), QVERIFY) }
+        QCOMPARE(model.size(), 1);
+        QCOMPARE(model.at(0).internal_id(), original + ".disabled");
+        QVERIFY(model.setResourceEnabled({ model.index(0, 0) }, EnableAction::ENABLE));
+        { EXEC_UPDATE_TASK(model.update(), QVERIFY) }
+        QCOMPARE(model.size(), 1);
+        QCOMPARE(model.at(0).internal_id(), original);
+        QVERIFY(model.at(0).enabled());
     }
 
     void test_enable_disable()

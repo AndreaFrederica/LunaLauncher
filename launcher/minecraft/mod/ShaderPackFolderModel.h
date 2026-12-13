@@ -14,11 +14,11 @@ class ShaderPackFolderModel : public ResourceFolderModel {
 
     virtual QString id() const override { return "shaderpacks"; }
 
-    [[nodiscard]] Resource* createResource(const QFileInfo& info) override { return new ShaderPack(info); }
+    [[nodiscard]] ResourceFactory resourceFactory() const override { return &makeResource<ShaderPack>; }
 
     [[nodiscard]] Task* createParseTask(Resource& resource) override
     {
-        return new LocalShaderPackParseTask(m_next_resolution_ticket, static_cast<ShaderPack&>(resource));
+        return new LocalShaderPackParseTask(resource.fileinfo());
     }
 
     QDir indexDir() const override { return m_dir; }
@@ -32,5 +32,5 @@ class ShaderPackFolderModel : public ResourceFolderModel {
     RESOURCE_HELPERS(ShaderPack);
 
    private:
-    QMutex m_migrateLock;
+    void onParseSucceeded(int ticket, QString resourceId) override;
 };

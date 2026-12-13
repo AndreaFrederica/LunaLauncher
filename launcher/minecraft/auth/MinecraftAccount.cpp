@@ -39,7 +39,7 @@
 #include "DeveloperMode.h"
 
 #include <QColor>
-#include <QCryptographicHash>
+#include "MinecraftUuid.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -345,7 +345,7 @@ void MinecraftAccount::fillSession(AuthSessionPtr session)
         session->xuid = data.xboxApiToken.extra.value("xid").toString();
     }
     if (!session->access_token.isEmpty()) {
-        session->session = "token:" + data.accessToken() + ":" + data.profileId();
+        session->session = "token:" + session->access_token + ":" + session->uuid;
     } else {
         session->session = "-";
     }
@@ -393,17 +393,5 @@ void MinecraftAccount::incrementUses()
 
 QUuid MinecraftAccount::uuidFromUsername(QString username)
 {
-    auto input = QString("OfflinePlayer:%1").arg(username).toUtf8();
-
-    // basically a reimplementation of Java's UUID#nameUUIDFromBytes
-    QByteArray digest = QCryptographicHash::hash(input, QCryptographicHash::Md5);
-
-    auto bOr = [](QByteArray& array, qsizetype index, uint8_t value) { array[index] |= value; };
-    auto bAnd = [](QByteArray& array, qsizetype index, uint8_t value) { array[index] &= value; };
-    bAnd(digest, 6, 0x0f);  // clear version
-    bOr(digest, 6, 0x30);   // set to version 3
-    bAnd(digest, 8, 0x3f);  // clear variant
-    bOr(digest, 8, 0x80);   // set to IETF variant
-
-    return QUuid::fromRfc4122(digest);
+    return offlineMinecraftUuid(username);
 }

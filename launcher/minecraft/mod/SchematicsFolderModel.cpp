@@ -8,7 +8,7 @@
 SchematicsFolderModel::SchematicsFolderModel(const QDir& dir, BaseInstance* instance, QObject* parent)
     : ResourceFolderModel(dir, instance, false, true, parent)
 {
-    m_column_names = QStringList({ tr("Name"), tr("Format"), tr("Dimensions"), tr("Last Modified"), tr("Size") });
+    m_column_names = QStringList({ "Name", "Format", "Dimensions", "Last Modified", "Size" });
     m_column_names_translated = QStringList({ tr("Name"), tr("Format"), tr("Dimensions"), tr("Last Modified"), tr("Size") });
     m_column_sort_keys = { SortType::NAME, SortType::NAME, SortType::SIZE, SortType::DATE, SortType::SIZE };
     m_column_resize_modes = { QHeaderView::Stretch, QHeaderView::ResizeToContents, QHeaderView::ResizeToContents, QHeaderView::Interactive, QHeaderView::Interactive };

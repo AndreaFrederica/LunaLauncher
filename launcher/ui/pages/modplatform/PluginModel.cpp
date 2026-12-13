@@ -168,7 +168,7 @@ bool PluginModel::checkVersionFilters(const ModPlatform::IndexedVersion& v)
                 }
                 bool match = false;
                 for (const auto& verStr : v.mcVersion) {
-                    if (verStr == mcVer || verStr.startsWith(prefix))
+                    if (verStr == mcVer || verStr == prefix || verStr.startsWith(prefix + QLatin1Char('.')))
                         { match = true; break; }
                 }
                 if (!match)

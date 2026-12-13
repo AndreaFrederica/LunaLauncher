@@ -77,6 +77,19 @@ void AutoInstallJava::executeTask()
         emitSucceeded();
         return;
     }
+    const auto pins = JavaUtils::pinnedJavaPaths().value_or(QJsonObject{});
+    for (int major : compatibleMajors) {
+        const auto pinned = pins.value(QString::number(major)).toString().trimmed();
+        if (pinned.isEmpty())
+            continue;
+        const auto resolved = FS::ResolveExecutable(pinned);
+        if (resolved.isEmpty()) {
+            emit logLine(tr("Could not find the pinned Java %1 executable: %2").arg(major).arg(pinned), MessageLevel::Warning);
+            continue;
+        }
+        setJavaPath(resolved);
+        return;
+    }
     auto javas = APPLICATION->javalist();
     m_current_task = javas->getLoadTask();
     const auto selectLocal = [this, javas, compatibleMajors] {

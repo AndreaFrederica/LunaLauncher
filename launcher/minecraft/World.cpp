@@ -51,6 +51,7 @@
 #include <QCoreApplication>
 
 #include <optional>
+#include <exception>
 
 #include "FileSystem.h"
 #include "PSaveFile.h"
@@ -147,10 +148,17 @@ std::unique_ptr<nbt::tag_compound> parseLevelDat(QByteArray data)
 
 QByteArray serializeLevelDat(nbt::tag_compound* levelInfo)
 {
-    std::ostringstream s;
-    nbt::io::write_tag("", *levelInfo, s);
-    QByteArray val(s.str().data(), (int)s.str().size());
-    return val;
+    if (!levelInfo)
+        return {};
+    try {
+        std::ostringstream stream;
+        nbt::io::write_tag("", *levelInfo, stream);
+        const auto serialized = stream.str();
+        return QByteArray(serialized.data(), static_cast<qsizetype>(serialized.size()));
+    } catch (const std::exception& error) {
+        qWarning() << "Unable to serialize level.dat:" << error.what();
+        return {};
+    }
 }
 
 QString getDatFromFS(const QFileInfo& root, QString file)
@@ -301,7 +309,9 @@ bool World::install(const QString& to, const QString& name)
         QFileInfo finalPathInfo(finalPath);
         World newWorld(finalPathInfo);
         if (newWorld.isValid()) {
-            newWorld.rename(name);
+            ok = newWorld.rename(name);
+        } else {
+            ok = false;
         }
     }
     return ok;
@@ -322,24 +332,32 @@ bool World::rename(const QString& newName)
     if (!worldData) {
         return false;
     }
-    auto& val = worldData->at("Data");
+    nbt::value* valPtr = nullptr;
+    try {
+        valPtr = &worldData->at("Data");
+    } catch (const std::out_of_range&) {
+        return false;
+    }
+    auto& val = *valPtr;
     if (val.get_type() != nbt::tag_type::Compound) {
         return false;
     }
     auto& dataCompound = val.as<nbt::tag_compound>();
     dataCompound.put("LevelName", nbt::value_initializer(newName.toUtf8().data()));
     data = serializeLevelDat(worldData.get());
-
-    putLevelDatDataToFS(m_containerFile, data);
-
-    m_actualName = newName;
+    if (data.isEmpty() || !putLevelDatDataToFS(m_containerFile, data))
+        return false;
 
     QDir parentDir(m_containerFile.absoluteFilePath());
     parentDir.cdUp();
     QFile container(m_containerFile.absoluteFilePath());
-    auto dirName = FS::DirNameFromString(m_actualName, parentDir.absolutePath());
-    container.rename(parentDir.absoluteFilePath(dirName));
+    const auto dirName = FS::DirNameFromString(newName, parentDir.absolutePath());
+    if (!container.rename(parentDir.absoluteFilePath(dirName)))
+        return false;
 
+    m_actualName = newName;
+    m_containerFile = QFileInfo(parentDir.absoluteFilePath(dirName));
+    m_folderName = m_containerFile.fileName();
     return true;
 }
 

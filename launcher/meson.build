@@ -1,32 +1,37 @@
 subdir('source_lists')
 
+# Application uses PrismExternalUpdater only outside macOS. This build
+# has no Sparkle implementation, and GameOptionsPage is declaration-only.
+_inactive_headers = ['ui/pages/instance/GameOptionsPage.h', 'updater/MacSparkleUpdater.h']
+_inactive_sources = []
 if not is_windows
-  _filtered = []
-  foreach src : launcher_logic_sources
-    if src != 'console/WindowsConsole.cpp' and src != 'console/WindowsConsole.h'
-      _filtered += [src]
-    endif
-  endforeach
-  launcher_logic_sources = _filtered
+  _inactive_sources += ['console/WindowsConsole.cpp', 'console/WindowsConsole.h']
+endif
+if not is_linux
+  _inactive_sources += ['LibraryUtils.cpp', 'LibraryUtils.h']
+endif
+if is_macos
+  _inactive_headers += ['ui/dialogs/UpdateAvailableDialog.h', 'updater/PrismExternalUpdater.h']
+  _inactive_sources += ['ui/dialogs/UpdateAvailableDialog.cpp', 'updater/PrismExternalUpdater.cpp']
 endif
 
+_active_sources = []
+foreach src : launcher_logic_sources
+  if src not in _inactive_sources and src not in _inactive_headers
+    _active_sources += [src]
+  endif
+endforeach
+launcher_logic_sources = _active_sources
+
+_active_moc_headers = []
+foreach header : launcher_moc_headers
+  if header not in _inactive_headers
+    _active_moc_headers += [header]
+  endif
+endforeach
+launcher_moc_headers = _active_moc_headers
+
 if is_macos
-  _macos_logic_sources = []
-  foreach src : launcher_logic_sources
-    if src != 'ui/dialogs/UpdateAvailableDialog.cpp' and src != 'ui/dialogs/UpdateAvailableDialog.h'
-      _macos_logic_sources += [src]
-    endif
-  endforeach
-  launcher_logic_sources = _macos_logic_sources
-
-  _macos_moc_headers = []
-  foreach header : launcher_moc_headers
-    if header != 'ui/dialogs/UpdateAvailableDialog.h'
-      _macos_moc_headers += [header]
-    endif
-  endforeach
-  launcher_moc_headers = _macos_moc_headers
-
   _macos_ui_sources = []
   foreach ui_source : launcher_ui_sources
     if ui_source != 'ui/dialogs/UpdateAvailableDialog.ui'
@@ -124,6 +129,7 @@ launcher_moc_source_generated = qt.preprocess(
     buildconfig_dep,
     qt_core_dep,
     qt_widgets_dep,
+    qt_svg_dep,
     qt_network_dep,
     qt_networkauth_dep,
     qt_concurrent_dep,
@@ -157,7 +163,13 @@ developer_mode_dep = declare_dependency(
 )
 
 launcher_logic_args = ['-DLAUNCHER_APPLICATION']
-if gamemode_dep.found()
+launcher_platform_deps = is_linux ? [dl_dep] : []
+if is_linux and qt_dbus_dep.found()
+  launcher_platform_deps += [qt_dbus_dep]
+  launcher_logic_args += ['-DWITH_QTDBUS']
+endif
+if is_linux and gamemode_dep.found()
+  launcher_platform_deps += [gamemode_dep]
   launcher_logic_args += ['-DWITH_GAMEMODE']
 endif
 
@@ -202,6 +214,7 @@ launcher_logic = static_library(
     buildconfig_dep,
     qt_core_dep,
     qt_widgets_dep,
+    qt_svg_dep,
     qt_network_dep,
     qt_networkauth_dep,
     qt_concurrent_dep,
@@ -217,7 +230,7 @@ launcher_logic = static_library(
     libarchive_dep,
     tomlplusplus_dep,
     libqrencode_dep,
-    gamemode_dep,
+    launcher_platform_deps,
     macos_frameworks_dep,
     developer_mode_dep,
     is_windows ? cpp.find_library('cfgmgr32') : [],
@@ -371,7 +384,7 @@ if get_option('build_updater')
   updater_deps = [buildconfig_dep, qt_core_dep, qt_gui_dep, qt_widgets_dep, qt_network_dep, libcmark_dep, libarchive_dep, macos_frameworks_dep]
   updater_generated = qt.preprocess(
     moc_headers: files('updater/prismupdater/PrismUpdater.h', 'updater/prismupdater/UpdaterDialogs.h',
-      'FileSystem.h', 'tasks/Task.h', 'net/NetRequest.h', 'net/Download.h',
+      'FileSystem.h', 'tasks/Task.h', 'net/Request.h',
       'ui/dialogs/ProgressDialog.h', 'ui/widgets/SubTaskProgressBar.h'),
     ui_files: files('updater/prismupdater/SelectReleaseDialog.ui', 'ui/dialogs/ProgressDialog.ui', 'ui/widgets/SubTaskProgressBar.ui'),
     include_directories: [launcher_inc],
@@ -382,7 +395,7 @@ if get_option('build_updater')
     'updater/prismupdater/UpdaterDialogs.cpp', 'updater/prismupdater/GitHubRelease.cpp',
     'FileSystem.cpp', 'DesktopServices.cpp', 'StringUtils.cpp', 'Json.cpp', 'Version.cpp', 'MMCTime.cpp',
     'Markdown.cpp', 'MMCZip.cpp', 'archive/ArchiveReader.cpp', 'archive/ArchiveWriter.cpp',
-    'tasks/Task.cpp', 'net/NetRequest.cpp', 'net/Download.cpp', 'net/FileSink.cpp', 'net/Logging.cpp',
+    'tasks/Task.cpp', 'net/Request.cpp', 'net/FileSink.cpp', 'net/Logging.cpp',
     'ui/dialogs/ProgressDialog.cpp', 'ui/widgets/SubTaskProgressBar.cpp')
   if is_windows
     updater_sources += files('console/WindowsConsole.cpp')

@@ -2,6 +2,7 @@
 <RCC version="1.0">
     <qresource prefix="/icons/iOS">
         <file>index.theme</file>
+        <!-- Keep patreon.svg and multimc.svg outside the Classic theme lookup, as in Luna 11. -->
         <file>scalable/about.svg</file>
         <file>scalable/accounts.svg</file>
         <file>scalable/bug.svg</file>

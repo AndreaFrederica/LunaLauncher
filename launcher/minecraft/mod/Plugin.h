@@ -28,7 +28,7 @@ public:
     ~Plugin() override = default;
 
     // 基本信息
-    [[nodiscard]] auto version() const -> QString { return m_version; }
+    [[nodiscard]] auto version() const -> QString override { return m_version; }
     [[nodiscard]] auto description() const -> QString { return m_description; }
     [[nodiscard]] auto website() const -> QString { return m_website; }
     [[nodiscard]] auto authors() const -> QStringList { return m_authors; }

@@ -9,7 +9,7 @@
 #include <QLabel>
 #include <QInputDialog>
 #include <QMessageBox>
-#include <QFile>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -117,37 +117,12 @@ QString ServerPlayerListPage::getFilePath() const
 
 void ServerPlayerListPage::loadList()
 {
-    m_list->clear();
-
-    QFile file(getFilePath());
-
-    if (!file.exists() || !file.open(QIODevice::ReadOnly)) {
-        return;
-    }
-
-    m_fileExistedAtLoad = true;
-    QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    file.close();
-
-    if (doc.isArray()) {
-        QJsonArray array = doc.array();
-        for (const QJsonValue &value : array) {
-            if (value.isObject()) {
-                QJsonObject obj = value.toObject();
-                QString entry;
-
-                if (m_listType == BannedIPs) {
-                    entry = obj["ip"].toString();
-                } else {
-                    entry = obj["name"].toString();
-                }
-
-                if (!entry.isEmpty()) {
-                    m_list->addItem(entry);
-                }
-            }
-        }
-    }
+    if (m_dirty) return;
+    const bool loaded = m_file.loadList(getFilePath(), m_list, m_listType == BannedIPs ? "ip" : "name");
+    m_addButton->setEnabled(loaded);
+    m_removeButton->setEnabled(loaded);
+    if (!loaded)
+        QMessageBox::warning(this, tr("Error"), tr("Cannot read the server list: %1").arg(getFilePath()));
 }
 
 void ServerPlayerListPage::addEntry()
@@ -170,6 +145,7 @@ void ServerPlayerListPage::addEntry()
             }
         }
         m_list->addItem(entry);
+        m_dirty = true;
     }
 }
 
@@ -183,32 +159,29 @@ void ServerPlayerListPage::removeEntry()
 
     for (auto item : selected) {
         delete item;
+        m_dirty = true;
     }
 }
 
 bool ServerPlayerListPage::apply()
 {
-    if (m_fileExistedAtLoad)
-        return true;
-    saveList();
-    return true;
+    return !m_dirty || saveList();
 }
 
-void ServerPlayerListPage::saveList()
+bool ServerPlayerListPage::saveList()
 {
     QJsonArray array;
 
     for (int i = 0; i < m_list->count(); ++i) {
         QString entry = m_list->item(i)->text();
-        QJsonObject obj;
-
-        if (m_listType == BannedIPs) {
+        auto obj = m_list->item(i)->data(Qt::UserRole).value<QJsonObject>();
+        if (obj.isEmpty() && m_listType == BannedIPs) {
             obj["ip"] = entry;
             obj["created"] = QDateTime::currentDateTime().toString(Qt::ISODate);
             obj["source"] = "Luna Launcher";
             obj["expires"] = "forever";
             obj["reason"] = "Banned by an operator";
-        } else {
+        } else if (obj.isEmpty()) {
             obj["name"] = entry;
             obj["uuid"] = "00000000-0000-0000-0000-000000000000";  // Will be updated by server
 
@@ -223,14 +196,10 @@ void ServerPlayerListPage::saveList()
         array.append(obj);
     }
 
-    QFile file(getFilePath());
-
-    if (!file.open(QIODevice::WriteOnly)) {
-        QMessageBox::critical(this, tr("Error"), tr("Failed to save %1").arg(getFileName()));
-        return;
+    if (!m_file.saveList(getFilePath(), m_list, array)) {
+        QMessageBox::critical(this, tr("Error"), tr("Cannot save %1. Check for external changes or write errors.").arg(getFilePath()));
+        return false;
     }
-
-    QJsonDocument doc(array);
-    file.write(doc.toJson(QJsonDocument::Indented));
-    file.close();
+    m_dirty = false;
+    return true;
 }

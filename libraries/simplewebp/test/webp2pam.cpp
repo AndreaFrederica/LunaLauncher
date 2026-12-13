@@ -118,7 +118,7 @@ struct MyAllocator: public simplewebp_allocator
 static void writePAM(FILE *f, uint32_t width, uint32_t height, const uint8_t *rgba)
 {
 	fprintf(f, "P7\nWIDTH %u\nHEIGHT %u\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", width, height);
-	fwrite(rgba, 4, width * height, f);
+	fwrite(rgba, 4, (size_t) width * height, f);
 }
 
 static std::vector<uint8_t> readcontents(FILE *f)
@@ -161,22 +161,18 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	if (argc >= 3)
-	{
-		outfile = fopen(argv[2], "wb");
-		tostdout = false;
-		if (!outfile)
-		{
-			fprintf(stderr, "Cannot open file %s\n", argv[2]);
-			return 1;
-		}
-	}
-
 	MyAllocator swebp_allocator;
-	simplewebp_input swebp_input;
 	simplewebp *webp;
 	simplewebp_error err;
 	std::vector<uint8_t> contents = readcontents(infile);
+	const bool readFailed = contents.empty() || ferror(infile);
+	if (!fromstdin)
+		fclose(infile);
+	if (readFailed)
+	{
+		fprintf(stderr, "Cannot read webp\n");
+		return 1;
+	}
 
 	err = simplewebp_load_from_memory(contents.data(), contents.size(), &swebp_allocator, &webp);
 	if (err != SIMPLEWEBP_NO_ERROR)
@@ -190,6 +186,11 @@ int main(int argc, char *argv[])
 
 	size_t width, height;
 	simplewebp_get_dimensions(webp, &width, &height);
+	if (!height || !width || width > SIZE_MAX / 4 / height)
+	{
+		simplewebp_unload(webp);
+		return 1;
+	}
 	std::vector<uint8_t> rgba(width * height * 4);
 
 	err = simplewebp_decode(webp, rgba.data(), nullptr);
@@ -206,10 +207,20 @@ int main(int argc, char *argv[])
 	if (!swebp_allocator.verify())
 		std::terminate();
 
+	if (argc >= 3)
+	{
+		outfile = fopen(argv[2], "wb");
+		tostdout = false;
+		if (!outfile)
+		{
+			fprintf(stderr, "Cannot open file %s\n", argv[2]);
+			return 1;
+		}
+	}
+
 	writePAM(outfile, uint32_t(width), uint32_t(height), rgba.data());
-	if (!fromstdin)
-		fclose(infile);
-	if (!tostdout)
-		fclose(outfile);
-	return 0;
+	bool failed = ferror(outfile) || fflush(outfile) != 0;
+	if (!tostdout && fclose(outfile) != 0)
+		failed = true;
+	return failed ? 1 : 0;
 }

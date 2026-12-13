@@ -6,6 +6,8 @@ project(application)
 
 set(CORE_SOURCES
     # LOGIC - Base classes and infrastructure
+    DeveloperMode.cpp
+    DeveloperMode.h
     BaseInstaller.h
     BaseInstaller.cpp
     BaseVersionList.h
@@ -143,14 +145,14 @@ set(NET_SOURCES
     # network stuffs
     net/ByteArraySink.h
     net/ChecksumValidator.h
-    net/Download.cpp
-    net/Download.h
     net/DummySink.h
+    net/RPCSink.h
     net/FileSink.cpp
     net/FileSink.h
     net/HttpMetaCache.cpp
     net/HttpMetaCache.h
     net/MetaCacheSink.cpp
+    net/HttpDate.h
     net/MetaCacheSink.h
     net/Logging.h
     net/Logging.cpp
@@ -161,25 +163,22 @@ set(NET_SOURCES
     net/PasteUpload.h
     net/Sink.h
     net/Validator.h
-    net/Upload.cpp
-    net/Upload.h
     net/HeaderProxy.h
     net/RawHeaderProxy.h
     net/ApiHeaderProxy.h
-    net/ApiDownload.h
-    net/ApiDownload.cpp
+    net/ApiRequest.h
     net/Aria2Download.h
     net/Aria2Download.cpp
     net/Aria2Manager.h
     net/Aria2Manager.cpp
     net/PclDownloadLibrary.h
     net/PclDownloadLibrary.cpp
+    net/PclDownloadBatchTask.cpp
+    net/PclDownloadBatchTask.h
     net/PclDownloadTask.h
     net/PclDownloadTask.cpp
-    net/ApiUpload.cpp
-    net/ApiUpload.h
-    net/NetRequest.cpp
-    net/NetRequest.h
+    net/Request.cpp
+    net/Request.h
 )
 
 # Game launch logic
@@ -188,10 +187,8 @@ set(LAUNCH_SOURCES
     launch/steps/CheckJava.h
     launch/steps/LookupServerAddress.cpp
     launch/steps/LookupServerAddress.h
-    launch/steps/PostLaunchCommand.cpp
-    launch/steps/PostLaunchCommand.h
-    launch/steps/PreLaunchCommand.cpp
-    launch/steps/PreLaunchCommand.h
+    launch/steps/LaunchCommand.cpp
+    launch/steps/LaunchCommand.h
     launch/steps/TextPrint.cpp
     launch/steps/TextPrint.h
     launch/steps/QuitAfterGameStop.cpp
@@ -420,12 +417,8 @@ set(MINECRAFT_SOURCES
     minecraft/AssetsUtils.cpp
 
     # Minecraft skins
-    minecraft/skins/CapeChange.cpp
-    minecraft/skins/CapeChange.h
-    minecraft/skins/SkinUpload.cpp
-    minecraft/skins/SkinUpload.h
-    minecraft/skins/SkinDelete.cpp
-    minecraft/skins/SkinDelete.h
+    minecraft/skins/SkinRequests.cpp
+    minecraft/skins/SkinRequests.h
     minecraft/skins/SkinModel.cpp
     minecraft/skins/SkinModel.h
     minecraft/skins/SkinList.cpp
@@ -436,10 +429,8 @@ set(MINECRAFT_SOURCES
 # the screenshots feature
 set(SCREENSHOTS_SOURCES
     screenshots/Screenshot.h
-    screenshots/ImgurUpload.h
-    screenshots/ImgurUpload.cpp
-    screenshots/ImgurAlbumCreation.h
-    screenshots/ImgurAlbumCreation.cpp
+    screenshots/ImgurAPI.h
+    screenshots/ImgurAPI.cpp
 )
 
 set(TASKS_SOURCES
@@ -547,6 +538,56 @@ set(META_SOURCES
 )
 
 set(API_SOURCES
+    api/ApiTypes.cpp
+    api/ApiTypes.h
+    api/LauncherApi.cpp
+    api/LauncherApi.h
+    api/LauncherApiInstances.cpp
+    api/LauncherApiInstances.h
+    api/LauncherApiObjects.h
+    api/LauncherApiDomains.cpp
+    api/LauncherApiDomains.h
+    api/LauncherApiFiles.cpp
+    api/LauncherApiFiles.h
+    api/CustomUiRuntime.cpp
+    api/CustomUiRuntime.h
+    api/LauncherApiResources.cpp
+    api/LauncherApiResources.h
+    api/LauncherApiServer.cpp
+    api/LauncherApiServer.h
+    api/LauncherApiMultiplayer.cpp
+    api/LauncherApiMultiplayer.h
+    api/LauncherApiServers.cpp
+    api/LauncherApiServers.h
+    api/LauncherApiCustomUi.cpp
+    api/LauncherApiCustomUi.h
+    api/AsyncTaskRuntime.cpp
+    api/ResourceInstallTask.cpp
+    api/InstanceExportTask.cpp
+    api/AsyncTaskRuntime.h
+    api/ResourceInstallTask.h
+    api/InstanceExportTask.h
+    api/LauncherApiNeo.cpp
+    api/LauncherApiNeo.h
+    api/LauncherApiExports.cpp
+    api/LauncherApiExports.h
+    api/LauncherApiComponents.cpp
+    api/LauncherApiComponents.h
+    api/LauncherApiSupport.h
+    api/LauncherApiCatalog.cpp
+    api/LauncherApiCatalog.h
+    api/LauncherApiSpecial.cpp
+    api/LauncherApiSpecial.h
+    api/LauncherApiIntegrations.cpp
+    api/LauncherApiIntegrations.h
+    api/LauncherApiAppearance.cpp
+    api/LauncherApiAppearance.h
+    api/LauncherApiPacks.cpp
+    api/LauncherApiPacks.h
+    api/ResourceModelSupport.h
+    api/LauncherApiStreams.cpp
+    api/LauncherApiStreams.h
+
     modplatform/ModIndex.h
     modplatform/ModIndex.cpp
     mcmod/McModIndex.h
@@ -703,16 +744,14 @@ set(PRISMUPDATER_SOURCES
 
     net/ByteArraySink.h
     net/ChecksumValidator.h
-    net/Download.cpp
-    net/Download.h
     net/FileSink.cpp
     net/FileSink.h
     net/HttpMetaCache.cpp
     net/HttpMetaCache.h
     net/Logging.h
     net/Logging.cpp
-    net/NetRequest.cpp
-    net/NetRequest.h
+    net/Request.cpp
+    net/Request.h
     net/NetJob.cpp
     net/NetJob.h
     net/NetUtils.h
@@ -846,6 +885,12 @@ set(LOGIC_SOURCES
 )
 
 set(LUNA_FEATURE_SOURCES
+    minecraft/ImportedClientProfile.cpp
+    minecraft/ImportedClientProfile.h
+    minecraft/LibraryDownloadPatches.cpp
+    minecraft/LibraryDownloadPatches.h
+    minecraft/MinecraftClientRoute.cpp
+    minecraft/MinecraftClientRoute.h
     minecraft/MirrorDownload.cpp
     minecraft/MirrorDownload.h
 
@@ -982,6 +1027,7 @@ set(LUNA_FEATURE_SOURCES
     ui/pages/server/ServerPropertyPage.h
     ui/pages/server/ServerEulaPage.cpp
     ui/pages/server/ServerEulaPage.h
+    ui/pages/server/ServerConfigFile.h
     ui/pages/server/ServerOpsPage.cpp
     ui/pages/server/ServerOpsPage.h
     ui/pages/server/ServerPlayerListPage.cpp
@@ -1012,7 +1058,7 @@ set_source_files_properties(ui/pages/server/ServerConsoleWidget.cpp PROPERTIES S
 
 if(APPLE AND Launcher_ENABLE_UPDATER)
     set (LOGIC_SOURCES ${LOGIC_SOURCES} ${MAC_UPDATE_SOURCES})
-else()
+elseif(NOT APPLE)
     set (LOGIC_SOURCES ${LOGIC_SOURCES} ${PRISM_UPDATE_SOURCES})
 endif()
 
@@ -1024,6 +1070,7 @@ SET(LAUNCHER_SOURCES
     DataMigrationTask.cpp
     ApplicationMessage.h
     ApplicationMessage.cpp
+    cli/HeadlessBlockedMods.h
     cli/CliController.cpp
     cli/CliController.h
     cli/CliInteraction.cpp
@@ -1210,6 +1257,8 @@ SET(LAUNCHER_SOURCES
     ui/pages/global/AppearancePage.h
     ui/pages/global/ProxyPage.cpp
     ui/pages/global/ProxyPage.h
+    ui/pages/global/AssetsPage.cpp
+    ui/pages/global/AssetsPage.h
     ui/pages/global/APIPage.cpp
     ui/pages/global/APIPage.h
     ui/pages/global/YggdrasilPage.cpp
@@ -1235,17 +1284,24 @@ SET(LAUNCHER_SOURCES
     ui/pages/modplatform/ModModel.cpp
     ui/pages/modplatform/ModModel.h
 
+    ui/pages/modplatform/ResourcePackPage.h
     ui/pages/modplatform/ResourcePackPage.cpp
+    ui/pages/modplatform/ResourcePackModel.h
     ui/pages/modplatform/ResourcePackModel.cpp
 
     # Needed for MOC to find them without a corresponding .cpp
     ui/pages/modplatform/TexturePackPage.h
+    ui/pages/modplatform/TexturePackModel.h
     ui/pages/modplatform/TexturePackModel.cpp
 
+    ui/pages/modplatform/ShaderPackPage.h
     ui/pages/modplatform/ShaderPackPage.cpp
+    ui/pages/modplatform/ShaderPackModel.h
     ui/pages/modplatform/ShaderPackModel.cpp
 
+    ui/pages/modplatform/DataPackPage.h
     ui/pages/modplatform/DataPackPage.cpp
+    ui/pages/modplatform/DataPackModel.h
     ui/pages/modplatform/DataPackModel.cpp
 
     ui/pages/modplatform/ModpackProviderBasePage.h
@@ -1365,6 +1421,7 @@ SET(LAUNCHER_SOURCES
     ui/dialogs/ChooseProviderDialog.h
     ui/dialogs/ChooseProviderDialog.cpp
     ui/dialogs/ResourceUpdateDialog.cpp
+    ui/dialogs/ResourceUpdateItem.h
     ui/dialogs/ResourceUpdateDialog.h
     ui/dialogs/InstallLoaderDialog.cpp
     ui/dialogs/InstallLoaderDialog.h
@@ -1453,7 +1510,7 @@ if (APPLE)
     )
 endif()
 
-if (NOT Apple)
+if (NOT APPLE)
     set(LAUNCHER_SOURCES
     ${LAUNCHER_SOURCES}
 
@@ -1487,6 +1544,7 @@ qt_wrap_ui(LAUNCHER_UI
     ui/pages/global/AccountListPage.ui
     ui/pages/global/JavaPage.ui
     ui/pages/global/LauncherPage.ui
+    ui/pages/global/AssetsPage.ui
     ui/pages/global/APIPage.ui
     ui/pages/global/AuthlibInjectorPage.ui
     ui/pages/global/Nide8AuthPage.ui
@@ -1554,17 +1612,15 @@ qt_wrap_ui(LAUNCHER_UI
     ui/dialogs/ChooseOfflineNameDialog.ui
 )
 
-qt_wrap_ui(PRISM_UPDATE_UI
-    ui/dialogs/UpdateAvailableDialog.ui
-)
-
-if (NOT Apple)
+if (NOT APPLE)
+    qt_wrap_ui(PRISM_UPDATE_UI ui/dialogs/UpdateAvailableDialog.ui)
     set (LAUNCHER_UI ${LAUNCHER_UI} ${PRISM_UPDATE_UI})
 endif()
 
 qt_add_resources(LAUNCHER_RESOURCES
     resources/backgrounds/backgrounds.qrc
     resources/keybindings/keybindings.qrc
+    resources/kde/kde.qrc
     resources/multimc/multimc.qrc
     resources/pcl/lucide/lucide.qrc
     resources/pe_dark/pe_dark.qrc
@@ -1611,6 +1667,7 @@ endif()
 add_library(Launcher_logic STATIC ${LOGIC_SOURCES} ${LAUNCHER_SOURCES} ${LAUNCHER_UI} ${LAUNCHER_RESOURCES})
 target_include_directories(Launcher_logic PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/minecraft
     ${CMAKE_SOURCE_DIR}/libraries/quickjs-ng
     ${CMAKE_SOURCE_DIR}/libraries/qtermwidget/lib
 )
@@ -1657,9 +1714,8 @@ else()
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_libraries(Launcher_logic
-        gamemode
-    )
+    target_link_libraries(Launcher_logic PkgConfig::gamemode ${CMAKE_DL_LIBS})
+    target_compile_definitions(Launcher_logic PRIVATE WITH_GAMEMODE)
 endif()
 
 target_link_libraries(Launcher_logic
@@ -1672,7 +1728,6 @@ target_link_libraries(Launcher_logic
     Qt${QT_VERSION_MAJOR}::Widgets
     Qt${QT_VERSION_MAJOR}::NetworkAuth
     Qt${QT_VERSION_MAJOR}::OpenGL
-    ${Launcher_QT_DBUS}
     ${Launcher_QT_LIBS}
 )
 target_link_libraries(Launcher_logic
@@ -1681,7 +1736,8 @@ target_link_libraries(Launcher_logic
     Launcher_rainbow
 )
 if (TARGET ${Launcher_QT_DBUS})
-    add_compile_definitions(WITH_QTDBUS)
+    target_link_libraries(Launcher_logic ${Launcher_QT_DBUS})
+    target_compile_definitions(Launcher_logic PRIVATE WITH_QTDBUS)
 endif()
 
 if(APPLE)

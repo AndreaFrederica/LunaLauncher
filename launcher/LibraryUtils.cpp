@@ -141,9 +141,9 @@ QString findMangoHud()
 QString find(QString libName)
 {
 #ifdef __GLIBC__
-    const char* library = libName.toLocal8Bit().constData();
+    const auto library = QFile::encodeName(libName);
 
-    void* handle = dlopen(library, RTLD_NOW);
+    void* handle = dlopen(library.constData(), RTLD_NOW);
     if (!handle) {
         qCritical() << "dlopen() failed:" << dlerror();
         return {};
@@ -156,7 +156,7 @@ QString find(QString libName)
         return {};
     }
 
-    auto fullPath = FS::PathCombine(QString(path), libName);
+    auto fullPath = QDir(QFile::decodeName(path)).filePath(libName);
 
     dlclose(handle);
     return fullPath;

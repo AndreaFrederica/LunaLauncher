@@ -67,21 +67,36 @@ const tasks = ref<any[]>([]);
 const loading = ref(false);
 let unsubscribeTaskSnapshots: (() => void) | undefined;
 
+// A refresh may finish after newer stream events or a subsequent refresh.
+let pendingUpdates: Map<string, any> | undefined;
 async function load() {
   if (!props.modelValue) return;
+  const updates = pendingUpdates = new Map<string, any>();
   loading.value = true;
   try {
     const result = await props.execute('neo.task.list');
-    tasks.value = Array.isArray(result?.tasks) ? result.tasks : Array.isArray(result) ? result : [];
+    if (updates !== pendingUpdates) return;
+    const rows = Array.isArray(result?.tasks) ? result.tasks : Array.isArray(result) ? result : [];
+    const merged = rows.map(task => {
+      const pushed = updates.get(task.taskId);
+      updates.delete(task.taskId);
+      return isTaskItemFinished(task) ? task : pushed || task;
+    });
+    tasks.value = [...updates.values(), ...merged];
   } catch {
-    tasks.value = [];
+    // Keep the last good stream state when a manual refresh fails.
   } finally {
-    loading.value = false;
+    if (pendingUpdates === updates) {
+      pendingUpdates = undefined;
+      loading.value = false;
+    }
   }
 }
 function applyTaskEvent(task: any) {
   if (!task?.taskId) return;
   const index = tasks.value.findIndex(entry => entry.taskId === task.taskId);
+  if (index >= 0 && isTaskItemFinished(tasks.value[index]) && !isTaskItemFinished(task)) return;
+  pendingUpdates?.set(task.taskId, task);
   if (index >= 0) tasks.value[index] = { ...tasks.value[index], ...task };
   else tasks.value.unshift(task);
 }
@@ -139,16 +154,25 @@ function stateLabel(state: string) {
 watch(() => props.modelValue, value => {
   if (value) void load();
 }, { immediate: true });
+let disposed = false;
+const lifetime = new AbortController();
 onMounted(async () => {
   try {
-    unsubscribeTaskSnapshots = await subscribeTaskSnapshots((snapshot: any) => {
-      if (props.modelValue) applyTaskEvent(snapshot);
-    });
+    const release = await subscribeTaskSnapshots((snapshot: any) => {
+      if (!disposed && props.modelValue) applyTaskEvent(snapshot);
+    }, '', lifetime.signal);
+    if (disposed) release();
+    else unsubscribeTaskSnapshots = release;
   } catch {
     // The manual refresh button remains available.
   }
 });
-onUnmounted(() => unsubscribeTaskSnapshots?.());
+onUnmounted(() => {
+  disposed = true;
+  lifetime.abort();
+  pendingUpdates = undefined;
+  unsubscribeTaskSnapshots?.();
+});
 </script>
 
 <style scoped>

@@ -1,0 +1,80 @@
+﻿路径,变更,状态,影响及用例或不适用理由
+tests/AccountSnapshot_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/api_sidecar_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/appimage_api_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/appimage_neo_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/appimage_packaging_test.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/AppImageUpdate_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/BMCLAPICompareTest.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/BMCLAPITest.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/cache_artifacts_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/CatPack_test.cpp,M,已审,已审并适配 JsonCatPack::create() Result API，保留日期边界和默认图片选择覆盖。
+tests/Commandline_test.cpp,A,已审,本地新增命令行变量展开、QProcess 参数往返和 Windows 路径转义覆盖。
+tests/component_manager_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/CurseForgeDownloadPageService_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/DataPackParse_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/deck_launch_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/DownloadIntegrity_test.cpp,M,已审,已审下载校验迁移到 Request/ByteArraySink，补充尺寸校验器跨来源重置和缓存隔离覆盖。
+tests/external_instance_store_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/FileSystem_test.cpp,M,已审,已审异步 LinkTask 回调生命周期，连接增加上下文对象避免任务析构后回调访问。
+tests/flatpak_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/GradleSpecifier_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/GZip_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/ImportedClientProfile_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/Index_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/INIFile_test.cpp, ,已审,已审 Luna 注册设置导入、延迟保存和 reload 覆盖，保留 Prism INI 语义。
+tests/instance_export_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/InstanceStore_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/JavaVersion_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/jsapi_examples.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/launcher_api_client.test.mjs, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/legacy_jarmod_import_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/Library_test.cpp,M,已审,已审 Net::Request 类型迁移，保留旧库、本地覆盖和原生库 URL 断言。
+tests/linux_portable_runtime.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/LinuxPortableUpdate_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/local_yggdrasil_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/MetaComponentParse_test.cpp,M,已审,已审统一使用 Json::requireDocument，保留组件描述格式和链接处理覆盖。
+tests/modpack_icon_regression.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/ModrinthUrl_test.cpp,A,已审,本地新增 modrinth:// modpack URL 正常、大小写、尾斜杠和非法路径覆盖。
+tests/MojangVersionFormat_test.cpp,M,已审,已审临时目录 round-trip，避免向源码目录写入 passthrough 文件。
+tests/neo_launch_auth_regression.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/neo_log_upload_test.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/neo_restricted_downloads_test.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/neo_ui_setup_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/neo_ui_startup_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/nested_pack_import_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/Packwiz_test.cpp, ,已审,已审 Prism 12 Packwiz Modrinth/CurseForge 索引解析和哈希、版本、提供方断言。
+tests/ParseUtils_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/pcl_batch_import_test.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/PCLPack_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/ProgressDialog_test.cpp,M,已审,已审，保留并修正本地测试改动。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/ResourceFolderModel_test.cpp,M,已审,已审 ModFolderModel 新 folder 参数迁移，保留 watch、删除、启停场景。
+tests/ResourcePackParse_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/ShaderPackParse_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/Task_test.cpp,M,已审,已审 Task 终态信号顺序、快照截断/循环保护和并发任务异步等待，避免悬空 finished 回调。
+tests/test_modrinth_api.js, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/TexturePackParse_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/theme_system_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/theme_widgets_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/ThemeCenter_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/ThemePackage_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/VanillaInstall_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/VanillaInstanceLayout_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/VanillaProviderSync_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/verify_crash_diagnostics.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/verify_diagnostics_export.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/verify_foreign_import.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/verify_full_directory_import.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/verify_import_progress_cancellation.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/verify_library_download_patches.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/verify_local_account_refresh.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/verify_mmc_summary_portable.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/verify_skin_library.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/verify_vanilla_directory_modes.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/Version_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/webui_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/windows_update_handoff_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/windows_update_smoke.py, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/WindowsUpdateManifest_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/WorldSaveParse_test.cpp, ,已审,已审，保留现有测试。该文件没有 Prism 12.0.0 侧直接变更，已核对 Luna 本地差异、测试数据入口和失败传播路径。
+tests/XmlLogs_test.cpp,M,已审,已审日志时间戳、角括号误判和多行 XML 事件覆盖，保留纯文本/XML对照数据。

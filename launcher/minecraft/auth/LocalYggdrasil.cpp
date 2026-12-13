@@ -118,10 +118,18 @@ bool LocalYggdrasil::ensureRunning(QString& error)
     disconnect(ready);
     disconnect(failed);
     disconnect(exited);
-    const auto response = QJsonDocument::fromJson(m_process.readLine()).object();
+    QJsonParseError parseError;
+    const auto responseDocument = QJsonDocument::fromJson(m_process.readLine(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !responseDocument.isObject()) {
+        error = tr("Could not start the enhanced offline service. Its startup response was invalid.");
+        stop();
+        return false;
+    }
+    const auto response = responseDocument.object();
     const QUrl url(response.value("url").toString());
     const auto token = response.value("managementToken").toString().toLatin1();
-    if (!response.value("ready").toBool() || url.scheme() != "http" || url.host() != "127.0.0.1" || token.size() != 64) {
+    if (!response.value("ready").toBool() || url.scheme() != "http" || url.host() != "127.0.0.1" || url.port() <= 0 ||
+        token.size() != 64) {
         error = tr("Could not start the enhanced offline service. Check its data directory and installation.");
         stop();
         return false;
@@ -140,6 +148,7 @@ bool LocalYggdrasil::request(const QByteArray& method,
 {
     if (!ensureRunning(error))
         return false;
+    error.clear();
     QNetworkAccessManager network;
     network.setProxy(QNetworkProxy::NoProxy);
     QNetworkRequest request(QUrl(m_url + "/api/v1/" + path));
@@ -151,12 +160,18 @@ bool LocalYggdrasil::request(const QByteArray& method,
     QEventLoop loop;
     connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     loop.exec(QEventLoop::ExcludeUserInputEvents);
-    result = QJsonDocument::fromJson(reply->readAll()).object();
+    QJsonParseError parseError;
+    const auto response = QJsonDocument::fromJson(reply->readAll(), &parseError);
+    result = response.object();
     const bool success = reply->error() == QNetworkReply::NoError;
     if (!success) {
         error = result.value("error").toObject().value("message").toString();
         if (error.isEmpty())
             error = reply->errorString();
+        if (error.isEmpty() && parseError.error != QJsonParseError::NoError)
+            error = parseError.errorString();
+    } else {
+        error.clear();
     }
     return success;
 }
@@ -635,13 +650,13 @@ bool LocalYggdrasil::createAccountSession(AccountData& data, AuthSessionPtr sess
         return false;
     }
     QJsonObject result;
-    if (!request("POST", "account-snapshots/" + data.profileId() + "/session", "{}", result, error) &&
-        error.contains("Identity or configuration conflict", Qt::CaseInsensitive) &&
+    bool sessionCreated = request("POST", "account-snapshots/" + data.profileId() + "/session", "{}", result, error);
+    if (!sessionCreated && error.contains("Identity or configuration conflict", Qt::CaseInsensitive) &&
         repairProfileConflict(data.profileId(), data.profileName())) {
         error.clear();
-        request("POST", "account-snapshots/" + data.profileId() + "/session", "{}", result, error);
+        sessionCreated = request("POST", "account-snapshots/" + data.profileId() + "/session", "{}", result, error);
     }
-    if (!error.isEmpty())
+    if (!sessionCreated)
         return false;
     if (!session->useLocalYggdrasil(result, data.profileId(), apiUrl())) {
         error = tr("The local authentication service returned an invalid session.");

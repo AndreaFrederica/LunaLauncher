@@ -24,7 +24,10 @@ namespace ATLauncher {
 
 static void loadShareCodeMod(ShareCodeMod& m, QJsonObject& obj)
 {
-    m.selected = Json::requireBoolean(obj, "selected");
+    const auto selectedFlag = Json::requireBoolean(obj, "selected");
+    if (!selectedFlag)
+        throw Json::JsonException(selectedFlag.error());
+    m.selected = *selectedFlag;
     m.name = Json::requireString(obj, "name");
 }
 
@@ -45,7 +48,10 @@ static void loadShareCode(ShareCode& c, QJsonObject& obj)
 
 void loadShareCodeResponse(ShareCodeResponse& r, QJsonObject& obj)
 {
-    r.error = Json::requireBoolean(obj, "error");
+    const auto errorFlag = Json::requireBoolean(obj, "error");
+    if (!errorFlag)
+        throw Json::JsonException(errorFlag.error());
+    r.error = *errorFlag;
     r.code = Json::requireInteger(obj, "code");
 
     if (obj.contains("message") && !obj.value("message").isNull())

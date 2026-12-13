@@ -39,6 +39,13 @@
 
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <utility>
+#include "BaseVersionList.h"
 #include "Application.h"
 #include "BuildConfig.h"
 #include "FileSystem.h"
@@ -62,6 +69,8 @@ JavaSettingsWidget::JavaSettingsWidget(BaseInstance* instance, QWidget* parent)
 
     if (m_instance == nullptr) {
         m_ui->javaDownloadBtn->hide();
+        setupPinnedJavaRows();
+        connect(m_ui->autodetectJavaCheckBox, &QCheckBox::toggled, m_ui->pinnedJavaGroupBox, &QWidget::setEnabled);
         if (BuildConfig.JAVA_DOWNLOADER_ENABLED) {
             connect(m_ui->autodetectJavaCheckBox, &QCheckBox::stateChanged, this, [this](bool state) {
                 m_ui->autodownloadJavaCheckBox->setEnabled(state);
@@ -74,6 +83,7 @@ JavaSettingsWidget::JavaSettingsWidget(BaseInstance* instance, QWidget* parent)
     } else {
         m_ui->javaDownloadBtn->setVisible(BuildConfig.JAVA_DOWNLOADER_ENABLED);
         m_ui->skipWizardCheckBox->hide();
+        m_ui->pinnedJavaGroupBox->hide();
         m_ui->autodetectJavaCheckBox->hide();
         m_ui->autodownloadJavaCheckBox->hide();
 
@@ -92,7 +102,7 @@ JavaSettingsWidget::JavaSettingsWidget(BaseInstance* instance, QWidget* parent)
             auto javaDialog = new Java::InstallDialog({}, m_instance, this);
             javaDialog->exec();
         });
-        connect(m_ui->javaPathTextBox, &QLineEdit::textChanged, [this](QString newValue) {
+        connect(m_ui->javaPathTextBox, &QLineEdit::textChanged, this, [this](const QString& newValue) {
             if (m_instance->settings()->get("JavaPath").toString() != newValue) {
                 m_instance->settings()->set("AutomaticJava", false);
             }
@@ -131,6 +141,104 @@ JavaSettingsWidget::~JavaSettingsWidget()
     delete m_ui;
 }
 
+void JavaSettingsWidget::setupPinnedJavaRows()
+{
+    auto* layout = m_ui->pinnedJavaGridLayout;
+    layout->setColumnStretch(1, 1);
+
+    int row = 0;
+    for (int major : JavaUtils::pinnableMajors) {
+        auto* label = new QLabel(tr("Java %1:").arg(major), m_ui->pinnedJavaGroupBox);
+        auto* edit = new QLineEdit(m_ui->pinnedJavaGroupBox);
+        edit->setToolTip(tr("Path to the Java %1 executable to use for instances that require it. "
+                            "Leave empty to use the automatically detected one.")
+                             .arg(major));
+        label->setBuddy(edit);
+
+        auto* browseBtn = new QPushButton(tr("Browse"), m_ui->pinnedJavaGroupBox);
+        browseBtn->setToolTip(tr("Pick the Java %1 executable from the file system.").arg(major));
+        connect(browseBtn, &QPushButton::clicked, this, [this, major] { onJavaBrowseMajor(major); });
+
+        auto* detectBtn = new QPushButton(tr("Detect"), m_ui->pinnedJavaGroupBox);
+        detectBtn->setToolTip(tr("Pick a detected Java %1 installation.").arg(major));
+        connect(detectBtn, &QPushButton::clicked, this, [this, major] { onJavaDetectMajor(major); });
+
+        layout->addWidget(label, row, 0);
+        layout->addWidget(edit, row, 1);
+        layout->addWidget(browseBtn, row, 2);
+        layout->addWidget(detectBtn, row, 3);
+        m_pinnedJavaEdits.insert(major, edit);
+        row++;
+    }
+}
+
+void JavaSettingsWidget::warnAboutUnresolvablePinnedPaths() const
+{
+    QStringList bad;
+    for (auto [major, edit] : m_pinnedJavaEdits.asKeyValueRange()) {
+        auto path = edit->text().trimmed();
+        if (!path.isEmpty() && FS::ResolveExecutable(path).isNull()) {
+            bad.append(tr("Java %1: %2").arg(major).arg(path));
+        }
+    }
+    if (bad.isEmpty()) {
+        return;
+    }
+    CustomMessageBox::selectable(m_ui->pinnedJavaGroupBox, tr("Pinned Java Installations"),
+                                 tr("The following pinned Java paths could not be found on your system. They will be saved anyway, "
+                                    "but instances needing those versions will fall back to the usual detection.\n\n%1")
+                                     .arg(bad.join('\n')),
+                                 QMessageBox::Warning, QMessageBox::Ok, QMessageBox::Ok)
+        ->exec();
+}
+
+void JavaSettingsWidget::onJavaBrowseMajor(int major)
+{
+    auto* edit = m_pinnedJavaEdits.value(major);
+    if (!edit) {
+        return;
+    }
+
+    QString rawPath = QFileDialog::getOpenFileName(this, tr("Find Java %1 executable").arg(major), edit->text());
+    if (rawPath.isEmpty()) {
+        return;
+    }
+
+    QString cookedPath = FS::NormalizePath(rawPath);
+    QFileInfo javaInfo(cookedPath);
+    if (!javaInfo.exists() || !javaInfo.isExecutable()) {
+        return;
+    }
+    edit->setText(cookedPath);
+}
+
+void JavaSettingsWidget::onJavaDetectMajor(int major)
+{
+    auto* edit = m_pinnedJavaEdits.value(major);
+    if (!edit) {
+        return;
+    }
+    if (JavaUtils::getJavaCheckPath().isEmpty()) {
+        JavaCommon::javaCheckNotFound(this);
+        return;
+    }
+
+    VersionSelectDialog versionDialog(APPLICATION->javalist(), tr("Select a Java %1 installation").arg(major), this, true);
+    versionDialog.setResizeOn(2);
+    versionDialog.setEmptyString(tr("No Java %1 installations were detected on this system.").arg(major));
+    // every remaining entry is a Java %1 install, so nothing can mismatch the row
+    versionDialog.setExactFilter(BaseVersionList::JavaMajorRole, QString::number(major));
+    versionDialog.exec();
+
+    if (versionDialog.result() != QDialog::Accepted || !versionDialog.selectedVersion()) {
+        return;
+    }
+    auto java = std::dynamic_pointer_cast<JavaInstall>(versionDialog.selectedVersion());
+    if (java) {
+        edit->setText(java->path);
+    }
+}
+
 void JavaSettingsWidget::loadSettings()
 {
     SettingsObject* settings;
@@ -152,7 +260,14 @@ void JavaSettingsWidget::loadSettings()
     if (m_instance == nullptr) {
         m_ui->skipWizardCheckBox->setChecked(settings->get("IgnoreJavaWizard").toBool());
         m_ui->autodetectJavaCheckBox->setChecked(settings->get("AutomaticJavaSwitch").toBool());
-        m_ui->autodetectJavaCheckBox->stateChanged(m_ui->autodetectJavaCheckBox->isChecked());
+        m_ui->autodownloadJavaCheckBox->setEnabled(m_ui->autodetectJavaCheckBox->isChecked());
+        m_ui->pinnedJavaGroupBox->setEnabled(m_ui->autodetectJavaCheckBox->isChecked());
+        const auto pins = JavaUtils::pinnedJavaPaths().value_or(QJsonObject{});
+        for (auto [major, edit] : m_pinnedJavaEdits.asKeyValueRange()) {
+            const auto path = pins.value(QString::number(major)).toString().trimmed();
+            m_loadedPinnedPaths.insert(major, path);
+            edit->setText(path);
+        }
         m_ui->autodownloadJavaCheckBox->setChecked(settings->get("AutomaticJavaDownload").toBool());
     }
 
@@ -190,6 +305,69 @@ void JavaSettingsWidget::saveSettings()
     else
         settings = APPLICATION->settings();
 
+    QMap<int, QString> changedPins;
+    for (auto [major, edit] : m_pinnedJavaEdits.asKeyValueRange()) {
+        const auto path = edit->text().trimmed();
+        if (path != m_loadedPinnedPaths.value(major))
+            changedPins.insert(major, path);
+    }
+    if (!changedPins.isEmpty() && m_ui->autodetectJavaCheckBox->isChecked())
+        warnAboutUnresolvablePinnedPaths();
+
+    // A modal prompt can process settings events. Re-read before deciding what to write.
+    QJsonObject pinned;
+    while (!changedPins.isEmpty()) {
+        const auto document = JavaUtils::pinnedJavaPaths();
+        pinned = document.value_or(QJsonObject{});
+        bool valid = document.has_value();
+        for (const auto& value : std::as_const(pinned))
+            valid = valid && value.isString();
+        if (!valid) {
+            changedPins.clear();
+            CustomMessageBox::selectable(this, tr("Pinned Java Installations"),
+                                         tr("The saved Java paths could not be read. Your changes to pinned paths were not saved."),
+                                         QMessageBox::Warning, QMessageBox::Ok, QMessageBox::Ok)->exec();
+            break;
+        }
+
+        bool prompted = false;
+        for (auto it = changedPins.begin(); it != changedPins.end();) {
+            const auto major = it.key();
+            const auto current = pinned.value(QString::number(major)).toString().trimmed();
+            if (current == it.value()) {
+                m_loadedPinnedPaths.insert(major, current);
+                it = changedPins.erase(it);
+                continue;
+            }
+            if (current == m_loadedPinnedPaths.value(major)) {
+                ++it;
+                continue;
+            }
+
+            QMessageBox conflict(QMessageBox::Question, tr("Pinned Java Installations"),
+                                 tr("The Java %1 path was changed elsewhere. Replace it with your edit?").arg(major),
+                                 QMessageBox::Yes | QMessageBox::No, this);
+            conflict.setTextFormat(Qt::PlainText);
+            conflict.setInformativeText(tr("Saved: %1\nYour edit: %2")
+                                            .arg(current.isEmpty() ? tr("Automatic") : current,
+                                                 it.value().isEmpty() ? tr("Automatic") : it.value()));
+            conflict.setDefaultButton(QMessageBox::No);
+            const auto replace = conflict.exec() == QMessageBox::Yes;
+            if (replace) {
+                m_loadedPinnedPaths.insert(major, current);
+            } else {
+                const auto latest = JavaUtils::pinnedJavaPaths().value_or(QJsonObject{}).value(QString::number(major)).toString().trimmed();
+                m_loadedPinnedPaths.insert(major, latest);
+                m_pinnedJavaEdits.value(major)->setText(latest);
+                changedPins.erase(it);
+            }
+            prompted = true;
+            break;
+        }
+        if (!prompted)
+            break;
+    }
+
     SettingsObject::Lock lock(settings);
 
     // Java Install Settings
@@ -210,6 +388,23 @@ void JavaSettingsWidget::saveSettings()
         settings->set("IgnoreJavaWizard", m_ui->skipWizardCheckBox->isChecked());
         settings->set("AutomaticJavaSwitch", m_ui->autodetectJavaCheckBox->isChecked());
         settings->set("AutomaticJavaDownload", m_ui->autodownloadJavaCheckBox->isChecked());
+        if (!changedPins.isEmpty()) {
+            for (auto [major, path] : changedPins.asKeyValueRange()) {
+                const auto key = QString::number(major);
+                if (path.isEmpty())
+                    pinned.remove(key);
+                else
+                    pinned.insert(key, path);
+            }
+            settings->set("PinnedJavaPaths", QString::fromUtf8(QJsonDocument(pinned).toJson(QJsonDocument::Compact)));
+            const auto savedPins = JavaUtils::pinnedJavaPaths().value_or(QJsonObject{});
+            for (auto [major, edit] : m_pinnedJavaEdits.asKeyValueRange()) {
+                const auto saved = savedPins.value(QString::number(major)).toString().trimmed();
+                m_loadedPinnedPaths.insert(major, saved);
+                if (!changedPins.contains(major) || changedPins.value(major) == saved)
+                    edit->setText(saved);
+            }
+        }
     }
 
     // Memory

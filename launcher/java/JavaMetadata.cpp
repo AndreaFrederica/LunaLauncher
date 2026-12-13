@@ -48,7 +48,7 @@ QString downloadTypeToString(DownloadType javaDownload)
     }
     return "unknown";
 }
-MetadataPtr parseJavaMeta(const QJsonObject& in)
+Result<MetadataPtr> parseJavaMeta(const QJsonObject& in)
 {
     auto meta = std::make_shared<Metadata>();
 
@@ -61,13 +61,13 @@ MetadataPtr parseJavaMeta(const QJsonObject& in)
     meta->runtimeOS = in["runtimeOS"].toString("unknown");
 
     if (in.contains("checksum")) {
-        auto obj = Json::requireObject(in, "checksum");
+        TRY_INTO(const auto& obj, Json::requireIsType<QJsonObject>(in, "checksum"))
         meta->checksumHash = obj["hash"].toString("");
         meta->checksumType = obj["type"].toString("");
     }
 
     if (in.contains("version")) {
-        auto obj = Json::requireObject(in, "version");
+        TRY_INTO(const auto& obj, Json::requireIsType<QJsonObject>(in, "version"))
         auto name = obj["name"].toString("");
         auto major = obj["major"].toInteger();
         auto minor = obj["minor"].toInteger();
@@ -109,20 +109,16 @@ bool Metadata::operator>(const Metadata& rhs) const
 
 bool Metadata::operator<(BaseVersion& a) const
 {
-    try {
-        return operator<(dynamic_cast<Metadata&>(a));
-    } catch (const std::bad_cast&) {
-        return BaseVersion::operator<(a);
-    }
+    if (auto* metadata = dynamic_cast<Metadata*>(&a))
+        return operator<(*metadata);
+    return BaseVersion::operator<(a);
 }
 
 bool Metadata::operator>(BaseVersion& a) const
 {
-    try {
-        return operator>(dynamic_cast<Metadata&>(a));
-    } catch (const std::bad_cast&) {
-        return BaseVersion::operator>(a);
-    }
+    if (auto* metadata = dynamic_cast<Metadata*>(&a))
+        return operator>(*metadata);
+    return BaseVersion::operator>(a);
 }
 
 }  // namespace Java

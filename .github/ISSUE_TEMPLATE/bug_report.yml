@@ -5,12 +5,9 @@ body:
 - type: markdown
   attributes:
     value: |
-      If you need help with running Minecraft, please visit us on our Discord before making a bug report.
-
-      Before submitting a bug report, please make sure you have read this *entire* form, and that:
-      * You have read the [Prism Launcher wiki](https://prismlauncher.org/wiki/) and it has not answered your question.
-      * Your bug is not caused by Minecraft or any mods you have installed.
-      * Your issue has not been reported before, [make sure to use the search function!](https://github.com/PrismLauncher/PrismLauncher/issues)
+      Before submitting a report, please check that:
+      * The problem is related to Luna Launcher. If it happens only with specific mods, include their names and versions.
+      * You have searched [existing Luna Launcher issues](https://github.com/AndreaFrederica/LunaLauncher/issues) for duplicates.
 
       **Do not forget to give your issue a descriptive title.** "Bug in the instance screen" makes it hard to distinguish issues at a glance.
 - type: dropdown
@@ -23,17 +20,17 @@ body:
     - macOS
     - Linux
     - Other
-- type: textarea
+- type: input
   attributes:
-    label: Version of Prism Launcher
-    description: The version of Prism Launcher used in the bug report.
-    placeholder: Prism Launcher 5.0
+    label: Version of Luna Launcher
+    description: Include the full version or commit and the interface you used (Classic or Neo UI).
+    placeholder: Luna Launcher 12.0.0
   validations:
     required: true
-- type: textarea
+- type: input
   attributes:
     label: Version of Qt
-    description: The version of Qt used in the bug report. You can find it in Help -> About Prism Launcher -> About Qt.
+    description: The version of Qt used in the bug report. If unavailable, enter "unknown".
     placeholder: Qt 6.3.0
   validations:
     required: true
@@ -53,8 +50,8 @@ body:
     required: true
 - type: textarea
   attributes:
-    label: Suspected cause
-    description: If you know what could be causing this bug, describe it here.
+    label: Other information
+    description: If you have an idea where the problem might lie, let us know that here. Please include any pointers to code, relevant changes, or related issues you know of.
   validations:
     required: false
 - type: checkboxes

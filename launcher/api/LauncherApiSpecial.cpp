@@ -10,7 +10,7 @@
 #include "cli/UserInteraction.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/NetJob.h"
 #include "tasks/SequentialTask.h"
 
@@ -89,7 +89,7 @@ struct Fetcher {
             error = QObject::tr("Provider returned an invalid URL.");
             return {};
         }
-        auto [request, response] = Net::ApiDownload::makeByteArray(url);
+        auto [request, response] = Net::ApiRequest::makeByteArray(url);
         auto job = makeShared<NetJob>(QObject::tr("Download provider metadata"), APPLICATION->network());
         job->addNetAction(request);
         if (!waitForTask(api, job.get(), interaction, error))

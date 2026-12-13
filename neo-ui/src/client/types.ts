@@ -18,20 +18,24 @@ export interface LauncherInstance {
   icon: string;
   notes: string;
   paths?: { root: string; game: string; mods: string };
-  lifecycle?: { running: boolean; lastLaunch: string; playTimeSeconds: number };
-  managed?: { enabled: boolean; type: string; projectId: string; versionId: string };
+  lifecycle?: { running: boolean; lastLaunch: number | string; playTimeSeconds: number };
+  /** instance.list/info return a flag, instance.get returns the managed pack details. */
+  managed?: boolean | { enabled: boolean; type: string; projectId: string; versionId: string };
   runtime?: { minecraftVersion?: string };
   capabilities?: Record<string, boolean>;
   running?: boolean;
   managedType?: string;
   managedId?: string;
   managedVersionId?: string;
-  lastLaunch?: string;
+  lastLaunch?: number | string;
   playTimeSeconds?: number;
   /** C++ instance format discriminator shared by Classic and Neo UI. */
   format?: 'prism' | 'vanilla-compatible' | string;
   vanillaCompatible?: boolean;
   dialect?: string;
+  gameDirectoryMode?: string;
+  gameRoot?: string;
+  isolated?: boolean;
   provenance?: {
     providers?: Array<{
       providerId?: string;
@@ -112,6 +116,7 @@ export interface ClientStat {
 }
 
 export interface LauncherEvent {
+  task?: { operation?: string; state?: string; finished?: boolean; [field: string]: any };
   kind?: string;
   operation?: string;
   data?: Record<string, any>;
@@ -124,6 +129,11 @@ export interface StreamBatch {
   [field: string]: unknown;
 }
 
+export interface StreamReplay {
+  subscriptionId: string;
+  recover: () => Promise<void>;
+}
+
 export interface LunaClient {
   execute<T = unknown>(operation: string, parameters?: Record<string, unknown>): Promise<ApiResult<T>>;
   request<T = unknown>(method: string, parameters?: Record<string, unknown>): Promise<T>;
@@ -131,6 +141,6 @@ export interface LunaClient {
   invalidate(operation: string): void;
   getStats(): ClientStat[];
   onEvent(handler: (event: LauncherEvent) => void): Promise<HostUnlisten>;
-  onStream(handler: (batch: StreamBatch) => void): Promise<HostUnlisten>;
+  onStream(handler: (batch: StreamBatch) => void, replay?: StreamReplay): Promise<HostUnlisten>;
   onExit(handler: (reason: { message?: string }) => void): Promise<HostUnlisten>;
 }

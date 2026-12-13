@@ -53,30 +53,32 @@
 #include <algorithm>
 
 #include "minecraft/Component.h"
+#include "Application.h"
 #include "minecraft/mod/Resource.h"
 #include "minecraft/mod/ResourceFolderModel.h"
 #include "minecraft/mod/tasks/LocalModParseTask.h"
 #include "modplatform/ModIndex.h"
 #include "ui/dialogs/CustomMessageBox.h"
 
-ModFolderModel::ModFolderModel(const QDir& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent)
-    : ResourceFolderModel(QDir(dir), instance, is_indexed, create_dir, parent)
+ModFolderModel::ModFolderModel(const QString& id, const QDir& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent)
+    : ResourceFolderModel(dir, instance, is_indexed, create_dir, parent), m_id(id)
 {
-    m_column_names = QStringList({ "Enable", "Image", "Name", "Version", "Last Modified", "Provider", "Size", "Side", "Loaders",
-                                   "Minecraft Versions", "Release Type", "Requires", "Required By" });
+    m_column_names = QStringList({ "Enable", "Name", "Version", "Last Modified", "Provider", "Size", "Side", "Loaders",
+                                   "Minecraft Versions", "Release Type", "Requires", "Required By", "File Name" });
     m_column_names_translated =
-        QStringList({ tr("Enable"), tr("Image"), tr("Name"), tr("Version"), tr("Last Modified"), tr("Provider"), tr("Size"), tr("Side"),
-                      tr("Loaders"), tr("Minecraft Versions"), tr("Release Type"), tr("Requires"), tr("Required By") });
-    m_column_sort_keys = { SortType::ENABLED,      SortType::NAME,     SortType::NAME,       SortType::VERSION, SortType::DATE,
+        QStringList({ tr("Enable"), tr("Name"), tr("Version"), tr("Last Modified"), tr("Provider"), tr("Size"), tr("Side"),
+                      tr("Loaders"), tr("Minecraft Versions"), tr("Release Type"), tr("Requires"), tr("Required By"), tr("File Name") });
+    m_column_sort_keys = { SortType::ENABLED, SortType::NAME,       SortType::VERSION, SortType::DATE,
                            SortType::PROVIDER,     SortType::SIZE,     SortType::SIDE,       SortType::LOADERS, SortType::MC_VERSIONS,
-                           SortType::RELEASE_TYPE, SortType::REQUIRES, SortType::REQUIRED_BY };
-    m_column_resize_modes = { QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Stretch,     QHeaderView::Interactive,
+                           SortType::RELEASE_TYPE, SortType::REQUIRES, SortType::REQUIRED_BY, SortType::FILENAME };
+    m_column_resize_modes = { QHeaderView::Fixed, QHeaderView::Stretch,     QHeaderView::Interactive,
                               QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive,
                               QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive,
-                              QHeaderView::Interactive };
-    m_columnsHideable = { false, true, false, true, true, true, true, true, true, true, true, true, true };
+                              QHeaderView::Interactive, QHeaderView::Interactive };
+    m_columnsHideable = { false, false, true, true, true, true, true, true, true, true, true, true, true };
 
     connect(this, &ModFolderModel::parseFinished, this, &ModFolderModel::onParseFinished);
+    connect(this, &ModFolderModel::updateFinished, this, &ModFolderModel::onParseFinished);
 }
 
 QVariant ModFolderModel::data(const QModelIndex& index, int role) const
@@ -86,6 +88,8 @@ QVariant ModFolderModel::data(const QModelIndex& index, int role) const
 
     int row = index.row();
     int column = index.column();
+    if (column == FileNameColumn && role == Qt::DisplayRole)
+        return at(index.row()).fileinfo().fileName();
 
     switch (role) {
         case Qt::BackgroundRole:
@@ -122,17 +126,12 @@ QVariant ModFolderModel::data(const QModelIndex& index, int role) const
                 }
             }
             break;
-        case Qt::DecorationRole: {
-            if (column == ImageColumn) {
+        case ThumbnailRole: {
+            if (column == NameColumn) {
                 return at(row).icon({ 32, 32 }, Qt::AspectRatioMode::KeepAspectRatioByExpanding);
             }
             break;
         }
-        case Qt::SizeHintRole:
-            if (column == ImageColumn) {
-                return QSize(32, 32);
-            }
-            break;
         default:
             break;
     }
@@ -166,6 +165,12 @@ QVariant ModFolderModel::data(const QModelIndex& index, int role) const
 
 QVariant ModFolderModel::headerData(int section, [[maybe_unused]] Qt::Orientation orientation, int role) const
 {
+    if (orientation == Qt::Horizontal && section == FileNameColumn) {
+        if (role == Qt::DisplayRole)
+            return columnNames().at(section);
+        if (role == Qt::ToolTipRole)
+            return tr("The file name of the resource.");
+    }
     switch (role) {
         case Qt::DisplayRole:
             switch (section) {
@@ -174,7 +179,6 @@ QVariant ModFolderModel::headerData(int section, [[maybe_unused]] Qt::Orientatio
                 case VersionColumn:
                 case DateColumn:
                 case ProviderColumn:
-                case ImageColumn:
                 case SideColumn:
                 case LoadersColumn:
                 case McVersionsColumn:
@@ -242,28 +246,27 @@ void ModFolderModel::onParseSucceeded(int ticket, QString mod_id)
     if (iter == m_active_parse_tasks.constEnd())
         return;
 
-    int row = m_resources_index[mod_id];
+    const int row = m_resources_index.value(mod_id, -1);
+    if (row < 0 || row >= m_resources.size())
+        return;
 
     auto parse_task = *iter;
     auto cast_task = static_cast<LocalModParseTask*>(parse_task.get());
 
     Q_ASSERT(cast_task->token() == ticket);
 
-    auto resource = find(mod_id);
-
     auto result = cast_task->result();
-    if (result && resource) {
-        auto* mod = static_cast<Mod*>(resource.get());
-        mod->finishResolvingWithDetails(std::move(result->details));
-
-    }
-    emit dataChanged(index(row, RequiresColumn), index(row, RequiredByColumn));
+    if (result)
+        at(row).finishResolvingWithDetails(std::move(result->details));
+    emit dataChanged(index(row, 0), index(row, columnCount({}) - 1));
 }
 
-Mod* findById(QSet<Mod*> mods, QString modId)
+int ModFolderModel::currentRow(Mod* mod) const
 {
-    auto found = std::find_if(mods.begin(), mods.end(), [modId](Mod* m) { return m->mod_id() == modId; });
-    return found != mods.end() ? *found : nullptr;
+    if (!mod)
+        return -1;
+    const int row = m_resources_index.value(mod->internal_id(), -1);
+    return row >= 0 && row < m_resources.size() && m_resources.at(row).get() == mod ? row : -1;
 }
 
 void ModFolderModel::onParseFinished()
@@ -271,35 +274,39 @@ void ModFolderModel::onParseFinished()
     if (hasPendingParseTasks()) {
         return;
     }
-    auto modsList = allMods();
-    auto mods = QSet(modsList.begin(), modsList.end());
+    const auto mods = allMods();
+    QHash<QString, Mod*> byId;
+    for (auto* mod : mods) {
+        if (!byId.contains(mod->mod_id()))
+            byId.insert(mod->mod_id(), mod);
+    }
 
     m_requires.clear();
     m_requiredBy.clear();
 
-    auto findByProjectID = [mods](QVariant modId, ModPlatform::ResourceProvider provider) -> Mod* {
+    auto addEdge = [this](Mod* source, Mod* target) {
+        if (!target || source == target)
+            return;
+        auto& required = m_requires[source->mod_id()];
+        auto& dependents = m_requiredBy[target->mod_id()];
+        if (!required.contains(target))
+            required.append(target);
+        if (!dependents.contains(source))
+            dependents.append(source);
+    };
+    auto findByProjectID = [&mods](QVariant modId, ModPlatform::ResourceProvider provider) -> Mod* {
         auto found = std::find_if(mods.begin(), mods.end(), [modId, provider](Mod* m) {
             return m->metadata() && m->metadata()->provider == provider && m->metadata()->project_id == modId;
         });
         return found != mods.end() ? *found : nullptr;
     };
     for (auto mod : mods) {
-        auto id = mod->mod_id();
-        for (auto dep : mod->dependencies()) {
-            auto d = findById(mods, dep);
-            if (d) {
-                m_requires[id] << d;
-                m_requiredBy[d->mod_id()] << mod;
-            }
-        }
+        for (const auto& dep : mod->dependencies())
+            addEdge(mod, byId.value(dep));
         if (mod->metadata()) {
             for (auto dep : mod->metadata()->dependencies) {
                 if (dep.type == ModPlatform::DependencyType::Required) {
-                    auto d = findByProjectID(dep.addonId, mod->metadata()->provider);
-                    if (d) {
-                        m_requires[id] << d;
-                        m_requiredBy[d->mod_id()] << mod;
-                    }
+                    addEdge(mod, findByProjectID(dep.addonId, mod->metadata()->provider));
                 }
             }
         }
@@ -315,32 +322,26 @@ void ModFolderModel::onParseFinished()
     }
 }
 
-QSet<Mod*> collectMods(QSet<Mod*> mods, QHash<QString, QSet<Mod*>> relation, std::set<QString>& seen, bool shouldBeEnabled)
+QSet<Mod*> ModFolderModel::collectMods(const QSet<Mod*>& roots, const Relations& edges, bool enable) const
 {
-    QSet<Mod*> affectedList = {};
-    QSet<Mod*> needToCheck = {};
-    for (auto mod : mods) {
-        auto id = mod->mod_id();
-        if (seen.count(id) == 0) {
-            seen.insert(id);
-            for (auto affected : relation[id]) {
-                auto affectedId = affected->mod_id();
-
-                if (findById(mods, affectedId) == nullptr && seen.count(affectedId) == 0) {
-                    seen.insert(affectedId);
-                    if (shouldBeEnabled != affected->enabled()) {
-                        affectedList << affected;
-                    }
-                    needToCheck << affected;
-                }
-            }
+    auto pending = roots.values();
+    auto seen = roots;
+    QSet<Mod*> affected;
+    while (!pending.isEmpty()) {
+        const auto it = edges.constFind(pending.takeLast()->mod_id());
+        if (it == edges.cend())
+            continue;
+        for (const auto& ref : it.value()) {
+            auto* mod = ref.data();
+            if (currentRow(mod) < 0 || seen.contains(mod))
+                continue;
+            seen.insert(mod);
+            pending.append(mod);
+            if (mod->enabled() != enable)
+                affected.insert(mod);
         }
     }
-    // collect the affected mods until all of them are included in the list
-    if (!needToCheck.isEmpty()) {
-        affectedList += collectMods(needToCheck, relation, seen, shouldBeEnabled);
-    }
-    return affectedList;
+    return affected;
 }
 
 QModelIndexList ModFolderModel::getAffectedMods(const QModelIndexList& indexes, EnableAction action)
@@ -351,15 +352,13 @@ QModelIndexList ModFolderModel::getAffectedMods(const QModelIndexList& indexes, 
     QModelIndexList affectedList = {};
     auto affectedModsList = selectedMods(indexes);
     auto affectedMods = QSet(affectedModsList.begin(), affectedModsList.end());
-    std::set<QString> seen;
-
     switch (action) {
         case EnableAction::ENABLE: {
-            affectedMods = collectMods(affectedMods, m_requires, seen, true);
+            affectedMods = collectMods(affectedMods, m_requires, true);
             break;
         }
         case EnableAction::DISABLE: {
-            affectedMods = collectMods(affectedMods, m_requiredBy, seen, false);
+            affectedMods = collectMods(affectedMods, m_requiredBy, false);
             break;
         }
         case EnableAction::TOGGLE: {
@@ -367,9 +366,8 @@ QModelIndexList ModFolderModel::getAffectedMods(const QModelIndexList& indexes, 
         }
     }
     for (auto affected : affectedMods) {
-        auto affectedId = affected->mod_id();
-        auto row = m_resources_index[affected->internal_id()];
-        affectedList << index(row, 0);
+        if (const int row = currentRow(affected); row >= 0)
+            affectedList << index(row, 0);
     }
     return affectedList;
 }
@@ -384,7 +382,6 @@ bool ModFolderModel::setResourceEnabled(const QModelIndexList& indexes, EnableAc
 
     QSet<Mod*> toEnable = {};
     QSet<Mod*> toDisable = {};
-    std::set<QString> seen;
 
     switch (action) {
         case EnableAction::ENABLE: {
@@ -407,15 +404,18 @@ bool ModFolderModel::setResourceEnabled(const QModelIndexList& indexes, EnableAc
         }
     }
 
-    auto requiredToEnable = collectMods(toEnable, m_requires, seen, true);
-    auto requiredToDisable = collectMods(toDisable, m_requiredBy, seen, false);
+    auto requiredToEnable = collectMods(toEnable, m_requires, true) - indexedMods;
+    auto requiredToDisable = collectMods(toDisable, m_requiredBy, false) - indexedMods;
 
-    toDisable.removeIf([toEnable](Mod* m) { return toEnable.contains(m); });
-    auto toList = [this](QSet<Mod*> mods) {
+    QHash<Mod*, QPointer<Mod>> targets;
+    const QPointer<ModFolderModel> guard(this);
+    for (auto* mod : indexedMods | requiredToEnable | requiredToDisable)
+        targets.insert(mod, mod);
+    auto toList = [this, &targets](const QSet<Mod*>& mods) {
         QModelIndexList list;
         for (auto mod : mods) {
-            auto row = m_resources_index[mod->internal_id()];
-            list << index(row, 0);
+            if (const int row = currentRow(targets.value(mod).data()); row >= 0)
+                list << index(row, 0);
         }
         return list;
     };
@@ -452,6 +452,8 @@ bool ModFolderModel::setResourceEnabled(const QModelIndexList& indexes, EnableAc
         box->button(QMessageBox::No)->setText(noButton);
         box->button(QMessageBox::Yes)->setText(yesButton);
         auto response = box->exec();
+        if (!guard)
+            return false;
 
         if (response == QMessageBox::Yes) {
             toEnable |= requiredToEnable;
@@ -461,38 +463,46 @@ bool ModFolderModel::setResourceEnabled(const QModelIndexList& indexes, EnableAc
         }
     }
 
-    auto disableStatus = ResourceFolderModel::setResourceEnabled(toList(toDisable), EnableAction::DISABLE);
-    auto enableStatus = ResourceFolderModel::setResourceEnabled(toList(toEnable), EnableAction::ENABLE);
+    const auto disableList = toList(toDisable);
+    if (disableList.size() != toDisable.size() || toList(toEnable).size() != toEnable.size())
+        return false;
+    auto disableStatus = toDisable.isEmpty() || ResourceFolderModel::setResourceEnabled(disableList, EnableAction::DISABLE);
+    if (!guard)
+        return false;
+    const auto enableList = toList(toEnable);
+    auto enableStatus = toEnable.isEmpty() || (enableList.size() == toEnable.size() && ResourceFolderModel::setResourceEnabled(enableList, EnableAction::ENABLE));
     return disableStatus && enableStatus;
 }
 
-QStringList reqToList(QSet<Mod*> l)
+QStringList ModFolderModel::dependencyNames(const Relations& edges, const QString& id) const
 {
     QStringList req;
-    for (auto m : l) {
-        req << m->name();
+    const auto refs = edges.value(id);
+    for (const auto& ref : refs) {
+        if (currentRow(ref.data()) >= 0)
+            req << ref->name();
     }
     return req;
 }
 
 QStringList ModFolderModel::requiresList(QString id)
 {
-    return reqToList(m_requires[id]);
+    return dependencyNames(m_requires, id);
 }
 
 QStringList ModFolderModel::requiredByList(QString id)
 {
-    return reqToList(m_requiredBy[id]);
+    return dependencyNames(m_requiredBy, id);
 }
 
 bool ModFolderModel::deleteResources(const QModelIndexList& indexes)
 {
-    auto deleteInvalid = [](QSet<Mod*>& mods) {
+    auto deleteInvalid = [this](QList<QPointer<Mod>>& mods) {
         for (auto it = mods.begin(); it != mods.end();) {
             auto mod = *it;
             // the QFileInfo::exists is used instead of mod->fileinfo().exists
             // because the later somehow caches that the file exists
-            if (!mod || !QFileInfo::exists(mod->fileinfo().absoluteFilePath())) {
+            if (currentRow(mod.data()) < 0 || !QFileInfo::exists(mod->fileinfo().absoluteFilePath())) {
                 it = mods.erase(it);
             } else {
                 ++it;

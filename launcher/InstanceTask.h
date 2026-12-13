@@ -1,5 +1,10 @@
 #pragma once
 
+#include <QPointer>
+#include <memory>
+#include <optional>
+#include <utility>
+
 #include "settings/SettingsObject.h"
 #include "tasks/Task.h"
 
@@ -31,11 +36,27 @@ struct InstanceName {
     QString m_modified_name;
 };
 
+class BaseInstance;
+
 class InstanceTask : public Task, public InstanceName {
     Q_OBJECT
    public:
     InstanceTask();
-    ~InstanceTask() override = default;
+    ~InstanceTask() override;
+    bool abort() override;
+    QList<Task*> getSubTasks() const override;
+
+    void setCopyTemplateDir(bool enabled) { m_copyTemplateDir = enabled; }
+    bool shouldCopyTemplateDir() const { return m_copyTemplateDir; }
+    void applyTemplate();
+
+    void setDownloadGameFiles(bool enabled) { m_downloadGameFiles = enabled; }
+    void setSkipDownloadOnAbort(bool skip) { m_skipDownloadOnAbort = skip; }
+    void inheritDownloadOptions(const InstanceTask& parent)
+    {
+        m_downloadGameFiles = parent.m_downloadGameFiles;
+        m_skipDownloadOnAbort = parent.m_skipDownloadOnAbort;
+    }
 
     void setParentSettings(SettingsObject* settings) { m_globalSettings = settings; }
 
@@ -49,26 +70,44 @@ class InstanceTask : public Task, public InstanceName {
     bool shouldConfirmUpdate() const { return m_confirm_update; }
     void setConfirmUpdate(bool confirm) { m_confirm_update = confirm; }
 
-    bool shouldOverride() const { return m_override_existing; }
-
-    QString originalInstanceID() const { return m_original_instance_id; };
+    bool shouldOverride() const { return m_update.has_value(); }
+    QString originalInstanceID() const { return m_original_instance_id; }
+    BaseInstance* updateTarget() const;
+    const QStringList& obsoleteFiles() const { return m_filesToRemove; }
+    void publishUpdate() const;
+    QString committedInstanceId() const { return m_committedInstanceId; }
 
    protected:
-    void setOverride(bool override, QString instance_id_to_override = {})
-    {
-        m_override_existing = override;
-        if (!instance_id_to_override.isEmpty())
-            m_original_instance_id = instance_id_to_override;
-    }
+    void bindUpdate(BaseInstance* instance);
+    void adoptUpdate(InstanceTask& child);
+    struct Update {
+        QPointer<BaseInstance> target;
+        QString root;
+        QString replacementName;
+    };
+    std::optional<Update> m_update;
+    QStringList m_filesToRemove;
 
    protected: /* data */
-    SettingsObject* m_globalSettings;
+    SettingsObject* m_globalSettings = nullptr;
     QString m_instIcon;
     QString m_instGroup;
     QString m_stagingPath;
 
-    bool m_override_existing = false;
     bool m_confirm_update = true;
 
     QString m_original_instance_id;
+
+    // Keep the staged instance alive until the optional download sequence settles.
+    std::unique_ptr<BaseInstance> m_createdInstance;
+    Task::Ptr m_gameFilesTask;
+    void downloadFiles();
+
+   private:
+    friend class InstanceList;
+    QString m_committedInstanceId;
+    bool m_copyTemplateDir = false;
+    std::optional<bool> m_downloadGameFiles;
+    bool m_skipDownloadOnAbort = false;
+    bool m_downloadAbortRequested = false;
 };

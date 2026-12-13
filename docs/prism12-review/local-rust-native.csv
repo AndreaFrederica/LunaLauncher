@@ -1,0 +1,26 @@
+﻿路径,变更,状态,影响及用例或不适用理由
+neo-ui/src-tauri/build.rs,A,已审,已审。仅生成 webui-bridge.js，检查失败传播和输出目录创建，未发现桥接生命周期问题。
+neo-ui/src-tauri/src/appearance_media.rs,A,已审,已审。核对媒体类型、扩展名、大小上限、临时文件持久化、迁移请求和删除路径，目录与文件名边界完整，未发现确定性问题。
+neo-ui/src-tauri/src/main.rs,A,已审,已审。核对 Tauri 命令、sidecar JSON-RPC 请求映射、事件转发、EOF 失败收敛、取消和退出回收，保留 Luna 事件桥，未发现确定性问题。
+neo-ui/src-tauri/src/melody.rs,A,已审,已审。核对 Melody 文件读取边界、配置原子写入、窗口标签、消息转发和关闭回收，保留前端目录选择语义，未发现确定性问题。
+neo-ui/src-tauri/src/standalone_pool.rs,A,已审,已审。核对预热池、待分配事件、窗口复用、CloseRequested/Destroyed 清理和 shutdown，未发现重复分配或悬挂 assignment 的确定性问题。
+neo-ui/src-tauri/src/startup.rs,A,已审,已审。核对启动器上下文、开发版确认、单实例激活、数据目录和主线程窗口操作，未发现生命周期问题。
+neo-ui/src-tauri/src/webui.rs,A,已审,已审。核对外部 Web UI 目录扫描、设置合并、URI 资源路径 canonicalize、切换锁、请求租约和窗口初始化，未发现确定性路径越界或竞态问题。
+tools/curseforge-webview/build.rs,A,已审,已审。仅执行 Tauri 构建脚本，未发现错误处理或构建桥接问题。
+tools/curseforge-webview/src/main.rs,A,已审,已审并修复。下载队列范围改用 checked_add，拒绝 . 和 .. 以及显式路径分隔符，保留重试、取消、WebView 下载终态和启动器接管语义。
+yggdrasil/crates/yggdrasil-cache/src/lib.rs,A,已审,已审。核对缓存路由白名单、HEAD、Vary、条件请求、对象大小、内容寻址清理和并发 gate，未发现确定性问题。
+yggdrasil/crates/yggdrasil-core/src/lib.rs,A,已审,已审。核对认证模型、令牌、UUID、联邦规则、缓存配置和序列化边界，未发现确定性问题。
+yggdrasil/crates/yggdrasil-federation/src/lib.rs,A,已审,已审。核对本地/上游路由、能力约束、纹理域校验、镜像属性重签、重试和身份绑定，未发现确定性问题。
+yggdrasil/crates/yggdrasil-management-api/src/launcher.rs,A,已审,已审。核对管理 API 的启动器缓存、账户快照、镜像导入、授权和状态变更事务，未发现确定性问题。
+yggdrasil/crates/yggdrasil-management-api/src/lib.rs,A,已审,已审。核对管理认证、CSRF、管理员会话、资源/用户/规则操作、错误映射和原子删除，未发现确定性问题。
+yggdrasil/crates/yggdrasil-management-api/src/schemas.rs,A,已审,已审。核对 OpenAPI schema 生成、引用展开、敏感字段裁剪和各路由请求体映射，未发现确定性问题。
+yggdrasil/crates/yggdrasil-protocol-http/src/lib.rs,A,已审,已审。核对标准 Yggdrasil 路由、方法/路径操作识别、multipart 纹理上传、状态码和错误响应，未发现确定性问题。
+yggdrasil/crates/yggdrasil-server/src/lib.rs,A,已审,已审。核对服务组装、路由挂载、数据库/Blob 初始化和后台清理任务生命周期，未发现确定性问题。
+yggdrasil/crates/yggdrasil-server/src/main.rs,A,已审,已审。核对配置读取、监听地址、信号退出、后台任务关闭和错误传播，未发现确定性问题。
+yggdrasil/crates/yggdrasil-server/tests/integration.rs,A,已审,已审。逐文件核对集成覆盖的令牌轮换、联邦、缓存、代理、管理认证和退出生命周期，作为源码行为基准，未修改。
+yggdrasil/crates/yggdrasil-server/tests/launcher.rs,A,已审,已审。逐文件核对启动器握手、快照会话、缓存重启和身份冲突场景，作为 API/事件基准，未修改。
+yggdrasil/crates/yggdrasil-server/tests/management.rs,A,已审,已审。逐文件核对管理资源原子性、注册限制和 multipart 所有权校验，未修改。
+yggdrasil/crates/yggdrasil-service/src/lib.rs,A,已审,已审并修复。public_url 现在拒绝用户名和密码，避免纹理及元数据 URL 泄漏凭据。其余认证、令牌、纹理清洗和事务生命周期未发现确定性问题。
+yggdrasil/crates/yggdrasil-storage/src/lib.rs,A,已审,已审。核对 SQL revision compare-exchange、迁移、Blob 内容寻址、临时文件和垃圾回收边界，未发现确定性问题。
+yggdrasil/crates/yggdrasil-upstream/src/lib.rs,A,已审,已审。核对 URL 防逃逸、代理、重定向禁用、请求头清理、响应大小上限、重试和健康状态，未发现确定性问题。
+neo-ui/src-tauri/src/window_geometry.rs,A,已审,已审。核对窗口几何读取、尺寸限制、偏移恢复、原子保存和主线程窗口生命周期，未发现确定性问题。

@@ -1,10 +1,10 @@
 #include "XboxUserStep.h"
 
+#include <QJsonDocument>
 #include <QNetworkRequest>
 
 #include "Application.h"
 #include "minecraft/auth/Parsers.h"
-#include "net/NetUtils.h"
 #include "net/RawHeaderProxy.h"
 
 XboxUserStep::XboxUserStep(AccountData* data) : AuthStep(data) {}
@@ -37,7 +37,7 @@ void XboxUserStep::perform()
         // https://learn.microsoft.com/en-us/gaming/gdk/_content/gc/reference/live/rest/additional/httpstandardheaders
         { "x-xbl-contract-version", "1" }
     };
-    auto [request, response] = Net::Upload::makeByteArray(url, xbox_auth_data.toUtf8());
+    auto [request, response] = Net::Request::makeByteArray(url, xbox_auth_data.toUtf8());
     m_request = request;
     m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
     m_request->enableAutoRetry(true);
@@ -54,13 +54,15 @@ void XboxUserStep::perform()
 
 void XboxUserStep::onRequestDone(QByteArray* response)
 {
-    if (m_request->error() != QNetworkReply::NoError) {
+    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode(), AuthNetworkError::Endpoint::Xbox);
+    if (m_networkError.kind != AuthNetworkError::Kind::None) {
         qWarning() << "Reply error:" << m_request->error();
-        if (m_request->replyStatusCode() < 500 && Net::isApplicationError(m_request->error())) {
-            emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Xbox user authentication failed: %1").arg(m_request->errorString()));
-        } else {
-            emit finished(AccountTaskState::STATE_OFFLINE, tr("Xbox user authentication failed: %1").arg(m_request->errorString()));
-        }
+        const bool denied = m_networkError.httpStatus == 403 ||
+                            (m_networkError.httpStatus <= 0 && m_networkError.error == QNetworkReply::ContentAccessDenied);
+        if (denied && QJsonDocument::fromJson(*response).object().contains("XErr"))
+            m_networkError.kind = AuthNetworkError::Kind::Application;
+        emit finished(m_networkError.offline() ? AccountTaskState::STATE_OFFLINE : AccountTaskState::STATE_FAILED_SOFT,
+                      tr("Xbox user authentication failed: %1").arg(m_request->errorString()));
         return;
     }
 

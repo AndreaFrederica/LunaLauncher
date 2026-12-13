@@ -27,7 +27,6 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
-#include <QUrl>
 #include <QVector>
 
 /// Event types pushed by pcl_download_set_event_callback.
@@ -72,7 +71,7 @@ class PclDownloadBridge : public QObject {
  * (PCL.Download.dll / libPCL.Download.so / libPCL.Download.dylib).
  *
  * Resolves the C API exported via [UnmanagedCallersOnly] in Exports.cs
- * and exposes a thin QString/QUrl friendly wrapper on top of the raw
+ * and exposes a Qt wrapper on top of the raw
  * function pointers. All functions are safe to call when the library is
  * not loaded — they return error values in that case.
  */
@@ -91,17 +90,8 @@ class PclDownloadLibrary {
 
     // ---- Qt-friendly wrappers ----
 
-    /// Start a single-file download. Returns task id (> 0) or -1 on error.
-    int startFileDownload(const QUrl& url, const QString& localPath, const QString& hash = QString(), qint64 expectedSize = -1);
-    /// Start a multi-source single-file download (URLs tried in order). Returns task id (> 0) or -1 on error.
-    int startFileDownload(const QStringList& urls, const QString& localPath, const QString& hash = QString(), qint64 expectedSize = -1);
-    /// Start a batch of files. Each entry is {urls, localPath, hash, expectedSize}.
-    int startBatchDownload(const QJsonArray& files);
-    int batchState(int batchId);
-    double batchProgress(int batchId);
-    QByteArray batchProgressDetailJson(int batchId);
-    QString batchErrorString(int batchId);
-    void abortBatch(int batchId);
+    /// Each file has ordered sources with per-URL headers, localPath, hash and expectedSize.
+    int startDownload(const QJsonArray& files);
     void abortDownload(int taskId);
     void releaseTask(int taskId);
 
@@ -126,19 +116,13 @@ class PclDownloadLibrary {
     void setSpeedLimit(qint64 bytesPerSec);
     void setProxy(const QString& type, const QString& host, int port, const QString& user, const QString& password);
 
+   private:
     // ---- Raw C function pointers (resolved from the shared library) ----
     int (*pcl_download_init)() = nullptr;
     void (*pcl_download_shutdown)() = nullptr;
-    int (*pcl_download_file)(const char*, const char*, const char*, int64_t) = nullptr;
-    int (*pcl_download_file_wait)(int) = nullptr;
-    void (*pcl_download_file_abort)(int) = nullptr;
+    int (*pcl_download_start_v2)(const char*) = nullptr;
+    void (*pcl_download_abort)(int) = nullptr;
     void (*pcl_download_release)(int) = nullptr;
-    int (*pcl_download_batch_start)(const char*) = nullptr;
-    int (*pcl_download_batch_get_state)(int) = nullptr;
-    double (*pcl_download_batch_get_progress)(int) = nullptr;
-    const char* (*pcl_download_batch_get_progress_detail)(int) = nullptr;
-    int (*pcl_download_batch_wait)(int) = nullptr;
-    void (*pcl_download_batch_abort)(int) = nullptr;
     int (*pcl_download_get_state)(int) = nullptr;
     double (*pcl_download_get_progress)(int) = nullptr;
     const char* (*pcl_download_get_progress_detail)(int) = nullptr;
@@ -153,7 +137,6 @@ class PclDownloadLibrary {
     void (*pcl_download_set_proxy)(const char*, const char*, int, const char*, const char*) = nullptr;
     void (*pcl_download_set_event_callback)(void*) = nullptr;
 
-   private:
     PclDownloadLibrary() = default;
     ~PclDownloadLibrary();
 

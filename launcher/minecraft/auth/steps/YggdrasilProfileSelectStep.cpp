@@ -17,6 +17,7 @@
  */
 
 #include "YggdrasilProfileSelectStep.h"
+#include "minecraft/auth/MinecraftUuid.h"
 
 #include "ui/dialogs/YggdrasilProfileSelectDialog.h"
 
@@ -59,9 +60,16 @@ void YggdrasilProfileSelectStep::perform()
         return;
     }
 
-    QJsonArray profilesArray = availableProfilesVar.toJsonArray();
+    const QJsonArray profilesArray = availableProfilesVar.toJsonArray();
+    QJsonArray validProfilesArray;
     for (const auto& profileValue : profilesArray) {
-        m_availableProfiles.append(profileValue.toObject());
+        if (!profileValue.isObject())
+            continue;
+        const auto profile = profileValue.toObject();
+        if (parseMinecraftUuid(profile.value("id").toString()).isNull() || profile.value("name").toString().trimmed().isEmpty())
+            continue;
+        m_availableProfiles.append(profile);
+        validProfilesArray.append(profile);
     }
 
     if (m_availableProfiles.isEmpty()) {
@@ -79,7 +87,7 @@ void YggdrasilProfileSelectStep::perform()
     }
 
     if (m_selector) {
-        const auto selected = m_selector(profilesArray);
+        const auto selected = m_selector(validProfilesArray);
         if (selected && *selected >= 0 && *selected < m_availableProfiles.size()) {
             const auto profile = m_availableProfiles.at(*selected);
             setSelectedProfile(profile.value("id").toString(), profile.value("name").toString());
@@ -103,6 +111,11 @@ void YggdrasilProfileSelectStep::perform()
 
 void YggdrasilProfileSelectStep::setSelectedProfile(const QString& profileId, const QString& profileName)
 {
+    if (parseMinecraftUuid(profileId).isNull() || profileName.trimmed().isEmpty()) {
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("The selected profile is invalid"));
+        return;
+    }
+
     // Selection must bind the server token too; only updating launcher fields
     // leaves multi-profile tokens unusable for joinServer.
     if (m_data->type == AccountType::Yggdrasil && m_data->yggdrasilConfig.tokenType == YggdrasilTokenType::Standard &&

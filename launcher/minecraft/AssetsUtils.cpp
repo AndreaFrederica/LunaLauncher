@@ -47,13 +47,12 @@
 #include "AssetsUtils.h"
 #include "BuildConfig.h"
 #include "FileSystem.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/ChecksumValidator.h"
-#include "net/Download.h"
+#include "net/Request.h"
 
 #include "Application.h"
 #include "minecraft/MirrorDownload.h"
-#include "net/NetRequest.h"
 #include "update/AssetUpdateTask.h"
 
 namespace {
@@ -280,7 +279,7 @@ bool reconstructAssets(QString assetsId, QString resourcesFolder, QString assets
 
 }  // namespace AssetsUtils
 
-Net::NetRequest::Ptr AssetObject::getDownloadAction(bool verifyIntegrity)
+Net::Request::Ptr AssetObject::getDownloadAction(bool verifyIntegrity)
 {
     QFileInfo objectFile(getLocalPath());
     bool needsDownload = !objectFile.isFile() || objectFile.size() != size;
@@ -299,7 +298,7 @@ Net::NetRequest::Ptr AssetObject::getDownloadAction(bool verifyIntegrity)
         const QUrl officialUrl(BuildConfig.DEFAULT_RESOURCE_BASE + getRelPath());
         const auto mirror = MirrorDownload::resolve(APPLICATION->settings());
         const auto urls = MirrorDownload::downloadUrls(officialUrl.toString(), mirror);
-        auto objectDL = Net::ApiDownload::makeFile(QUrl(urls.constFirst()), objectFile.filePath());
+        auto objectDL = Net::ApiRequest::makeFile(QUrl(urls.constFirst()), objectFile.filePath());
         MirrorDownload::configureFallbacks(objectDL.get(), officialUrl.toString(), mirror);
         objectDL->setExpectedIntegrity(QStringLiteral("sha1"), hash, size);
         objectDL->setProgress(objectDL->getProgress(), size);

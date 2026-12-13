@@ -1,0 +1,24 @@
+{
+  "old": {
+    "exe": "f5e8d18ad262cb85e0fb58fda6f2c0e3b33fb409f10abcdfe382153048223b30",
+    "qtTest": "e4527903dc54aced538c2ec9d22e197dab5d4a8c31b918ad58980ad14273f2fc",
+    "exit": 0,
+    "passed": true,
+    "output": [
+      "Config: Using QtTest library 6.10.1, Qt 6.10.1 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11",
+      "PASS   : TaskTest::test_FailedNonRequestInNetJobIsNotCastToRequest()",
+      "Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 74ms"
+    ]
+  },
+  "new": {
+    "exe": "08487513df13fcb081e788e5cff3b23d7e1d195c57e4ced15eba7e57fd15675b",
+    "qtTest": "e4527903dc54aced538c2ec9d22e197dab5d4a8c31b918ad58980ad14273f2fc",
+    "exit": 0,
+    "passed": true,
+    "output": [
+      "Config: Using QtTest library 6.10.1, Qt 6.10.1 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11",
+      "PASS   : TaskTest::test_FailedNonRequestInNetJobIsNotCastToRequest()",
+      "Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 62ms"
+    ]
+  }
+}

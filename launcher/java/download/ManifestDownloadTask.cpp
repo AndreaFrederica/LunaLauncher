@@ -41,7 +41,6 @@ void ManifestDownloadTask::executeTask()
 {
     setStatus(tr("Downloading Java"));
     auto download = makeShared<NetJob>(QString("JRE::DownloadJava"), APPLICATION->network());
-    QByteArray* files = nullptr;
 
     // Rewrite the manifest URL through the shared mirror implementation.
     QUrl manifestUrl = m_url;
@@ -50,8 +49,7 @@ void ManifestDownloadTask::executeTask()
     const auto manifestUrls = MirrorDownload::downloadUrls(manifestUrl.toString(), mirror);
     manifestUrl = QUrl(manifestUrls.constFirst());
 
-    auto [action, response] = Net::Download::makeByteArray(manifestUrl);
-    files = response;
+    auto [action, files] = Net::Request::makeByteArray(manifestUrl);
     MirrorDownload::configureFallbacks(action.get(), officialManifestUrl.toString(), mirror);
     if (!m_checksum_hash.isEmpty() && !m_checksum_type.isEmpty()) {
         auto hashType = QCryptographicHash::Algorithm::Sha1;
@@ -62,37 +60,46 @@ void ManifestDownloadTask::executeTask()
     }
     download->addNetAction(action);
 
-    connect(download.get(), &Task::failed, this, &ManifestDownloadTask::emitFailed);
-    connect(download.get(), &Task::progress, this, &ManifestDownloadTask::setProgress);
-    connect(download.get(), &Task::stepProgress, this, &ManifestDownloadTask::propagateStepProgress);
-    connect(download.get(), &Task::status, this, &ManifestDownloadTask::setStatus);
-    connect(download.get(), &Task::details, this, &ManifestDownloadTask::setDetails);
-
-    connect(download.get(), &Task::succeeded, [files, this] {
-        QJsonParseError parse_error{};
-        QJsonDocument doc = QJsonDocument::fromJson(*files, &parse_error);
-        if (parse_error.error != QJsonParseError::NoError) {
-            qWarning() << "Error while parsing JSON response at " << parse_error.offset << ". Reason: " << parse_error.errorString();
-            qWarning() << *files;
-            emitFailed(parse_error.errorString());
+    connect(download.get(), &Task::succeeded, this, [files, this] {
+        if (!isRunning())
+            return;
+        const auto manifest = Json::requireObject(*files, "Java manifest");
+        if (!manifest) {
+            emitFailed(manifest.error());
             return;
         }
-        downloadJava(doc);
+        const auto entries = Json::requireIsType<QJsonObject>(*manifest, "files", "Java manifest.files");
+        if (!entries) {
+            emitFailed(entries.error());
+            return;
+        }
+        downloadJava(*entries);
     });
-    m_task = download;
-    m_task->start();
+    startStage(download);
 }
 
-void ManifestDownloadTask::downloadJava(const QJsonDocument& doc)
+void ManifestDownloadTask::startStage(Task::Ptr stage)
+{
+    if (m_task)
+        disconnect(m_task.get(), nullptr, this, nullptr);
+    m_task = stage;
+    connect(stage.get(), &Task::failed, this, &ManifestDownloadTask::emitFailed);
+    connect(stage.get(), &Task::aborted, this, &ManifestDownloadTask::emitAborted);
+    connect(stage.get(), &Task::progress, this, &ManifestDownloadTask::setProgress);
+    connect(stage.get(), &Task::stepProgress, this, &ManifestDownloadTask::propagateStepProgress);
+    connect(stage.get(), &Task::status, this, &ManifestDownloadTask::setStatus);
+    connect(stage.get(), &Task::details, this, &ManifestDownloadTask::setDetails);
+    stage->start();
+}
+
+void ManifestDownloadTask::downloadJava(const QJsonObject& list)
 {
     // valid json doc, begin making jre spot
     FS::ensureFolderPathExists(m_final_path);
     std::vector<File> toDownload;
-    auto list = doc.object()["files"].toObject();
-    for (const auto& paths : list.keys()) {
-        auto file = FS::PathCombine(m_final_path, paths);
-
-        const QJsonObject& meta = list[paths].toObject();
+    for (auto it = list.constBegin(); it != list.constEnd(); ++it) {
+        const auto file = FS::PathCombine(m_final_path, it.key());
+        const auto meta = it.value().toObject();
         auto type = meta["type"].toString();
         if (type == "directory") {
             FS::ensureFolderPathExists(file);
@@ -121,35 +128,27 @@ void ManifestDownloadTask::downloadJava(const QJsonDocument& doc)
         const QUrl officialDownloadUrl(file.url);
         const auto downloadUrls = MirrorDownload::downloadUrls(file.url, mirror);
         const QString downloadUrl = downloadUrls.constFirst();
-        auto dl = Net::Download::makeFile(downloadUrl, file.path);
+        auto dl = Net::Request::makeFile(downloadUrl, file.path);
         MirrorDownload::configureFallbacks(dl.get(), officialDownloadUrl.toString(), mirror);
         if (!file.hash.isEmpty()) {
             dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha1, file.hash));
         }
         if (file.isExec) {
-            connect(dl.get(), &Net::Download::succeeded,
+            connect(dl.get(), &Net::Request::succeeded, dl.get(),
                     [file] { QFile(file.path).setPermissions(QFile(file.path).permissions() | QFileDevice::Permissions(0x1111)); });
         }
         elementDownload->addNetAction(dl);
     }
 
-    connect(elementDownload.get(), &Task::failed, this, &ManifestDownloadTask::emitFailed);
-    connect(elementDownload.get(), &Task::progress, this, &ManifestDownloadTask::setProgress);
-    connect(elementDownload.get(), &Task::stepProgress, this, &ManifestDownloadTask::propagateStepProgress);
-    connect(elementDownload.get(), &Task::status, this, &ManifestDownloadTask::setStatus);
-    connect(elementDownload.get(), &Task::details, this, &ManifestDownloadTask::setDetails);
-
     connect(elementDownload.get(), &Task::succeeded, this, &ManifestDownloadTask::emitSucceeded);
-    m_task = elementDownload;
-    m_task->start();
+    startStage(elementDownload);
 }
 
 bool ManifestDownloadTask::abort()
 {
-    auto aborted = canAbort();
-    if (m_task)
-        aborted = m_task->abort();
-    emitAborted();
-    return aborted;
-};
+    if (!isRunning())
+        return false;
+    const auto stage = m_task;
+    return stage && stage->canAbort() && stage->abort();
+}
 }  // namespace Java

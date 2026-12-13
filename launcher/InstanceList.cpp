@@ -38,6 +38,7 @@
 
 #include <QDebug>
 #include <QDirIterator>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -47,8 +48,12 @@
 #include <QStack>
 #include <QTimer>
 #include <QUuid>
+#include <filesystem>
 
+#include "Application.h"
 #include "BaseInstance.h"
+#include "InstanceStore.h"
+#include "InstanceOverlay.h"
 #include "ExponentialSeries.h"
 #include "FileSystem.h"
 
@@ -197,7 +202,8 @@ QStringList InstanceList::getLinkedInstancesById(const QString& id) const
 
 int InstanceList::rowCount(const QModelIndex& parent) const
 {
-    Q_UNUSED(parent);
+    if (parent.isValid())
+        return 0;
     return count();
 }
 
@@ -526,6 +532,12 @@ static QMap<InstanceId, InstanceLocator> getIdMapping(const std::vector<std::uni
 QList<InstanceId> InstanceList::discoverInstances()
 {
     QList<InstanceId> out;
+    // Retain the ID assigned to the second copy even if the first store goes offline.
+    // Store only hashes of the locations, never absolute paths in shared group data.
+    if (!m_groupsLoaded)
+        loadGroupList();
+    bool aliasesChanged = false;
+    m_prismAliasPaths.clear();
     m_instanceRoots.clear();
     m_instancePaths.clear();
     m_foreignGroupIndex.clear();
@@ -548,9 +560,19 @@ QList<InstanceId> InstanceList::discoverInstances()
                 }
             }
             auto id = dirInfo.fileName();
-            if (m_instanceRoots.contains(id)) {
-                qWarning() << "Ignoring duplicate instance ID" << id << "in" << subDir;
-                continue;
+            const auto alias = QStringLiteral("prism-") + QString::fromLatin1(
+                QCryptographicHash::hash(dirInfo.absoluteFilePath().toUtf8(), QCryptographicHash::Sha256).toHex().left(32));
+            if (m_instanceRoots.contains(id) || m_prismAliases.contains(alias)) {
+                if (!m_prismAliases.contains(alias)) {
+                    m_prismAliases.insert(alias);
+                    aliasesChanged = true;
+                }
+                id = alias;
+                if (m_instanceRoots.contains(id)) {
+                    qWarning() << "Conflicting instance alias" << id << "in" << subDir;
+                    continue;
+                }
+                m_prismAliasPaths.insert(id, subDir);
             }
             out.append(id);
             m_instanceRoots.insert(id, root);
@@ -573,6 +595,8 @@ QList<InstanceId> InstanceList::discoverInstances()
         }
     }
     m_instancesProbed = true;
+    if (aliasesChanged)
+        saveGroupList();
     return out;
 }
 
@@ -584,13 +608,28 @@ InstanceList::InstListError InstanceList::loadList()
 
     for (auto& id : discoverInstances()) {
         if (existingIds.contains(id)) {
-            existingIds.remove(id);
-            qInfo() << "Should keep and soft-reload" << id;
-        } else {
-            std::unique_ptr<BaseInstance> instPtr = loadInstance(id, m_instanceRoots.value(id));
-            if (instPtr) {
-                newList.push_back(std::move(instPtr));
+            auto* existing = existingIds.value(id).first;
+            const auto expectedRoot = m_instancePaths.contains(id)
+                ? m_instancePaths.value(id)
+                : m_prismAliasPaths.value(id, FS::PathCombine(m_instanceRoots.value(id), id));
+            const auto canonicalExisting = QFileInfo(existing->instanceRoot()).canonicalFilePath();
+            const auto canonicalExpected = QFileInfo(expectedRoot).canonicalFilePath();
+            if (canonicalExisting == canonicalExpected ||
+                (canonicalExisting.isEmpty() && QDir::cleanPath(existing->instanceRoot()) == QDir::cleanPath(expectedRoot))) {
+                existingIds.remove(id);
+                qInfo() << "Should keep and soft-reload" << id;
+                continue;
             }
+
+            qInfo() << "Instance root changed, reloading" << id << "from" << existing->instanceRoot() << "to" << expectedRoot;
+            if (auto instPtr = loadInstance(id, m_instanceRoots.value(id)))
+                newList.push_back(std::move(instPtr));
+            continue;
+        }
+
+        std::unique_ptr<BaseInstance> instPtr = loadInstance(id, m_instanceRoots.value(id));
+        if (instPtr) {
+            newList.push_back(std::move(instPtr));
         }
     }
 
@@ -745,7 +784,7 @@ std::unique_ptr<BaseInstance> InstanceList::loadInstance(const InstanceId& id, c
     }
 
     const auto root = instanceRoot.isEmpty() ? m_instanceRoots.value(id, m_instDir) : instanceRoot;
-    auto instancePath = m_instancePaths.value(id, FS::PathCombine(root, id));
+    auto instancePath = m_instancePaths.value(id, m_prismAliasPaths.value(id, FS::PathCombine(root, id)));
     if (m_instancePaths.contains(id)) {
         for (const auto& [storeId, storeRoot] : m_vanillaStores) {
             for (const auto& descriptor : VanillaCompatibleProvider::scan(storeId, storeRoot)) {
@@ -773,6 +812,8 @@ std::unique_ptr<BaseInstance> InstanceList::loadInstance(const InstanceId& id, c
     } else {
         inst.reset(new NullInstance(m_globalSettings, std::move(instanceSettings), instancePath));
     }
+    if (m_prismAliasPaths.contains(id))
+        inst->m_storeInstanceId = id;
     qDebug() << "Loaded instance" << inst->name() << "from" << inst->instanceRoot();
 
     auto shortcut = inst->shortcuts();
@@ -846,6 +887,11 @@ void InstanceList::saveGroupList()
         groupsArr.insert(name, groupObj);
     }
     toplevel.insert("groups", groupsArr);
+    if (!m_prismAliases.isEmpty()) {
+        auto aliases = m_prismAliases.values();
+        aliases.sort();
+        toplevel.insert("prismAliases", QJsonArray::fromStringList(aliases));
+    }
     // empty string represents ungrouped "group"
     if (m_collapsedGroups.contains("")) {
         QJsonObject ungrouped;
@@ -911,6 +957,10 @@ void InstanceList::loadGroupList()
     m_instanceGroupIndex.clear();
     m_groupNameCache.clear();
 
+    for (const auto& alias : rootObj.value("prismAliases").toArray()) {
+        if (alias.isString() && alias.toString().startsWith("prism-"))
+            m_prismAliases.insert(alias.toString());
+    }
     // Iterate through all the groups.
     QJsonObject groupMapping = rootObj.value("groups").toObject();
     for (QJsonObject::iterator iter = groupMapping.begin(); iter != groupMapping.end(); iter++) {
@@ -1007,6 +1057,7 @@ void InstanceList::on_InstFolderChanged(const Setting& setting, QVariant value)
         m_collapsedGroups.clear();
         m_instanceGroupIndex.clear();
         instanceSet.clear();
+        m_prismAliases.clear();
         m_groupsLoaded = false;
         m_instancesProbed = false;
         endResetModel();
@@ -1023,6 +1074,63 @@ void InstanceList::on_GroupStateChanged(const QString& group, bool collapsed)
         m_collapsedGroups.remove(group);
     }
     saveGroupList();
+}
+
+namespace {
+// Unlike FS::copy in this branch, preserve empty directories and links on
+// Windows too. Never descend through a link supplied by an imported pack.
+bool copyTemplateTree(const QDir& source, const QFileInfo& destination)
+{
+    if (!source.isReadable() || destination.isSymLink() || destination.isJunction() || !QDir().mkpath(destination.filePath()))
+        return false;
+
+    bool complete = true;
+    const QDir target(destination.filePath());
+    const auto entries = source.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    for (const auto& entry : entries) {
+        const QFileInfo output(target, entry.fileName());
+        if (output.isSymLink() || output.isJunction() || entry.isJunction()) {
+            complete = false;
+            continue;
+        }
+        namespace fs = std::filesystem;
+        std::error_code error;
+        if (entry.isSymbolicLink()) {
+            fs::copy_symlink(entry.filesystemFilePath(), output.filesystemFilePath(), error);
+        } else if (entry.isDir()) {
+            complete &= copyTemplateTree(QDir(entry.filePath()), output);
+        } else if (entry.isFile()) {
+            // An existing hard link can alias a file outside this instance.
+            if (output.exists() && (!output.isFile() || fs::hard_link_count(output.filesystemFilePath(), error) != 1 || error)) {
+                complete = false;
+                continue;
+            }
+            fs::copy_file(entry.filesystemFilePath(), output.filesystemFilePath(), fs::copy_options::overwrite_existing, error);
+        } else {
+            complete = false;
+        }
+        if (error) {
+            qWarning() << "Failed to copy template entry" << entry.filePath() << QString::fromStdString(error.message());
+            complete = false;
+        }
+    }
+    return complete;
+}
+}  // namespace
+
+bool InstanceList::copyInstanceTemplate(const QString& templateDir, const QString& stagingPath)
+{
+    const QDir source(templateDir);
+    const QDir staging(stagingPath);
+    if (templateDir.isEmpty() || stagingPath.isEmpty() || !source.exists() || !staging.exists())
+        return false;
+    // A template containing the store would recursively copy its own output.
+    const auto relative = QDir(source.canonicalPath()).relativeFilePath(staging.canonicalPath());
+    if (!QDir::isAbsolutePath(relative) && relative != ".." && !relative.startsWith("../"))
+        return false;
+    const QFileInfo game(staging, "minecraft");
+    const QFileInfo hiddenGame(staging, ".minecraft");
+    return copyTemplateTree(source, hiddenGame.exists() && !game.exists() ? hiddenGame : game);
 }
 
 class InstanceStaging : public Task {
@@ -1055,7 +1163,9 @@ class InstanceStaging : public Task {
         // while task.status incorrectly reports 0 B/s.
         connect(child, &Task::transferRate, this, &InstanceStaging::setTransferRate);
         connect(child, &Task::stepProgress, this, &InstanceStaging::propagateStepProgress);
-        connect(&m_backoffTimer, &QTimer::timeout, this, &InstanceStaging::childSucceeded);
+        connect(child, &Task::warningLogged, this, &Task::warningLogged);
+        m_backoffTimer.setSingleShot(true);
+        connect(&m_backoffTimer, &QTimer::timeout, this, &InstanceStaging::commitWithRetry);
     }
 
     ~InstanceStaging() override = default;
@@ -1065,16 +1175,22 @@ class InstanceStaging : public Task {
         return m_child ? QList<Task*>{ m_child.get() } : QList<Task*>{};
     }
 
-    // FIXME/TODO: add ability to abort during instance commit retries
     bool abort() override
     {
         if (!canAbort()) {
             return false;
         }
 
+        if (m_backoffTimer.isActive()) {
+            childAborted();
+            return true;
+        }
         return m_child->abort();
     }
-    bool canAbort() const override { return (m_child && m_child->canAbort()); }
+    bool canAbort() const override
+    {
+        return m_child && ((m_child->isRunning() && m_child->canAbort()) || (m_backoffTimer.isActive() && !m_child->shouldOverride()));
+    }
 
    protected:
     void executeTask() override
@@ -1091,23 +1207,36 @@ class InstanceStaging : public Task {
    private slots:
     void childSucceeded()
     {
+        setAbortable(false);
+        m_child->applyTemplate();
+        commitWithRetry();
+    }
+    void commitWithRetry()
+    {
+        setAbortable(false);
         unsigned sleepTime = backoff();
         const bool committed = m_instanceDirectory.isEmpty()
             ? m_parent->commitStagedInstance(m_stagingPath, *m_child, m_child->group(), *m_child)
             : m_parent->commitStagedInstance(m_stagingPath, *m_child, m_child->group(), *m_child, m_instanceDirectory);
         if (committed) {
             m_backoffTimer.stop();
+            if (m_child->shouldOverride() && !m_parent->destroyStagingPath(m_stagingPath))
+                qWarning() << "Could not remove committed staging directory" << m_stagingPath;
             emitSucceeded();
             return;
         }
         // we actually failed, retry?
         if (sleepTime == maxBackoff) {
             m_backoffTimer.stop();
-            emitFailed(tr("Failed to commit instance, even after multiple retries. It is being blocked by something."));
+            childFailed(tr("Failed to commit instance, even after multiple retries. It is being blocked by something."));
             return;
         }
         qDebug() << "Failed to commit instance" << m_child->name() << "Initiating backoff:" << sleepTime;
         m_backoffTimer.start(sleepTime * 500);
+        if (!m_child->shouldOverride()) {
+            setAbortButtonText(tr("Cancel"));
+            setAbortable(true);
+        }
     }
     void childFailed(const QString& reason)
     {
@@ -1179,47 +1308,72 @@ QString InstanceList::getStagedInstancePath(const QString& instanceDirectory)
 bool InstanceList::commitStagedInstance(const QString& path,
                                         const InstanceName& instanceName,
                                         QString groupName,
-                                        const InstanceTask& commiting)
+                                        InstanceTask& committing)
 {
     if (groupName.isEmpty() && !groupName.isNull())
         groupName = QString();
 
-    return commitStagedInstance(path, instanceName, std::move(groupName), commiting, m_instDir);
+    return commitStagedInstance(path, instanceName, std::move(groupName), committing, m_instDir);
 }
 
 bool InstanceList::commitStagedInstance(const QString& path,
                                         const InstanceName& instanceName,
                                         QString groupName,
-                                        const InstanceTask& commiting,
+                                        InstanceTask& committing,
                                         const QString& instanceDirectory)
 {
-    const auto targetRoot = QDir(instanceDirectory).absolutePath();
-    if (targetRoot.isEmpty() || !QDir().mkpath(targetRoot))
+    if (instanceDirectory.isEmpty())
         return false;
-
+    const bool should_override = committing.shouldOverride();
+    QString targetRoot = QDir(instanceDirectory).canonicalPath();
     QString instID;
-
-    auto should_override = commiting.shouldOverride();
+    QString destination;
 
     if (should_override) {
-        instID = commiting.originalInstanceID();
+        instID = committing.originalInstanceID();
+        auto* original = getInstanceById(instID);
+        if (!original || original != committing.updateTarget() || original->isRunning() || m_instancePaths.contains(instID))
+            return false;
+        const QFileInfo instance(original->instanceRoot());
+        destination = instance.canonicalFilePath();
+        targetRoot = instance.canonicalPath();
+        if (const auto* registry = APPLICATION->instanceStores()) {
+            for (const auto& store : registry->stores()) {
+                if (QDir(store.path).canonicalPath() == targetRoot && (!store.isPrism() || !store.enabled || !store.writable))
+                    return false;
+            }
+        }
+        if (destination.isEmpty() || !m_instDirs.contains(targetRoot) || m_instanceRoots.value(instID) != targetRoot ||
+            !QFileInfo(QDir(destination).filePath("instance.cfg")).isFile() || instance.isSymLink() || instance.isJunction())
+            return false;
     } else {
-        instID = FS::DirNameFromString(instanceName.modifiedName(), targetRoot);
+        if (targetRoot.isEmpty() || !m_instDirs.contains(targetRoot))
+            return false;
+        const auto base = FS::RemoveInvalidFilenameChars(instanceName.modifiedName(), '-');
+        for (int suffix = 0; suffix <= 9000; ++suffix) {
+            const auto candidate = suffix ? QStringLiteral("%1(%2)").arg(base).arg(suffix) : base;
+            const QFileInfo file(QDir(targetRoot), candidate);
+            if (candidate.isEmpty() || instanceSet.contains(candidate) || file.exists() || file.isSymLink())
+                continue;
+            instID = candidate;
+            destination = file.absoluteFilePath();
+            break;
+        }
+        if (instID.isEmpty())
+            return false;
     }
-
-    Q_ASSERT(!instID.isEmpty());
 
     {
         std::unique_ptr<WatchLock> lock;
         if (targetRoot == m_instDir)
             lock = std::make_unique<WatchLock>(m_watcher, m_instDir);
-        QString destination = FS::PathCombine(targetRoot, instID);
 
         if (should_override) {
-            if (!FS::overrideFolder(destination, path)) {
+            if (!InstanceOverlay::apply(destination, path, committing.obsoleteFiles())) {
                 qWarning() << "Failed to override" << path << "to" << destination;
                 return false;
             }
+            committing.publishUpdate();
         } else {
             if (!FS::move(path, destination)) {
                 qWarning() << "Failed to move" << path << "to" << destination;
@@ -1230,6 +1384,7 @@ bool InstanceList::commitStagedInstance(const QString& path,
             increaseGroupCount(groupName);
         }
 
+        committing.m_committedInstanceId = instID;
         instanceSet.insert(instID);
         if (targetRoot != m_instDir)
             m_instanceRoots.insert(instID, targetRoot);

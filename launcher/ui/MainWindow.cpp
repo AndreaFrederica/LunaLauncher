@@ -97,7 +97,7 @@
 #include <launch/LaunchTask.h>
 #include <minecraft/MinecraftInstance.h>
 #include <minecraft/auth/AccountList.h>
-#include <net/ApiDownload.h>
+#include <net/ApiRequest.h>
 #include <net/NetJob.h>
 #include <news/NewsChecker.h>
 #include <tools/BaseProfiler.h>
@@ -143,6 +143,7 @@
 
 #include "modplatform/ModIndex.h"
 #include "modplatform/flame/FlameAPI.h"
+#include "modplatform/modrinth/ModrinthAPI.h"
 #include "modplatform/flame/FlameModIndex.h"
 
 #include "KonamiCode.h"
@@ -377,11 +378,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     {
         // set the cat action priority here so you can still see the action in qt designer
         ui->actionCAT->setPriority(QAction::LowPriority);
-        bool cat_enable = APPLICATION->settings()->get("TheCat").toBool();
-        ui->actionCAT->setChecked(cat_enable);
+        updateCatState();
         connect(ui->actionCAT, &QAction::toggled, this, &MainWindow::onCatToggled);
         connect(APPLICATION, &Application::currentCatChanged, this, &MainWindow::onCatChanged);
-        setCatBackground(cat_enable);
     }
 
     // Togglable status bar
@@ -469,8 +468,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     // Update the menu when the active account changes.
     // Shouldn't have to use lambdas here like this, but if I don't, the compiler throws a fit.
     // Template hell sucks...
-    connect(APPLICATION->accounts(), &AccountList::defaultAccountChanged, [this] { defaultAccountChanged(); });
-    connect(APPLICATION->accounts(), &AccountList::listChanged, [this] { defaultAccountChanged(); });
+    connect(APPLICATION->accounts(), &AccountList::defaultAccountChanged, this, &MainWindow::defaultAccountChanged);
+    connect(APPLICATION->accounts(), &AccountList::listChanged, this, &MainWindow::defaultAccountChanged);
 
     // Show initial account
     defaultAccountChanged();
@@ -480,7 +479,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     // load the news
     {
-        m_newsChecker->reloadNews();
+        if (qEnvironmentVariableIsEmpty("LUNA_DISABLE_BACKGROUND_DOWNLOADS"))
+            m_newsChecker->reloadNews();
         updateNewsLabel();
     }
 
@@ -1087,6 +1087,19 @@ void MainWindow::onCatToggled(bool state)
     APPLICATION->settings()->set("TheCat", state);
 }
 
+void MainWindow::updateCatState()
+{
+    auto settings = APPLICATION->settings();
+    const bool enabled = settings->get("EnableCat").toBool();
+    const bool visible = settings->get("TheCat").toBool();
+    if (!enabled && visible)
+        settings->set("TheCat", false);
+
+    ui->actionCAT->setVisible(enabled);
+    ui->actionCAT->setChecked(enabled && visible);
+    setCatBackground(enabled && visible);
+}
+
 void MainWindow::setCatBackground(bool enabled)
 {
     view->setPaintCat(enabled);
@@ -1108,7 +1121,7 @@ void MainWindow::runModalTask(Task* task)
             ->show();
     });
     ProgressDialog loadDialog(this);
-    loadDialog.setSkipButton(true, tr("Abort"));
+    loadDialog.showSkipButton();
     loadDialog.execWithTask(task);
 }
 
@@ -1139,7 +1152,7 @@ void MainWindow::instanceFromInstanceTask(InstanceTask* rawTask, const QString& 
         ProgressDialog progress(this);
         progress.setWindowTitle(tr("Import instance"));
         progress.setWindowModality(Qt::WindowModal);
-        progress.setSkipButton(true, tr("Abort"));
+        progress.showSkipButton();
         progress.hide();
         connect(&progress, &ProgressDialog::cancelRequested, &api, &LauncherApi::cancelCurrent);
         QTimer progressTimer;
@@ -1239,6 +1252,16 @@ void MainWindow::processURLs(QList<QUrl> urls)
         QMap<QString, QString> extra_info;
         QUrl local_url;
         if (!url.isLocalFile()) {  // download the remote resource and identify
+            if (url.scheme() == "modrinth") {
+                const auto packId = ModrinthAPI::getModpackIdFromUrl(url);
+                if (packId.isEmpty()) {
+                    QMessageBox::critical(this, tr("Error"), tr("Unsupported Modrinth link. Use modrinth://modpack/<project>."));
+                } else {
+                    extra_info.insert("pack_id", packId);
+                    addInstance(url.toString(), extra_info);
+                }
+                continue;
+            }
             QUrl dl_url;
             if (url.scheme() == "curseforge") {
                 // need to find the download link for the modpack / resource
@@ -1286,7 +1309,7 @@ void MainWindow::processURLs(QList<QUrl> urls)
 
                 {  // drop stack
                     ProgressDialog dlUrlDialod(this);
-                    dlUrlDialod.setSkipButton(true, tr("Abort"));
+                    dlUrlDialod.showSkipButton();
                     dlUrlDialod.execWithTask(job.get());
                 }
 
@@ -1310,7 +1333,7 @@ void MainWindow::processURLs(QList<QUrl> urls)
             auto entry = APPLICATION->metacache()->resolveEntry("general", path);
             entry->setStale(true);
             auto dl_job = unique_qobject_ptr<NetJob>(new NetJob(tr("Modpack download"), APPLICATION->network()));
-            dl_job->addNetAction(Net::ApiDownload::makeCached(dl_url, entry));
+            dl_job->addNetAction(Net::ApiRequest::makeCached(dl_url, entry));
             auto archivePath = entry->getFullPath();
 
             bool dl_success = false;
@@ -1320,7 +1343,7 @@ void MainWindow::processURLs(QList<QUrl> urls)
 
             {  // drop stack
                 ProgressDialog dlUrlDialod(this);
-                dlUrlDialod.setSkipButton(true, tr("Abort"));
+                dlUrlDialod.showSkipButton();
                 dlUrlDialod.execWithTask(dl_job.get());
             }
 
@@ -1561,6 +1584,11 @@ void MainWindow::on_actionViewJavaFolder_triggered()
     DesktopServices::openPath(APPLICATION->javaPath(), true);
 }
 
+void MainWindow::on_actionViewTemplateFolder_triggered()
+{
+    DesktopServices::openPath(APPLICATION->settings()->get("TemplateDir").toString(), true);
+}
+
 void MainWindow::refreshInstances()
 {
     APPLICATION->instances()->loadList();
@@ -1596,6 +1624,7 @@ void MainWindow::globalSettingsClosed()
 
     ui->actionToggleStatusBar->setChecked(APPLICATION->settings()->get("StatusBarVisible").toBool());
     ui->newsToolBar->setVisible(APPLICATION->settings()->get("ShowNewsBar").toBool());
+    updateCatState();
 
     // This needs to be done to prevent UI elements disappearing in the event the config is changed
     // but Prism Launcher exits abnormally, causing the window state to never be saved:
@@ -1605,11 +1634,16 @@ void MainWindow::globalSettingsClosed()
 
 void MainWindow::on_actionEditInstance_triggered()
 {
-    if (!m_selectedInstance)
+    editInstance(m_selectedInstance);
+}
+
+void MainWindow::editInstance(BaseInstance* instance)
+{
+    if (!instance)
         return;
 
-    if (m_selectedInstance->canEdit()) {
-        APPLICATION->showInstanceWindow(m_selectedInstance);
+    if (instance->canEdit()) {
+        APPLICATION->showInstanceWindow(instance);
     } else {
         CustomMessageBox::selectable(this, tr("Instance not editable"),
                                      tr("This instance is not editable. It may be broken, invalid, or too old. Check logs for details."),
@@ -1640,7 +1674,7 @@ void MainWindow::on_actionVerifyAssets_triggered()
 
     unique_qobject_ptr<Task> task(new AssetUpdateTask(mcInst, true));
     ProgressDialog dlg(this);
-    dlg.setSkipButton(true, tr("Abort"));
+    dlg.showSkipButton();
     const int result = dlg.execWithTask(task.get());
 
     instSettings->set("OverrideAssetVerification", hadOverride);
@@ -1757,7 +1791,7 @@ void MainWindow::newsButtonClicked()
 
 void MainWindow::onCatChanged(int)
 {
-    setCatBackground(APPLICATION->settings()->get("TheCat").toBool());
+    updateCatState();
 }
 
 void MainWindow::on_actionAbout_triggered()
@@ -1902,6 +1936,10 @@ void MainWindow::instanceActivated(QModelIndex index)
     if (!inst)
         return;
 
+    if (APPLICATION->settings()->get("EditInstanceOnDoubleClick").toBool()) {
+        editInstance(inst);
+        return;
+    }
     activateInstance(inst);
 }
 

@@ -18,11 +18,13 @@
 #pragma once
 
 #include "modplatform/ModIndex.h"
+#include "modplatform/ResourceType.h"
 
 #include "BaseInstance.h"
 
 namespace Modrinth {
 
+ModPlatform::ResourceType projectResourceType(const QJsonObject& obj);
 void loadIndexedPack(ModPlatform::IndexedPack& pack, QJsonObject& obj);
 void loadExtraPackData(ModPlatform::IndexedPack& pack, QJsonObject& obj);
 auto loadIndexedPackVersion(QJsonObject& obj, const QString& preferred_hash_type = "sha512", const QString& preferred_file_name = "")

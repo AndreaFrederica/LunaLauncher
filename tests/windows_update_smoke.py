@@ -22,8 +22,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from windows_update_manifest import write_manifest
 
 
-def run(command: list[str], success: bool = True) -> subprocess.CompletedProcess:
-    result = subprocess.run(command, capture_output=True, timeout=45)
+def run(command: list[str], success: bool = True, *, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    result = subprocess.run(command, cwd=cwd, capture_output=True, timeout=45)
     if (result.returncode == 0) != success:
         raise AssertionError((command, result.returncode, result.stdout, result.stderr))
     return result
@@ -102,7 +102,20 @@ def main() -> None:
             return run([str(executable), "--update", "--update-headless", "--install-dir", str(target),
                         "--data-root", str(data), "--restart-entry", "neo", "--no-launch", *options], success)
 
-        update(setup, True)
+        # An external program holding a child file produces ERROR_ACCESS_DENIED
+        # even when the updater has full rights to the installation directory.
+        with world.open('rb'):
+            update(setup, False)
+            failure = (data / '.prism_launcher_update.fail').read_text(encoding='utf-8')
+            assert 'os error 5' in failure and '5 秒' in failure, failure
+            assert (target / 'lunalauncher.exe').read_bytes() == b'old launcher'
+            assert list(target.parent.glob('.luna-update-backup-*')) == [earlier]
+            assert not list(target.parent.glob('.luna-update-stage-*'))
+        # The worker itself inherited a directory inside the installation.
+        run([str(setup), '--update', '--update-headless', '--install-dir', str(target),
+             '--data-root', str(data), '--restart-entry', 'neo', '--no-launch'], cwd=data)
+        assert not (data / '.prism_launcher_update.fail').exists()
+        print('PASS: locked child file left old installation intact, retry from UserData succeeded')
         assert world.read_text() == "keep my world"
         assert (target / "custom.json5").read_text() == "{user: true}"
         assert not (target / "obsolete.dll").exists()

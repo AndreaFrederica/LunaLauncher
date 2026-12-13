@@ -400,7 +400,11 @@ void IconList::installIcon(const QString& file, const QString& name)
     if (!IconUtils::isIconSuffix(fileinfo.suffix()))
         return;
 
-    QString target = FS::PathCombine(getDirectory(), name.isEmpty() ? fileinfo.fileName() : name);
+    const auto targetName = name.isEmpty() ? fileinfo.fileName() : name;
+    const QFileInfo targetInfo(targetName);
+    if (targetInfo.fileName() != targetName || targetInfo.fileName().isEmpty())
+        return;
+    const QString target = FS::PathCombine(getDirectory(), targetInfo.fileName());
     QFile::copy(file, target);
 }
 

@@ -19,7 +19,7 @@
 #include "BuildConfig.h"
 
 #include "modplatform/ResourceAPI.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/NetJob.h"
 
 #include "modplatform/ModIndex.h"
@@ -333,7 +333,7 @@ std::optional<QIcon> ResourceModel::getIcon(QModelIndex& index, const QUrl& url)
     auto cache_entry = APPLICATION->metacache()->resolveEntry(
         metaEntryBase(),
         QString("logos/%1").arg(QString(QCryptographicHash::hash(url.toEncoded(), QCryptographicHash::Algorithm::Sha1).toHex())));
-    auto icon_fetch_action = Net::ApiDownload::makeCached(url, cache_entry);
+    auto icon_fetch_action = Net::ApiRequest::makeCached(url, cache_entry);
 
     auto full_file_path = cache_entry->getFullPath();
     connect(icon_fetch_action.get(), &Task::succeeded, this, [this, url, full_file_path, index] {
@@ -478,10 +478,12 @@ void ResourceModel::infoRequestSucceeded(ModPlatform::IndexedPack::Ptr pack, con
 void ResourceModel::addPack(ModPlatform::IndexedPack::Ptr pack,
                             ModPlatform::IndexedVersion& version,
                             ResourceFolderModel* packs,
-                            bool is_indexed)
+                            bool is_indexed,
+                            const QString& reason,
+                            const QString& dependentOn)
 {
     version.is_currently_selected = true;
-    m_selected.append(makeShared<ResourceDownloadTask>(pack, version, packs, is_indexed));
+    m_selected.append(makeShared<ResourceDownloadTask>(pack, version, packs, is_indexed, reason, dependentOn));
 }
 
 void ResourceModel::removePack(const QString& rem)

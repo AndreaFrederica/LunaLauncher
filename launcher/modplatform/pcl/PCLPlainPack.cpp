@@ -27,7 +27,7 @@ QStringList versionPathParts(const QString& rawPath)
         return {};
     const QSet<QString> excluded{ "assets", "libraries", "config", "mods", "logs", "saves", "resourcepacks", "shaderpacks" };
     for (const auto& part : parts.mid(0, parts.size() - 2)) {
-        if (part == ".." || excluded.contains(part.toLower()))
+        if (part == "." || part == ".." || excluded.contains(part.toLower()))
             return {};
     }
     const auto version = parts.at(parts.size() - 2);

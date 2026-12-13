@@ -17,7 +17,8 @@
 
 #include "net/ChecksumValidator.h"
 
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
+#include "modplatform/ModIndex.h"
 #include "net/NetJob.h"
 #include "settings/INISettingsObject.h"
 
@@ -52,10 +53,13 @@ bool ModrinthCreationTask::updateInstance()
     auto instance_list = APPLICATION->instances();
 
     // FIXME: How to handle situations when there's more than one install already for a given modpack?
-    BaseInstance* inst;
+    QPointer<BaseInstance> inst;
     if (auto original_id = originalInstanceID(); !original_id.isEmpty()) {
         inst = instance_list->getInstanceById(original_id);
-        Q_ASSERT(inst);
+        if (!inst || inst->isRunning()) {
+            m_abort = true;
+            return false;
+        }
     } else {
         inst = instance_list->getInstanceByManagedName(originalName());
 
@@ -86,6 +90,12 @@ bool ModrinthCreationTask::updateInstance()
     }
 
     // Remove repeated files, we don't need to download them!
+    // The confirmation dialog runs a nested event loop. A store change may
+    // have removed the instance, or a launch may have started in the meantime.
+    if (!inst || inst->isRunning()) {
+        m_abort = true;
+        return false;
+    }
     QDir old_inst_dir(inst->instanceRoot());
 
     QString old_index_folder(FS::PathCombine(old_inst_dir.absolutePath(), "mrpack"));
@@ -160,10 +170,13 @@ bool ModrinthCreationTask::updateInstance()
         }
     }
 
-    setOverride(true, inst->id());
+    if (!inst || inst->isRunning()) {
+        m_abort = true;
+        return false;
+    }
+    bindUpdate(inst);
     qDebug() << "Will override instance!";
 
-    m_instance = inst;
 
     // We let it go through the createInstance() stage, just with a couple modifications for updating
     return false;
@@ -244,6 +257,20 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
     instance->setName(name());
 
     auto downloadMods = makeShared<NetJob>(tr("Mod Download Modrinth"), APPLICATION->network());
+    using Loader = ModPlatform::ModLoaderType;
+    QString loader;
+    if (!m_neoForge_version.isEmpty())
+        loader = ModPlatform::getModLoaderAsString(Loader::NeoForge);
+    else if (!m_forge_version.isEmpty())
+        loader = ModPlatform::getModLoaderAsString(Loader::Forge);
+    else if (!m_quilt_version.isEmpty())
+        loader = ModPlatform::getModLoaderAsString(Loader::Quilt);
+    else if (!m_fabric_version.isEmpty())
+        loader = ModPlatform::getModLoaderAsString(Loader::Fabric);
+    const Net::ModrinthDownloadMeta meta{ .reason = shouldOverride() ? "update" : "modpack",
+                                          .gameVersion = m_minecraft_version,
+                                          .loader = loader,
+                                          .dependentOn = m_managed_id.isEmpty() ? QString{} : m_managed_version_id };
 
     auto root_modpack_path = FS::PathCombine(m_stagingPath, m_root_path);
     auto root_modpack_url = QUrl::fromLocalFile(root_modpack_path);
@@ -271,30 +298,12 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
             return nullptr;
         }
         qDebug() << "Will try to download" << file.downloads.front() << "to" << file_path;
-        auto dl = Net::ApiDownload::makeFile(file.downloads.dequeue(), file_path);
+        auto dl = Net::ApiRequest::makeFile(file.downloads.first(), file_path, Net::Request::Option::NoOptions, meta);
+        dl->setFallbackUrls(file.downloads.mid(1));
         dl->addValidator(new Net::ChecksumValidator(file.hashAlgorithm, file.hash));
         downloadMods->addNetAction(dl);
-        if (!file.downloads.empty()) {
-            // FIXME: This really needs to be put into a ConcurrentTask of
-            // MultipleOptionsTask's , once those exist :)
-            auto param = dl.toWeakRef();
-            connect(dl.get(), &Task::failed, [&file, file_path, param, downloadMods] {
-                auto ndl = Net::ApiDownload::makeFile(file.downloads.dequeue(), file_path);
-                ndl->addValidator(new Net::ChecksumValidator(file.hashAlgorithm, file.hash));
-                downloadMods->addNetAction(ndl);
-                if (auto shared = param.lock())
-                    shared->succeeded();
-            });
-        }
     }
 
-    bool ended_well = false;
-
-    connect(downloadMods.get(), &NetJob::succeeded, this, [&ended_well]() { ended_well = true; });
-    connect(downloadMods.get(), &NetJob::failed, [this, &ended_well](const QString& reason) {
-        ended_well = false;
-        setError(reason);
-    });
     connect(downloadMods.get(), &NetJob::finished, &loop, &QEventLoop::quit);
     connect(downloadMods.get(), &NetJob::progress, [this](qint64 current, qint64 total) {
         setDetails(tr("%1 out of %2 complete").arg(current).arg(total));
@@ -304,12 +313,17 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
     connect(downloadMods.get(), &NetJob::stepProgress, this, &ModrinthCreationTask::propagateStepProgress);
 
     setStatus(tr("Downloading mods..."));
-    downloadMods->start();
     m_task = downloadMods;
+    downloadMods->start();
 
-    loop.exec();
+    if (!downloadMods->isFinished())
+        loop.exec();
 
-    if (!ended_well) {
+    if (!downloadMods->wasSuccessful()) {
+        if (downloadMods->getState() == Task::State::AbortedByUser)
+            m_abort = true;
+        else
+            setError(downloadMods->failReason());
         for (auto resource : resources) {
             delete resource;
         }
@@ -319,7 +333,7 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
     QEventLoop ensureMetaLoop;
     QDir folder = FS::PathCombine(instance->modsRoot(), ".index");
     auto ensureMetadataTask = makeShared<EnsureMetadataTask>(resources, folder, ModPlatform::ResourceProvider::MODRINTH);
-    connect(ensureMetadataTask.get(), &Task::succeeded, this, [&ended_well]() { ended_well = true; });
+    ensureMetadataTask->setUpdateLock(true);
     connect(ensureMetadataTask.get(), &Task::finished, &ensureMetaLoop, &QEventLoop::quit);
     connect(ensureMetadataTask.get(), &Task::progress, [this](qint64 current, qint64 total) {
         setDetails(tr("%1 out of %2 complete").arg(current).arg(total));
@@ -328,16 +342,25 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
     connect(ensureMetadataTask.get(), &Task::transferRate, this, &Task::setTransferRate);
     connect(ensureMetadataTask.get(), &Task::stepProgress, this, &ModrinthCreationTask::propagateStepProgress);
 
-    ensureMetadataTask->start();
     m_task = ensureMetadataTask;
+    ensureMetadataTask->start();
 
-    ensureMetaLoop.exec();
+    // An empty resource list can finish synchronously inside start().
+    if (!ensureMetadataTask->isFinished())
+        ensureMetaLoop.exec();
     for (auto resource : resources) {
         delete resource;
     }
     resources.clear();
 
-    if (ended_well) {
+    if (!ensureMetadataTask->wasSuccessful()) {
+        if (ensureMetadataTask->getState() == Task::State::AbortedByUser)
+            m_abort = true;
+        else
+            setError(ensureMetadataTask->failReason());
+        return nullptr;
+    }
+    {
         const auto pclConversion = PCL::convertInstanceConfig(*instance);
         m_pclPackDetected = pclConversion.found;
         if (pclConversion.found && !pclConversion.error.isEmpty())
@@ -346,25 +369,23 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
     }
 
     // Update information of the already installed instance, if any.
-    if (m_instance && ended_well) {
+    if (shouldOverride()) {
         setAbortable(false);
-        auto inst = m_instance.value();
+        auto* inst = updateTarget();
+        if (!inst)
+            return nullptr;
 
         // Only change the name if it didn't use a custom name, so that the previous custom name
         // is preserved, but if we're using the original one, we update the version string.
         // NOTE: This needs to come before the copyManagedPack call!
         if (inst->name().contains(inst->getManagedPackVersionName()) && inst->name() != instance->name()) {
             if (askForChangingInstanceName(m_parent, inst->name(), instance->name()) == InstanceNameChange::ShouldChange)
-                inst->setName(instance->name());
+                m_update->replacementName = instance->name();
         }
 
-        inst->copyManagedPack(*instance);
     }
 
-    if (ended_well) {
-        return instance;
-    }
-    return nullptr;
+    return instance;
 }
 
 bool ModrinthCreationTask::parseManifest(const QString& index_path,
@@ -388,9 +409,11 @@ bool ModrinthCreationTask::parseManifest(const QString& index_path,
                 m_managed_name = obj["name"].toString();
             }
 
-            auto jsonFiles = Json::requireIsArrayOf<QJsonObject>(obj, "files", "modrinth.index.json");
+            const auto jsonFiles = Json::requireIsArrayOf<QJsonObject>(obj, "files", "modrinth.index.json");
+            if (!jsonFiles)
+                throw Json::JsonException(jsonFiles.error());
             std::vector<File> optionalFiles;
-            for (const auto& modInfo : jsonFiles) {
+            for (const auto& modInfo : *jsonFiles) {
                 File file;
                 file.path = Json::requireString(modInfo, "path").replace("\\", "/");
 

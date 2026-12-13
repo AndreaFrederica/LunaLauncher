@@ -19,7 +19,6 @@
 #pragma once
 
 #include "launch/LaunchStep.h"
-#include <QFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QObjectPtr.h>
@@ -45,5 +44,6 @@ class Nide8AuthDownloadTask : public LaunchStep {
     QNetworkReply* m_jarReply = nullptr;
 
     QString m_jarPath;
+    bool m_abortRequested = false;
     qint64 m_totalSize = 0;
 };

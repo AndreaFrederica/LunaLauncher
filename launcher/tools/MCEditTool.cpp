@@ -14,7 +14,7 @@ MCEditTool::MCEditTool(SettingsObject* settings)
     m_settings = settings;
 }
 
-void MCEditTool::setPath(QString& path)
+void MCEditTool::setPath(const QString& path)
 {
     m_settings->set("MCEditPath", path);
 }

@@ -1,0 +1,108 @@
+{
+  "cli": "a74020081d1234a3cf71027e3ad019114121fa50982135e9ea1927f48fda0feb",
+  "preload_inherit": {
+    "api_ok": true,
+    "success": true,
+    "started": true,
+    "exit": 0,
+    "reason": "",
+    "shell_marker": false,
+    "java_check": true,
+    "trace": [
+      {
+        "phase": "global",
+        "code": 0,
+        "args": [
+          "two words",
+          "<game>"
+        ],
+        "cwd": true,
+        "game": true
+      }
+    ]
+  },
+  "preload_override": {
+    "api_ok": true,
+    "success": true,
+    "started": true,
+    "exit": 0,
+    "reason": "",
+    "shell_marker": false,
+    "java_check": true,
+    "trace": [
+      {
+        "phase": "preload",
+        "code": 0,
+        "args": [
+          "two words",
+          "<game>"
+        ],
+        "cwd": true,
+        "game": true
+      },
+      {
+        "phase": "pre",
+        "code": 0,
+        "args": [
+          "two words",
+          "<game>"
+        ],
+        "cwd": true,
+        "game": true
+      },
+      {
+        "phase": "append",
+        "code": 0,
+        "args": [
+          "two words",
+          "<game>"
+        ],
+        "cwd": true,
+        "game": true
+      },
+      {
+        "phase": "wrap",
+        "code": 0,
+        "args": [
+          "two words",
+          "<game>"
+        ],
+        "cwd": true,
+        "game": true,
+        "java": "java.exe",
+        "entry": "org.prismlauncher.EntryPoint"
+      },
+      {
+        "phase": "post",
+        "code": 0,
+        "args": [
+          "two words",
+          "<game>"
+        ],
+        "cwd": true,
+        "game": true
+      }
+    ]
+  },
+  "preload_fail": {
+    "api_ok": false,
+    "success": false,
+    "started": false,
+    "exit": null,
+    "reason": "Pre-Load command failed with code 27.",
+    "shell_marker": false,
+    "java_check": false,
+    "trace": [
+      {
+        "phase": "preload",
+        "code": 27,
+        "args": [
+          "two words",
+          "<game>"
+        ],
+        "cwd": true,
+        "game": true
+      }
+    ]
+  }
+}

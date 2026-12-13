@@ -60,7 +60,7 @@ QVariant VersionList::data(const QModelIndex& index, int role) const
     if (!index.isValid())
         return QVariant();
 
-    if (index.row() > count())
+    if (index.row() < 0 || index.row() >= count())
         return QVariant();
 
     auto version = (m_vlist[index.row()]);

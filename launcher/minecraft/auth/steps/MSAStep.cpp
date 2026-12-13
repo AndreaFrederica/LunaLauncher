@@ -80,12 +80,13 @@ class CustomOAuthOobReplyHandler : public QOAuthOobReplyHandler {
     }
     QString callback() const override { return BuildConfig.LAUNCHER_APP_BINARY_NAME + "://oauth/microsoft"; }
 
+   signals:
+    void networkResult(QNetworkReply* reply);
+
    protected:
     void networkReplyFinished(QNetworkReply* reply) override
     {
-        if (reply->error() != QNetworkReply::NoError) {
-            qWarning() << "OAuth2 request failed:" << reply->readAll();
-        }
+        emit networkResult(reply);
 
         QOAuthOobReplyHandler::networkReplyFinished(reply);
     }
@@ -97,12 +98,13 @@ class LoggingOAuthHttpServerReplyHandler final : public QOAuthHttpServerReplyHan
    public:
     explicit LoggingOAuthHttpServerReplyHandler(QObject* parent = nullptr) : QOAuthHttpServerReplyHandler(parent) {}
 
+   signals:
+    void networkResult(QNetworkReply* reply);
+
    protected:
     void networkReplyFinished(QNetworkReply* reply) override
     {
-        if (reply->error() != QNetworkReply::NoError) {
-            qWarning() << "OAuth2 request failed:" << reply->readAll();
-        }
+        emit networkResult(reply);
 
         QOAuthHttpServerReplyHandler::networkReplyFinished(reply);
     }
@@ -111,10 +113,16 @@ class LoggingOAuthHttpServerReplyHandler final : public QOAuthHttpServerReplyHan
 MSAStep::MSAStep(AccountData* data, bool silent) : AuthStep(data), m_silent(silent)
 {
     m_clientId = APPLICATION->getMSAClientID();
+    // Capture only this flow's status before Qt translates the reply into an
+    // OAuth error. Leave the body for Qt (notably invalid_grant).
+    const auto recordReply = [this](QNetworkReply* reply) {
+        m_networkError = AuthNetworkError::classify(reply->error(), reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
+    };
     if (QCoreApplication::applicationFilePath().startsWith("/tmp/.mount_") || APPLICATION->isPortable() || !isSchemeHandlerRegistered())
 
     {
         auto replyHandler = new LoggingOAuthHttpServerReplyHandler(this);
+        connect(replyHandler, &LoggingOAuthHttpServerReplyHandler::networkResult, this, recordReply);
         replyHandler->setCallbackText(QString(R"XXX(
     <noscript>
       <meta http-equiv="Refresh" content="0; URL=%1" />
@@ -127,7 +135,9 @@ MSAStep::MSAStep(AccountData* data, bool silent) : AuthStep(data), m_silent(sile
                                           .arg(BuildConfig.LOGIN_CALLBACK_URL));
         m_oauth2.setReplyHandler(replyHandler);
     } else {
-        m_oauth2.setReplyHandler(new CustomOAuthOobReplyHandler(this));
+        auto replyHandler = new CustomOAuthOobReplyHandler(this);
+        connect(replyHandler, &CustomOAuthOobReplyHandler::networkResult, this, recordReply);
+        m_oauth2.setReplyHandler(replyHandler);
     }
     m_oauth2.setAuthorizationUrl(QUrl("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"));
     m_oauth2.setAccessTokenUrl(QUrl("https://login.microsoftonline.com/consumers/oauth2/v2.0/token"));
@@ -145,24 +155,29 @@ MSAStep::MSAStep(AccountData* data, bool silent) : AuthStep(data), m_silent(sile
         emit finished(AccountTaskState::STATE_WORKING, tr("Got MSA token"));
     });
     connect(&m_oauth2, &QOAuth2AuthorizationCodeFlow::authorizeWithBrowser, this, &MSAStep::authorizeWithBrowser);
-    connect(&m_oauth2, &QOAuth2AuthorizationCodeFlow::requestFailed, this, [this, silent](const QAbstractOAuth2::Error err) {
-        auto state = AccountTaskState::STATE_FAILED_HARD;
-        if (m_oauth2.status() == QAbstractOAuth::Status::Granted || silent) {
-            if (err == QAbstractOAuth2::Error::NetworkError) {
-                state = AccountTaskState::STATE_OFFLINE;
-            } else {
-                state = AccountTaskState::STATE_FAILED_SOFT;
-            }
+    const auto reportUnavailable = [this] {
+        emit finished(m_silent ? AccountTaskState::STATE_OFFLINE : AccountTaskState::STATE_FAILED_SOFT,
+                      m_silent ? tr("Failed to refresh token.") : m_networkError.description());
+    };
+    connect(&m_oauth2, &QOAuth2AuthorizationCodeFlow::requestFailed, this, [this, reportUnavailable](const QAbstractOAuth2::Error err) {
+        if (m_networkError.kind == AuthNetworkError::Kind::None && err == QAbstractOAuth2::Error::NetworkError)
+            m_networkError.kind = AuthNetworkError::Kind::Network;
+        if (m_networkError.offline()) {
+            reportUnavailable();
+            return;
         }
-        auto message = tr("Microsoft user authentication failed.");
-        if (silent) {
-            message = tr("Failed to refresh token.");
-        }
+        const bool soft = m_oauth2.status() == QAbstractOAuth::Status::Granted || m_silent;
+        const auto state = soft ? AccountTaskState::STATE_FAILED_SOFT : AccountTaskState::STATE_FAILED_HARD;
+        const auto message = m_silent ? tr("Failed to refresh token.") : tr("Microsoft user authentication failed.");
         qWarning() << message;
         emit finished(state, message);
     });
     connect(&m_oauth2, &QOAuth2AuthorizationCodeFlow::error, this,
-            [this](const QString& error, const QString& errorDescription, const QUrl& uri) {
+            [this, reportUnavailable](const QString& error, const QString& errorDescription, const QUrl&) {
+                if (m_networkError.offline()) {
+                    reportUnavailable();
+                    return;
+                }
                 qWarning() << "Failed to login because" << error << errorDescription;
                 emit finished(AccountTaskState::STATE_FAILED_HARD, errorDescription);
             });

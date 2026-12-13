@@ -36,12 +36,12 @@
 
 #include "AccountListPage.h"
 #include "DeveloperMode.h"
-#include "qmessagebox.h"
 #include "ui/dialogs/skins/SkinManageDialog.h"
 #include "ui_AccountListPage.h"
 
 #include <QItemSelectionModel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QTimer>
 

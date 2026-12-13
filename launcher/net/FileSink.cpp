@@ -41,18 +41,17 @@
 
 namespace Net {
 
-Task::State FileSink::init(QNetworkRequest& request)
+Sink::InitResult FileSink::init(QNetworkRequest& request)
 {
     auto result = initCache(request);
-    if (result != Task::State::Running) {
+    if (!result || *result != InitType::Ok) {
         return result;
     }
 
     // create a new save file and open it for writing
     if (!FS::ensureFilePathExists(m_filename)) {
         qCCritical(taskNetLogC) << "Could not create folder for " + m_filename;
-        m_fail_reason = "Could not create folder";
-        return Task::State::Failed;
+        return std::unexpected(QStringLiteral("Could not create folder"));
     }
 
     m_wroteAnyData = false;
@@ -60,47 +59,42 @@ Task::State FileSink::init(QNetworkRequest& request)
     if (!m_output_file->open(QIODevice::WriteOnly)) {
         const auto error = QString("Could not open %1 for writing: %2").arg(m_filename).arg(m_output_file->errorString());
         qCCritical(taskNetLogC) << error;
-        m_fail_reason = error;
-        return Task::State::Failed;
+        return std::unexpected(error);
     }
 
-    if (initAllValidators(request))
-        return Task::State::Running;
-    m_fail_reason = "Failed to initialize validators";
-    return Task::State::Failed;
+    initAllValidators();
+    return InitType::Ok;
 }
 
-Task::State FileSink::write(QByteArray& data)
+Result<> FileSink::write(const QByteArray& data)
 {
-    if (!writeAllValidators(data) || m_output_file->write(data) != data.size()) {
-        QString error = QString("Failed writing into %1: %2").arg(m_filename);
-        if (m_output_file->error() == QFileDevice::NoError) {
-            error = error.arg("Validators failed");
-        } else {
-            error = error.arg(m_output_file->errorString());
-        }
+    const auto written = m_output_file->write(data);
+    if (written != data.size()) {
+        const auto error = QString("Failed writing into %1 (%2 of %3 bytes): %4")
+                               .arg(m_filename).arg(written).arg(data.size()).arg(m_output_file->errorString());
         qCCritical(taskNetLogC) << error;
-        m_fail_reason = error;
         m_output_file->cancelWriting();
         m_output_file.reset();
         m_wroteAnyData = false;
-        return Task::State::Failed;
+        return std::unexpected(error);
     }
 
+    writeAllValidators(data);
     m_wroteAnyData = true;
-    return Task::State::Running;
+    return {};
 }
 
-Task::State FileSink::abort()
+void FileSink::abort()
 {
     if (m_output_file) {
         m_output_file->cancelWriting();
     }
     failAllValidators();
-    return Task::State::Failed;
+    m_output_file.reset();
+    m_wroteAnyData = false;
 }
 
-Task::State FileSink::finalize(QNetworkReply& reply)
+Result<> FileSink::finalize(QNetworkReply& reply)
 {
     bool gotFile = false;
     QVariant statusCodeV = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute);
@@ -116,18 +110,16 @@ Task::State FileSink::finalize(QNetworkReply& reply)
     if (gotFile || m_wroteAnyData) {
         // ask validators for data consistency
         // we only do this for actual downloads, not 'your data is still the same' cache hits
-        if (!finalizeAllValidators(reply)) {
-            m_fail_reason = QString("Failed to finalize validators for %1 (%2)").arg(m_filename, reply.url().toString());
-            return Task::State::Failed;
+        if (auto result = finalizeAllValidators(); !result) {
+            return std::unexpected(QString("Validation failed for %1: %2").arg(m_filename, result.error()));
         }
 
         // nothing went wrong...
         if (!m_output_file->commit()) {
             const auto error = QString("Failed to commit changes to %1: %2").arg(m_filename).arg(m_output_file->errorString());
             qCCritical(taskNetLogC) << error;
-            m_fail_reason = error;
             m_output_file->cancelWriting();
-            return Task::State::Failed;
+            return std::unexpected(error);
         }
     }
 
@@ -137,14 +129,14 @@ Task::State FileSink::finalize(QNetworkReply& reply)
     return finalizeCache(reply);
 }
 
-Task::State FileSink::initCache(QNetworkRequest&)
+Sink::InitResult FileSink::initCache(QNetworkRequest&)
 {
-    return Task::State::Running;
+    return InitType::Ok;
 }
 
-Task::State FileSink::finalizeCache(QNetworkReply&)
+Result<> FileSink::finalizeCache(QNetworkReply&)
 {
-    return Task::State::Succeeded;
+    return {};
 }
 
 bool FileSink::hasLocalData()

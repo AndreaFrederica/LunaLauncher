@@ -1,0 +1,74 @@
+﻿路径,变更,状态,影响及用例或不适用理由
+libraries/PCL.Download/.gitignore,A,已审,已逐文件审阅。仅忽略 .NET 生成目录 bin、obj 和 publish-aot，不进入源码或发行包；与 PCL.Download 的 Pixi/Meson NativeAOT 产物边界一致。Prism 12 无对应变更。未编译或测试。
+libraries/PCL.Download/PCL.Download.csproj,A,已审,已逐文件审阅。net10.0、NativeAOT Shared、RID 发布和 Downloader 依赖与 Luna 原生接口加载模型一致；保留现有 PCL.Download API，不引入旧 DLL 兼容层。Prism 12 无对应变更。未编译或测试。
+libraries/PCL.Download/meson.build,A,已审,已逐文件审阅并保留现有修改。Meson 通过 dotnet publish 生成原生库，按主机架构选择 RID，排除 bin、obj、publish-aot 并把输出定向到当前构建目录；保留 Pixi/Meson 主路线和可选 dotnet 行为。未编译或测试。
+libraries/cmark,A,已审,已逐项审阅外部子模块指针。当前工作树、Luna 基线和维护快照指针一致，Prism 12 没有可直接移植的对应路径；保持现有依赖版本，避免未经源码审阅升级外部库。未构建。
+libraries/extra-cmake-modules,A,已审,已逐项审阅外部子模块指针。当前工作树、Luna 基线和维护快照指针一致，Prism 12 没有可直接移植的对应路径；保持现有依赖版本，避免未经源码审阅升级外部库。未构建。
+libraries/javacheck/CMakeLists.txt,M,已审,已逐文件审阅。Java 8 开发工具要求与 launcher 的 -source/-target 8 保持一致，保留 Luna 的 Java 检查 JAR 目标和安装路径。Prism 12 无需要覆盖的修复。未编译。
+libraries/json5/LICENSE.md,A,已审,已逐文件审阅。该文件属于 Luna 内置 json5 解析器及许可证/说明材料，未发现与 Prism 12 的单方面源码修复或构建接线冲突；保持原始第三方文件，不整文件覆盖。未构建。
+libraries/json5/README.md,A,已审,已逐文件审阅。该文件属于 Luna 内置 json5 解析器及许可证/说明材料，未发现与 Prism 12 的单方面源码修复或构建接线冲突；保持原始第三方文件，不整文件覆盖。未构建。
+libraries/json5/parser.inc,A,已审,已逐文件审阅。该文件属于 Luna 内置 json5 解析器及许可证/说明材料，未发现与 Prism 12 的单方面源码修复或构建接线冲突；保持原始第三方文件，不整文件覆盖。未构建。
+libraries/kvantum/CMakeLists.txt,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/COPYING,A,已审,已逐文件审阅。许可证和 Luna 主题集成说明与当前安装目录及资源打包边界一致，不涉及 Prism 12 源码迁移。未构建。
+libraries/kvantum/README.luna.md,A,已审,已逐文件审阅。许可证和 Luna 主题集成说明与当前安装目录及资源打包边界一致，不涉及 Prism 12 源码迁移。未构建。
+libraries/kvantum/meson.build,A,已审,已逐文件审阅。Meson 仅在 Qt >= 6.6 时启用静态 Luna_kvantum，明确 NO_KF、NO_X11 和资源安装边界；保留 Classic 主题入口和 Pixi/Meson 路线。未编译。
+libraries/kvantum/style/CMakeLists.txt,A,已审,已逐文件审阅。保留上游 Kvantum 的 CMake 兼容构建，覆盖 Qt 4/5/6、X11 和可选 KDE；主路线仍由 Luna Meson 文件接管。未编译。
+libraries/kvantum/style/Kvantum.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/Kvantum.h,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/KvantumPlugin.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/KvantumPlugin.h,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/animation/animation.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/animation/animation.h,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/blur/blurhelper.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/blur/blurhelper.h,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/drag/windowmanager.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/drag/windowmanager.h,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/eventFiltering.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/kvantum.json,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/polishing.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/rendering.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/shortcuthandler.cpp,A,已审,已逐文件审阅并保留现有修改。窗口销毁时清理 Alt 快捷键集合，销毁信号连接使用 UniqueConnection，并覆盖窗口对象路径，修复悬空 QWidget 指针和重复连接风险；与 Luna 主题生命周期一致。未编译。
+libraries/kvantum/style/shortcuthandler.h,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/standardIcons.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/style.pro,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/themeconfig/ThemeConfig.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/themeconfig/ThemeConfig.h,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/themeconfig/default.kvconfig,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/themeconfig/default.svg,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/themeconfig/defaulttheme.qrc,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/themeconfig/specs.h,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/kvantum/style/viewItems.cpp,A,已审,已逐文件审阅。Kvantum 第三方主题实现、资源和辅助类作为 Luna 主题运行时的一体化依赖保留；未发现 Prism 12 可安全单方面覆盖的改动。未编译。
+libraries/launcher/CMakeLists.txt,M,已审,已逐文件审阅并保留现有修改。Java 8 与 launcher 编译参数一致，SystemProperties.java 已纳入 NewLaunch，Legacy JAR 仍单独打包并安装；不改变 Classic 启动参数语义。未编译。
+libraries/libnbtplusplus,M,已审,已逐项审阅外部子模块指针。Luna 指向包含 nbt_export.h 和导出声明修复的更新，Prism 12 与维护快照指向旧提交；保留 Luna 更新以满足现有 Meson 静态库导出边界。未构建。
+libraries/meson.build,A,已审,已逐文件审阅并保留现有修改。QTermWidget RCC 资源单独生成静态库并通过 link_whole 注入，修复静态链接时资源注册符号被丢弃的问题；其余本地库仍通过 Meson 声明依赖。未编译。
+libraries/qt-qrcodegenerator/QR-Code-generator,A,已审,已逐项审阅外部子模块指针。当前工作树、Luna 基线和维护快照指针一致，Prism 12 没有可直接移植的对应路径；保持现有依赖版本，避免未经源码审阅升级外部库。未构建。
+libraries/qtermwidget,A,已审,已逐项审阅外部子模块指针。当前工作树、Luna 基线和维护快照指针一致，Prism 12 没有可直接移植的对应路径；保持现有依赖版本，避免未经源码审阅升级外部库。未构建。
+libraries/quazip,A,已审,已逐项审阅外部子模块指针。当前工作树、Luna 基线和维护快照指针一致，Prism 12 没有可直接移植的对应路径；保持现有依赖版本，避免未经源码审阅升级外部库。未构建。
+libraries/quickjs-ng,A,已审,已逐项审阅外部子模块指针。当前工作树、Luna 基线和维护快照指针一致，Prism 12 没有可直接移植的对应路径；保持现有依赖版本，避免未经源码审阅升级外部库。未构建。
+libraries/simplewebp/.github/workflows/build.yml,A,已审,已逐文件审阅。simplewebp 第三方实现、许可证、构建文件和测试辅助文件保持 Luna 版本；当前无 Prism 12 对应修复可安全覆盖。未构建。
+libraries/simplewebp/.gitmodules,A,已审,已逐文件审阅。simplewebp 第三方实现、许可证、构建文件和测试辅助文件保持 Luna 版本；当前无 Prism 12 对应修复可安全覆盖。未构建。
+libraries/simplewebp/CMakeLists.txt,A,已审,已逐文件审阅。simplewebp 第三方实现、许可证、构建文件和测试辅助文件保持 Luna 版本；当前无 Prism 12 对应修复可安全覆盖。未构建。
+libraries/simplewebp/LICENSE.md,A,已审,已逐文件审阅。simplewebp 第三方实现、许可证、构建文件和测试辅助文件保持 Luna 版本；当前无 Prism 12 对应修复可安全覆盖。未构建。
+libraries/simplewebp/PATENTS.md,A,已审,已逐文件审阅。simplewebp 第三方实现、许可证、构建文件和测试辅助文件保持 Luna 版本；当前无 Prism 12 对应修复可安全覆盖。未构建。
+libraries/simplewebp/README.md,A,已审,已逐文件审阅。simplewebp 第三方实现、许可证、构建文件和测试辅助文件保持 Luna 版本；当前无 Prism 12 对应修复可安全覆盖。未构建。
+libraries/simplewebp/simplewebp.c,A,已审,已逐文件审阅。simplewebp 第三方实现、许可证、构建文件和测试辅助文件保持 Luna 版本；当前无 Prism 12 对应修复可安全覆盖。未构建。
+libraries/simplewebp/simplewebp.h,A,已审,已逐文件审阅。simplewebp 第三方实现、许可证、构建文件和测试辅助文件保持 Luna 版本；当前无 Prism 12 对应修复可安全覆盖。未构建。
+libraries/simplewebp/test/.gitignore,A,已审,已逐文件审阅。simplewebp 第三方实现、许可证、构建文件和测试辅助文件保持 Luna 版本；当前无 Prism 12 对应修复可安全覆盖。未构建。
+libraries/simplewebp/test/test.py,A,已审,已逐文件审阅并保留现有修改。修正透明像素比较条件、无样本输入返回失败，并保持像素差异报告格式；仅影响测试脚本，不改变运行时库。未运行测试。
+libraries/simplewebp/test/webp2pam.c,A,已审,已逐文件审阅并保留现有修改。增加输入累加溢出保护、RGBA 缓冲区大小检查、统一清理和输出错误传播；保留 C 测试工具的标准输入输出行为。未编译。
+libraries/simplewebp/test/webp2pam.cpp,A,已审,已逐文件审阅并保留现有修改。增加尺寸乘法溢出检查、输入读取错误传播、输出刷新和关闭错误处理；保留自定义分配器泄漏/重复释放检查。未编译。
+libraries/source_lists/meson.build,A,已审,已逐文件审阅。Meson 的 QTermWidget MOC 源清单按 Windows、Linux 和 macOS 平台选择 PTY 头文件，保持静态库生成所需的 Qt 元对象覆盖。未编译。
+libraries/tomlplusplus,A,已审,已逐项审阅外部子模块指针。当前工作树、Luna 基线和维护快照指针一致，Prism 12 没有可直接移植的对应路径；保持现有依赖版本，避免未经源码审阅升级外部库。未构建。
+libraries/zlib,A,已审,已逐项审阅外部子模块指针。当前工作树、Luna 基线和维护快照指针一致，Prism 12 没有可直接移植的对应路径；保持现有依赖版本，避免未经源码审阅升级外部库。未构建。
+subprojects/bzip2.wrap,A,已审,已逐文件审阅。Meson wrap 固定源目录、源哈希、补丁和回退地址，保持可复现的 Pixi/Meson 子项目解析；未发现 Prism 12 需要单方面替换的内容。未下载或构建。
+subprojects/libarchive.wrap,A,已审,已逐文件审阅。Meson wrap 固定源目录、源哈希、补丁和回退地址，保持可复现的 Pixi/Meson 子项目解析；未发现 Prism 12 需要单方面替换的内容。未下载或构建。
+subprojects/liblzma.wrap,A,已审,已逐文件审阅。Meson wrap 固定源目录、源哈希、补丁和回退地址，保持可复现的 Pixi/Meson 子项目解析；未发现 Prism 12 需要单方面替换的内容。未下载或构建。
+subprojects/lz4.wrap,A,已审,已逐文件审阅。Meson wrap 固定源目录、源哈希、补丁和回退地址，保持可复现的 Pixi/Meson 子项目解析；未发现 Prism 12 需要单方面替换的内容。未下载或构建。
+subprojects/packagefiles/libarchive-zstd-internal-dependency.diff,A,已审,已逐文件审阅。补丁把 libarchive 的 zstd 能力检测改为版本判断，并为 Windows 静态库补充 LIBARCHIVE_STATIC，解决内部 zstd 依赖和符号导出边界；保留 Meson 子项目补丁机制。未配置或构建。
+subprojects/packagefiles/yukariconnect/meson.build,A,已审,已逐文件审阅。YukariConnect 的 Meson 子项目定义固定 dotnet RID、源码追踪、NativeAOT 单文件发布、安装目录和许可证安装；保留 Luna 的可选 Pixi/Meson 工具路线。未构建。
+subprojects/packagefiles/yukariconnect/meson_options.txt,A,已审,已逐文件审阅。YukariConnect 的 Meson 子项目定义固定 dotnet RID、源码追踪、NativeAOT 单文件发布、安装目录和许可证安装；保留 Luna 的可选 Pixi/Meson 工具路线。未构建。
+subprojects/qrencode.wrap,A,已审,已逐文件审阅。qrencode 的源包、补丁哈希、WrapDB 回退和提供名完整，保持现有二维码生成依赖边界。未下载或构建。
+subprojects/tomlplusplus.wrap,A,已审,已逐文件审阅。tomlplusplus 版本、源哈希、WrapDB 回退和 dependency_names 提供名与现有 Meson 依赖一致。未下载或构建。
+subprojects/yukariconnect.wrap,A,已审,已逐文件审阅。YukariConnect 使用固定 Git revision 和 packagefiles 补丁目录，避免随网络漂移；保留 Luna 的可选工具集成。未下载或构建。
+subprojects/zlib.wrap,A,已审,已逐文件审阅。zlib 源包、回退源、补丁哈希和提供名完整，与 libraries/meson.build 的 zlib_dep 接线一致。未下载或构建。
+subprojects/zstd.wrap,A,已审,已逐文件审阅。Meson wrap 固定源目录、源哈希、补丁和回退地址，保持可复现的 Pixi/Meson 子项目解析；未发现 Prism 12 需要单方面替换的内容。未下载或构建。

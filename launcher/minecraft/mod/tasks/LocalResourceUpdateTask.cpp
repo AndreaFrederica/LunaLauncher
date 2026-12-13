@@ -19,6 +19,8 @@
 
 #include "LocalResourceUpdateTask.h"
 
+#include <utility>
+
 #include "FileSystem.h"
 #include "minecraft/mod/MetadataHandler.h"
 
@@ -26,9 +28,21 @@
 #include <windows.h>
 #endif
 
-LocalResourceUpdateTask::LocalResourceUpdateTask(QDir index_dir, ModPlatform::IndexedPack& project, ModPlatform::IndexedVersion& version)
-    : m_index_dir(index_dir), m_project(project), m_version(version)
+LocalResourceUpdateTask::LocalResourceUpdateTask(const QDir& index_dir,
+                                                 ModPlatform::IndexedPack project,
+                                                 ModPlatform::IndexedVersion version,
+                                                 bool lockUpdate)
+    : m_index_dir(index_dir), m_project(std::move(project)), m_version(std::move(version)), m_lockUpdate(lockUpdate)
 {
+}
+
+void LocalResourceUpdateTask::executeTask()
+{
+    // A started() handler can abort before Task::start() calls executeTask().
+    if (!isRunning())
+        return;
+
+    const auto& index_dir = m_index_dir;
     // Ensure a '.index' folder exists in the mods folder, and create it if it does not
     if (!FS::ensureFolderPathExists(index_dir.path())) {
         emitFailed(QString("Unable to create index directory at %1!").arg(index_dir.absolutePath()));
@@ -44,31 +58,42 @@ LocalResourceUpdateTask::LocalResourceUpdateTask(QDir index_dir, ModPlatform::In
         SetFileAttributesW(wpath.c_str(), FILE_ATTRIBUTE_NORMAL);
     }
 #endif
-}
 
-void LocalResourceUpdateTask::executeTask()
-{
     setStatus(tr("Updating index for resource:\n%1").arg(m_project.name));
+    if (!isRunning())
+        return;
 
-    auto old_metadata = Metadata::get(m_index_dir, m_project.addonId);
-    if (old_metadata.isValid()) {
-        emit hasOldResource(old_metadata.name, old_metadata.filename);
-        if (m_project.slug.isEmpty())
-            m_project.slug = old_metadata.slug;
-    }
-
+    const auto old_metadata = Metadata::get(m_index_dir, m_project.addonId);
+    const bool sameProject = old_metadata.isValid() && old_metadata.provider == m_project.provider
+                             && old_metadata.project_id == m_project.addonId;
     auto pw_mod = Metadata::create(m_index_dir, m_project, m_version);
-    if (pw_mod.isValid()) {
-        Metadata::update(m_index_dir, pw_mod);
-        emitSucceeded();
-    } else {
-        qCritical() << "Tried to update an invalid resource!";
+    if (sameProject && pw_mod.slug.isEmpty())
+        pw_mod.slug = old_metadata.slug;
+
+    if (!pw_mod.isValid()) {
         emitFailed(tr("Invalid metadata"));
+        return;
     }
+
+    pw_mod.lockUpdate = m_lockUpdate || (sameProject && old_metadata.lockUpdate);
+    if (sameProject) {
+        emit hasOldResource(old_metadata.name, old_metadata.filename);
+        if (!isRunning())
+            return;
+    }
+
+    if (!Metadata::update(m_index_dir, pw_mod)) {
+        emitFailed(tr("Could not save metadata for %1.").arg(m_project.name));
+        return;
+    }
+    emitSucceeded();
 }
 
 auto LocalResourceUpdateTask::abort() -> bool
 {
+    if (!isRunning())
+        return false;
+
     emitAborted();
     return true;
 }

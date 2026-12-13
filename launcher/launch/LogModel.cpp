@@ -24,7 +24,7 @@ QVariant LogModel::data(const QModelIndex& index, int role) const
         return m_content[realRow].line;
     }
     if (role == LevelRole) {
-        return static_cast<int>(m_content[realRow].level);
+        return static_cast<int>(m_content[realRow].level.value());
     }
 
     return QVariant();
@@ -89,38 +89,30 @@ QString LogModel::toPlainText()
 
 void LogModel::setMaxLines(int maxLines)
 {
-    // no-op
-    if (maxLines == m_maxLines) {
+    maxLines = qMax(1, maxLines);
+    if (maxLines == m_maxLines)
         return;
-    }
-    // if it all still fits in the buffer, just resize it
-    if (m_firstLine + m_numLines < m_maxLines) {
-        m_maxLines = maxLines;
+    if (m_firstLine == 0 && m_numLines <= maxLines) {
         m_content.resize(maxLines);
+        m_maxLines = maxLines;
         return;
     }
-    // otherwise, we need to reorganize the data because it crosses the wrap boundary
-    QList<entry> newContent;
-    newContent.resize(maxLines);
-    if (m_numLines <= maxLines) {
-        // if it all fits in the new buffer, just copy it over
-        for (int i = 0; i < m_numLines; i++) {
-            newContent[i] = m_content[(m_firstLine + i) % m_maxLines];
-        }
-        m_content.swap(newContent);
-    } else {
-        // if it doesn't fit, part of the data needs to be thrown away (the oldest log messages)
-        int lead = m_numLines - maxLines;
-        beginRemoveRows(QModelIndex(), 0, lead - 1);
-        for (int i = 0; i < maxLines; i++) {
-            newContent[i] = m_content[(m_firstLine + lead + i) % m_maxLines];
-        }
-        m_numLines = m_maxLines;
-        m_content.swap(newContent);
-        endRemoveRows();
-    }
+
+    // Keep the newest rows in display order, including when the buffer has wrapped.
+    const int removed = qMax(0, m_numLines - maxLines);
+    QList<entry> content;
+    content.resize(maxLines);
+    for (int i = removed; i < m_numLines; ++i)
+        content[i - removed] = m_content[(m_firstLine + i) % m_maxLines];
+
+    if (removed)
+        beginRemoveRows(QModelIndex(), 0, removed - 1);
+    m_content.swap(content);
+    m_numLines -= removed;
     m_firstLine = 0;
     m_maxLines = maxLines;
+    if (removed)
+        endRemoveRows();
 }
 
 int LogModel::getMaxLines()
@@ -170,7 +162,7 @@ bool LogModel::isOverFlow()
 MessageLevel LogModel::previousLevel()
 {
     if (m_numLines > 0) {
-        return m_content[m_numLines - 1].level;
+        return m_content[(m_firstLine + m_numLines - 1) % m_maxLines].level;
     }
     return MessageLevel::Unknown;
 }

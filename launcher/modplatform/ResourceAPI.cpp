@@ -6,7 +6,8 @@
 
 #include "modplatform/ModIndex.h"
 
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
+#include <algorithm>
 #include <memory>
 
 Task::Ptr ResourceAPI::searchProjects(SearchArgs&& args, Callback<QList<ModPlatform::IndexedPack::Ptr>>&& callbacks) const
@@ -21,16 +22,15 @@ Task::Ptr ResourceAPI::searchProjects(SearchArgs&& args, Callback<QList<ModPlatf
 
     auto netJob = makeShared<NetJob>(QString("%1::Search").arg(debugName()), APPLICATION->network());
 
-    auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(search_url));
+    auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(search_url));
     netJob->addNetAction(action);
 
-    QObject::connect(netJob.get(), &NetJob::succeeded, [this, response, callbacks] {
+    QObject::connect(netJob.get(), &NetJob::succeeded, netJob.get(), [this, response, callbacks] {
         QJsonParseError parse_error{};
         QJsonDocument doc = QJsonDocument::fromJson(*response, &parse_error);
         if (parse_error.error != QJsonParseError::NoError) {
             qWarning() << "Error while parsing JSON response from" << debugName() << "at" << parse_error.offset
                        << "reason:" << parse_error.errorString();
-            qWarning() << *response;
 
             callbacks.on_fail(parse_error.errorString(), -1);
 
@@ -38,7 +38,13 @@ Task::Ptr ResourceAPI::searchProjects(SearchArgs&& args, Callback<QList<ModPlatf
         }
 
         QList<ModPlatform::IndexedPack::Ptr> newList;
-        auto packs = documentToArray(doc);
+        QJsonArray packs;
+        try {
+            packs = documentToArray(doc);
+        } catch (const JSONValidationError& e) {
+            callbacks.on_fail(e.cause(), -1);
+            return;
+        }
 
         for (auto packRaw : packs) {
             auto packObj = packRaw.toObject();
@@ -60,7 +66,7 @@ Task::Ptr ResourceAPI::searchProjects(SearchArgs&& args, Callback<QList<ModPlatf
     // This prevents the lambda from extending the lifetime of the shared resource,
     // as it only temporarily locks the resource when needed.
     auto weak = netJob.toWeakRef();
-    QObject::connect(netJob.get(), &NetJob::failed, [weak, callbacks](const QString& reason) {
+    QObject::connect(netJob.get(), &NetJob::failed, netJob.get(), [weak, callbacks](const QString& reason) {
         int network_error_code = -1;
         if (auto netJob = weak.lock()) {
             if (auto* failed_action = netJob->getFailedActions().value(0); failed_action)
@@ -68,7 +74,7 @@ Task::Ptr ResourceAPI::searchProjects(SearchArgs&& args, Callback<QList<ModPlatf
         }
         callbacks.on_fail(reason, network_error_code);
     });
-    QObject::connect(netJob.get(), &NetJob::aborted, [callbacks] {
+    QObject::connect(netJob.get(), &NetJob::aborted, netJob.get(), [callbacks] {
         if (callbacks.on_abort != nullptr)
             callbacks.on_abort();
     });
@@ -78,6 +84,8 @@ Task::Ptr ResourceAPI::searchProjects(SearchArgs&& args, Callback<QList<ModPlatf
 
 Task::Ptr ResourceAPI::getProjectVersions(VersionSearchArgs&& args, Callback<QVector<ModPlatform::IndexedVersion>>&& callbacks) const
 {
+    if (!args.pack)
+        return nullptr;
     auto versions_url_optional = getVersionsURL(args);
     if (!versions_url_optional.has_value())
         return nullptr;
@@ -86,26 +94,32 @@ Task::Ptr ResourceAPI::getProjectVersions(VersionSearchArgs&& args, Callback<QVe
 
     auto netJob = makeShared<NetJob>(QString("%1::Versions").arg(args.pack->name), APPLICATION->network());
 
-    auto [action, response] = Net::ApiDownload::makeByteArray(versions_url);
+    auto [action, response] = Net::ApiRequest::makeByteArray(versions_url);
     netJob->addNetAction(action);
 
-    QObject::connect(netJob.get(), &NetJob::succeeded, [this, response, callbacks, args] {
+    QObject::connect(netJob.get(), &NetJob::succeeded, netJob.get(), [this, response, callbacks, args] {
         QJsonParseError parse_error{};
         QJsonDocument doc = QJsonDocument::fromJson(*response, &parse_error);
         if (parse_error.error != QJsonParseError::NoError) {
             qWarning() << "Error while parsing JSON response for getting versions at" << parse_error.offset
                        << "reason:" << parse_error.errorString();
-            qWarning() << *response;
+            callbacks.on_fail(parse_error.errorString(), -1);
             return;
         }
 
         QVector<ModPlatform::IndexedVersion> unsortedVersions;
+        QJsonArray arr;
         try {
-            auto arr = doc.isObject() ? doc.object()["data"].toArray() : doc.array();
-
-            for (auto versionIter : arr) {
-                auto obj = versionIter.toObject();
-
+            arr = doc.isObject() ? Json::requireArray(doc.object(), "data") : Json::requireArray(doc);
+        } catch (const JSONValidationError& e) {
+            callbacks.on_fail(e.cause(), -1);
+            return;
+        }
+        for (auto versionIter : arr) {
+            if (!versionIter.isObject())
+                continue;
+            auto obj = versionIter.toObject();
+            try {
                 auto file = loadIndexedPackVersion(obj, args.resourceType);
                 if (!file.addonId.isValid()) {
                     file.addonId = args.pack->addonId;
@@ -114,17 +128,11 @@ Task::Ptr ResourceAPI::getProjectVersions(VersionSearchArgs&& args, Callback<QVe
                 if (file.fileId.isValid() && (!file.downloadUrl.isEmpty() || args.includeRestricted)) {
                     unsortedVersions.append(file);
                 }
+            } catch (const JSONValidationError& e) {
+                qWarning() << "Error while reading" << debugName() << "resource version:" << e.cause();
             }
-
-            auto orderSortPredicate = [](const ModPlatform::IndexedVersion& a, const ModPlatform::IndexedVersion& b) -> bool {
-                // dates are in RFC 3339 format
-                return a.date > b.date;
-            };
-            std::sort(unsortedVersions.begin(), unsortedVersions.end(), orderSortPredicate);
-        } catch (const JSONValidationError& e) {
-            qDebug() << doc;
-            qWarning() << "Error while reading" << debugName() << "resource version:" << e.cause();
         }
+        std::ranges::sort(unsortedVersions, [](const auto& a, const auto& b) { return a.date > b.date; });
 
         callbacks.on_succeed(unsortedVersions);
     });
@@ -133,7 +141,7 @@ Task::Ptr ResourceAPI::getProjectVersions(VersionSearchArgs&& args, Callback<QVe
     // This prevents the lambda from extending the lifetime of the shared resource,
     // as it only temporarily locks the resource when needed.
     auto weak = netJob.toWeakRef();
-    QObject::connect(netJob.get(), &NetJob::failed, [weak, callbacks](const QString& reason) {
+    QObject::connect(netJob.get(), &NetJob::failed, netJob.get(), [weak, callbacks](const QString& reason) {
         int network_error_code = -1;
         if (auto netJob = weak.lock()) {
             if (auto* failed_action = netJob->getFailedActions().value(0); failed_action)
@@ -141,7 +149,7 @@ Task::Ptr ResourceAPI::getProjectVersions(VersionSearchArgs&& args, Callback<QVe
         }
         callbacks.on_fail(reason, network_error_code);
     });
-    QObject::connect(netJob.get(), &NetJob::aborted, [callbacks] {
+    QObject::connect(netJob.get(), &NetJob::aborted, netJob.get(), [callbacks] {
         if (callbacks.on_abort != nullptr)
             callbacks.on_abort();
     });
@@ -151,17 +159,21 @@ Task::Ptr ResourceAPI::getProjectVersions(VersionSearchArgs&& args, Callback<QVe
 
 Task::Ptr ResourceAPI::getProjectInfo(ProjectInfoArgs&& args, Callback<ModPlatform::IndexedPack::Ptr>&& callbacks) const
 {
+    if (!args.pack)
+        return nullptr;
     auto response = std::make_shared<QByteArray>();
     auto job = getProject(args.pack->addonId.toString(), response);
+    if (!job)
+        return nullptr;
 
-    QObject::connect(job.get(), &NetJob::succeeded, [this, response, callbacks, args] {
+    QObject::connect(job.get(), &NetJob::succeeded, job.get(), [this, response, callbacks, args] {
         auto pack = args.pack;
         QJsonParseError parse_error{};
         QJsonDocument doc = QJsonDocument::fromJson(*response, &parse_error);
         if (parse_error.error != QJsonParseError::NoError) {
             qWarning() << "Error while parsing JSON response for mod info at" << parse_error.offset
                        << "reason:" << parse_error.errorString();
-            qWarning() << *response;
+            callbacks.on_fail(parse_error.errorString(), -1);
             return;
         }
         try {
@@ -171,8 +183,9 @@ Task::Ptr ResourceAPI::getProjectInfo(ProjectInfoArgs&& args, Callback<ModPlatfo
             loadIndexedPack(*pack, obj);
             loadExtraPackInfo(*pack, obj);
         } catch (const JSONValidationError& e) {
-            qDebug() << doc;
             qWarning() << "Error while reading" << debugName() << "resource info:" << e.cause();
+            callbacks.on_fail(e.cause(), -1);
+            return;
         }
         callbacks.on_succeed(pack);
     });
@@ -180,7 +193,7 @@ Task::Ptr ResourceAPI::getProjectInfo(ProjectInfoArgs&& args, Callback<ModPlatfo
     // This prevents the lambda from extending the lifetime of the shared resource,
     // as it only temporarily locks the resource when needed.
     auto weak = job.toWeakRef();
-    QObject::connect(job.get(), &NetJob::failed, [weak, callbacks](const QString& reason) {
+    QObject::connect(job.get(), &NetJob::failed, job.get(), [weak, callbacks](const QString& reason) {
         int network_error_code = -1;
         if (auto job = weak.lock()) {
             if (auto netJob = qSharedPointerDynamicCast<NetJob>(job)) {
@@ -191,7 +204,7 @@ Task::Ptr ResourceAPI::getProjectInfo(ProjectInfoArgs&& args, Callback<ModPlatfo
         }
         callbacks.on_fail(reason, network_error_code);
     });
-    QObject::connect(job.get(), &NetJob::aborted, [callbacks] {
+    QObject::connect(job.get(), &NetJob::aborted, job.get(), [callbacks] {
         if (callbacks.on_abort != nullptr)
             callbacks.on_abort();
     });
@@ -207,44 +220,53 @@ Task::Ptr ResourceAPI::getDependencyVersion(DependencySearchArgs&& args, Callbac
     auto versions_url = versions_url_optional.value();
 
     auto netJob = makeShared<NetJob>(QString("%1::Dependency").arg(args.dependency.addonId.toString()), APPLICATION->network());
-    auto [action, response] = Net::ApiDownload::makeByteArray(versions_url);
+    auto [action, response] = Net::ApiRequest::makeByteArray(versions_url);
     netJob->addNetAction(action);
 
-    QObject::connect(netJob.get(), &NetJob::succeeded, [this, response, callbacks, args] {
+    QObject::connect(netJob.get(), &NetJob::succeeded, netJob.get(), [this, response, callbacks, args] {
         QJsonParseError parse_error{};
         QJsonDocument doc = QJsonDocument::fromJson(*response, &parse_error);
         if (parse_error.error != QJsonParseError::NoError) {
             qWarning() << "Error while parsing JSON response for getting dependency version at" << parse_error.offset
                        << "reason:" << parse_error.errorString();
-            qWarning() << *response;
+            callbacks.on_fail(parse_error.errorString(), -1);
             return;
         }
 
         QJsonArray arr;
-        if (args.dependency.version.length() != 0 && doc.isObject()) {
-            arr.append(doc.object());
-        } else {
-            arr = doc.isObject() ? doc.object()["data"].toArray() : doc.array();
+        try {
+            if (!args.dependency.version.isEmpty() && doc.isObject() && !doc.object().value("data").isArray()) {
+                const auto obj = doc.object();
+                arr.append(obj.contains("data") ? Json::requireObject(obj, "data") : obj);
+            } else {
+                arr = doc.isObject() ? Json::requireArray(doc.object(), "data") : Json::requireArray(doc);
+            }
+        } catch (const JSONValidationError& e) {
+            callbacks.on_fail(e.cause(), -1);
+            return;
         }
 
         QVector<ModPlatform::IndexedVersion> versions;
         for (auto versionIter : arr) {
+            if (!versionIter.isObject())
+                continue;
             auto obj = versionIter.toObject();
-
-            auto file = loadIndexedPackVersion(obj, ModPlatform::ResourceType::Mod);
-            if (!file.addonId.isValid())
-                file.addonId = args.dependency.addonId;
-
-            if (file.fileId.isValid() &&
-                (!args.loader || !file.loaders || args.loader & file.loaders))  // Heuristic to check if the returned value is valid
-                versions.append(file);
+            try {
+                auto file = loadIndexedPackVersion(obj, ModPlatform::ResourceType::Mod);
+                if (!file.addonId.isValid())
+                    file.addonId = args.dependency.addonId;
+                if (file.fileId.isValid() && (!args.loader || !file.loaders || (args.loader & file.loaders)))
+                    versions.append(file);
+            } catch (const JSONValidationError& e) {
+                qWarning() << "Error while reading" << debugName() << "dependency version:" << e.cause();
+            }
         }
 
         auto orderSortPredicate = [](const ModPlatform::IndexedVersion& a, const ModPlatform::IndexedVersion& b) -> bool {
             // dates are in RFC 3339 format
             return a.date > b.date;
         };
-        std::sort(versions.begin(), versions.end(), orderSortPredicate);
+        std::ranges::sort(versions, orderSortPredicate);
         auto bestMatch = versions.size() != 0 ? versions.front() : ModPlatform::IndexedVersion();
         callbacks.on_succeed(bestMatch);
     });
@@ -253,13 +275,17 @@ Task::Ptr ResourceAPI::getDependencyVersion(DependencySearchArgs&& args, Callbac
     // This prevents the lambda from extending the lifetime of the shared resource,
     // as it only temporarily locks the resource when needed.
     auto weak = netJob.toWeakRef();
-    QObject::connect(netJob.get(), &NetJob::failed, [weak, callbacks](const QString& reason) {
+    QObject::connect(netJob.get(), &NetJob::failed, netJob.get(), [weak, callbacks](const QString& reason) {
         int network_error_code = -1;
         if (auto netJob = weak.lock()) {
             if (auto* failed_action = netJob->getFailedActions().value(0); failed_action)
                 network_error_code = failed_action->replyStatusCode();
         }
         callbacks.on_fail(reason, network_error_code);
+    });
+    QObject::connect(netJob.get(), &NetJob::aborted, netJob.get(), [callbacks] {
+        if (callbacks.on_abort)
+            callbacks.on_abort();
     });
     return netJob;
 }
@@ -296,7 +322,7 @@ std::pair<Task::Ptr, QByteArray*> ResourceAPI::getProject(QString addonId) const
 
     auto netJob = makeShared<NetJob>(QString("%1::GetProject").arg(addonId), APPLICATION->network());
 
-    auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(project_url));
+    auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(project_url));
     netJob->addNetAction(action);
 
     return { netJob, response };
@@ -308,6 +334,6 @@ Task::Ptr ResourceAPI::getProject(QString addonId, std::shared_ptr<QByteArray> r
     if (!task || !response || !rawResponse) {
         return task;
     }
-    QObject::connect(task.get(), &Task::succeeded, [response, rawResponse] { *response = *rawResponse; });
+    QObject::connect(task.get(), &Task::succeeded, task.get(), [response, rawResponse] { *response = *rawResponse; });
     return task;
 }

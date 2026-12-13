@@ -13,7 +13,7 @@
 #include "api/LauncherApiSupport.h"
 #include "archive/ArchiveReader.h"
 #include "cli/OperationService.h"
-#include "net/Download.h"
+#include "net/Request.h"
 #include "net/NetJob.h"
 #include "settings/SettingsObject.h"
 #include "translations/TranslationsModel.h"
@@ -58,7 +58,7 @@ QJsonObject themeRelease(LauncherApi& api, const QJsonObject& p, UserInteraction
     if (repo.isEmpty())
         return OperationService::failure("source must be an HTTPS GitHub repository URL.", 2);
     auto job = makeShared<NetJob>("Theme release catalog", APPLICATION->network());
-    auto [request, bytes] = Net::Download::makeByteArray(QUrl("https://api.github.com/repos/" + repo + "/releases/latest"));
+    auto [request, bytes] = Net::Request::makeByteArray(QUrl("https://api.github.com/repos/" + repo + "/releases/latest"));
     job->addNetAction(request);
     QString error;
     if (!wait(api, job, interaction, error))
@@ -106,7 +106,7 @@ QJsonObject installTheme(LauncherApi& api, const QJsonObject& p, UserInteraction
             return OperationService::failure("Invalid download URL.", 2);
         path = download.filePath("package.zip");
         auto job = makeShared<NetJob>("Theme package download", APPLICATION->network());
-        job->addNetAction(Net::Download::makeFile(url, path));
+        job->addNetAction(Net::Request::makeFile(url, path));
         QString error;
         if (!wait(api, job, interaction, error))
             return OperationService::failure(error);

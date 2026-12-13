@@ -86,7 +86,7 @@ def compare_image(webp: str, pam_stdout: bytes):
         errors.append(
             f"Image size mismatch. Expected {image_ref.shape[1]}x{image_ref.shape[0]}, got {image.shape[1]}x{image.shape[0]}"
         )
-        return False, errors
+        return errors
 
     # Compare pixels
     for y in range(image.shape[0]):
@@ -94,7 +94,7 @@ def compare_image(webp: str, pam_stdout: bytes):
             ia = image_ref[y, x]
             ib = image[y, x]
 
-            if numpy.any(ia != ib) and (ia[3] > 0 or ib[0] > 0):
+            if numpy.any(ia != ib) and (ia[3] > 0 or ib[3] > 0):
                 err: list[str] = [f"Pixel at {x}x{y}:"]
 
                 for i, cname in enumerate(CHANNEL_INDICES_MAP):
@@ -152,6 +152,9 @@ def main():
                 print("(cannot be converted to UTF-8)")
 
         print("----------------------------------------")
+
+    if not summary:
+        parser.error(f"No WebP samples matched {args.path}")
 
     fields = [0, 0]
     print("Summary:")

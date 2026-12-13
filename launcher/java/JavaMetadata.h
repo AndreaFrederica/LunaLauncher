@@ -17,6 +17,8 @@
  */
 #pragma once
 
+#include "Result.h"
+
 #include <QDateTime>
 #include <QJsonObject>
 #include <QString>
@@ -59,6 +61,6 @@ using MetadataPtr = std::shared_ptr<Metadata>;
 
 DownloadType parseDownloadType(QString javaDownload);
 QString downloadTypeToString(DownloadType javaDownload);
-MetadataPtr parseJavaMeta(const QJsonObject& libObj);
+Result<MetadataPtr> parseJavaMeta(const QJsonObject& libObj);
 
 }  // namespace Java

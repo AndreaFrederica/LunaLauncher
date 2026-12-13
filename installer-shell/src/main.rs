@@ -209,7 +209,7 @@ fn main() -> Result<()> {
             return Ok(());
         }
     }
-    ui::run_installer(source)
+    ui::run_installer(source, !args.no_launch)
 }
 
 #[cfg(windows)]
@@ -265,7 +265,7 @@ fn run_requested_update(args: Args) -> Result<()> {
     });
     let job = UpdateJob { source, target, data, entry, launch: !args.no_launch, action };
     if args.update_headless {
-        job.execute(false, &mut |_, _| {})
+        job.prepare()?.execute(false, &mut |_, _| {})
     } else {
         ui::run_update(job, args.elevated_retry)
     }

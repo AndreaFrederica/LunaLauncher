@@ -40,8 +40,8 @@ pub fn install<B: InstallBackend>(
     progress: &mut dyn FnMut(f32, &str),
 ) -> Result<usize> {
     progress(0.02, "Validating package...");
-    backend.before_install(request.destination)?;
     let installed_entries = archive::list(request.source)?;
+    backend.before_install(request.destination)?;
 
     progress(0.05, "Extracting application files...");
     let mut extraction_progress = |done: usize, total: usize| {

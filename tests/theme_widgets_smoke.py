@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 from api_sidecar_smoke import Sidecar
-from theme_system_smoke import COLORS, wait_for_png
+from theme_system_smoke import COLORS, apply_hot, assert_active, wait_for_png
 
 
 def native_test_environment(executable: Path, native_tests: Path) -> dict[str, str]:
@@ -117,12 +117,11 @@ def main():
             assert combination['complete'], combination
             config = combination['configuration']
             assert config['theme'].startswith('managed-') and config['icons'].startswith('managed-') and config['palette'] == ''
-            pending = s.ok('appearance.apply', configuration=config, baseRevision=after['revision'])
-            assert pending['requiresRestart']
+            apply_hot(s, after, config)
             s.close()
             s = Sidecar(executable, root/'profile')
             state = s.ok('appearance.state')
-            assert state['effective'] == config and not state['requiresRestart'] and not state.get('error'), state.get('error') or state['effective']
+            assert_active(state, config)
             if output:
                 s.ok('appearance.preview', configuration={})
                 wait_for_png(capture)
@@ -168,14 +167,11 @@ def main():
             evidence = []
             for name, configuration in real_configurations:
                 state = s.ok('appearance.state')
-                applied = s.ok('appearance.apply', configuration=configuration, baseRevision=state['revision'])
-                assert applied['requiresRestart'], applied
+                apply_hot(s, state, configuration)
                 s.close()
                 s = Sidecar(executable, root/'profile')
                 state = s.ok('appearance.state')
-                assert state['effective'] == configuration and not state['requiresRestart'] and not state.get('error'), {
-                    'theme': name, 'expected': configuration, 'effective': state['effective'],
-                    'requiresRestart': state['requiresRestart'], 'error': state.get('error')}
+                assert_active(state, configuration)
                 if args.native_tests:
                     assert output, '--native-tests requires --output for captured evidence'
                     s.close()
@@ -220,7 +216,7 @@ def main():
                     wait_for_png(capture)
                     shutil.copy2(capture, output/'Sweet-from-KDE-Store.png')
                 print('PASS: real Kvantum catalog, declared KDE dependency download and full component resolution')
-            print('PASS: native widgets + icons, no auto-apply, restart, global references, missing component reports, real theme previews')
+            print('PASS: native widgets + icons, no auto-apply, hot swap, restart persistence, global references, missing component reports')
         finally:
             if s:
                 s.close()

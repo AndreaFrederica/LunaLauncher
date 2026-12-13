@@ -35,6 +35,8 @@
 
 #pragma once
 
+#include "Result.h"
+#include <utility>
 #include <QDateTime>
 #include <QDir>
 #include <QJsonArray>
@@ -69,6 +71,8 @@ QJsonDocument requireDocument(const QByteArray& data, const QString& what = "Doc
 QJsonDocument requireDocument(const QString& filename, const QString& what = "Document");
 /// @throw JsonException
 QJsonObject requireObject(const QJsonDocument& doc, const QString& what = "Document");
+Result<QJsonObject> requireObject(const QByteArray& data, const QString& what = "Document");
+Result<QJsonArray> requireArray(const QByteArray& data, const QString& what = "Document");
 /// @throw JsonException
 QJsonArray requireArray(const QJsonDocument& doc, const QString& what = "Document");
 
@@ -110,112 +114,119 @@ QJsonArray toJsonArray(const QList<T>& container)
 // Attempt to parse JSON up until garbage is encountered
 QJsonDocument parseUntilGarbage(const QByteArray& json, QJsonParseError* error = nullptr, QString* garbage = nullptr);
 
-/// @throw JsonException
 template <typename T>
-T requireIsType(const QJsonValue& value, const QString& what = "Value");
+Result<T> requireIsType(const QJsonValue& value, const QString& what = "Value");
 
-/// @throw JsonException
 template <>
-double requireIsType<double>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<double> requireIsType<double>(const QJsonValue& value, const QString& what);
 template <>
-bool requireIsType<bool>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<bool> requireIsType<bool>(const QJsonValue& value, const QString& what);
 template <>
-int requireIsType<int>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<int> requireIsType<int>(const QJsonValue& value, const QString& what);
 template <>
-QJsonObject requireIsType<QJsonObject>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<QJsonObject> requireIsType<QJsonObject>(const QJsonValue& value, const QString& what);
 template <>
-QJsonArray requireIsType<QJsonArray>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<QJsonArray> requireIsType<QJsonArray>(const QJsonValue& value, const QString& what);
 template <>
-QJsonValue requireIsType<QJsonValue>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<QJsonValue> requireIsType<QJsonValue>(const QJsonValue& value, const QString& what);
 template <>
-QByteArray requireIsType<QByteArray>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<QByteArray> requireIsType<QByteArray>(const QJsonValue& value, const QString& what);
 template <>
-QDateTime requireIsType<QDateTime>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<QDateTime> requireIsType<QDateTime>(const QJsonValue& value, const QString& what);
 template <>
-QVariant requireIsType<QVariant>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<QVariant> requireIsType<QVariant>(const QJsonValue& value, const QString& what);
 template <>
-QString requireIsType<QString>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<QString> requireIsType<QString>(const QJsonValue& value, const QString& what);
 template <>
-QUuid requireIsType<QUuid>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<QUuid> requireIsType<QUuid>(const QJsonValue& value, const QString& what);
 template <>
-QDir requireIsType<QDir>(const QJsonValue& value, const QString& what);
-/// @throw JsonException
+Result<QDir> requireIsType<QDir>(const QJsonValue& value, const QString& what);
 template <>
-QUrl requireIsType<QUrl>(const QJsonValue& value, const QString& what);
+Result<QUrl> requireIsType<QUrl>(const QJsonValue& value, const QString& what);
 
 // the following functions are higher level functions, that make use of the above functions for
 // type conversion
 
-/// @throw JsonException
 template <typename T>
-T requireIsType(const QJsonObject& parent, const QString& key, const QString& what = "__placeholder__")
+Result<T> requireIsType(const QJsonObject& parent, const QString& key, const QString& what = "__placeholder__")
 {
     const QString localWhat = QString(what).replace("__placeholder__", '\'' + key + '\'');
     if (!parent.contains(key)) {
-        throw JsonException(localWhat + "s parent does not contain " + localWhat);
+        return std::unexpected(localWhat + " is missing from its parent object");
     }
     return requireIsType<T>(parent.value(key), localWhat);
 }
 
 template <typename T>
-QList<T> requireIsArrayOf(const QJsonDocument& doc)
+Result<QList<T>> requireIsArrayOf(const QJsonArray& array, const QString& what)
 {
-    const QJsonArray array = requireArray(doc);
     QList<T> out;
-    for (const QJsonValue val : array) {
-        out.append(requireIsType<T>(val, "Document"));
+    out.reserve(array.size());
+    for (qsizetype i = 0; i < array.size(); ++i) {
+        const auto element = what + '[' + QString::number(i) + ']';
+        auto item = requireIsType<T>(array.at(i), element);
+        if (!item)
+            return std::unexpected{ item.error() };
+        out.append(std::move(*item));
     }
     return out;
 }
 
-/// @throw JsonException
 template <typename T>
-QList<T> requireIsArrayOf(const QJsonObject& parent, const QString& key, const QString& what = "__placeholder__")
+Result<QList<T>> requireIsArrayOf(const QJsonDocument& doc)
 {
-    const QString localWhat = QString(what).replace("__placeholder__", '\'' + key + '\'');
-    if (!parent.contains(key)) {
-        throw JsonException(localWhat + "s parent does not contain " + localWhat);
-    }
+    if (!doc.isArray())
+        return std::unexpected{ QStringLiteral("Document is not an array") };
+    return requireIsArrayOf<T>(doc.array(), QStringLiteral("Document"));
+}
 
-    const QJsonArray array = parent[key].toArray();
-    QList<T> out;
-    for (const QJsonValue val : array) {
-        out.append(requireIsType<T>(val, "Document"));
-    }
-    return out;
+template <typename T>
+Result<QList<T>> requireIsArrayOf(const QJsonObject& parent, const QString& key, const QString& what = "__placeholder__")
+{
+    const auto field = what == "__placeholder__" ? key : what + '.' + key;
+    const auto array = requireIsType<QJsonArray>(parent, key, field);
+    if (!array)
+        return std::unexpected{ array.error() };
+    return requireIsArrayOf<T>(*array, field);
 }
 
 // this macro part could be replaced by variadic functions that just pass on their arguments, but that wouldn't work well with IDE helpers
 #define JSON_HELPERFUNCTIONS(NAME, TYPE)                                                                              \
     inline TYPE require##NAME(const QJsonValue& value, const QString& what = "Value")                                 \
     {                                                                                                                 \
-        return requireIsType<TYPE>(value, what);                                                                      \
+        auto result = requireIsType<TYPE>(value, what); \
+        if (!result) throw JsonException(result.error()); \
+        return std::move(*result); \
     }                                                                                                                 \
     inline TYPE require##NAME(const QJsonObject& parent, const QString& key, const QString& what = "__placeholder__") \
     {                                                                                                                 \
-        return requireIsType<TYPE>(parent, key, what);                                                                \
+        auto result = requireIsType<TYPE>(parent, key, what); \
+        if (!result) throw JsonException(result.error()); \
+        return std::move(*result); \
     }
 
 JSON_HELPERFUNCTIONS(Array, QJsonArray)
 JSON_HELPERFUNCTIONS(Object, QJsonObject)
-JSON_HELPERFUNCTIONS(JsonValue, QJsonValue)
 JSON_HELPERFUNCTIONS(String, QString)
-JSON_HELPERFUNCTIONS(Boolean, bool)
-JSON_HELPERFUNCTIONS(Double, double)
 JSON_HELPERFUNCTIONS(Integer, int)
-JSON_HELPERFUNCTIONS(DateTime, QDateTime)
+
+#undef JSON_HELPERFUNCTIONS
+
+#define JSON_HELPERFUNCTIONS(NAME, TYPE)                                                                                      \
+    inline Result<TYPE> require##NAME(const QJsonValue& value, const QString& what = "Value")                                 \
+    {                                                                                                                         \
+        return requireIsType<TYPE>(value, what);                                                                              \
+    }                                                                                                                         \
+    inline Result<TYPE> require##NAME(const QJsonObject& parent, const QString& key, const QString& what = "__placeholder__") \
+    {                                                                                                                         \
+        return requireIsType<TYPE>(parent, key, what);                                                                        \
+    }
+
+JSON_HELPERFUNCTIONS(Boolean, bool)
 JSON_HELPERFUNCTIONS(Url, QUrl)
+JSON_HELPERFUNCTIONS(JsonValue, QJsonValue)
+JSON_HELPERFUNCTIONS(Double, double)
+JSON_HELPERFUNCTIONS(DateTime, QDateTime)
 JSON_HELPERFUNCTIONS(ByteArray, QByteArray)
 JSON_HELPERFUNCTIONS(Dir, QDir)
 JSON_HELPERFUNCTIONS(Uuid, QUuid)

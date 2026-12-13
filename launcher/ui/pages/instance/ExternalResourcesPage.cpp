@@ -33,6 +33,7 @@
  *      limitations under the License.
  */
 
+#include <QMessageBox>
 #include "ExternalResourcesPage.h"
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui_ExternalResourcesPage.h"
@@ -44,6 +45,7 @@
 
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QStyleOptionViewItem>
 #include <QMenu>
 #include <algorithm>
 
@@ -65,7 +67,6 @@ ExternalResourcesPage::ExternalResourcesPage(BaseInstance* instance, ResourceFol
     ui->treeView->setResizeModes(m_model->columnResizeModes());
 
     ui->treeView->installEventFilter(this);
-    ui->treeView->sortByColumn(1, Qt::AscendingOrder);
     ui->treeView->setContextMenuPolicy(Qt::CustomContextMenu);
 
     // The default function names by Qt are pretty ugly, so let's just connect the actions manually,
@@ -74,6 +75,15 @@ ExternalResourcesPage::ExternalResourcesPage(BaseInstance* instance, ResourceFol
     connect(ui->actionRemoveItem, &QAction::triggered, this, &ExternalResourcesPage::removeItem);
     connect(ui->actionEnableItem, &QAction::triggered, this, &ExternalResourcesPage::enableItem);
     connect(ui->actionDisableItem, &QAction::triggered, this, &ExternalResourcesPage::disableItem);
+    auto changeLock = [this](EnableAction action) {
+        const auto selection = m_filterModel->mapSelectionToSource(ui->treeView->selectionModel()->selection());
+        const bool saved = m_model->setUpdateLock(selection.indexes(), action);
+        updateActions();
+        if (!saved)
+            QMessageBox::warning(this, tr("Update Lock"), tr("Could not save the update lock for one or more resources."));
+    };
+    connect(ui->actionLockUpdates, &QAction::triggered, this, [changeLock] { changeLock(EnableAction::ENABLE); });
+    connect(ui->actionUnlockUpdates, &QAction::triggered, this, [changeLock] { changeLock(EnableAction::DISABLE); });
     connect(ui->actionViewHomepage, &QAction::triggered, this, &ExternalResourcesPage::viewHomepage);
     connect(ui->actionViewConfigs, &QAction::triggered, this, &ExternalResourcesPage::viewConfigs);
     connect(ui->actionViewFolder, &QAction::triggered, this, &ExternalResourcesPage::viewFolder);
@@ -111,7 +121,14 @@ ExternalResourcesPage::ExternalResourcesPage(BaseInstance* instance, ResourceFol
     connect(viewHeader, &QHeaderView::customContextMenuRequested, this, &ExternalResourcesPage::ShowHeaderContextMenu);
 
     m_model->loadColumns(ui->treeView);
-    connect(ui->treeView->header(), &QHeaderView::sectionResized, this, [this] { m_model->saveColumns(ui->treeView); });
+    resizeEnabledColumn();
+    auto saveLayout = [this] { m_model->saveColumns(ui->treeView); };
+    connect(viewHeader, &QHeaderView::sectionMoved, this, saveLayout);
+    connect(viewHeader, &QHeaderView::sortIndicatorChanged, this, saveLayout);
+    connect(viewHeader, &QHeaderView::sectionResized, this, [viewHeader, saveLayout](int column, int, int width) {
+        if (width > 0 && viewHeader->sectionResizeMode(column) == QHeaderView::Interactive)
+            saveLayout();
+    });
     connect(ui->filterEdit, &QLineEdit::textChanged, this, &ExternalResourcesPage::filterTextChanged);
     updateActions();
 }
@@ -196,8 +213,30 @@ bool ExternalResourcesPage::listFilter(QKeyEvent* keyEvent)
     return QWidget::eventFilter(ui->treeView, keyEvent);
 }
 
+void ExternalResourcesPage::resizeEnabledColumn()
+{
+    const int column = m_model->columnNames(false).indexOf("Enable");
+    if (column < 0)
+        return;
+
+    auto tree = ui->treeView;
+    auto header = tree->header();
+    auto style = tree->style();
+    QStyleOptionViewItem option;
+    option.initFrom(tree);
+    option.rect = QRect(0, 0, header->minimumSectionSize(), tree->fontMetrics().height());
+    option.features |= QStyleOptionViewItem::HasCheckIndicator;
+    const auto rect = style->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, tree);
+    const auto margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, &option, tree);
+    header->setSectionResizeMode(column, QHeaderView::Fixed);
+    header->resizeSection(column, rect.width() + 2 * margin + qMax(0, rect.x()));
+}
+
 bool ExternalResourcesPage::eventFilter(QObject* obj, QEvent* ev)
 {
+    if (obj == ui->treeView && (ev->type() == QEvent::StyleChange || ev->type() == QEvent::FontChange))
+        resizeEnabledColumn();
+
     if (ev->type() != QEvent::KeyPress)
         return QWidget::eventFilter(obj, ev);
 
@@ -210,7 +249,7 @@ bool ExternalResourcesPage::eventFilter(QObject* obj, QEvent* ev)
 
 void ExternalResourcesPage::addItem()
 {
-    auto list = GuiUtil::BrowseForFiles(
+    auto list = GuiUtil::browseForFiles(
         helpPage(), tr("Select %1", "Select whatever type of files the page contains. Example: 'Loader Mods'").arg(displayName()),
         m_fileSelectionFilter.arg(displayName()), APPLICATION->settings()->get("CentralModsDir").toString(), this->parentWidget());
 
@@ -317,7 +356,13 @@ void ExternalResourcesPage::updateActions()
     const QModelIndexList selection = m_filterModel->mapSelectionToSource(ui->treeView->selectionModel()->selection()).indexes();
     const QList<Resource*> selectedResources = m_model->selectedResources(selection);
 
-    ui->actionUpdateItem->setEnabled(!m_model->empty());
+    const bool allLocked = !selectedResources.isEmpty() && std::all_of(selectedResources.cbegin(), selectedResources.cend(),
+                                                                       [](Resource* item) { return item->lockUpdate(); });
+    ui->actionUpdateItem->setEnabled(!m_model->empty() && !allLocked);
+    ui->actionLockUpdates->setEnabled(std::any_of(selectedResources.cbegin(), selectedResources.cend(),
+                                                  [](Resource* item) { return item->metadata() && !item->lockUpdate(); }));
+    ui->actionUnlockUpdates->setEnabled(std::any_of(selectedResources.cbegin(), selectedResources.cend(),
+                                                    [](Resource* item) { return item->lockUpdate(); }));
     ui->actionResetItemMetadata->setEnabled(hasSelection);
 
     ui->actionChangeVersion->setEnabled(selectedResources.size() == 1 && selectedResources[0]->metadata() != nullptr);

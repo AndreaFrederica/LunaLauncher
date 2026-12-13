@@ -34,7 +34,6 @@ YggdrasilProfileSelectDialog::YggdrasilProfileSelectDialog(const QVector<QJsonOb
         QListWidgetItem* item = new QListWidgetItem(ui->profileList);
         item->setText(QString("%1 (%2)").arg(name, id));
         item->setData(Qt::UserRole, id);
-        ui->profileList->addItem(item);
     }
 
     // Select the first profile by default

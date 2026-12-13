@@ -1326,10 +1326,26 @@ bool CustomUIPanelPage::resolveFsPath(const QString& userPath, QString& absolute
 
     QDir root(m_instance->instanceRoot());
     const auto rootAbs = QDir::cleanPath(root.absolutePath());
-    QString candidate = QDir::isAbsolutePath(trimmed) ? QDir::cleanPath(trimmed) : QDir::cleanPath(root.filePath(trimmed));
-
-    if (!isPathInRoot(candidate, rootAbs)) {
+    const auto rootCanonical = QFileInfo(rootAbs).canonicalFilePath();
+    if (rootCanonical.isEmpty())
         return false;
+
+    QString candidate = QDir::isAbsolutePath(trimmed) ? QDir::cleanPath(trimmed) : QDir::cleanPath(root.filePath(trimmed));
+    if (!isPathInRoot(candidate, rootAbs))
+        return false;
+
+    // Lexical containment is insufficient when an instance contains a
+    // symlink. Validate the deepest existing ancestor for new paths and the
+    // target itself for existing paths before exposing it to JavaScript.
+    const auto ancestor = FS::nearestExistentAncestor(candidate);
+    const auto ancestorCanonical = ancestor.isEmpty() ? QString() : QFileInfo(ancestor).canonicalFilePath();
+    if (ancestorCanonical.isEmpty() || !isPathInRoot(ancestorCanonical, rootCanonical))
+        return false;
+    const QFileInfo target(candidate);
+    if (target.exists()) {
+        const auto targetCanonical = target.canonicalFilePath();
+        if (targetCanonical.isEmpty() || !isPathInRoot(targetCanonical, rootCanonical))
+            return false;
     }
 
     absolutePathOut = candidate;

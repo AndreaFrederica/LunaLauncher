@@ -9,9 +9,8 @@
 #include "Application.h"
 #include "Logging.h"
 #include "minecraft/auth/Parsers.h"
-#include "net/Download.h"
+#include "net/Request.h"
 #include "net/NetJob.h"
-#include "net/NetUtils.h"
 #include "net/RawHeaderProxy.h"
 #include "tasks/Task.h"
 
@@ -31,7 +30,7 @@ void EntitlementsStep::perform()
                                            { "Accept", "application/json" },
                                            { "Authorization", QString("Bearer %1").arg(m_data->yggdrasilToken.token).toUtf8() } };
 
-    auto [request, response] = Net::Download::makeByteArray(url);
+    auto [request, response] = Net::Request::makeByteArray(url);
     m_request = request;
     m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
     m_request->enableAutoRetry(true);
@@ -50,10 +49,10 @@ void EntitlementsStep::onRequestDone(QByteArray* response)
 {
     qCDebug(authCredentials()) << *response;
 
-    if (m_request->error() != QNetworkReply::NoError) {
+    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode());
+    if (m_networkError.kind != AuthNetworkError::Kind::None) {
         const auto status = m_request->replyStatusCode();
-        auto state = status >= 500 || !Net::isApplicationError(m_request->error()) ? AccountTaskState::STATE_OFFLINE
-                                                                                   : AccountTaskState::STATE_FAILED_SOFT;
+        auto state = m_networkError.offline() ? AccountTaskState::STATE_OFFLINE : AccountTaskState::STATE_FAILED_SOFT;
         if (status == 401 || status == 403)
             state = AccountTaskState::STATE_FAILED_HARD;
         emit finished(state, tr("Could not verify game ownership: %1").arg(m_request->errorString()));

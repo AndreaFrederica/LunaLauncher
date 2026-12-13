@@ -45,6 +45,7 @@ class NewInstanceDialog;
 }
 
 class PageContainer;
+class QCheckBox;
 class QDialogButtonBox;
 class ImportPage;
 class FlamePage;
@@ -75,6 +76,7 @@ class NewInstanceDialog : public QDialog, public BasePageProvider {
     QString instGroup() const;
     QString iconKey() const;
     QString targetStorePath() const;
+    bool copyTemplateDir() const;
 
    public slots:
     void accept() override;
@@ -88,6 +90,7 @@ class NewInstanceDialog : public QDialog, public BasePageProvider {
    private:
     Ui::NewInstanceDialog* ui = nullptr;
     PageContainer* m_container = nullptr;
+    QCheckBox* m_copyTemplateDirCheckbox = nullptr;
     QDialogButtonBox* m_buttons = nullptr;
 
     QString InstIconKey;

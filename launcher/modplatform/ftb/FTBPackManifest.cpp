@@ -58,7 +58,10 @@ static void loadArt(FTB::Art& a, QJsonObject& obj)
     a.type = Json::requireString(obj, "type");
     a.width = Json::requireInteger(obj, "width");
     a.height = Json::requireInteger(obj, "height");
-    a.compressed = Json::requireBoolean(obj, "compressed");
+    const auto compressedFlag = Json::requireBoolean(obj, "compressed");
+    if (!compressedFlag)
+        throw Json::JsonException(compressedFlag.error());
+    a.compressed = *compressedFlag;
     a.sha1 = Json::requireString(obj, "sha1");
     a.size = obj["size"].toInt();
     a.updated = Json::requireInteger(obj, "updated");
@@ -91,7 +94,10 @@ void FTB::loadModpack(FTB::Modpack& m, QJsonObject& obj)
     m.synopsis = Json::requireString(obj, "synopsis");
     m.description = Json::requireString(obj, "description");
     m.type = Json::requireString(obj, "type");
-    m.featured = Json::requireBoolean(obj, "featured");
+    const auto featuredFlag = Json::requireBoolean(obj, "featured");
+    if (!featuredFlag)
+        throw Json::JsonException(featuredFlag.error());
+    m.featured = *featuredFlag;
     m.installs = Json::requireInteger(obj, "installs");
     m.plays = Json::requireInteger(obj, "plays");
     m.updated = Json::requireInteger(obj, "updated");
@@ -146,9 +152,18 @@ static void loadVersionFile(FTB::VersionFile& a, QJsonObject& obj)
     a.url = obj["url"].toString();  // optional
     a.sha1 = Json::requireString(obj, "sha1");
     a.size = obj["size"].toInt();
-    a.clientOnly = Json::requireBoolean(obj, "clientonly");
-    a.serverOnly = Json::requireBoolean(obj, "serveronly");
-    a.optional = Json::requireBoolean(obj, "optional");
+    const auto clientOnlyFlag = Json::requireBoolean(obj, "clientonly");
+    if (!clientOnlyFlag)
+        throw Json::JsonException(clientOnlyFlag.error());
+    const auto serverOnlyFlag = Json::requireBoolean(obj, "serveronly");
+    if (!serverOnlyFlag)
+        throw Json::JsonException(serverOnlyFlag.error());
+    const auto optionalFlag = Json::requireBoolean(obj, "optional");
+    if (!optionalFlag)
+        throw Json::JsonException(optionalFlag.error());
+    a.clientOnly = *clientOnlyFlag;
+    a.serverOnly = *serverOnlyFlag;
+    a.optional = *optionalFlag;
     a.updated = Json::requireInteger(obj, "updated");
     auto curseforgeObj = obj["curseforge"].toObject();  // optional
     a.curseforge.project_id = curseforgeObj["project"].toInt();

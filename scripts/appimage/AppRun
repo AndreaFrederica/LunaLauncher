@@ -39,11 +39,10 @@ if [ "${1:-}" = "--luna-entry" ]; then
 fi
 if [ "$entry" = auto ]; then
     entry=classic
-    if [ -x "$APPDIR/usr/bin/luna-neo-ui" ]; then
+    # Qt handles CLI/TUI commands and desktop %U imports. Neo does not
+    # forward these arguments and changes directory before starting.
+    if [ "$#" -eq 0 ] && [ -x "$APPDIR/usr/bin/luna-neo-ui" ]; then
         entry=neo
-        for arg in "$@"; do
-            case "$arg" in --version|-v|--help|-h|--cli|--mcp|--print-startup-context) entry=classic;; esac
-        done
     fi
 fi
 case "$entry" in

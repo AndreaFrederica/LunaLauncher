@@ -42,7 +42,9 @@
 #include <QList>
 #include <QString>
 
+#include <functional>
 #include <list>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -56,11 +58,12 @@
 class ResourceAPI {
    public:
     virtual ~ResourceAPI() = default;
+    static constexpr int SearchPageSize = 25;
 
     struct SortingMethod {
         // The index of the sorting method. Used to allow for arbitrary ordering in the list of methods.
         // Used by Flame in the API request.
-        unsigned int index;
+        unsigned int index{};
         // The real name of the sorting, as used in the respective API specification.
         // Used by Modrinth in the API request.
         QString name;
@@ -94,7 +97,7 @@ class ResourceAPI {
 
         std::optional<std::list<Version>> mcVersions;
         std::optional<ModPlatform::ModLoaderTypes> loaders;
-        ModPlatform::ResourceType resourceType;
+        ModPlatform::ResourceType resourceType{ ModPlatform::ResourceType::Mod };
         bool includeChangelog = false;
         bool includeRestricted = false; // Callers with a manual-download interaction can include files without direct URLs.
         std::optional<ModPlatform::PluginLoaderTypes> pluginLoaders;  // For server plugins (Hangar)
@@ -107,7 +110,7 @@ class ResourceAPI {
     struct DependencySearchArgs {
         ModPlatform::Dependency dependency;
         Version mcVersion;
-        ModPlatform::ModLoaderTypes loader;
+        ModPlatform::ModLoaderTypes loader{};
     };
 
    public:

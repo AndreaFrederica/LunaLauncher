@@ -253,13 +253,19 @@ VersionFilePtr OneSixVersionFormat::versionFileFromJson(const QJsonDocument& doc
         Meta::parseRequires(root, &out->conflicts);
     }
     if (root.contains("volatile")) {
-        out->m_volatile = requireBoolean(root, "volatile");
+        const auto volatileFlag = requireBoolean(root, "volatile");
+        if (!volatileFlag)
+            throw JSONValidationError(volatileFlag.error());
+        out->m_volatile = *volatileFlag;
     }
 
     if (root.contains("runtimes")) {
         out->runtimes = {};
         for (auto runtime : root["runtimes"].toArray()) {
-            out->runtimes.append(Java::parseJavaMeta(runtime.toObject()));
+            auto metadata = Java::parseJavaMeta(runtime.toObject());
+            if (!metadata)
+                throw JSONValidationError(QStringLiteral("%1: runtimes[%2]: %3").arg(filename).arg(out->runtimes.size()).arg(metadata.error()));
+            out->runtimes.append(*metadata);
         }
     }
 

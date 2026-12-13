@@ -1,8 +1,13 @@
 #include "InstanceTask.h"
 #include "cli/ScopedUserInteraction.h"
-#include <QDir>
+#include <QJsonArray>
+#include <QFileInfo>
 
 #include "Application.h"
+#include "InstanceList.h"
+#include "minecraft/MinecraftInstance.h"
+#include "minecraft/MinecraftLoadAndCheck.h"
+#include "tasks/SequentialTask.h"
 #include "settings/SettingsObject.h"
 #include "ui/dialogs/CustomMessageBox.h"
 
@@ -103,4 +108,107 @@ ShouldDeleteSaves askIfShouldDeleteSaves(QWidget* parent)
                                                QMessageBox::Question, QMessageBox::No | QMessageBox::Yes);
     auto result = dialog->exec();
     return result == QMessageBox::Yes ? ShouldDeleteSaves::Yes : ShouldDeleteSaves::No;
+}
+
+InstanceTask::~InstanceTask() = default;
+
+QList<Task*> InstanceTask::getSubTasks() const
+{
+    return m_gameFilesTask ? QList<Task*>{ m_gameFilesTask.get() } : QList<Task*>{};
+}
+
+bool InstanceTask::abort()
+{
+    if (!m_gameFilesTask)
+        return Task::abort();
+    if (!canAbort() || !isRunning())
+        return false;
+    // abort() can complete the sequence synchronously.
+    m_downloadAbortRequested = true;
+    return m_gameFilesTask->abort();
+}
+
+void InstanceTask::downloadFiles()
+{
+    // Flush the deferred PackProfile save even when downloads are disabled:
+    // the staging wrapper can move the directory synchronously on success.
+    m_createdInstance->saveNow();
+    auto* minecraft = dynamic_cast<MinecraftInstance*>(m_createdInstance.get());
+    if (!minecraft || !m_downloadGameFiles.value_or(m_globalSettings->get("DownloadGameFilesDuringInstanceCreation").toBool())) {
+        emitSucceeded();
+        return;
+    }
+    const auto updates = minecraft->createUpdateTask();
+    if (updates.isEmpty()) {
+        emitSucceeded();
+        return;
+    }
+
+    // During a pack update Skip only cancels optional game downloads.
+    if (shouldOverride())
+        m_skipDownloadOnAbort = true;
+    auto sequence = makeShared<SequentialTask>();
+    sequence->addTask(makeShared<MinecraftLoadAndCheck>(minecraft, Net::Mode::Online));
+    for (const auto& update : updates)
+        sequence->addTask(update);
+    m_gameFilesTask = sequence;
+    connect(sequence.get(), &Task::finished, this, [this] {
+        if (!isRunning())
+            return;
+        if (m_downloadAbortRequested && !m_skipDownloadOnAbort) {
+            emitAborted();
+            return;
+        }
+        if (!m_gameFilesTask->wasSuccessful() && !m_downloadAbortRequested)
+            logWarning(tr("Could not download game files: %1").arg(m_gameFilesTask->failReason()));
+        m_createdInstance->saveNow();
+        emitSucceeded();
+    });
+    propagateFromOther(sequence.get());
+    setAbortButtonText(m_skipDownloadOnAbort ? tr("Skip") : tr("Cancel"));
+    setAbortable(true);
+    setDetails(tr("Downloading game files"));
+    sequence->start();
+}
+
+void InstanceTask::applyTemplate()
+{
+    if (!shouldCopyTemplateDir() || shouldOverride())
+        return;
+    if (!InstanceList::copyInstanceTemplate(m_globalSettings->get("TemplateDir").toString(), m_stagingPath))
+        logWarning(tr("Failed to copy instance template. The instance has still been created, but contains only partial or no template files."));
+}
+
+void InstanceTask::bindUpdate(BaseInstance* instance)
+{
+    m_original_instance_id = instance->id();
+    m_update = Update{ instance, QFileInfo(instance->instanceRoot()).canonicalFilePath(), {} };
+}
+
+BaseInstance* InstanceTask::updateTarget() const
+{
+    if (!m_update || !m_update->target || m_update->root.isEmpty())
+        return nullptr;
+    auto* target = m_update->target.data();
+    return QFileInfo(target->instanceRoot()).canonicalFilePath() == m_update->root ? target : nullptr;
+}
+
+void InstanceTask::adoptUpdate(InstanceTask& child)
+{
+    if (!child.shouldOverride())
+        return;
+    m_update = std::move(child.m_update);
+    m_original_instance_id = child.m_original_instance_id;
+    m_filesToRemove = std::move(child.m_filesToRemove);
+    m_createdInstance = std::move(child.m_createdInstance);
+}
+
+void InstanceTask::publishUpdate() const
+{
+    if (auto* target = updateTarget(); target && m_createdInstance) {
+        if (!m_update->replacementName.isEmpty())
+            target->setName(m_update->replacementName);
+        target->copyManagedPack(*m_createdInstance);
+        target->saveNow();
+    }
 }

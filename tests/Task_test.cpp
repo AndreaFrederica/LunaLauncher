@@ -109,6 +109,99 @@ class TaskTest : public QObject {
     Q_OBJECT
 
    private slots:
+    void test_terminalSignalOrder()
+    {
+        class Probe : public Task {
+           public:
+            bool canAbort() const override { return true; }
+            void executeTask() override {}
+            using Task::emitFailed;
+            using Task::emitSucceeded;
+            using Task::setTransferRate;
+        } task;
+        QStringList events;
+        connect(&task, &Task::started, this, [&] {
+            QVERIFY(task.failReason().isEmpty());
+            events << "start";
+        });
+        connect(&task, &Task::transferRate, this, [&](qint64 rate) { events << QString::number(rate); });
+        connect(&task, &Task::succeeded, this, [&] { events << "success"; });
+        connect(&task, &Task::failed, this, [&] { events << "failure"; });
+        connect(&task, &Task::aborted, this, [&] { events << "cancel"; });
+        connect(&task, &Task::finished, this, [&] { events << "finish"; });
+        QVERIFY(task.abort());
+        QVERIFY(events.isEmpty());
+        QVERIFY(!task.isFinished());
+        for (int speed : { 0, 42 }) {
+            for (const QString outcome : { "cancel", "failure", "success" }) {
+                events.clear();
+                task.start();
+                task.setTransferRate(speed);
+                if (outcome == "cancel")
+                    QVERIFY(task.abort());
+                else if (outcome == "failure")
+                    task.emitFailed("first attempt");
+                else
+                    task.emitSucceeded();
+                QStringList expected{ "start" };
+                if (speed)
+                    expected << "42" << "0";
+                expected << outcome << "finish";
+                QCOMPARE(events, expected);
+                QVERIFY(task.isFinished());
+                QCOMPARE(task.getTransferRate(), 0);
+                QCOMPARE(task.wasSuccessful(), outcome == "success");
+                QCOMPARE(task.failReason().isEmpty(), outcome == "success");
+            }
+        }
+    }
+
+    void test_cancelBeforeAndAfterDispatch()
+    {
+        class Probe final : public Task {
+           public:
+            int starts = 0;
+            int aborts = 0;
+            void executeTask() override { ++starts; }
+            bool canAbort() const override { return true; }
+            bool abort() override { ++aborts; return true; }
+            using Task::emitAborted;
+        };
+        enum Phase { Queued, Dispatching, Active };
+        for (auto phase : { Queued, Dispatching, Active }) {
+            ConcurrentTask parent("cancel", 1);
+            auto first = makeShared<Probe>();
+            auto second = makeShared<Probe>();
+            parent.addTask(first);
+            parent.addTask(second);
+            QStringList events;
+            connect(&parent, &Task::aborted, this, [&] { events << "cancel"; });
+            connect(&parent, &Task::finished, this, [&] { events << "finished"; });
+            connect(&parent, &Task::failed, this, [&] { events << "failed"; });
+            connect(&parent, &Task::succeeded, this, [&] { events << "success"; });
+            if (phase == Dispatching) {
+                connect(&parent, &Task::stepProgress, this, [&] { QVERIFY(parent.abort()); }, Qt::SingleShotConnection);
+            }
+            parent.start();
+            if (phase == Queued) {
+                QVERIFY(parent.abort());
+            } else if (phase == Active) {
+                QTRY_COMPARE(first->starts, 1);
+                QVERIFY(parent.abort());
+                QVERIFY(parent.isRunning());
+                QVERIFY(events.isEmpty());
+                first->emitAborted();
+            }
+            QTRY_VERIFY(parent.isFinished());
+            QCoreApplication::processEvents();
+            QCOMPARE(events, (QStringList{ "cancel", "finished" }));
+            QCOMPARE(first->starts, int(phase == Active));
+            QCOMPARE(first->aborts, int(phase == Active));
+            QCOMPARE(second->starts, 0);
+            QCOMPARE(second->aborts, 0);
+        }
+    }
+
     void test_FailedNonRequestInNetJobIsNotCastToRequest()
     {
         NetJob job("batch failure", shared_qobject_ptr<QNetworkAccessManager>());
@@ -216,7 +309,7 @@ class TaskTest : public QObject {
     void test_basicRun()
     {
         BasicTask t;
-        connect(&t, &Task::finished,
+        connect(&t, &Task::finished, &t,
                 [&t] { QVERIFY2(t.wasSuccessful(), "Task finished but was not successful when it should have been."); });
         t.start();
 
@@ -235,7 +328,7 @@ class TaskTest : public QObject {
         t.addTask(t2);
         t.addTask(t3);
 
-        connect(&t, &Task::finished, [&t, &t1, &t2, &t3] {
+        connect(&t, &Task::finished, &t, [&t, &t1, &t2, &t3] {
             QVERIFY2(t.wasSuccessful(), "Task finished but was not successful when it should have been.");
             QVERIFY(t1->wasSuccessful());
             QVERIFY(t2->wasSuccessful());
@@ -271,7 +364,7 @@ class TaskTest : public QObject {
         t.addTask(t8);
         t.addTask(t9);
 
-        connect(&t, &Task::finished, [&t, &t1, &t2, &t3, &t4, &t5, &t6, &t7, &t8, &t9] {
+        connect(&t, &Task::finished, &t, [&t, &t1, &t2, &t3, &t4, &t5, &t6, &t7, &t8, &t9] {
             QVERIFY2(t.wasSuccessful(), "Task finished but was not successful when it should have been.");
             QVERIFY(t1->wasSuccessful());
             QVERIFY(t2->wasSuccessful());
@@ -300,7 +393,7 @@ class TaskTest : public QObject {
         t.addTask(t2);
         t.addTask(t3);
 
-        connect(&t, &Task::finished, [&t, &t1, &t2, &t3] {
+        connect(&t, &Task::finished, &t, [&t, &t1, &t2, &t3] {
             QVERIFY2(t.wasSuccessful(), "Task finished but was not successful when it should have been.");
             QVERIFY(t1->wasSuccessful());
             QVERIFY(t2->wasSuccessful());
@@ -323,7 +416,7 @@ class TaskTest : public QObject {
         t.addTask(t2);
         t.addTask(t3);
 
-        connect(&t, &Task::finished, [&t, &t1, &t2, &t3] {
+        connect(&t, &Task::finished, &t, [&t, &t1, &t2, &t3] {
             QVERIFY2(t.wasSuccessful(), "Task finished but was not successful when it should have been.");
             QVERIFY(t1->wasSuccessful());
             QVERIFY(!t2->wasSuccessful());
@@ -336,15 +429,11 @@ class TaskTest : public QObject {
 
     void test_stackOverflowInConcurrentTask()
     {
-        QEventLoop loop;
-
         BigConcurrentTaskThread thread;
-
-        connect(&thread, &BigConcurrentTaskThread::finished, &loop, &QEventLoop::quit);
 
         thread.start();
 
-        loop.exec();
+        QVERIFY2(QTest::qWaitFor([&thread] { return thread.isFinished(); }, 15000), "Thread didn't finish as it should.");
 
         QVERIFY(!thread.passed_the_deadline);
     }

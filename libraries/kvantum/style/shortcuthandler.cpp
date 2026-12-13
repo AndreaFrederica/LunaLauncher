@@ -54,6 +54,7 @@ bool ShortcutHandler::showShortcut(const QWidget *widget) const
 
 void ShortcutHandler::widgetDestroyed(QObject *o)
 {
+    itsSeenAlt_.remove(static_cast<QWidget *>(o));
     itsUpdated_.remove(static_cast<QWidget *>(o));
     itsOpenMenus_.removeAll(static_cast<QWidget *>(o));
 }
@@ -64,7 +65,7 @@ void ShortcutHandler::updateWidget(QWidget *w)
     {
         itsUpdated_.insert(w);
         w->update();
-        connect(w, &QObject::destroyed, this, &ShortcutHandler::widgetDestroyed);
+        connect(w, &QObject::destroyed, this, &ShortcutHandler::widgetDestroyed, Qt::UniqueConnection);
     }
 }
 
@@ -84,12 +85,17 @@ bool ShortcutHandler::eventFilter(QObject *o, QEvent *e)
                 itsSeenAlt_.insert(widget);
                 updateWidget(widget);
                 if (widget->parentWidget() && widget->parentWidget()->window())
-                    itsSeenAlt_.insert(widget->parentWidget()->window());
+                {
+                    auto *window = widget->parentWidget()->window();
+                    itsSeenAlt_.insert(window);
+                    connect(window, &QObject::destroyed, this, &ShortcutHandler::widgetDestroyed, Qt::UniqueConnection);
+                }
             }
             else
             {
                 widget = widget->window();
                 itsSeenAlt_.insert(widget);
+                connect(widget, &QObject::destroyed, this, &ShortcutHandler::widgetDestroyed, Qt::UniqueConnection);
                 QList<QWidget*> l = widget->findChildren<QWidget*>();
                 for (int pos = 0; pos < l.size(); ++pos)
                 {
@@ -128,7 +134,7 @@ bool ShortcutHandler::eventFilter(QObject *o, QEvent *e)
                 itsAltDown_ = false; // possible with tray menus
             if (itsAltDown_ && prev)
                 prev->update();
-            connect(widget, &QObject::destroyed, this, &ShortcutHandler::widgetDestroyed);
+            connect(widget, &QObject::destroyed, this, &ShortcutHandler::widgetDestroyed, Qt::UniqueConnection);
         }
         break;
     case QEvent::Hide:

@@ -23,6 +23,7 @@
 #include <QFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QSaveFile>
 
 #include "Application.h"
 
@@ -91,21 +92,19 @@ QString Nide8Auth::download()
     QByteArray jarData = reply->readAll();
     reply->deleteLater();
 
-    // Check if we got any data
-    if (jarData.isEmpty()) {
-        qWarning() << "Downloaded nide8auth.jar is empty";
+    // Keep the same minimum-size invariant used by checkCache().
+    if (jarData.size() < 50 * 1024) {
+        qWarning() << "Downloaded nide8auth.jar is too small";
         return QString();
     }
 
-    // Write to cache
-    QFile file(cachePath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to open nide8auth.jar for writing:" << file.errorString();
+    // Publish the complete artifact atomically so a partial response cannot
+    // replace a previously valid cache.
+    QSaveFile file(cachePath);
+    if (!file.open(QIODevice::WriteOnly) || file.write(jarData) != jarData.size() || !file.commit()) {
+        qWarning() << "Failed to save nide8auth.jar:" << file.errorString();
         return QString();
     }
-
-    file.write(jarData);
-    file.close();
 
     qDebug() << "Successfully downloaded nide8auth.jar to" << cachePath;
     return cachePath;

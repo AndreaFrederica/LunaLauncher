@@ -7,16 +7,24 @@
 #include "Application.h"
 #include "Json.h"
 #include "modplatform/ModApiMirror.h"
-#include "net/ApiDownload.h"
-#include "net/ApiUpload.h"
+#include "net/ApiRequest.h"
 #include "net/NetJob.h"
+#include <QRegularExpression>
+
+QString ModrinthAPI::getModpackIdFromUrl(const QUrl& url)
+{
+    if (!url.isValid() || url.scheme() != "modrinth" || url.host().compare("modpack", Qt::CaseInsensitive) != 0)
+        return {};
+    static const QRegularExpression pathPattern(QStringLiteral("^/([A-Za-z0-9_-]+)/?$"));
+    return pathPattern.match(url.path(QUrl::FullyDecoded)).captured(1);
+}
 
 std::pair<Task::Ptr, QByteArray*> ModrinthAPI::currentVersion(const QString& hash, const QString& hash_format) const
 {
     auto netJob = makeShared<NetJob>(QString("Modrinth::GetCurrentVersion"), APPLICATION->network());
 
     auto [action, response] =
-        Net::ApiDownload::makeByteArray(QString(ModApiMirror::modrinthBaseUrl() + "/version_file/%1?algorithm=%2").arg(hash, hash_format));
+        Net::ApiRequest::makeByteArray(QString(ModApiMirror::modrinthBaseUrl() + "/version_file/%1?algorithm=%2").arg(hash, hash_format));
     netJob->addNetAction(action);
 
     return { netJob, response };
@@ -34,7 +42,7 @@ std::pair<Task::Ptr, QByteArray*> ModrinthAPI::currentVersions(const QStringList
     QJsonDocument body(body_obj);
     auto body_raw = body.toJson();
 
-    auto [action, response] = Net::ApiUpload::makeByteArray(QString(ModApiMirror::modrinthBaseUrl() + "/version_files"), body_raw);
+    auto [action, response] = Net::ApiRequest::makeByteArray(QString(ModApiMirror::modrinthBaseUrl() + "/version_files"), body_raw);
     netJob->addNetAction(action);
     netJob->setAskRetry(false);
     return { netJob, response };
@@ -43,11 +51,15 @@ std::pair<Task::Ptr, QByteArray*> ModrinthAPI::currentVersions(const QStringList
 std::pair<Task::Ptr, QByteArray*> ModrinthAPI::latestVersion(const QString& hash,
                                                              const QString& hash_format,
                                                              std::optional<std::vector<Version>> mcVersions,
-                                                             std::optional<ModPlatform::ModLoaderTypes> loaders) const
+                                                             std::optional<ModPlatform::ModLoaderTypes> loaders,
+                                                             const QStringList& releaseTypes) const
 {
     auto netJob = makeShared<NetJob>(QString("Modrinth::GetLatestVersion"), APPLICATION->network());
 
     QJsonObject body_obj;
+
+    if (!releaseTypes.isEmpty())
+        Json::writeStringList(body_obj, "version_types", releaseTypes);
 
     if (loaders.has_value()) {
         Json::writeStringList(body_obj, "loaders", getModLoaderStrings(loaders.value()));
@@ -64,7 +76,7 @@ std::pair<Task::Ptr, QByteArray*> ModrinthAPI::latestVersion(const QString& hash
     QJsonDocument body(body_obj);
     auto body_raw = body.toJson();
 
-    auto [action, response] = Net::ApiUpload::makeByteArray(
+    auto [action, response] = Net::ApiRequest::makeByteArray(
         QString(ModApiMirror::modrinthBaseUrl() + "/version_file/%1/update?algorithm=%2").arg(hash, hash_format), body_raw);
     netJob->addNetAction(action);
 
@@ -74,7 +86,8 @@ std::pair<Task::Ptr, QByteArray*> ModrinthAPI::latestVersion(const QString& hash
 std::pair<Task::Ptr, QByteArray*> ModrinthAPI::latestVersions(const QStringList& hashes,
                                                               const QString& hash_format,
                                                               std::optional<std::vector<Version>> mcVersions,
-                                                              std::optional<ModPlatform::ModLoaderTypes> loaders) const
+                                                              std::optional<ModPlatform::ModLoaderTypes> loaders,
+                                                              const QStringList& releaseTypes) const
 {
     auto netJob = makeShared<NetJob>(QString("Modrinth::GetLatestVersions"), APPLICATION->network());
 
@@ -82,6 +95,9 @@ std::pair<Task::Ptr, QByteArray*> ModrinthAPI::latestVersions(const QStringList&
 
     Json::writeStringList(body_obj, "hashes", hashes);
     Json::writeString(body_obj, "algorithm", hash_format);
+
+    if (!releaseTypes.isEmpty())
+        Json::writeStringList(body_obj, "version_types", releaseTypes);
 
     if (loaders.has_value()) {
         Json::writeStringList(body_obj, "loaders", getModLoaderStrings(loaders.value()));
@@ -97,7 +113,7 @@ std::pair<Task::Ptr, QByteArray*> ModrinthAPI::latestVersions(const QStringList&
 
     QJsonDocument body(body_obj);
     auto body_raw = body.toJson();
-    auto [action, response] = Net::ApiUpload::makeByteArray(QString(ModApiMirror::modrinthBaseUrl() + "/version_files/update"), body_raw);
+    auto [action, response] = Net::ApiRequest::makeByteArray(QString(ModApiMirror::modrinthBaseUrl() + "/version_files/update"), body_raw);
     netJob->addNetAction(action);
 
     return { netJob, response };
@@ -108,7 +124,7 @@ std::pair<Task::Ptr, QByteArray*> ModrinthAPI::getProjects(QStringList addonIds)
     auto netJob = makeShared<NetJob>(QString("Modrinth::GetProjects"), APPLICATION->network());
     auto searchUrl = getMultipleModInfoURL(addonIds);
 
-    auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(searchUrl));
+    auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(searchUrl));
     netJob->addNetAction(action);
 
     return { netJob, response };
@@ -136,7 +152,7 @@ QList<ResourceAPI::SortingMethod> ModrinthAPI::getSortingMethods() const
 std::pair<Task::Ptr, QByteArray*> ModrinthAPI::getModCategories()
 {
     auto netJob = makeShared<NetJob>(QString("Modrinth::GetCategories"), APPLICATION->network());
-    auto [action, response] = Net::ApiDownload::makeByteArray(QUrl(ModApiMirror::modrinthBaseUrl() + "/tag/category"));
+    auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(ModApiMirror::modrinthBaseUrl() + "/tag/category"));
     netJob->addNetAction(action);
     QObject::connect(netJob.get(), &Task::failed, [](const QString& msg) { qDebug() << "Modrinth failed to get categories:" << msg; });
 

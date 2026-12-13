@@ -59,6 +59,13 @@ QString askToUpdateInstanceDirName(BaseInstance* instance, const QString& oldNam
     if (oldRoot == FS::PathCombine(QFileInfo(oldRoot).dir().absolutePath(), newName))
         return QString();
 
+    if (instance->isRunning()) {
+        QMessageBox::warning(parent, QObject::tr("Cannot rename instance folder"),
+                             QObject::tr("The instance folder cannot be renamed while the instance is running.\n\n"
+                                         "Only the instance name will be changed. The folder will keep its current name."));
+        return QString();
+    }
+
     // Check for conflict
     if (QDir(newRoot).exists()) {
         QMessageBox::warning(parent, QObject::tr("Cannot rename instance"),

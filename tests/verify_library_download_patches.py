@@ -30,7 +30,7 @@ def main(executable):
                 self.end_headers()
                 return
             if self.path == '/wrong.jar':
-                body = b'invalid content with the wrong checksum'
+                body = bytes([payload[0] ^ 1]) + payload[1:]  # Same size, wrong digest.
             self.send_response(200)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Content-Type', 'application/octet-stream')
@@ -152,6 +152,22 @@ def main(executable):
                     assert '/missing/original.jar' not in hits and '/wrong.jar' in hits and '/correct.jar' in hits, hits
                     assert (root / 'libraries' / relative).read_bytes() == payload
                     print(f'PASS backend {backend}: explicit URL replacement, incorrect alternative rejected, checksum preserved across fallback')
+                finally:
+                    s.close()
+
+                # The server and SHA-1 agree on the content, but the profile requires more bytes.
+                root = temp / f'wrong-size-{backend}'
+                artifact = native['downloads']['classifiers']['natives-windows']
+                artifact.update(url=origin + '/correct.jar', size=len(payload) + 32)
+                seed(root, native=native)
+                s = Sidecar(executable, root)
+                try:
+                    s.ok('settings.set', scope='launcher', key='DownloadBackend', value=backend)
+                    hits.clear()
+                    result = s.execute('instance.update', instance='native')
+                    assert not result['ok'] and '/correct.jar' in hits, (result, hits)
+                    assert not (root / 'libraries' / relative).exists()
+                    print(f'PASS backend {backend}: matching SHA-1 cannot override a conflicting profile size')
                 finally:
                     s.close()
 

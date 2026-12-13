@@ -1,0 +1,86 @@
+{
+  "cli": "a9b0f20b6de2358b0103bd3d9c9fc88c6d119f3d264838721f68f9dea367f9cc",
+  "dll": "515325aef050da284a84c48782b8e8dae455bf7284a9eda850738584ea59424f",
+  "tests": {
+    "neo_launch_auth_regression": {
+      "exit": 0,
+      "script": "23bce629fa29657fd73625c63da1ad8d510e1bbbd591f8b54cb1caa34798da5f",
+      "log": "79cd30ea7f4c14701debd3001ab1259710a0ebaf5eee64578e342bdd7f48022c"
+    },
+    "cache_artifacts_smoke": {
+      "exit": 0,
+      "script": "a8a2df8e2700a290e465d02d32464d3383f1f148557fd0b9f0fe572ef9703f85",
+      "log": "07332809dac2922cf703f5cfa2257f350742a8d17a2699fd38fb8cb78e4e36f2"
+    },
+    "neo_log_upload_test": {
+      "exit": 0,
+      "script": "8ad0a44195358c02bf8e2049e2567891501c3f6efe11723ce15cc487f252e672",
+      "log": "8f6541447a418735cc1b40bdd1685be58c063664b4cf4e39bf9be15da3f5db02"
+    },
+    "neo_restricted_downloads_test": {
+      "exit": 0,
+      "script": "3c229bab42106e9e970459bd392bd25e1bca3fb7a2cb95df5197b824f62c1c35",
+      "log": "4513c563cdd7f8543c5441b105c59dbae738cd79d19068a188dfcd0a9a9396b3"
+    },
+    "verify_local_account_refresh": {
+      "exit": 0,
+      "script": "5bc4f3988edb819613f2b5189e19ed4d418e5b147883d82f6b63801ed3117435",
+      "log": "817f4334c6588131d2c66448056c01989032135429f3125f8577a29519a8ec05"
+    },
+    "verify_skin_library": {
+      "exit": 0,
+      "script": "40cb85d907d2bae6dcc31e5a53bd914244c053e32bee0ec26162773acf2e3ce0",
+      "log": "fc4f12a6af1d04d2f01668e0da6525a8691b054696ca2cc484e0ebd34ecf76ba"
+    },
+    "verify_library_download_patches": {
+      "exit": 0,
+      "script": "659a604e9a0d733adea751c42ca7ebcd2641de4a82492cc38af01d9ebc22d29b",
+      "log": "0a3b3393f8f6e5d992fd71652780f1bef659f44d30bd416ff0c66d4a92f27d2e"
+    },
+    "verify_import_progress_cancellation": {
+      "exit": 0,
+      "script": "ea80f89bfd83c43696e7d4cb768a00dfd559d958f0aba0b4d737d7e3c8fb24bf",
+      "log": "508c5f0d2c85243646a2a3a81f278472bb4de10f984ebe29f4e6113818e09d16"
+    },
+    "verify_foreign_import": {
+      "exit": 0,
+      "script": "f95c72234f24b7c1a5d45b50e4415467fbedd8cce56a5f02080261dd3af62866",
+      "log": "4af390c50db6f5a31c25c33066930bb56fde144d668767b8a3bb32c06e6bc2bf"
+    },
+    "instance_export_smoke": {
+      "exit": 0,
+      "script": "d2587915405f0a82ee2f20aeaa8fe310dd6c600a03a4424ffa16b806f3cc2a94",
+      "log": "703ebabe833151be7a8209a1a922ac913d01df12ae57a6dd4685b967c654d5d4"
+    },
+    "external_instance_store_smoke": {
+      "exit": 0,
+      "script": "fbafb2c35cd47211b882b2a72841add0357f5f23cc64377c3425a6bbd710c228",
+      "log": "f0372a31eeee98195d29c61b4d8214a2c2d4ff3ec717995ef7a8e590a186a652"
+    },
+    "api_sidecar_smoke": {
+      "exit": 0,
+      "script": "46e7f0fd9968b09590805e5d23cdb321df31c7f48beb316a6097e415293320ab",
+      "log": "eceb71c288096a7fb06ed91f3f1653fb9bf531f00d462676d354f8fe7d017df6"
+    },
+    "legacy_jarmod_import_smoke": {
+      "exit": 0,
+      "script": "414a0c59f97d6799b6ca093db84ee3aa9c981d3bc0af384f61a8197ac5dd9852",
+      "log": "3ba68c49c0bf8ba5378f9142f684298d8e027ffe5b4f19f71e29cc7c060ba855"
+    },
+    "nested_pack_import_smoke": {
+      "exit": 0,
+      "script": "089801e3f78680b6f2b4672f654349a7418a814eeba76ff2930831a2aae228ba",
+      "log": "183eb9af30bb85cbb53504b4f82e84d981a408aec37ab398fea71bdf75200790"
+    },
+    "theme_system_smoke": {
+      "exit": 0,
+      "script": "425e00d983bd5344f4e5420cc9050405d72cf4f37f9a7a462e281aa13d9296b3",
+      "log": "fc3fc262b54e9bcf33cf9d18f57b12990130715962156f04289a1a4d17d3823f"
+    },
+    "theme_widgets_smoke": {
+      "exit": 0,
+      "script": "d45f14ec2a572d66840a65130d09fc09080b41db16043bb67a7457701841d79c",
+      "log": "a1677536f3c92729b5648b365f965df80ba554f396d52ca221f3e094f0e6da45"
+    }
+  }
+}

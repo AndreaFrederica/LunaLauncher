@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include <QAbstractButton>
+#include <QAbstractItemModel>
+#include <QAbstractItemModelTester>
+#include <QAction>
+#include <QApplication>
+#include <QBuffer>
+#include <QCheckBox>
+#include <QClipboard>
+#include <QColor>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDialog>
+#include <QDir>
+#include <QEvent>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFileSystemModel>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHeaderView>
+#include <QHostAddress>
+#include <QIcon>
+#include <QIdentityProxyModel>
+#include <QImage>
+#include <QInputDialog>
+#include <QItemSelectionModel>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeySequence>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListView>
+#include <QListWidget>
+#include <QMap>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPersistentModelIndex>
+#include <QPixmap>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QProcess>
+#include <QProxyStyle>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QRegularExpression>
+#include <QScopeGuard>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QSortFilterProxyModel>
+#include <QStandardItemModel>
+#include <QStandardPaths>
+#include <QStringList>
+#include <QTableWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTextDocument>
+#include <QThread>
+#include <QTimer>
+#include <QToolButton>
+#include <QTreeView>
+#include <QTreeWidget>
+#include <QUrl>
+#include <QVariantMap>
+#include <atomic>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <optional>
+#ifdef Q_OS_WIN
+#include <share.h>
+#endif
+
+#include "Application.h"
+#include "BaseInstance.h"
+#include "BuildConfig.h"
+#include "Commandline.h"
+#include "GZip.h"
+#include "InstanceList.h"
+#include "Json.h"
+#include "LibraryUtils.h"
+#include "QObjectPtr.h"
+#include "api/LauncherApi.h"
+#include "archive/ArchiveReader.h"
+#include "cli/McpServer.h"
+#include "cli/UserInteraction.h"
+#include "launch/LogModel.h"
+#include "meta/VersionList.h"
+#include "minecraft/MinecraftInstance.h"
+#include "minecraft/PackProfile.h"
+#include "minecraft/WorldList.h"
+#include "minecraft/auth/AccountList.h"
+#include "minecraft/auth/MinecraftAccount.h"
+#include "minecraft/auth/Parsers.h"
+#include "minecraft/auth/steps/GetSkinStep.h"
+#include "minecraft/mod/ModFolderModel.h"
+#include "minecraft/skins/SkinList.h"
+#include "minecraft/skins/SkinRequests.h"
+#include "modplatform/ModIndex.h"
+#include "modplatform/modrinth/ModrinthPackIndex.h"
+#include "net/NetJob.h"
+#include "net/PasteUpload.h"
+#include "screenshots/ImgurAPI.h"
+#include "server/PropertiesFile.h"
+#include "server/ServerInstance.h"
+#include "server/ServerInstanceCreationTask.h"
+#include "settings/INISettingsObject.h"
+#include "settings/SettingsObject.h"
+#include "tasks/SequentialTask.h"
+#include "ui/GuiUtil.h"
+#include "ui/InstanceWindow.h"
+#include "ui/MainWindow.h"
+#include "ui/dialogs/NewInstanceDialog.h"
+#include "ui/dialogs/ProgressDialog.h"
+#include "ui/dialogs/ResourceUpdateDialog.h"
+#include "ui/dialogs/skins/SkinManageDialog.h"
+#include "ui/instanceview/InstanceView.h"
+#include "ui/pages/global/AppearancePage.h"
+#include "ui/pages/global/ExternalToolsPage.h"
+#include "ui/pages/global/LauncherPage.h"
+#include "ui/pages/instance/ModFolderPage.h"
+#include "ui/pages/instance/OtherLogsPage.h"
+#include "ui/pages/instance/ScreenshotsPage.h"
+#include "ui/pages/instance/WorldListPage.h"
+#include "ui/pages/server/ServerOpsPage.h"
+#include "ui/pages/server/ServerPage.h"
+#include "ui/pages/server/ServerPlayerListPage.h"
+#include "ui/pages/server/ServerPropertyPage.h"
+#include "ui/pages/server/ServerSettingsPage.h"
+#include "ui/pages/server/ServerYamlEditorPage.h"
+#include "ui/themes/AppearanceService.h"
+#include "ui/themes/CatPainter.h"
+#include "ui/themes/ThemeManager.h"
+#include "ui/widgets/LogView.h"
+#include "ui/widgets/MinecraftSettingsWidget.h"
+#include "ui/widgets/PageContainer.h"
+#include "ui/widgets/WideBar.h"
+
+#include "ResourceDownloadTask.h"
+#include "minecraft/mod/MetadataHandler.h"
+#include "minecraft/mod/Resource.h"
+#include "modplatform/ModApiMirror.h"
+#include "modplatform/flame/FlameAPI.h"
+#include "modplatform/flame/FlameCheckUpdate.h"
+
+class ClassicWorkflowTest : public QObject {
+    Q_OBJECT
+   private slots:
+    void reauthenticationKeepsAccountUntilSuccess();
+    void invalidArchiveHasDiagnostic();
+    void emptyMinecraftVersionList();
+    void resizeLogBuffer();
+    void historyReloadAfterOpenFailure();
+    void sameNameDownloads();
+    void worldToolsConfiguration();
+    void worldToolsSelectionAndExecution();
+    void launcherDoubleClickEditsInstance();
+    void launcherBackgroundPreference();
+    void nativeLibrarySelection();
+    void resourceColumnsPerModPage();
+    void screenshotsSelectionAndRename();
+    void screenshotsClipboard();
+    void screenshotsConfirmationsAndDelete();
+    void screenshotsThumbnailRefresh();
+    void screenshotsToolbarReopen();
+    void wideBarLegacyVisibilityAndSharedActions();
+    void wideBarInsertionRemovalAndWidths();
+    void imgurLoopback_data();
+    void imgurLoopback();
+    void serverUnopenedPagesDoNotWrite();
+    void serverListEdits_data();
+    void serverListEdits();
+    void serverPropertiesConflictAndRetry();
+    void serverPropertiesKeepPendingEditAcrossPages();
+    void serverYamlEditsAndExternalChanges();
+    void serverReadOnlyConfiguration();
+    void serverSettingsArgumentRoundTrip();
+    void serverCreationPageKeepsQuotedArguments();
+    void pasteLoopback_data();
+    void pasteLoopback();
+    void skinProfileRequests_data();
+    void skinProfileRequests();
+    void skinListNotificationsAndPersistence();
+    void skinSyntheticProfileAndTextures();
+    void skinClassicCapePreviewAndUrlImport();
+    void packTypeReleaseChannels();
+    void packTypeProjectPages_data();
+    void packTypeProjectPages();
+    void ftbInstallDestinations_data();
+    void ftbInstallDestinations();
+    void apiHeaderRouting();
+    void rpcPostRetry();
+    void authNetworkClassification_data();
+    void authNetworkClassification();
+    void authNetworkRefresh_data();
+    void authNetworkRefresh();
+    void authNetworkCancel();
+    void protocolModrinthPaths();
+    void protocolModrinthWorkflow();
+    void mirrorChannelUpdates_data();
+    void mirrorChannelUpdates();
+    void flameChannelLoaderPriority();
+    void flameChannelUpdates_data();
+    void flameChannelUpdates();
+    void staleUpdateCannotRebind();
+    void templateSafety_data();
+    void templateSafety();
+    void skinUsernameImport_data();
+    void skinUsernameImport();
+    void resourceRunningPrompts();
+    void resourceDependencyBindings();
+    void resourceDependencyUpdate();
+    void resourceRunningApi();
+    void skinUsernameApiImport_data();
+    void skinUsernameApiImport();
+    void uiScalePages_data();
+    void uiScalePages();
+    void uiScaleIconThemes();
+    void loaderControls_data();
+    void loaderControls();
+    void committedInstanceIdentity();
+    void ftbRetryLoopback_data();
+    void ftbRetryLoopback();
+    void channelSelection_data();
+    void channelSelection();
+    void offlineNameValidation();
+    void offlineNamePrompt_data();
+    void offlineNamePrompt();
+    void independentStreamClients();
+    void multiplayerBufferedStream();
+    void packInstallLoopback_data();
+    void packInstallLoopback();
+    void scanModFoldersOnce();
+    void shotUploadWorkflow_data();
+    void shotUploadWorkflow();
+    void overlayReplacesOnlyFilesAndKeepsStaging();
+    void overlayRejectsUnsafeRemovalsAndConflicts();
+    void overlayRejectsDirectoryLinks();
+    void overlayRejectsHardLinks();
+    void overlayRollbackPreservesBlockedBackup();
+
+#ifdef Q_OS_WIN
+    void overlayWindowsJunction();
+    void overlayWindowsLockedRemovalRollsBack();
+#endif
+};
+
+#include "classic/Core.inc"
+#include "classic/WorldTools.inc"
+#include "classic/Preferences.inc"
+#include "classic/Screenshots.inc"
+#include "classic/WideBar.inc"
+#include "classic/Imgur.inc"
+#include "classic/Server.inc"
+#include "classic/Paste.inc"
+#include "classic/Skin.inc"
+#include "classic/PackType.inc"
+#include "classic/FTB.inc"
+#include "classic/FtbRetry.inc"
+#include "classic/ChannelSelection.inc"
+#include "classic/ApiRequests.inc"
+#include "classic/FlameChannel.inc"
+#include "classic/Overlay.inc"
+#include "classic/CommitIdentity.inc"
+#include "classic/OfflineNames.inc"
+#include "classic/Streams.inc"
+#include "classic/PackInstall.inc"
+#include "classic/ShotUpload.inc"
+#include "classic/AuthNetwork.inc"
+#include "classic/Protocol.inc"
+#include "classic/MirrorChannel.inc"
+
+#include "classic/TemplateSafety.inc"
+#include "classic/SkinUsername.inc"
+#include "classic/ResourceRestrictions.inc"
+#include "classic/SkinUsernameApi.inc"
+#include "classic/UiScale.inc"
+#include "classic/LoaderControls.inc"
+#include "ClassicTestApplication.h"
+int main(int argc, char** argv)
+{
+    qputenv("LUNA_DISABLE_BACKGROUND_DOWNLOADS", "1");
+    const auto original = QDir::currentPath();
+    QTemporaryDir profile;
+    if (!profile.isValid()) return 2;
+    return runClassicTest<ClassicWorkflowTest>(argc, argv, profile, original);
+}
+#include "ClassicWorkflow_test.moc"

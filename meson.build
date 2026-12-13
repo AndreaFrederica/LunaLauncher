@@ -1,14 +1,14 @@
 project(
   'LunaLauncher',
   ['c', 'cpp', 'java'],
-  version: '11.0.2',
+  version: '12.0.0',
   meson_version: '>=1.4.0',
   default_options: [
     'buildtype=release',
     'b_ndebug=if-release',
     'b_vscrt=md',
     'c_std=c11',
-    'cpp_std=c++20',
+    'cpp_std=c++23,c++latest',
     'warning_level=0',
   ],
 )
@@ -185,9 +185,10 @@ release_revision = run_command(
   'import os; print(os.environ.get("LUNA_RELEASE_REVISION", "").strip())',
   check: true,
 ).stdout().strip()
-launcher_version_major = 11
-launcher_version_minor = 0
-launcher_version_patch = 2
+launcher_version_parts = meson.project_version().split('.')
+launcher_version_major = launcher_version_parts[0].to_int()
+launcher_version_minor = launcher_version_parts[1].to_int()
+launcher_version_patch = launcher_version_parts[2].to_int()
 launcher_version_prerelease = build_date.replace('-', '')
 if release_revision != ''
   if release_revision.startswith('r')
@@ -225,12 +226,15 @@ launcher_user_agent = '@0@/@1@'.format(launcher_common_name, launcher_version_na
 if is_windows
   launcher_glfw_library_name = 'glfw.dll'
   launcher_openal_library_name = 'OpenAL.dll'
+  launcher_sdl_library_name = 'SDL3.dll'
 elif is_macos
   launcher_glfw_library_name = 'libglfw.dylib'
   launcher_openal_library_name = 'libopenal.dylib'
+  launcher_sdl_library_name = 'libSDL3.dylib'
 else
   launcher_glfw_library_name = 'libglfw.so'
   launcher_openal_library_name = 'libopenal.so'
+  launcher_sdl_library_name = 'libSDL3.so'
 endif
 launcher_msa_client_id = 'a60a8e54-8c3c-4b25-9fe4-8ec4e616c410'
 launcher_curseforge_api_key = '$2a$10$wuAJuNZuted3NORVmpgUC.m8sI.pv1tOPKZyBgLFGjxFp/br0lZCC'

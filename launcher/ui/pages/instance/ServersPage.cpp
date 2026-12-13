@@ -37,6 +37,8 @@
 
 #include "ServersPage.h"
 #include "Application.h"
+#include <QPersistentModelIndex>
+#include <QPointer>
 #include "ServerPingTask.h"
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui_ServersPage.h"
@@ -426,36 +428,45 @@ class ServersModel : public QAbstractListModel {
 
     void queryServersStatus()
     {
-        // Abort the currently running task if present
-        if (m_currentQueryTask != nullptr) {
-            m_currentQueryTask->abort();
-            qDebug() << "Aborted previous server query task";
+        const auto generation = ++m_queryGeneration;
+        const QPointer<ServersModel> guard(this);
+        if (auto previous = m_currentQueryTask) {
+            m_currentQueryTask = nullptr;
+            previous->abort();
+            if (!guard || generation != m_queryGeneration)
+                return;
         }
 
-        m_currentQueryTask = ConcurrentTask::Ptr(
+        if (m_servers.isEmpty())
+            return;
+
+        auto batch = ConcurrentTask::Ptr(
             new ConcurrentTask("Query servers status", APPLICATION->settings()->get("NumberOfConcurrentTasks").toInt()));
-        int row = 0;
-        for (Server& server : m_servers) {
-            // reset current players
-            server.m_currentPlayers = {};
-            emit dataChanged(index(row, 0), index(row, COLUMN_COUNT - 1));
-
-            // Start task to query server status
-            auto target = MinecraftTarget::parse(server.m_address, false);
+        for (int row = 0; row < m_servers.size(); ++row) {
+            m_servers[row].m_currentPlayers = {};
+            const auto queriedAddress = m_servers.at(row).m_address;
+            const auto target = MinecraftTarget::parse(queriedAddress, false);
             auto* task = new ServerPingTask(target.address, target.port);
-            m_currentQueryTask->addTask(Task::Ptr(task));
+            batch->addTask(Task::Ptr(task));
 
-            // Update the model when the task is done
-            connect(task, &Task::finished, this, [this, task, row]() {
-                if (m_servers.size() < row)
+            const QPersistentModelIndex serverIndex(index(row, 0));
+            connect(task, &Task::finished, this, [this, task, generation, serverIndex, queriedAddress]() {
+                if (generation != m_queryGeneration || !serverIndex.isValid())
+                    return;
+                const int row = serverIndex.row();
+                if (row < 0 || row >= m_servers.size() || m_servers.at(row).m_address != queriedAddress)
                     return;
                 m_servers[row].m_currentPlayers = task->m_outputOnlinePlayers;
                 emit dataChanged(index(row, 0), index(row, COLUMN_COUNT - 1));
             });
-            row++;
         }
 
-        m_currentQueryTask->start();
+        // A view can synchronously edit or reload the model during notification.
+        emit dataChanged(index(0, 0), index(rowCount() - 1, COLUMN_COUNT - 1));
+        if (!guard || generation != m_queryGeneration || m_servers.isEmpty())
+            return;
+        m_currentQueryTask = batch;
+        batch->start();
     }
 
    public slots:
@@ -546,6 +557,7 @@ class ServersModel : public QAbstractListModel {
     QFileSystemWatcher* m_watcher = nullptr;
     QTimer m_saveTimer;
     ConcurrentTask::Ptr m_currentQueryTask = nullptr;
+    quint64 m_queryGeneration = 0;
 };
 
 ServersPage::ServersPage(BaseInstance* inst, QWidget* parent) : QMainWindow(parent), ui(new Ui::ServersPage)

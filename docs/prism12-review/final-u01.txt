@@ -1,0 +1,37 @@
+ok 1 - shell inventory and live hosts: Neo = XMCL; HMCL3 shares PCL; Melody has its own root
+ok 2 - PCL/HMCL3 and Neo: full queue counts, root ratio, failed/cancelled are not success
+ok 3 - Endfield task center and Melody task panel: unknown, clamped, legacy and current counters
+ok 4 - Endfield download: determinate to unknown, cancellation and interrupted terminal state
+ok 5 - [parity] Endfield download understands current/total like its task center
+ok 6 - Neo: case-insensitive name, CJK, empty and negative instance filters
+ok 7 - [parity] Neo: instance.list minecraftVersion search
+ok 8 - Endfield: case-insensitive name, CJK, empty and negative instance filters
+ok 9 - [parity] Endfield: instance.list minecraftVersion search
+ok 10 - PCL/HMCL3: case-insensitive name, CJK, empty and negative instance filters
+ok 11 - [parity] PCL/HMCL3: instance.list minecraftVersion search
+ok 12 - Melody: case-insensitive name, CJK, empty and negative instance filters
+ok 13 - Neo settings: category plus key, invalid edits do not emit, JSON and reset preserve scope
+ok 14 - PCL/HMCL3 setup: override before write, typed false, secrets and rejected API echo
+ok 15 - Endfield settings: launcher vs instance and no selection
+ok 16 - Melody settings: memory guard, trimmed Java path, secret stripped before native persistence
+ok 17 - [parity] EndfieldSettingsPage launcher: reset uses settings.reset
+ok 18 - [parity] EndfieldSettingsPage instance: reset uses settings.reset
+ok 19 - [parity] EndfieldInstancePage instance: reset uses settings.reset
+ok 20 - Loader contract: component buttons, feature toggles, both locale labels and backend identity
+ok 21 - PCL/HMCL3/Melody Cleanroom: route, installed identity, version lookup, selection and creation
+ok 22 - PCL/HMCL3/Melody Cleanroom: browse override vs target-compatible version filters
+ok 23 - Standalone resources Cleanroom: component fallback, provider alias, dedup, label and opt-out
+ok 24 - [parity] Endfield Cleanroom modrinth: constrain both mod search and version list
+ok 25 - [parity] Endfield Cleanroom curseforge: constrain both mod search and version list
+ok 26 - PCL/HMCL3/Melody Outlands: route, installed identity, version lookup, selection and creation
+ok 27 - PCL/HMCL3/Melody Outlands: browse override vs target-compatible version filters
+ok 28 - Standalone resources Outlands: component fallback, provider alias, dedup, label and opt-out
+ok 29 - [parity] Endfield Outlands modrinth: constrain both mod search and version list
+ok 30 - [parity] Endfield Outlands curseforge: constrain both mod search and version list
+ok 31 - [parity] themes/endfield/pages/EndfieldInstancesPage.vue: both forks selectable with correct component UIDs
+ok 32 - [parity] themes/endfield/pages/EndfieldDownloadPage.vue: both forks selectable with correct component UIDs
+ok 33 - [parity] Neo/XMCL create dialog: both forks selectable
+# tests 33
+# pass 33
+# fail 0
+# skipped 0

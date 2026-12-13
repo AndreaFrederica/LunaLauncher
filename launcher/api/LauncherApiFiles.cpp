@@ -16,6 +16,21 @@
 
 namespace {
 using namespace ApiSupport;
+QString pathKey(QString path)
+{
+    path = QDir::fromNativeSeparators(path);
+#ifdef Q_OS_WIN
+    return path.toLower();
+#else
+    return path;
+#endif
+}
+bool isInsidePath(const QString& root, const QString& candidate)
+{
+    const auto rootKey = pathKey(root);
+    const auto candidateKey = pathKey(candidate);
+    return candidateKey == rootKey || candidateKey.startsWith(rootKey + '/');
+}
 QString boundedPath(BaseInstance* instance, QString relative)
 {
     relative = QDir::fromNativeSeparators(relative);
@@ -31,7 +46,7 @@ QString boundedPath(BaseInstance* instance, QString relative)
         current = QDir(current).filePath(part);
         const QFileInfo info(current);
         if (info.isSymLink()) return {};
-        if (info.exists() && info.canonicalFilePath() != root && !info.canonicalFilePath().startsWith(root + '/')) return {};
+        if (info.exists() && !isInsidePath(root, info.canonicalFilePath())) return {};
     }
     return current;
 }
@@ -66,11 +81,12 @@ QJsonObject fileOperation(const QString& action, const QJsonObject& p)
             { "encoding", encoding }, { "revision", revision(bytes) }, { "path", path } });
     }
     if (instance->isRunning()) return OperationService::failure("Stop the instance before editing files.", 2);
-    if (path == QFileInfo(instance->instanceRoot()).canonicalFilePath()) return OperationService::failure("Cannot modify the instance root.", 2);
+    if (pathKey(path) == pathKey(QFileInfo(instance->instanceRoot()).canonicalFilePath()))
+        return OperationService::failure("Cannot modify the instance root.", 2);
     if (action == "mkdir") return QDir().mkpath(path) ? OperationService::success() : OperationService::failure("Could not create directory.");
     if (action == "rename") {
         const auto destination = boundedPath(instance, p.value("destination").toString());
-        if (destination.isEmpty() || destination == QFileInfo(instance->instanceRoot()).canonicalFilePath() || QFileInfo::exists(destination))
+        if (destination.isEmpty() || pathKey(destination) == pathKey(QFileInfo(instance->instanceRoot()).canonicalFilePath()) || QFileInfo::exists(destination))
             return OperationService::failure("Destination is invalid or already exists.", 2);
         if (!info.exists() || !QDir().rename(path, destination)) return OperationService::failure("Could not rename file or directory.");
         return OperationService::success(QJsonObject{ { "path", destination } });

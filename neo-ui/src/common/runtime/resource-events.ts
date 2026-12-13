@@ -5,6 +5,7 @@ const RESOURCE_CHANGED_EVENT = 'luna://resource-changed';
 const RESOURCE_CHANGED_STORAGE_KEY = 'luna-resource-changed';
 
 export type ResourceChangedPayload = {
+  eventId?: string;
   instanceId?: string;
   kind?: string;
   source?: string;
@@ -17,7 +18,8 @@ export type ResourceChangedPayload = {
  * downloading window also broadcasts an explicit signal to open editors.
  */
 export async function notifyResourceChanged(payload: ResourceChangedPayload = {}) {
-  const detail = { ...payload, at: Date.now() };
+  const detail = { ...payload, at: Date.now(), eventId: `${Date.now()}-${Math.random()}` };
+  window.dispatchEvent(new CustomEvent(RESOURCE_CHANGED_EVENT, { detail }));
   try {
     await emitTauri(RESOURCE_CHANGED_EVENT, detail);
   } catch {
@@ -26,17 +28,24 @@ export async function notifyResourceChanged(payload: ResourceChangedPayload = {}
   try {
     localStorage.setItem(RESOURCE_CHANGED_STORAGE_KEY, JSON.stringify(detail));
   } catch {
-    // Storage is optional; the DOM event below still covers this window.
+    // The DOM event already covered this window.
   }
-  window.dispatchEvent(new CustomEvent(RESOURCE_CHANGED_EVENT, { detail }));
 }
 
 export function onResourceChanged(callback: (payload: ResourceChangedPayload) => void): () => void {
   let disposed = false;
   let unlistenTauri: UnlistenFn | undefined;
 
+  const seen = new Set<string>();
   const handleDetail = (detail: ResourceChangedPayload | undefined) => {
-    if (!disposed) callback(detail || {});
+    if (disposed) return;
+    // One notification can arrive through the DOM, Tauri and storage.
+    if (detail?.eventId) {
+      if (seen.has(detail.eventId)) return;
+      seen.add(detail.eventId);
+      if (seen.size > 32) seen.delete(seen.values().next().value!);
+    }
+    callback(detail || {});
   };
   const handleDomEvent = (event: Event) => {
     handleDetail((event as CustomEvent<ResourceChangedPayload>).detail);

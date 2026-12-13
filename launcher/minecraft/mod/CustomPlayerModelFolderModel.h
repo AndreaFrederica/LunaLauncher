@@ -20,7 +20,7 @@ public:
     int columnCount(const QModelIndex& parent) const override;
 
 protected:
-    Resource* createResource(const QFileInfo& file) override { return new CustomPlayerModel(file); }
+    [[nodiscard]] ResourceFactory resourceFactory() const override { return &makeResource<CustomPlayerModel>; }
     Task* createParseTask(Resource&) override { return nullptr; }
 
     RESOURCE_HELPERS(CustomPlayerModel)

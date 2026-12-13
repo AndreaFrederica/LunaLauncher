@@ -38,20 +38,19 @@
             <strong>{{ project.name }}<span v-if="project.mcmod?.name" class="pcl-resource-download-card__localized-name"> · {{ project.mcmod.name }}</span></strong>
             <small class="pcl-resource-download-card__provider">
               <template v-for="link in platformLinks(project)" :key="`${link.label}:${link.url}`">
-                <a class="pcl-resource-download-link" :href="link.url" target="_blank" rel="noreferrer" @click.stop.prevent="openExternal(link.url)">{{ link.label }}</a>
+                <a class="pcl-resource-download-link" :href="link.url" target="_blank" rel="noopener noreferrer" @click.stop.prevent="openExternal(link.url)">{{ link.label }}</a>
               </template>
               <span v-if="!platformLinks(project).length">{{ providerLabel(project.provider || provider) }}</span>
               <span v-if="project.projectId"> · {{ project.projectId }}</span>
-              <a v-if="project.mcmod?.url || project.mcmod?.searchUrl" class="pcl-resource-download-link" :href="project.mcmod.url || project.mcmod.searchUrl" target="_blank" rel="noreferrer" @click.stop.prevent="openExternal(project.mcmod.url || project.mcmod.searchUrl)">{{ t('resource.mcmodLink') }}</a>
-              <a v-if="project.sourceUrl" class="pcl-resource-download-link" :href="project.sourceUrl" target="_blank" rel="noreferrer" @click.stop.prevent="openExternal(project.sourceUrl)">{{ t('resource.sourceCode') }}</a>
-              <a v-if="project.websiteUrl && project.websiteUrl !== (project.providerUrl || providerUrl(project))" class="pcl-resource-download-link" :href="project.websiteUrl" target="_blank" rel="noreferrer" @click.stop.prevent="openExternal(project.websiteUrl)">{{ t('resource.projectPage') }}</a>
             </small>
-            <small>{{ project.description }}</small>
+            <small>{{ project.summary }}</small>
             <PclSelect
               v-if="selected[projectKey(project)]"
+              @click.stop
               v-model="selected[projectKey(project)].versionId"
               :options="selected[projectKey(project)].versionOptions"
               :disabled="selected[projectKey(project)].loadingVersions"
+              :placeholder="selected[projectKey(project)].loadingVersions ? t('tasks.loading') : selected[projectKey(project)].versionError"
             />
           </div>
           <span v-if="selected[projectKey(project)]?.state" class="pcl-resource-download-card__state" :class="selected[projectKey(project)].state">
@@ -124,13 +123,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, provide, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue';
+import { compatibleChoice, createVersionRequests } from './resourceVersions';
 import { useI18n } from 'vue-i18n';
 import PclButton from '../../components/PclButton.vue';
 import PclCheckbox from '../../components/PclCheckbox.vue';
 import PclHint from '../../components/PclHint.vue';
 import PclIcon from '../../components/PclIcon.vue';
 import PclIconButton from '../../components/PclIconButton.vue';
+import { resourceDescription, resourceLinks, resourceSummary, resourceUrl } from './resourcePresentation';
 import { PclResourceDownloadContextKey } from './PclResourceDownloadContext';
 import PclInput from '../../components/PclInput.vue';
 import PclSelect from '../../components/PclSelect.vue';
@@ -168,6 +169,12 @@ const pageNumber = computed(() => Math.floor(offset.value / 25) + 1);
 const viewMode = ref<'grid' | 'list'>((() => { try { return localStorage.getItem('pcl-resource-download-view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } })());
 function setViewMode(mode: 'grid' | 'list') { viewMode.value = mode; try { localStorage.setItem('pcl-resource-download-view', mode); } catch { /* Storage may be unavailable. */ } }
 const selected = reactive<Record<string, any>>({});
+const versionRequests = createVersionRequests(execute);
+const versionEntries = new Map<string, any>();
+const preferredVersions = new Map<string, string>();
+const detailVersions = ref<any>(null);
+let detailGeneration = 0;
+let prepareGeneration = 0;
 const detailOpen = ref(false), detail = ref<any>(null), detailLoading = ref(false);
 const confirmOpen = ref(false), confirmEntries = ref<any[]>([]);
 const instanceVersion = ref<any>('');
@@ -211,6 +218,15 @@ function scrollResultsToTop() {
 }
 
 function clearSelected() {
+  ++prepareGeneration;
+  ++detailGeneration;
+  detailOpen.value = false;
+  detailVersions.value = null;
+  for (const [key, entry] of versionEntries) {
+    if (entry.versionId) preferredVersions.set(key, entry.versionId);
+  }
+  versionEntries.clear();
+  versionRequests.clear();
   for (const key of Object.keys(selected)) delete selected[key];
   confirmEntries.value = [];
   confirmOpen.value = false;
@@ -233,45 +249,8 @@ function providerLabel(id: string) {
   if (id.startsWith('js:')) return `JS · ${id.slice(3)}`;
   return id;
 }
-function providerUrl(project: any) {
-  if (project?.providerUrl) return String(project.providerUrl);
-  const source = String(project?.provider || provider.value);
-  const id = String(project?.projectId || project?.slug || '').trim();
-  if (!id) return '';
-  if (source === 'lunapost') return 'https://lunapost.sirrus.cc/projects/' + encodeURIComponent(project?.slug || id);
-  if (source === 'modrinth') return `https://modrinth.com/mod/${project?.slug || id}`;
-  if (source === 'curseforge') return `https://www.curseforge.com/projects/${id}`;
-  return '';
-}
 function platformLinks(project: any) {
-  const links: Array<{ label: string; url: string }> = [];
-  const add = (label: string, url: unknown) => {
-    const value = String(url || '').trim();
-    if (value && !links.some(link => link.url === value)) links.push({ label, url: value });
-  };
-  const isOfficialProjectUrl = (source: string, url: string) => {
-    const value = url.toLowerCase();
-    return (source === 'modrinth' && value.includes('modrinth.com/')) || (source === 'curseforge' && value.includes('curseforge.com/'));
-  };
-  const metadata = project?.providerMeta || {};
-  for (const [source, raw] of Object.entries(metadata)) {
-    const data: any = typeof raw === 'string' ? { providerUrl: raw } : raw || {};
-    const ownProjectUrl = String(data.projectUrl || '').trim();
-    const canonicalUrl = String(data.providerUrl || '').trim();
-    const platform = ownProjectUrl && isOfficialProjectUrl(source, ownProjectUrl) ? ownProjectUrl : (canonicalUrl || ownProjectUrl);
-    add(providerLabel(source), platform);
-    add(t('resource.sourceCode'), data.sourceUrl);
-    if (ownProjectUrl && ownProjectUrl !== platform) add(t('resource.projectPage'), ownProjectUrl);
-  }
-  const source = String(project?.provider || provider.value);
-  add(providerLabel(source), project?.providerUrl || providerUrl(project));
-  const providerLinks = project?.providerLinks || {};
-  add('LunaPost', typeof providerLinks.lunapost === 'string' ? providerLinks.lunapost : providerLinks.lunapost?.url);
-  add('Modrinth', typeof providerLinks.modrinth === 'string' ? providerLinks.modrinth : providerLinks.modrinth?.url);
-  add('CurseForge', typeof providerLinks.curseforge === 'string' ? providerLinks.curseforge : providerLinks.curseforge?.url);
-  add('Modrinth', project?.mcmod?.modrinthId && `https://modrinth.com/mod/${project.mcmod.modrinthId}`);
-  add('CurseForge', project?.mcmod?.curseForgeId && `https://www.curseforge.com/projects/${project.mcmod.curseForgeId}`);
-  return links;
+  return resourceLinks(project, provider.value, providerLabel, t);
 }
 function projectKey(project: any) {
   return `${String(project?.provider || provider.value)}:${String(project?.projectId || '')}`;
@@ -337,12 +316,14 @@ async function refreshProviders() {
 }
 
 async function loadInstanceConstraints() {
+  const instance = props.instanceId;
   try {
-    const info: any = await execute('instance.info', { instance: props.instanceId });
-    const componentResult: any = await execute('instance.components.list', { instance: props.instanceId }).catch(() => null);
+    const info: any = await execute('instance.info', { instance });
+    const componentResult: any = await execute('instance.components.list', { instance }).catch(() => null);
+    if (props.instanceId !== instance) return;
     const components = Array.isArray(componentResult?.components) ? componentResult.components : [];
     const minecraftComponent = components.find((component: any) => String(component?.id || component?.uid || '').toLowerCase() === 'net.minecraft');
-    instanceVersion.value = String(info?.runtime?.minecraftVersion || minecraftComponent?.version || '');
+    instanceVersion.value = String(info?.runtime?.minecraftVersion || info?.minecraftVersion || minecraftComponent?.version || '');
     const map: Record<string, string> = {
       'net.fabricmc.fabric-loader': 'fabric',
       'org.quiltmc.quilt-loader': 'quilt',
@@ -358,6 +339,7 @@ async function loadInstanceConstraints() {
       const mapped = map[id];
       if (mapped) loaders.add(mapped);
     }
+    if (!loaders.size && Object.values(map).includes(info?.loaderType)) loaders.add(info.loaderType);
     instanceLoaders.value = [...loaders];
     instanceLoaderLabel.value = instanceLoaders.value.map(loader => loader[0].toUpperCase() + loader.slice(1)).join(' + ');
   } catch {
@@ -391,6 +373,7 @@ async function search(reset = true) {
       projectId: String(project.projectId || project.id || project.slug || ''),
       name: String(project.name || project.title || project.projectId || ''),
       description: String(project.description || project.synopsis || ''),
+      summary: resourceSummary(String(project.description || project.synopsis || '')),
       iconUrl: String(project.iconUrl || project.icon || project.logoUrl || ''),
       provider: String(project.provider || provider.value),
       providerUrl: String(project.providerUrl || ''),
@@ -424,27 +407,43 @@ async function previousPage() {
   await search(false);
 }
 
-async function loadVersionsForEntry(entry: any) {
-  if (entry.versionId && Array.isArray(entry.rawVersions) && entry.rawVersions.length) return;
+// Browsing must not enqueue a download. The card and dialog share one reactive
+// entry, including a manual choice made before the checkbox was ticked.
+function versionsFor(project: any) {
+  const key = projectKey(project);
+  let entry = versionEntries.get(key);
+  if (!entry) {
+    entry = reactive({
+      projectId: project.projectId, name: project.name, provider: project.provider || provider.value,
+      versionId: '', versionOptions: [], rawVersions: [], loadingVersions: false,
+      state: '', status: '', taskId: '', progress: 0,
+    });
+    versionEntries.set(key, entry);
+  }
+  return entry;
+}
+
+async function loadVersionsForEntry(entry: any, refresh = false) {
   if (entry.versionRequest) return entry.versionRequest;
+  if (!refresh && entry.versionId && entry.rawVersions.length) return;
+  const key = projectKey(entry);
+  const current = () => versionEntries.get(key) === entry;
   entry.loadingVersions = true;
-  entry.state = '';
-  entry.status = '';
-  const source = String(entry.provider || provider.value);
+  entry.versionError = '';
   entry.versionRequest = (async () => {
     try {
-      const result: any = await execute('resource.versions', { ...requestParams(source), projectId: entry.projectId });
-      const versions = Array.isArray(result) ? result : result?.versions || [];
-      entry.versionOptions = versions.map((version: any) => ({
-        label: `${version.versionNumber || version.name || version.versionId || t('resource.version')} ${version.releaseType ? `· ${version.releaseType}` : ''}`,
-        value: String(version.versionId || version.id || ''),
-      })).filter((version: any) => version.value);
+      const versions = await versionRequests.load({ ...requestParams(entry.provider), projectId: entry.projectId });
+      if (!current()) return;
+      entry.versionOptions = versions.map(version => ({
+        label: `${version.versionNumber || version.name || version.fileName || version.versionId} ${version.releaseType ? `· ${version.releaseType}` : ''}`.trim(),
+        value: version.versionId,
+      }));
       entry.rawVersions = versions;
-      entry.versionId = String(versions[0]?.versionId || versions[0]?.id || '');
-      if (!entry.versionId) entry.status = t('pcl.resourceDownload.noVersions');
+      entry.versionId = compatibleChoice(versions, entry.versionId || preferredVersions.get(key) || '');
+      if (!entry.versionId) preferredVersions.delete(key);
+      if (!entry.versionId) entry.versionError = t('pcl.resourceDownload.noVersions');
     } catch (exception) {
-      entry.state = 'failed';
-      entry.status = exception instanceof Error ? exception.message : String(exception);
+      if (current()) entry.versionError = exception instanceof Error ? exception.message : String(exception);
     } finally {
       entry.loadingVersions = false;
       delete entry.versionRequest;
@@ -455,37 +454,32 @@ async function loadVersionsForEntry(entry: any) {
 
 async function toggleProject(project: any, enabled: boolean) {
   const key = projectKey(project);
+  ++prepareGeneration;
   if (!enabled) {
     delete selected[key];
     return;
   }
-  const entry = selected[key] = {
-    projectId: project.projectId,
-    name: project.name,
-    provider: project.provider || provider.value,
-    versionId: '',
-    versionOptions: [],
-    loadingVersions: true,
-    state: '',
-    status: '',
-    taskId: '',
-    progress: 0,
-  };
+  const entry = versionsFor(project);
+  selected[key] = entry;
   await loadVersionsForEntry(entry);
 }
 
 async function prepareDownload() {
   if (!selectedList.value.length) return;
+  const generation = ++prepareGeneration;
   error.value = '';
   try {
     await Promise.all(selectedList.value.map(entry => loadVersionsForEntry(entry)));
-    const unresolved = selectedList.value.filter(entry => entry.state === 'failed' || !entry.versionId);
+    if (generation !== prepareGeneration) return;
+    const unresolved = selectedList.value.filter(entry => !entry.versionId);
     if (unresolved.length) {
-      error.value = unresolved.map(entry => entry.status || entry.name).join('；');
+      error.value = unresolved.map(entry => entry.versionError || entry.status || entry.name).join('；');
       return;
     }
     const entries = selectedList.value.map(entry => ({ ...entry, dependency: false, requiredBy: '', checked: true }));
-    const seen = new Set(entries.map(entry => entry.projectId));
+    const unchanged = () => generation === prepareGeneration && entries.every(entry =>
+      entry.dependency || selected[projectKey(entry)]?.versionId === entry.versionId);
+    const seen = new Set(entries.map(entry => projectKey(entry)));
     if (props.kind !== 'worlds') {
       for (let index = 0; index < entries.length && entries.length < 48; index++) {
         const entry = entries[index];
@@ -495,7 +489,9 @@ async function prepareDownload() {
           const type = String(dependency.type || '').toLowerCase();
           if (type !== 'required' && !(type === 'optional' && props.kind === 'mods' && includeOptional.value)) continue;
           const projectId = String(dependency.projectId || dependency.addonId || dependency.id || '');
-          if (!projectId || seen.has(projectId)) continue;
+          const dependencyKey = projectKey({ provider: entry.provider, projectId });
+          if (!projectId || seen.has(dependencyKey)) continue;
+          if (!unchanged()) return;
           try {
             const source = String(entry.provider || provider.value);
             const versions: any = await execute('resource.versions', { ...requestParams(source), projectId });
@@ -534,13 +530,14 @@ async function prepareDownload() {
               taskId: '',
               checked: true,
             });
-            seen.add(projectId);
+            seen.add(dependencyKey);
           } catch {
             // A dependency that cannot be resolved is left to the installer's warning path.
           }
         }
       }
     }
+    if (!unchanged()) return;
     confirmEntries.value = entries;
     confirmOpen.value = true;
   } catch (exception) {
@@ -621,36 +618,27 @@ async function cancelDownloads() {
 }
 
 async function openDetails(project: any) {
+  const generation = ++detailGeneration;
+  detailVersions.value = versionsFor(project);
+  void loadVersionsForEntry(detailVersions.value, true);
   detail.value = { ...project };
   detailOpen.value = true;
   detailLoading.value = true;
   try {
     const result: any = await execute('resource.project', { ...requestParams(String(project.provider || provider.value)), projectId: project.projectId });
+    if (generation !== detailGeneration || !detailOpen.value) return;
     detail.value = { ...detail.value, ...result };
   } catch (exception) {
-    error.value = exception instanceof Error ? exception.message : String(exception);
+    if (generation === detailGeneration && detailOpen.value) error.value = exception instanceof Error ? exception.message : String(exception);
   } finally {
-    detailLoading.value = false;
+    if (generation === detailGeneration) detailLoading.value = false;
   }
 }
 
-const detailBody = computed(() => {
-  const value = String(detail.value?.body || detail.value?.description || '').trim();
-  if (!value) return '';
-  // Project bodies are provider-controlled Markdown/HTML. Escape first, then
-  // add only the small set of formatting used by the standalone view.
-  const escaped = value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');
-  return escaped
-    .replace(/^#{1,6}\s+(.+)$/gm, '<h4>$1</h4>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-    .split(/\n{2,}/)
-    .map(block => `<p>${block.replace(/\n/g, '<br>')}</p>`)
-    .join('');
-});
+const detailBody = computed(() => resourceDescription(detail.value?.body) || resourceDescription(detail.value?.description));
 
 async function openExternal(url: string) {
-  const value = String(url || '').trim();
+  const value = resourceUrl(url);
   if (!value) return;
   try {
     await launcher.execute('desktop.open-url', { url: value });
@@ -663,14 +651,28 @@ async function closeWindow() {
   try { await getCurrentWindow().close(); } catch { window.close(); }
 }
 
+async function initializeTarget() {
+  const generation = ++searchGeneration;
+  searching.value = false;
+  clearSelected();
+  preferredVersions.clear();
+  projects.value = [];
+  instanceVersion.value = '';
+  instanceLoaders.value = [];
+  instanceLoaderLabel.value = '';
+  await Promise.all([loadProviders(), loadInstanceConstraints()]);
+  if (generation === searchGeneration && neoUiPreferences.pclAutoRefreshOnPageOpen) void search();
+}
+watch([() => props.instanceId, () => props.kind], initializeTarget);
+onUnmounted(() => { ++searchGeneration; clearSelected(); });
+
 onMounted(async () => {
   applyNeoUiPreferences();
   document.documentElement.dataset.neoShell = 'pcl';
-  await Promise.all([loadProviders(), loadInstanceConstraints()]);
-  if (neoUiPreferences.pclAutoRefreshOnPageOpen) void search();
+  await initializeTarget();
 });
 
-provide(PclResourceDownloadContextKey, { t, props, provider, providerLabel, detailOpen, detail, detailBody, detailLoading, openExternal, confirmOpen, confirmEntries, confirmDownload, selectedList, closeWindow, kindLabel });
+provide(PclResourceDownloadContextKey, { detailVersions, selected, projectKey, toggleProject, loadVersionsForEntry, t, props, provider, providerLabel, detailOpen, detail, detailBody, detailLoading, openExternal, confirmOpen, confirmEntries, confirmDownload, selectedList, closeWindow, kindLabel });
 </script>
 
 <style scoped>

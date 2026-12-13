@@ -19,9 +19,15 @@
 #include "HardwareInfo.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QOffscreenSurface>
+#include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QProcessEnvironment>
+
+#include <array>
+#include <cstdio>
+#include <string>
 #include "BuildConfig.h"
 
 namespace {
@@ -78,7 +84,7 @@ QStringList HardwareInfo::gpuInfo()
 }
 #endif
 
-#ifdef Q_OS_WINDOWS
+#ifdef Q_OS_WIN
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

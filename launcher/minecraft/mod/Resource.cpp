@@ -7,6 +7,7 @@
 
 #include "FileSystem.h"
 #include "StringUtils.h"
+#include "Version.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
 
@@ -147,6 +148,18 @@ void Resource::updateIssues(const BaseInstance* inst)
     }
 }
 
+bool Resource::lockUpdate() const
+{
+    const auto& meta = metadata();
+    return meta && meta->lockUpdate;
+}
+
+QString Resource::version() const
+{
+    const auto& meta = metadata();
+    return meta && !meta->version_number.isEmpty() ? meta->version_number : tr("Unknown");
+}
+
 int Resource::compare(const Resource& other, SortType type) const
 {
     switch (type) {
@@ -167,6 +180,8 @@ int Resource::compare(const Resource& other, SortType type) const
 
             return QString::compare(this_name, other_name, Qt::CaseInsensitive);
         }
+        case SortType::FILENAME:
+            return fileinfo().fileName().localeAwareCompare(other.fileinfo().fileName());
         case SortType::DATE:
             if (dateTimeChanged() > other.dateTimeChanged())
                 return 1;
@@ -187,6 +202,15 @@ int Resource::compare(const Resource& other, SortType type) const
                 return -1;
             break;
         }
+        case SortType::VERSION: {
+            auto left = Version(version());
+            auto right = Version(other.version());
+            if (left > right)
+                return 1;
+            if (left < right)
+                return -1;
+            break;
+        }
         case SortType::PROVIDER: {
             auto compare_result = QString::compare(provider(), other.provider(), Qt::CaseInsensitive);
             if (compare_result != 0)
@@ -200,7 +224,7 @@ int Resource::compare(const Resource& other, SortType type) const
 
 bool Resource::applyFilter(QRegularExpression filter) const
 {
-    return filter.match(name()).hasMatch();
+    return filter.match(name()).hasMatch() || filter.match(fileinfo().fileName()).hasMatch();
 }
 
 bool Resource::enable(EnableAction action)

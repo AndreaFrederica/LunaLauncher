@@ -7,9 +7,8 @@
 #include "Application.h"
 #include "Logging.h"
 #include "minecraft/auth/Parsers.h"
-#include "net/NetUtils.h"
 #include "net/RawHeaderProxy.h"
-#include "net/Upload.h"
+#include "net/Request.h"
 
 XboxAuthorizationStep::XboxAuthorizationStep(AccountData* data, Token* token, QString relyingParty, QString authorizationKind)
     : AuthStep(data), m_token(token), m_relyingParty(relyingParty), m_authorizationKind(authorizationKind)
@@ -42,7 +41,7 @@ void XboxAuthorizationStep::perform()
         { "Accept", "application/json" },
         { "x-xbl-contract-version", "1" }
     };
-    auto [request, response] = Net::Upload::makeByteArray(url, xbox_auth_data.toUtf8());
+    auto [request, response] = Net::Request::makeByteArray(url, xbox_auth_data.toUtf8());
     m_request = request;
     m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
     m_request->enableAutoRetry(true);
@@ -60,16 +59,15 @@ void XboxAuthorizationStep::perform()
 void XboxAuthorizationStep::onRequestDone(QByteArray* response)
 {
     qCDebug(authCredentials()) << *response;
-    if (m_request->error() != QNetworkReply::NoError) {
+    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode(), AuthNetworkError::Endpoint::Xbox);
+    if (m_networkError.kind != AuthNetworkError::Kind::None) {
         qWarning() << "Reply error:" << m_request->error();
-        if (m_request->replyStatusCode() < 500 && Net::isApplicationError(m_request->error())) {
-            if (!processSTSError(*response)) {
-                emit finished(AccountTaskState::STATE_FAILED_SOFT,
-                              tr("Failed to get authorization for %1 services. Error %2.").arg(m_authorizationKind, m_request->error()));
-            } else {
-                emit finished(AccountTaskState::STATE_FAILED_SOFT,
-                              tr("Unknown STS error for %1 services: %2").arg(m_authorizationKind, m_request->errorString()));
-            }
+        // A structured XSTS rejection is not the Xbox IP-block fallback.
+        if (processSTSError(*response))
+            return;
+        if (!m_networkError.offline()) {
+            emit finished(AccountTaskState::STATE_FAILED_SOFT,
+                          tr("Unknown STS error for %1 services: %2").arg(m_authorizationKind, m_request->errorString()));
         } else {
             emit finished(AccountTaskState::STATE_OFFLINE,
                           tr("Failed to get authorization for %1 services: %2").arg(m_authorizationKind, m_request->errorString()));
@@ -97,9 +95,13 @@ void XboxAuthorizationStep::onRequestDone(QByteArray* response)
 
 bool XboxAuthorizationStep::processSTSError(const QByteArray& response)
 {
-    if (m_request->error() == QNetworkReply::AuthenticationRequiredError) {
+    const auto status = m_networkError.httpStatus;
+    const bool denied = status == 403 || (status <= 0 && m_networkError.error == QNetworkReply::ContentAccessDenied);
+    if (denied || status == 401 || (status <= 0 && m_networkError.error == QNetworkReply::AuthenticationRequiredError)) {
         QJsonParseError jsonError;
         QJsonDocument doc = QJsonDocument::fromJson(response, &jsonError);
+        if (denied && !doc.object().contains("XErr"))
+            return false;
         if (jsonError.error) {
             qWarning() << "Cannot parse error XSTS response as JSON:" << jsonError.errorString();
             emit finished(AccountTaskState::STATE_FAILED_SOFT,

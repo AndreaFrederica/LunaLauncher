@@ -1,0 +1,226 @@
+{
+  "new": {
+    "install": {
+      "source": "install-release",
+      "attempt": 1,
+      "before": {
+        "files": 425,
+        "cli": "a74020081d1234a3cf71027e3ad019114121fa50982135e9ea1927f48fda0feb",
+        "gui": "a4ba303b3063a7c7d34fe833a00ace09dad253e4a01cc6b12467806c6b9336a2",
+        "tree": "6cc0a5890111ba1e0dd635c05d57cfe56c80d8a1d954293c5b7f072eb37058df"
+      },
+      "after": {
+        "files": 425,
+        "cli": "a74020081d1234a3cf71027e3ad019114121fa50982135e9ea1927f48fda0feb",
+        "gui": "a4ba303b3063a7c7d34fe833a00ace09dad253e4a01cc6b12467806c6b9336a2",
+        "tree": "6cc0a5890111ba1e0dd635c05d57cfe56c80d8a1d954293c5b7f072eb37058df"
+      },
+      "copy": {
+        "files": 425,
+        "cli": "a74020081d1234a3cf71027e3ad019114121fa50982135e9ea1927f48fda0feb",
+        "gui": "a4ba303b3063a7c7d34fe833a00ace09dad253e4a01cc6b12467806c6b9336a2",
+        "tree": "6cc0a5890111ba1e0dd635c05d57cfe56c80d8a1d954293c5b7f072eb37058df"
+      },
+      "captured": "2026-12-13T22:22:51.727239+08:00"
+    },
+    "pages": {
+      "mods": {
+        "initial": [
+          "Other.jar",
+          "Shared.jar"
+        ],
+        "disabled": "Other.jar",
+        "disk": {
+          "Other.jar.disabled": "8323625fbdf96e73e01aeadc708d430701ec7f0d5714004436541ee9d9f5a3be",
+          "Shared.jar": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+        },
+        "immediate": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "update1": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "update2": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "missing": [],
+        "restart": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ]
+      },
+      "coremods": {
+        "initial": [
+          "Other.jar",
+          "Shared.jar"
+        ],
+        "disabled": "Other.jar",
+        "disk": {
+          "Other.jar.disabled": "a28abf4c68d6f52ae0ad5e98d0b38954d990924770d58959faa2e22e62fc942c",
+          "Shared.jar": "33237c4957e53945702c0c7d01e3e867233be314b3ea949a1c37167a20c45480"
+        },
+        "immediate": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "update1": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "update2": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "missing": [],
+        "restart": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ]
+      },
+      "nilmods": {
+        "initial": [
+          "Other.jar",
+          "Shared.jar"
+        ],
+        "disabled": "Other.jar",
+        "disk": {
+          "Other.jar.disabled": "58c0d0e36ed5a8037557174ffb42f867da5e00a14bfee15777f9f211c099e8ab",
+          "Shared.jar": "7a1b6b13279eab434c7574c79257f13744d0392f131083d648450bffbc94cc5e"
+        },
+        "immediate": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "update1": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "update2": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "missing": [],
+        "restart": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ]
+      }
+    },
+    "qtHashSeed": 0
+  },
+  "old": {
+    "install": {
+      "source": "../../luna11-base/PrismLauncher/install-release",
+      "attempt": 1,
+      "before": {
+        "files": 425,
+        "cli": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+        "gui": "5d2715172facd7f19e212518a6311b78823477620874f7010f94914a9b61cc5a",
+        "tree": "014fefa75e77d04c1df319db8c0d5baf2216b76a2c2ba4a890745222cb9c5f29"
+      },
+      "after": {
+        "files": 425,
+        "cli": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+        "gui": "5d2715172facd7f19e212518a6311b78823477620874f7010f94914a9b61cc5a",
+        "tree": "014fefa75e77d04c1df319db8c0d5baf2216b76a2c2ba4a890745222cb9c5f29"
+      },
+      "copy": {
+        "files": 425,
+        "cli": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+        "gui": "5d2715172facd7f19e212518a6311b78823477620874f7010f94914a9b61cc5a",
+        "tree": "014fefa75e77d04c1df319db8c0d5baf2216b76a2c2ba4a890745222cb9c5f29"
+      },
+      "captured": "2026-12-13T22:22:56.324234+08:00"
+    },
+    "pages": {
+      "mods": {
+        "initial": [
+          "Other.jar",
+          "Shared.jar"
+        ],
+        "disabled": "Other.jar",
+        "disk": {
+          "Other.jar.disabled": "8323625fbdf96e73e01aeadc708d430701ec7f0d5714004436541ee9d9f5a3be",
+          "Shared.jar": "89c1cc08577f37c581b196e453d0687e425e2dd377339b324a55e89a4bac1524"
+        },
+        "immediate": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "update1": [
+          "Shared.jar",
+          "Other.jar.disabled"
+        ],
+        "update2": [
+          "Shared.jar",
+          "Other.jar.disabled"
+        ],
+        "missing": [],
+        "restart": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ]
+      },
+      "coremods": {
+        "initial": [
+          "Other.jar",
+          "Shared.jar"
+        ],
+        "disabled": "Other.jar",
+        "disk": {
+          "Other.jar.disabled": "a28abf4c68d6f52ae0ad5e98d0b38954d990924770d58959faa2e22e62fc942c",
+          "Shared.jar": "33237c4957e53945702c0c7d01e3e867233be314b3ea949a1c37167a20c45480"
+        },
+        "immediate": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "update1": [
+          "Shared.jar",
+          "Other.jar.disabled"
+        ],
+        "update2": [
+          "Shared.jar",
+          "Other.jar.disabled"
+        ],
+        "missing": [],
+        "restart": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ]
+      },
+      "nilmods": {
+        "initial": [
+          "Other.jar",
+          "Shared.jar"
+        ],
+        "disabled": "Other.jar",
+        "disk": {
+          "Other.jar.disabled": "58c0d0e36ed5a8037557174ffb42f867da5e00a14bfee15777f9f211c099e8ab",
+          "Shared.jar": "7a1b6b13279eab434c7574c79257f13744d0392f131083d648450bffbc94cc5e"
+        },
+        "immediate": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ],
+        "update1": [
+          "Shared.jar",
+          "Other.jar.disabled"
+        ],
+        "update2": [
+          "Shared.jar",
+          "Other.jar.disabled"
+        ],
+        "missing": [],
+        "restart": [
+          "Other.jar.disabled",
+          "Shared.jar"
+        ]
+      }
+    },
+    "qtHashSeed": 0
+  }
+}

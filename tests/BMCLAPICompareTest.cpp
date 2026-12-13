@@ -23,7 +23,12 @@ private:
         QNetworkReply *reply = manager->get(request);
 
         QSignalSpy spy(reply, &QNetworkReply::finished);
-        spy.wait(30000); // 30s timeout
+        // Two sequential requests share the suite's 30-second test deadline.
+        if (!reply->isFinished() && !spy.wait(10000)) {
+            reply->abort();
+            reply->deleteLater();
+            return {};
+        }
 
         if (reply->error() != QNetworkReply::NoError) {
             qWarning() << "Network error for" << url.toString() << ":" << reply->errorString();

@@ -37,6 +37,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 #include <QString>
@@ -49,8 +50,16 @@
 #include "Application.h"
 #include "BuildConfig.h"
 #include "FileSystem.h"
+#include "Json.h"
 #include "java/JavaInstallList.h"
 #include "java/JavaUtils.h"
+
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 #define IBUS "@im=ibus"
 
@@ -197,7 +206,7 @@ QStringList addJavasFromEnv(QList<QString> javas)
 }
 
 #if defined(Q_OS_WIN32)
-QList<JavaInstallPtr> JavaUtils::FindJavaFromRegistryKey(DWORD keyType, QString keyName, QString keyJavaDir, QString subkeySuffix)
+QList<JavaInstallPtr> JavaUtils::FindJavaFromRegistryKey(std::uint32_t keyType, QString keyName, QString keyJavaDir, QString subkeySuffix)
 {
     QList<JavaInstallPtr> javas;
 
@@ -378,7 +387,7 @@ QList<QString> JavaUtils::FindJavaPaths()
     return candidates;
 }
 
-#elif defined(Q_OS_MAC)
+#elif defined(Q_OS_MACOS)
 QList<QString> JavaUtils::FindJavaPaths()
 {
     QList<QString> javas;
@@ -529,6 +538,11 @@ QList<QString> JavaUtils::FindJavaPaths()
     return addJavasFromEnv(javas);
 }
 #endif
+
+Result<QJsonObject> JavaUtils::pinnedJavaPaths()
+{
+    return Json::requireObject(APPLICATION->settings()->get("PinnedJavaPaths").toString().toUtf8(), "PinnedJavaPaths");
+}
 
 QString JavaUtils::getJavaCheckPath()
 {

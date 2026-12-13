@@ -24,7 +24,7 @@
 #include "minecraft/auth/AuthStep.h"
 #include "minecraft/auth/AccountData.h"
 #include "net/NetJob.h"
-#include "net/Download.h"
+#include "net/Request.h"
 #include "net/RawHeaderProxy.h"
 
 class UnifiedPassMetaStep : public AuthStep {
@@ -45,6 +45,6 @@ class UnifiedPassMetaStep : public AuthStep {
     void processMetaResponse(QByteArray& data);
 
     std::shared_ptr<QByteArray> m_response;
-    Net::Download::Ptr m_request;
+    Net::Request::Ptr m_request;
     NetJob::Ptr m_task;
 };

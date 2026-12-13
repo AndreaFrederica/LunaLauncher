@@ -65,8 +65,8 @@
 #include "tasks/Task.h"
 #include "ui/dialogs/CustomMessageBox.h"
 
-#include "net/ApiDownload.h"
-#include "net/Download.h"
+#include "net/ApiRequest.h"
+#include "net/Request.h"
 
 #include <QBuffer>
 #include <QDialogButtonBox>
@@ -137,7 +137,7 @@ void InstanceImportTask::downloadFromUrl()
     m_archivePath = entry->getFullPath();
 
     auto filesNetJob = makeShared<NetJob>(tr("Modpack download"), APPLICATION->network());
-    filesNetJob->addNetAction(Net::ApiDownload::makeCached(m_sourceUrl, entry));
+    filesNetJob->addNetAction(Net::ApiRequest::makeCached(m_sourceUrl, entry));
 
     connect(filesNetJob.get(), &NetJob::succeeded, this, &InstanceImportTask::processZipPack);
     connect(filesNetJob.get(), &NetJob::progress, this, &InstanceImportTask::setProgress);
@@ -434,12 +434,15 @@ void InstanceImportTask::processZipPack()
                     { "path", candidate.profilePath }, { "details", candidate.details }, { "error", candidate.error },
                     { "disabled", !candidate.error.isEmpty() }, { "kind", "import-profile" } });
             }
+            // A selection request with no enabled option can never succeed over MCP.
+            if (errors.size() == candidates.size()) {
+                emitFailed(errors.join('\n'));
+                return;
+            }
             std::optional<int> selection = 0;
-            if (candidates.size() > 1 || !errors.isEmpty()) {
+            if (candidates.size() > 1) {
                 const auto title = tr("Select a version to import");
-                const auto prompt = errors.size() == candidates.size()
-                    ? tr("None of the detected versions can be imported.")
-                    : tr("Choose a version that passed validation to continue.");
+                const auto prompt = tr("Choose a version that passed validation to continue.");
                 if (APPLICATION->isHeadless())
                     selection = activeUserInteraction ? activeUserInteraction->select(title, choices) : std::nullopt;
                 else
@@ -447,8 +450,7 @@ void InstanceImportTask::processZipPack()
             }
 
             if (!selection || *selection < 0 || *selection >= candidates.size() || !candidates.at(*selection).error.isEmpty()) {
-                if (errors.size() == candidates.size()) emitFailed(errors.join('\n'));
-                else emitAborted();
+                emitAborted();
                 return;
             }
             const auto& candidate = candidates.at(*selection);
@@ -552,7 +554,7 @@ void InstanceImportTask::prepareLegacyJarMod()
         m_legacyBaseJar = QDir(root).filePath(".legacy-base.jar");
         setStatus(tr("正在下载并校验补丁基底 Minecraft %1").arg(base));
         auto download = makeShared<NetJob>(tr("下载旧式补丁包的基础客户端"), APPLICATION->network());
-        auto action = Net::Download::makeFile(url, m_legacyBaseJar);
+        auto action = Net::Request::makeFile(url, m_legacyBaseJar);
         action->setExpectedIntegrity("sha1", client.value("sha1").toString(), client.value("size").toInteger());
         download->addNetAction(action);
         connect(download.get(), &Task::progress, this, &InstanceImportTask::setProgress);
@@ -811,11 +813,12 @@ void InstanceImportTask::processFlame()
     inst_creation_task->setIcon(m_instIcon);
     inst_creation_task->setGroup(m_instGroup);
     inst_creation_task->setConfirmUpdate(shouldConfirmUpdate());
+    inst_creation_task->inheritDownloadOptions(*this);
 
     auto weak = inst_creation_task.toWeakRef();
     connect(inst_creation_task.get(), &Task::succeeded, this, [this, weak] {
         if (auto sp = weak.lock()) {
-            setOverride(sp->shouldOverride(), sp->originalInstanceID());
+            adoptUpdate(*sp);
         }
         emitSucceeded();
     });
@@ -914,11 +917,12 @@ void InstanceImportTask::processModrinth()
     inst_creation_task->setIcon(m_instIcon);
     inst_creation_task->setGroup(m_instGroup);
     inst_creation_task->setConfirmUpdate(shouldConfirmUpdate());
+    inst_creation_task->inheritDownloadOptions(*this);
 
     auto weak = inst_creation_task.toWeakRef();
     connect(inst_creation_task.get(), &Task::succeeded, this, [this, weak] {
         if (auto sp = weak.lock()) {
-            setOverride(sp->shouldOverride(), sp->originalInstanceID());
+            adoptUpdate(*sp);
             if (m_pclWrapperDetected || sp->isPclPack())
                 addPclCompatibilityWarning();
         } else if (m_pclWrapperDetected) {

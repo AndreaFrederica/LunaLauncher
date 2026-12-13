@@ -44,7 +44,7 @@
 #include "net/NetJob.h"
 #include "ui/widgets/ProjectItem.h"
 
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 
 #include <QMessageBox>
 #include <list>
@@ -184,8 +184,9 @@ void ModpackListModel::performPaginatedSearch()
 void ModpackListModel::refresh()
 {
     if (hasActiveSearchJob()) {
-        m_jobPtr->abort();
+        const auto pending = m_jobPtr;
         m_searchState = ResetRequested;
+        pending->abort();
         return;
     }
 
@@ -254,7 +255,7 @@ void ModpackListModel::requestLogo(QString logo, QString url)
     MetaEntryPtr entry = APPLICATION->metacache()->resolveEntry(m_parent->metaEntryBase(), QString("logos/%1").arg(logo));
     auto job = new NetJob(QString("%1 Icon Download %2").arg(m_parent->debugName()).arg(logo), APPLICATION->network());
     job->setAskRetry(false);
-    job->addNetAction(Net::ApiDownload::makeCached(QUrl(url), entry));
+    job->addNetAction(Net::ApiRequest::makeCached(QUrl(url), entry));
 
     auto fullPath = entry->getFullPath();
     connect(job, &NetJob::succeeded, this, [this, logo, fullPath, job] {
@@ -296,6 +297,10 @@ void ModpackListModel::logoFailed(QString logo)
 void ModpackListModel::searchRequestFinished(QList<ModPlatform::IndexedPack::Ptr>& newList)
 {
     m_jobPtr.reset();
+    if (m_searchState == ResetRequested) {
+        refresh();
+        return;
+    }
 
     if (newList.size() < m_modpacks_per_page) {
         m_searchState = Finished;
@@ -315,38 +320,34 @@ void ModpackListModel::searchRequestFinished(QList<ModPlatform::IndexedPack::Ptr
 
 void ModpackListModel::searchRequestForOneSucceeded(ModPlatform::IndexedPack::Ptr pack)
 {
-    m_jobPtr.reset();
-
-    beginInsertRows(QModelIndex(), m_modpacks.size(), m_modpacks.size() + 1);
-    m_modpacks.append(pack);
-    endInsertRows();
+    QList<ModPlatform::IndexedPack::Ptr> result;
+    if (pack) result.append(pack);
+    searchRequestFinished(result);
 }
 
-void ModpackListModel::searchRequestFailed(QString)
+void ModpackListModel::searchRequestFailed(QString reason)
 {
-    auto failed_action = dynamic_cast<NetJob*>(m_jobPtr.get())->getFailedActions().at(0);
-    if (failed_action->replyStatusCode() == -1) {
+    const auto job = m_jobPtr;
+    m_jobPtr.reset();
+    if (m_searchState == ResetRequested) {
+        refresh();
+        return;
+    }
+    m_searchState = Finished;
+    if (reason == "Aborted") return;
+    auto* netJob = dynamic_cast<NetJob*>(job.get());
+    auto* failed = netJob ? netJob->getFailedActions().value(0) : nullptr;
+    const int status = failed ? failed->replyStatusCode() : -1;
+    if (status == -1) {
         // Network error
         QMessageBox::critical(nullptr, tr("Error"), tr("A network error occurred. Could not load modpacks."));
-    } else if (failed_action->replyStatusCode() == 409) {
+    } else if (status == 409) {
         // 409 Gone, notify user to update
         QMessageBox::critical(nullptr, tr("Error"),
                               //: %1 refers to the launcher itself
                               QString("%1 %2")
                                   .arg(m_parent->displayName())
                                   .arg(tr("API version too old!\nPlease update %1!").arg(BuildConfig.LAUNCHER_DISPLAYNAME)));
-    }
-    m_jobPtr.reset();
-
-    if (m_searchState == ResetRequested) {
-        beginResetModel();
-        m_modpacks.clear();
-        endResetModel();
-
-        m_nextSearchOffset = 0;
-        performPaginatedSearch();
-    } else {
-        m_searchState = Finished;
     }
 }
 

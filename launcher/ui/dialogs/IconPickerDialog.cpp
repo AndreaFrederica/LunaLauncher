@@ -154,11 +154,15 @@ int IconPickerDialog::execWithSelection(QString selection)
     auto contentsWidget = ui->iconView;
     selectedIconKey = selection;
 
-    int index_nr = list->getIconIndex(selection);
-    auto model_index = list->index(index_nr);
-    contentsWidget->selectionModel()->select(model_index, QItemSelectionModel::Current | QItemSelectionModel::Select);
-
-    QMetaObject::invokeMethod(this, "delayed_scroll", Qt::QueuedConnection, Q_ARG(QModelIndex, model_index));
+    const int index_nr = list->getIconIndex(selection);
+    if (index_nr >= 0) {
+        const auto sourceIndex = list->index(index_nr);
+        const auto proxyIndex = proxyModel->mapFromSource(sourceIndex);
+        if (proxyIndex.isValid()) {
+            contentsWidget->selectionModel()->select(proxyIndex, QItemSelectionModel::ClearAndSelect);
+            QMetaObject::invokeMethod(this, "delayed_scroll", Qt::QueuedConnection, Q_ARG(QModelIndex, proxyIndex));
+        }
+    }
     return QDialog::exec();
 }
 

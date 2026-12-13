@@ -181,7 +181,7 @@ void ResourceDownloadDialog::confirm()
 
         // Check for updates
         ProgressDialog progress_dialog(this);
-        progress_dialog.setSkipButton(true, tr("Abort"));
+        progress_dialog.showSkipButton();
         progress_dialog.setWindowTitle(tr("Checking for dependencies..."));
         auto ret = progress_dialog.execWithTask(task.get());
 
@@ -190,11 +190,12 @@ void ResourceDownloadDialog::confirm()
             QMetaObject::invokeMethod(this, "reject", Qt::QueuedConnection);
             return;
         } else {
+            dependencyExtraInfo = task->getExtraInfo();
             for (auto dep : task->getDependecies()) {
-                addResource(dep->pack, dep->version);
+                const auto info = dependencyExtraInfo.value(dep->pack->addonId.toString());
+                addResource(dep->pack, dep->version, QStringLiteral("dependency"), info.required_by_ids.value(0));
                 depNames << dep->pack->name;
             }
-            dependencyExtraInfo = task->getExtraInfo();
         }
     }
 
@@ -235,10 +236,11 @@ ResourcePage* ResourceDownloadDialog::selectedPage()
     return result;
 }
 
-void ResourceDownloadDialog::addResource(ModPlatform::IndexedPack::Ptr pack, ModPlatform::IndexedVersion& ver)
+void ResourceDownloadDialog::addResource(ModPlatform::IndexedPack::Ptr pack, ModPlatform::IndexedVersion& ver,
+                                         const QString& reason, const QString& dependentOn)
 {
     removeResource(pack->name);
-    selectedPage()->addResourceToPage(pack, ver, getBaseModel());
+    selectedPage()->addResourceToPage(pack, ver, getBaseModel(), reason, dependentOn);
     setButtonStatus();
 }
 

@@ -272,7 +272,7 @@ void VanillaInstallTest::keepsRuntimeGraphOutsideInstance()
     QCOMPARE(scanned.size(), 2);
     scanned.removeIf([](const auto& item) { return item.versionId == "1.20.1"; });
     JSONSettingsObject global(QDir(temp.path()).filePath("global.json"));
-    for (const auto& key : { "ShowGameTime", "RecordGameTime", "PreLaunchCommand", "WrapperCommand", "PostExitCommand",
+    for (const auto& key : { "ShowGameTime", "RecordGameTime", "PreLoadCommand", "PreLaunchCommand", "WrapperCommand", "PostExitCommand",
                              "ShowConsole", "AutoCloseConsole", "ShowConsoleOnError", "LogPrePostOutput", "ConsoleMaxLines", "ConsoleOverflowStop" })
         global.registerSetting(key, false);
     const auto profileBefore = read(QDir(target).filePath("My Pack.json"));

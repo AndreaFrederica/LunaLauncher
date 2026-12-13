@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import time
 import zipfile
+from unittest.mock import patch
 from api_sidecar_smoke import Sidecar
 
 COLORS = """[General]
@@ -24,6 +25,18 @@ ForegroundNormal=230,231,232
 BackgroundNormal=10,120,230
 ForegroundNormal=255,255,255
 """
+
+def assert_active(state, expected):
+    assert not state['requiresRestart'] and state['pending'] is None and not state['error'], state
+    assert state['requested'] == state['effective'] == state['lastKnownGood'] == expected, state
+
+
+def apply_hot(sidecar, before, changes):
+    applied = sidecar.ok('appearance.apply', baseRevision=before['revision'], configuration=changes)
+    assert applied['revision'] == before['revision'] + 1, applied
+    assert_active(applied, {**before['requested'], **changes})
+    return applied
+
 
 def wait_for_png(path):
     deadline=time.monotonic()+20
@@ -65,14 +78,13 @@ def main():
             duplicate=s.ok('appearance.import',path=str(source));assert duplicate['alreadyInstalled']
             invalid=s.execute('appearance.apply',baseRevision=after['revision'],configuration={'theme':'missing'})
             assert not invalid['ok'];assert s.ok('appearance.state')['requested']==after['requested']
-            pending=s.ok('appearance.apply',baseRevision=after['revision'],configuration={'mode':'independent','theme':'Fusion','palette':palette})
-            assert pending['requiresRestart'];assert pending['effective']==initial['effective']
+            applied=apply_hot(s,after,{'mode':'independent','theme':'Fusion','palette':palette})
             assert not s.execute('appearance.apply',baseRevision=after['revision'],configuration={'icons':'pe_dark'})['ok']
             assert not s.execute('appearance.package.remove',id=package,confirm=True)['ok']
             s.close();s=Sidecar(args.exe,root)
-            active=s.ok('appearance.state');assert not active['requiresRestart'];assert active['effective']['palette']==palette
-            hot=s.ok('appearance.apply',baseRevision=active['revision'],configuration={'icons':'pe_light'})
-            assert not hot['requiresRestart'];assert hot['effective']['icons']=='pe_light'
+            active=s.ok('appearance.state')
+            assert_active(active,applied['effective'])
+            hot=apply_hot(s,active,{'icons':'pe_light'})
             if args.preview:
                 saved=(root/'classic-appearance.json').read_bytes()
                 accounts=root/'accounts.json';original=accounts.read_bytes() if accounts.exists() else None
@@ -81,13 +93,27 @@ def main():
                 assert (root/'classic-appearance.json').read_bytes()==saved
                 assert (accounts.read_bytes() if accounts.exists() else None)==original
                 print('PASS: real isolated preview, saved configuration and accounts unchanged while backend retains its data lock')
-            pending=s.ok('appearance.apply',baseRevision=hot['revision'],configuration={'theme':'dark','palette':''})
-            assert pending['requiresRestart']
-            undo=s.ok('appearance.undo',baseRevision=pending['revision']);assert not undo['requiresRestart'];assert undo['requested']==hot['effective']
+            # Safe startup preserves the saved selection as pending; normal applies do not.
+            s.close();s=None
+            with patch.dict(os.environ, LUNA_SAFE_THEME='1'):
+                s=Sidecar(args.exe,root)
+            safe=s.ok('appearance.state')
+            assert safe['requiresRestart'] and safe['pending']==safe['requested']==hot['effective'],safe
+            assert safe['effective']['theme']=='system' and safe['effective']!=safe['requested'],safe
             assert not s.execute('appearance.package.remove',id=package,confirm=True)['ok']
-            s.ok('appearance.select',theme='system')
+            undo=s.ok('appearance.undo',baseRevision=safe['revision'])
+            assert not undo['requiresRestart'] and undo['pending'] is None,undo
+            assert undo['requested']==undo['effective']==safe['effective'],undo
+            assert not s.execute('appearance.package.remove',id=package,confirm=True)['ok']
             s.close();s=Sidecar(args.exe,root)
-            assert not s.ok('appearance.state')['requiresRestart']
+            restored=s.ok('appearance.state')
+            assert_active(restored,undo['effective'])
+            apply_hot(s,restored,{'mode':'independent','theme':'dark','palette':''})
+            s.ok('appearance.select',theme='system')
+            selected=s.ok('appearance.state')
+            assert selected['effective']['theme']=='system',selected
+            s.close();s=Sidecar(args.exe,root)
+            assert_active(s.ok('appearance.state'),selected['effective'])
             s.ok('appearance.package.remove',id=package,confirm=True)
             assert not (root/'theme-packages'/package).exists()
             # The old API and importer share extraction validation.
@@ -149,10 +175,9 @@ def main():
             sample_components={c['kind']:c['id'] for c in state['components'] if c.get('packageId')==sample['packageId']}
             config={'mode':'independent','theme':sample_components['widgets'],'palette':sample_components['palette']}
             if caps['customDecoration']:config.update(decoration='luna',decorationTheme=sample_components['decoration'])
-            pending=s.ok('appearance.apply',baseRevision=state['revision'],configuration=config)
-            assert pending['requiresRestart']
+            applied=apply_hot(s,state,config)
             s.close();s=Sidecar(args.exe,root)
-            applied=s.ok('appearance.state');assert applied['effective']['theme']==sample_components['widgets'] and not applied['requiresRestart']
+            assert_active(s.ok('appearance.state'),applied['effective'])
             if args.preview:
                 (root/'preview.png').unlink()
                 s.ok('appearance.preview',configuration={})
@@ -175,17 +200,16 @@ def main():
                 state=s.ok('appearance.state')
                 widget=next(c for c in state['components'] if c.get('packageId')==prism['packageId'] and c['kind']=='widgets')
                 assert not widget.get('unavailable'),widget
-                pending=s.ok('appearance.apply',baseRevision=state['revision'],configuration={'mode':'independent','theme':widget['id'],'palette':''})
-                assert pending['requiresRestart']
-                s.ok('appearance.undo',baseRevision=pending['revision'])
+                applied=apply_hot(s,state,{'mode':'independent','theme':widget['id'],'palette':''})
+                apply_hot(s,applied,state['effective'])
                 print('PASS: real KDE catalog, multiple files, signed resolver, checksum/import; real Prism GitHub package install')
             s.close();s=None
             # Incomplete theme initialization restores the last good appearance.
             state_path=root/'classic-appearance.json';saved=json.loads(state_path.read_text())
             saved['initializing']=True;saved['requested']['theme']='missing-fixture'
             state_path.write_text(json.dumps(saved),encoding='utf-8')
-            s=Sidecar(args.exe,root);restored=s.ok('appearance.state');assert restored['requested']['theme']!='missing-fixture';assert restored['error']
-            print('PASS: migration, import, duplicate, pending/restart, hot swap, revision conflict, undo, protected removal, legacy downloader, malicious archives, icon aliases, Luna bundle, recovery')
+            s=Sidecar(args.exe,root);restored=s.ok('appearance.state');assert restored['requested']==restored['effective']==saved['lastKnownGood'];assert restored['error']
+            print('PASS: migration, import, duplicate, hot swap, restart persistence, revision conflict, safe-mode pending/undo, protected removal, legacy downloader, malicious archives, icon aliases, Luna bundle, recovery')
         finally:
             if s:s.close()
 

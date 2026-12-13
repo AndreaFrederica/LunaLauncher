@@ -1,0 +1,170 @@
+{
+  "summary": {
+    "P07": true,
+    "B02_windows_checks": true,
+    "fullCompactChecked": false,
+    "scope": "shell",
+    "session": "7773b18b-ade8-45e7-9008-ccce98827e5c"
+  },
+  "inputs": {
+    "mode": "shell",
+    "expectedVersion": "12.0.0",
+    "installerName": "luna-installer-shell.exe",
+    "hashes": {
+      "installer.exe": "2d30bce0a4e73096f6e642d7132d6b007b41e4e4f440d45c5ff5c0c2bd629a3e",
+      "lunalauncher.exe": "ed2b77533c9e27f1ca6e55f876746701b927172c6c4fe2835dd3088c1c9e2f68"
+    },
+    "guestScript": "a84874b51faac5630ee489436df00253a0bf97cdf3dbd06a9a0c2f3bdbcf1481",
+    "hostScript": "8cee6f82599d66937fc391d0ee3205c2db7539d0f507ed5cc7485a4426b6df30",
+    "packageChecks": {
+      "launcher_filename": true
+    },
+    "warnings": [],
+    "shellHints": {
+      "modrinth": true,
+      "11.0.2": false,
+      "12.0.0": true
+    },
+    "session": "7773b18b-ade8-45e7-9008-ccce98827e5c"
+  },
+  "guest": {
+    "session": "7773b18b-ade8-45e7-9008-ccce98827e5c",
+    "mode": "shell",
+    "identity": "Sandbox SYSTEM / HKCU",
+    "startedUtc": "2026-12-13T17:39:00.8781100Z",
+    "complete": true,
+    "error": "",
+    "protocol": {
+      "owned.installDir": true,
+      "owned.modrinth.urlProtocol": true,
+      "owned.modrinth.command": true,
+      "owned.curseforge.urlProtocol": true,
+      "owned.curseforge.command": true,
+      "owned.lunalauncher.urlProtocol": true,
+      "owned.lunalauncher.command": true,
+      "owned.removedFiles": true,
+      "owned.preservedUserData": true,
+      "ownedRemoved": true,
+      "productRemoved": true,
+      "owned.curseforge.removed": true,
+      "owned.lunalauncher.removed": true,
+      "portableMarker": true,
+      "portableNotRegistered": true,
+      "portable.removedFiles": true,
+      "portable.preservedUserData": true,
+      "takeover.installDir": true,
+      "takeover.modrinth.urlProtocol": true,
+      "takeover.modrinth.command": true,
+      "takeover.curseforge.urlProtocol": true,
+      "takeover.curseforge.command": true,
+      "takeover.lunalauncher.urlProtocol": true,
+      "takeover.lunalauncher.command": true,
+      "takeover.removedFiles": true,
+      "takeover.preservedUserData": true,
+      "foreignPreserved": true,
+      "arguments.installDir": true,
+      "arguments.modrinth.urlProtocol": true,
+      "arguments.modrinth.command": true,
+      "arguments.curseforge.urlProtocol": true,
+      "arguments.curseforge.command": true,
+      "arguments.lunalauncher.urlProtocol": true,
+      "arguments.lunalauncher.command": true,
+      "arguments.removedFiles": true,
+      "arguments.preservedUserData": true,
+      "changedArgsPreserved": true,
+      "owner.installDir": true,
+      "owner.modrinth.urlProtocol": true,
+      "owner.modrinth.command": true,
+      "owner.curseforge.urlProtocol": true,
+      "owner.curseforge.command": true,
+      "owner.lunalauncher.urlProtocol": true,
+      "owner.lunalauncher.command": true,
+      "owner.removedFiles": true,
+      "owner.preservedUserData": true,
+      "otherOwnerPreserved": true,
+      "otherOwnerProductRetained": true
+    },
+    "brand": {
+      "product": true,
+      "description": true,
+      "peVersion": true,
+      "payloadIdentity": true,
+      "displayVersion": true,
+      "displayName": true,
+      "publisher": true,
+      "icon": true,
+      "location": true,
+      "quietUninstall": true,
+      "installedShell": true,
+      "config": true,
+      "portable.sameBinary": true,
+      "takeover.sameBinary": true,
+      "arguments.sameBinary": true,
+      "owner.sameBinary": true
+    },
+    "observations": {
+      "launcherHash": "ed2b77533c9e27f1ca6e55f876746701b927172c6c4fe2835dd3088c1c9e2f68",
+      "product": "Luna Launcher",
+      "peVersion": "12.0.0.0",
+      "owned.command": "\"C:\\P07-7773b18b-ade8-45e7-9008-ccce98827e5c\\Luna \u6d4b\u8bd5 (1)\\lunalauncher.exe\" \"%1\"",
+      "owned.expected": "\"C:\\P07-7773b18b-ade8-45e7-9008-ccce98827e5c\\Luna \u6d4b\u8bd5 (1)\\lunalauncher.exe\" \"%1\"",
+      "displayVersion": "12.0.0",
+      "afterOwned": null,
+      "owned.curseforge.remaining": false,
+      "owned.lunalauncher.remaining": false,
+      "takeover.command": "\"C:\\P07-7773b18b-ade8-45e7-9008-ccce98827e5c\\Luna takeover\\lunalauncher.exe\" \"%1\"",
+      "takeover.expected": "\"C:\\P07-7773b18b-ade8-45e7-9008-ccce98827e5c\\Luna takeover\\lunalauncher.exe\" \"%1\"",
+      "afterTakeover": "\"C:\\Other Launcher\\other.exe\" \"%1\"",
+      "arguments.command": "\"C:\\P07-7773b18b-ade8-45e7-9008-ccce98827e5c\\Luna changed args\\lunalauncher.exe\" \"%1\"",
+      "arguments.expected": "\"C:\\P07-7773b18b-ade8-45e7-9008-ccce98827e5c\\Luna changed args\\lunalauncher.exe\" \"%1\"",
+      "afterArguments": "\"C:\\P07-7773b18b-ade8-45e7-9008-ccce98827e5c\\Luna changed args\\lunalauncher.exe\" --other \"%1\"",
+      "owner.command": "\"C:\\P07-7773b18b-ade8-45e7-9008-ccce98827e5c\\Luna different owner\\lunalauncher.exe\" \"%1\"",
+      "owner.expected": "\"C:\\P07-7773b18b-ade8-45e7-9008-ccce98827e5c\\Luna different owner\\lunalauncher.exe\" \"%1\"",
+      "afterOwner": "\"C:\\P07-7773b18b-ade8-45e7-9008-ccce98827e5c\\Luna different owner\\lunalauncher.exe\" \"%1\"",
+      "otherOwnerProductRetained": true
+    },
+    "processes": [
+      {
+        "step": "owned.install",
+        "exitCode": 0
+      },
+      {
+        "step": "owned.uninstall",
+        "exitCode": 0
+      },
+      {
+        "step": "portable.install",
+        "exitCode": 0
+      },
+      {
+        "step": "portable.uninstall",
+        "exitCode": 0
+      },
+      {
+        "step": "takeover.install",
+        "exitCode": 0
+      },
+      {
+        "step": "takeover.uninstall",
+        "exitCode": 0
+      },
+      {
+        "step": "arguments.install",
+        "exitCode": 0
+      },
+      {
+        "step": "arguments.uninstall",
+        "exitCode": 0
+      },
+      {
+        "step": "owner.install",
+        "exitCode": 0
+      },
+      {
+        "step": "owner.uninstall",
+        "exitCode": 0
+      }
+    ],
+    "finishedUtc": "2026-12-13T17:40:15.9757841Z"
+  }
+}

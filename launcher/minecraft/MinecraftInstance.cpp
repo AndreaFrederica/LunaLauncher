@@ -54,8 +54,7 @@
 #include "launch/TaskStepWrapper.h"
 #include "launch/steps/CheckJava.h"
 #include "launch/steps/LookupServerAddress.h"
-#include "launch/steps/PostLaunchCommand.h"
-#include "launch/steps/PreLaunchCommand.h"
+#include "launch/steps/LaunchCommand.h"
 #include "launch/steps/QuitAfterGameStop.h"
 #include "launch/steps/TextPrint.h"
 
@@ -173,7 +172,18 @@ class OrSetting : public Setting {
 MinecraftInstance::MinecraftInstance(SettingsObject* globalSettings, std::unique_ptr<SettingsObject> settings, const QString& rootDir)
     : BaseInstance(globalSettings, std::move(settings), rootDir)
 {
+    auto latestVersion = m_settings->registerSetting("UseLatestMinecraftVersion", false);
+    m_settings->registerSetting("UseLatestMinecraftVersionType", "release");
     m_components.reset(new PackProfile(this));
+    connect(latestVersion.get(), &Setting::SettingChanged, this, [this] {
+        for (int row = 0; row < m_components->rowCount(); ++row) {
+            if (m_components->getComponent(size_t(row))->getID() == "net.minecraft") {
+                const auto cell = m_components->index(row, PackProfile::VersionColumn);
+                emit m_components->dataChanged(cell, cell);
+                break;
+            }
+        }
+    });
 }
 
 void MinecraftInstance::saveNow()
@@ -219,7 +229,9 @@ void MinecraftInstance::loadSpecificSettings()
         // Native library workarounds
         auto nativeLibraryWorkaroundsOverride = m_settings->registerSetting("OverrideNativeWorkarounds", false);
         m_settings->registerOverride(global_settings->getSetting("UseNativeOpenAL"), nativeLibraryWorkaroundsOverride);
+        m_settings->registerOverride(global_settings->getSetting("UseNativeSDL"), nativeLibraryWorkaroundsOverride);
         m_settings->registerOverride(global_settings->getSetting("CustomOpenALPath"), nativeLibraryWorkaroundsOverride);
+        m_settings->registerOverride(global_settings->getSetting("CustomSDLPath"), nativeLibraryWorkaroundsOverride);
         m_settings->registerOverride(global_settings->getSetting("UseNativeGLFW"), nativeLibraryWorkaroundsOverride);
         m_settings->registerOverride(global_settings->getSetting("CustomGLFWPath"), nativeLibraryWorkaroundsOverride);
 
@@ -628,29 +640,17 @@ QStringList MinecraftInstance::extraArguments()
         list.append(route->jvmArguments());
 
     {
-        QString openALPath;
-        QString glfwPath;
-
-        if (settings()->get("UseNativeOpenAL").toBool()) {
-            openALPath = APPLICATION->m_detectedOpenALPath;
-            auto customPath = settings()->get("CustomOpenALPath").toString();
-            if (!customPath.isEmpty())
-                openALPath = customPath;
-        }
-        if (settings()->get("UseNativeGLFW").toBool()) {
-            glfwPath = APPLICATION->m_detectedGLFWPath;
-            auto customPath = settings()->get("CustomGLFWPath").toString();
-            if (!customPath.isEmpty())
-                glfwPath = customPath;
-        }
-
-        QFileInfo openALInfo(openALPath);
-        QFileInfo glfwInfo(glfwPath);
-
-        if (!openALPath.isEmpty() && openALInfo.exists())
-            list.append("-Dorg.lwjgl.openal.libname=" + openALInfo.absoluteFilePath());
-        if (!glfwPath.isEmpty() && glfwInfo.exists())
-            list.append("-Dorg.lwjgl.glfw.libname=" + glfwInfo.absoluteFilePath());
+        auto appendNativeLibrary = [&](const QString& name, const QString& detectedPath) {
+            if (!settings()->get("UseNative" + name).toBool())
+                return;
+            const auto customPath = settings()->get("Custom" + name + "Path").toString().trimmed();
+            const QFileInfo library(customPath.isEmpty() ? detectedPath : customPath);
+            if (library.isFile())
+                list.append("-Dorg.lwjgl." + name.toLower() + ".libname=" + library.absoluteFilePath());
+        };
+        appendNativeLibrary("OpenAL", APPLICATION->m_detectedOpenALPath);
+        appendNativeLibrary("GLFW", APPLICATION->m_detectedGLFWPath);
+        appendNativeLibrary("SDL", APPLICATION->m_detectedSDLPath);
     }
 
     return list;
@@ -1102,8 +1102,11 @@ QStringList MinecraftInstance::verboseDescription(AuthSessionPtr session, Minecr
     // native libraries
     auto settings = this->settings();
     bool nativeOpenAL = settings->get("UseNativeOpenAL").toBool();
+    bool nativeSDL = settings->get("UseNativeSDL").toBool();
     bool nativeGLFW = settings->get("UseNativeGLFW").toBool();
-    if (nativeOpenAL || nativeGLFW) {
+    if (nativeOpenAL || nativeGLFW || nativeSDL) {
+        if (nativeSDL)
+            out << "Using system SDL.";
         if (nativeOpenAL)
             out << "Using system OpenAL.";
         if (nativeGLFW)
@@ -1316,6 +1319,12 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
         process->appendStep(step);
     }
 
+    if (const auto command = getPreLoadCommand(); !command.isEmpty()) {
+        auto step = makeShared<LaunchCommand>(pptr, command, tr("Pre-Load"));
+        step->setWorkingDirectory(gameRoot());
+        process->appendStep(step);
+    }
+
     // load meta
     {
         auto mode = session->launchMode != LaunchMode::Offline && !session->localYggdrasilFallback ? Net::Mode::Online : Net::Mode::Offline;
@@ -1340,13 +1349,13 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
 
     // run pre-launch command if that's needed
     if (getPreLaunchCommand().size()) {
-        auto step = makeShared<PreLaunchCommand>(pptr);
+        auto step = makeShared<LaunchCommand>(pptr, getPreLaunchCommand(), tr("Pre-Launch"));
         step->setWorkingDirectory(gameRoot());
         process->appendStep(step);
     }
     if (const auto command = settings()->get("AppendPreLaunchCommand").toString();
         settings()->get("EnableAppendPreLaunchCommand").toBool() && !command.isEmpty()) {
-        auto step = makeShared<PreLaunchCommand>(pptr, command, settings()->get("AppendPreLaunchCommandUseShell").toBool());
+        auto step = makeShared<LaunchCommand>(pptr, command, tr("Pre-Launch"), settings()->get("AppendPreLaunchCommandUseShell").toBool());
         step->setWorkingDirectory(gameRoot());
         process->appendStep(step);
     }
@@ -1404,7 +1413,7 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
 
     // run post-exit command if that's needed
     if (getPostExitCommand().size()) {
-        auto step = makeShared<PostLaunchCommand>(pptr);
+        auto step = makeShared<LaunchCommand>(pptr, getPostExitCommand(), tr("Post-Launch"));
         step->setWorkingDirectory(gameRoot());
         process->appendStep(step);
     }
@@ -1428,7 +1437,7 @@ std::shared_ptr<ModFolderModel> MinecraftInstance::loaderModList()
 {
     if (!m_loader_mod_list) {
         bool is_indexed = !APPLICATION->settings()->get("ModMetadataDisabled").toBool();
-        m_loader_mod_list.reset(new ModFolderModel(modsRoot(), this, is_indexed, true));
+        m_loader_mod_list.reset(new ModFolderModel("mods", modsRoot(), this, is_indexed, true));
     }
     return m_loader_mod_list;
 }
@@ -1437,7 +1446,7 @@ std::shared_ptr<ModFolderModel> MinecraftInstance::coreModList()
 {
     if (!m_core_mod_list) {
         bool is_indexed = !APPLICATION->settings()->get("ModMetadataDisabled").toBool();
-        m_core_mod_list.reset(new ModFolderModel(coreModsDir(), this, is_indexed, true));
+        m_core_mod_list.reset(new ModFolderModel("coremods", coreModsDir(), this, is_indexed, true));
     }
     return m_core_mod_list;
 }
@@ -1446,7 +1455,7 @@ std::shared_ptr<ModFolderModel> MinecraftInstance::nilModList()
 {
     if (!m_nil_mod_list) {
         bool is_indexed = !APPLICATION->settings()->get("ModMetadataDisabled").toBool();
-        m_nil_mod_list.reset(new ModFolderModel(nilModsDir(), this, is_indexed, false));
+        m_nil_mod_list.reset(new ModFolderModel("nilmods", nilModsDir(), this, is_indexed, false));
     }
     return m_nil_mod_list;
 }

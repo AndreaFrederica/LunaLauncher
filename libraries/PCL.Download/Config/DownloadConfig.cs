@@ -10,7 +10,7 @@ public static class DownloadConfig
 {
     private sealed record ProxySettings(string Type, string Host, int Port, string User, string Password);
 
-    private static ProxySettings _proxySettings = new("Default", "", 0, "", "");
+    private static ProxySettings _proxySettings = new("DEFAULT", "", 0, "", "");
 
     /// <summary>Max concurrent file downloads across the process.</summary>
     public static int NetTaskThreadLimit { get; set; } = 16;

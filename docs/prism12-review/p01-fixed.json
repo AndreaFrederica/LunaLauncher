@@ -1,0 +1,271 @@
+{
+  "install": {
+    "buildCliMatched": true,
+    "files": 425,
+    "cliSha256": "a5268ccde1c0cb21d291224bf14c496e5869a850bc6b5dc98f58f133e2d0bc01",
+    "manifestSha256": "b29fb7c5ae83d78fcb443a8cbf3788061927b6e39158ddb5d69998b14450f88a",
+    "stableSeconds": 6,
+    "sourceAndCopyMatch": true
+  },
+  "jarSha512": "2815e24ffe67de64f6f0bb59dd4a67f0e84339e241060d31211c887ccd183207893924dd2888280ef05eb6442af94892845686501fa964ea6d91d304ffcac0fd",
+  "cases": {
+    "mr-online-fallback-bundled": {
+      "tasks": [
+        {
+          "state": "succeeded",
+          "createdInstanceId": "P01",
+          "error": "",
+          "cancelRequested": false
+        },
+        {
+          "state": "succeeded",
+          "createdInstanceId": "P01",
+          "error": "",
+          "cancelRequested": false
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/mr/project/PackP001/version",
+        "/mr/project/PackP001",
+        "/pack.mrpack",
+        "/missing.jar",
+        "/corrupt.jar",
+        "/mod.jar",
+        "/mr/version_files",
+        "/mr/project/ModP0001"
+      ],
+      "mirrorErrors": [],
+      "coldRead": true,
+      "archiveSha256": "6bb050eb441ef9bd8792ccf53199d285c7503b3de108f062fe7a6bbf1a399fa2",
+      "reimported": true
+    },
+    "mr-all-sources-fail": {
+      "tasks": [
+        {
+          "state": "failed",
+          "createdInstanceId": "",
+          "error": "Error while creating new instance:\nValidation failed for <temp>/mr-all-sources-fail/source/instances/.tmp/7ed8dd/minecraft/mods/p01.jar: Checksum mismatch: expected 2815e24ffe67de64f6f0bb59dd4a67f0e84339e241060d31211c887ccd183207893924dd2888280ef05eb6442af94892845686501fa964ea6d91d304ffcac0fd, got 9dfbbd66437fd5bf090263f7400f98ee4a8092b9d031dd722e3c9f2c6116b3a2a952f5653785e6e4e05be688c789f683d5e287c22cb53f5c0a1416e29e276b17",
+          "cancelRequested": false
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/missing.jar",
+        "/corrupt.jar"
+      ],
+      "mirrorErrors": [],
+      "unexpectedDirectories": []
+    },
+    "cf-direct-bundled": {
+      "tasks": [
+        {
+          "state": "succeeded",
+          "createdInstanceId": "P01",
+          "error": "",
+          "cancelRequested": false
+        },
+        {
+          "state": "succeeded",
+          "createdInstanceId": "P01",
+          "error": "",
+          "cancelRequested": false
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/cf/mods/files",
+        "/cf/mods",
+        "/mod.jar"
+      ],
+      "mirrorErrors": [],
+      "coldRead": true,
+      "archiveSha256": "0bd8489fd05a7fc15a72259efa4e082851bfad1b989c6f71fb2eca013596e020",
+      "reimported": true
+    },
+    "cf-direct-links": {
+      "tasks": [
+        {
+          "state": "succeeded",
+          "createdInstanceId": "P01",
+          "error": "",
+          "cancelRequested": false
+        },
+        {
+          "state": "succeeded",
+          "createdInstanceId": "P01",
+          "error": "",
+          "cancelRequested": false
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/cf/mods/files",
+        "/cf/mods",
+        "/mod.jar",
+        "/cf/mods/files",
+        "/cf/mods/100",
+        "/cf/mods/files",
+        "/cf/mods",
+        "/mod.jar"
+      ],
+      "mirrorErrors": [],
+      "coldRead": true,
+      "archiveSha256": "074cc008c3773a9c0dd54ff4a3c6aabdb9444db45205cc9a0b50c392febc66fe",
+      "reimported": true
+    },
+    "cf-missing-file": {
+      "tasks": [
+        {
+          "state": "failed",
+          "createdInstanceId": "",
+          "error": "Error while creating new instance:\nUnable to resolve mod IDs:\nmanifest.json references files that CurseForge did not return. They may be removed, private, or incorrectly specified in the pack. Ask the pack author to check these entries or provide an accessible pack:\nprojectID=100, fileID=200",
+          "cancelRequested": false
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/cf/mods/files"
+      ],
+      "mirrorErrors": [],
+      "unexpectedDirectories": []
+    },
+    "mr-version_files-fail": {
+      "tasks": [
+        {
+          "state": "failed",
+          "createdInstanceId": "",
+          "error": "Error while creating new instance:\nError transferring http://127.0.0.1:53722/mr/version_files - server replied: Not Found",
+          "cancelRequested": false
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/mod.jar",
+        "/mr/version_files"
+      ],
+      "mirrorErrors": [],
+      "unexpectedDirectories": []
+    },
+    "mr-version_files-cancel": {
+      "tasks": [
+        {
+          "state": "cancelled",
+          "createdInstanceId": "",
+          "error": "Aborted",
+          "cancelRequested": true
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/mod.jar",
+        "/mr/version_files"
+      ],
+      "mirrorErrors": [],
+      "unexpectedDirectories": []
+    },
+    "mr-project-ModP0001-fail": {
+      "tasks": [
+        {
+          "state": "failed",
+          "createdInstanceId": "",
+          "error": "Error while creating new instance:\nError transferring http://127.0.0.1:53730/mr/project/ModP0001 - server replied: Not Found",
+          "cancelRequested": false
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/mod.jar",
+        "/mr/version_files",
+        "/mr/project/ModP0001"
+      ],
+      "mirrorErrors": [],
+      "unexpectedDirectories": []
+    },
+    "mr-project-ModP0001-cancel": {
+      "tasks": [
+        {
+          "state": "cancelled",
+          "createdInstanceId": "",
+          "error": "Aborted",
+          "cancelRequested": true
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/mod.jar",
+        "/mr/version_files",
+        "/mr/project/ModP0001"
+      ],
+      "mirrorErrors": [],
+      "unexpectedDirectories": []
+    },
+    "cf-mods-files-fail": {
+      "tasks": [
+        {
+          "state": "failed",
+          "createdInstanceId": "",
+          "error": "Error while creating new instance:\nUnable to resolve mod IDs:\nError transferring http://127.0.0.1:56846/cf/mods/files - server replied: Not Found",
+          "cancelRequested": false
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/cf/mods/files"
+      ],
+      "mirrorErrors": [],
+      "unexpectedDirectories": []
+    },
+    "cf-mods-files-cancel": {
+      "tasks": [
+        {
+          "state": "cancelled",
+          "createdInstanceId": "",
+          "error": "Aborted",
+          "cancelRequested": true
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/cf/mods/files"
+      ],
+      "mirrorErrors": [],
+      "unexpectedDirectories": []
+    },
+    "cf-mods-fail": {
+      "tasks": [
+        {
+          "state": "failed",
+          "createdInstanceId": "",
+          "error": "Error while creating new instance:\nUnable to resolve mod IDs:\nError transferring http://127.0.0.1:56855/cf/mods - server replied: Not Found",
+          "cancelRequested": false
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/cf/mods/files",
+        "/cf/mods"
+      ],
+      "mirrorErrors": [],
+      "unexpectedDirectories": []
+    },
+    "cf-mods-cancel": {
+      "tasks": [
+        {
+          "state": "cancelled",
+          "createdInstanceId": "",
+          "error": "Aborted",
+          "cancelRequested": true
+        }
+      ],
+      "passed": true,
+      "requests": [
+        "/cf/mods/files",
+        "/cf/mods"
+      ],
+      "mirrorErrors": [],
+      "unexpectedDirectories": []
+    }
+  },
+  "passed": true
+}

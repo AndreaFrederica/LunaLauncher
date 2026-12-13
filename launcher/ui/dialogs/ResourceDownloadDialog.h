@@ -65,7 +65,8 @@ class ResourceDownloadDialog : public QDialog, public BasePageProvider {
     bool selectPage(QString pageId);
     ResourcePage* selectedPage();
 
-    void addResource(ModPlatform::IndexedPack::Ptr, ModPlatform::IndexedVersion&);
+    void addResource(ModPlatform::IndexedPack::Ptr, ModPlatform::IndexedVersion&,
+                     const QString& reason = QStringLiteral("standalone"), const QString& dependentOn = {});
     void removeResource(const QString&);
 
     const QList<DownloadTaskPtr> getTasks();

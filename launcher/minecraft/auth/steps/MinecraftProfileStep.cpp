@@ -5,7 +5,6 @@
 #include "Application.h"
 #include "minecraft/auth/Parsers.h"
 #include "minecraft/auth/LocalYggdrasil.h"
-#include "net/NetUtils.h"
 #include "net/RawHeaderProxy.h"
 
 MinecraftProfileStep::MinecraftProfileStep(AccountData* data) : AuthStep(data) {}
@@ -22,7 +21,7 @@ void MinecraftProfileStep::perform()
                                            { "Accept", "application/json" },
                                            { "Authorization", QString("Bearer %1").arg(m_data->yggdrasilToken.token).toUtf8() } };
 
-    auto [request, response] = Net::Download::makeByteArray(url);
+    auto [request, response] = Net::Request::makeByteArray(url);
     m_request = request;
     m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
     m_request->enableAutoRetry(true);
@@ -38,25 +37,24 @@ void MinecraftProfileStep::perform()
 
 void MinecraftProfileStep::onRequestDone(QByteArray* response)
 {
-    if (m_request->error() == QNetworkReply::ContentNotFoundError) {
+    if (m_request->replyStatusCode() == 404 ||
+        (m_request->replyStatusCode() <= 0 && m_request->error() == QNetworkReply::ContentNotFoundError)) {
         LocalYggdrasil::instance().removeAccountSnapshot(m_data->profileId());
         // NOTE: Succeed even if we do not have a profile. This is a valid account state.
         m_data->minecraftProfile = MinecraftProfile();
         emit finished(AccountTaskState::STATE_WORKING, tr("Account has no Minecraft profile."));
         return;
     }
-    if (m_request->error() != QNetworkReply::NoError) {
+    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode());
+    if (m_networkError.kind != AuthNetworkError::Kind::None) {
         qWarning() << "Error getting profile:";
         qWarning() << " HTTP Status       :" << m_request->replyStatusCode();
         qWarning() << " Internal error no.:" << m_request->error();
         qWarning() << " Error string      :" << m_request->errorString();
 
-        qWarning() << " Response:";
-        qWarning() << QString::fromUtf8(*response);
-
         if (m_request->replyStatusCode() == 401 || m_request->replyStatusCode() == 403) {
             emit finished(AccountTaskState::STATE_FAILED_HARD, tr("Minecraft authentication was rejected."));
-        } else if (m_request->replyStatusCode() < 500 && Net::isApplicationError(m_request->error())) {
+        } else if (!m_networkError.offline()) {
             emit finished(AccountTaskState::STATE_FAILED_SOFT,
                           tr("Minecraft Java profile acquisition failed: %1").arg(m_request->errorString()));
         } else {

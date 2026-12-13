@@ -81,10 +81,10 @@ void YggdrasilProfileStep::perform()
 
     auto headers = QList<Net::HeaderPair>{ { "Accept", "application/json" } };
 
-    auto [request, response] = Net::Download::makeByteArray(url);
+    auto [request, response] = Net::Request::makeByteArray(url);
     m_request = request;
     m_response = std::shared_ptr<QByteArray>(response, [](QByteArray*) {});
-    m_request->addHeaderProxy(new Net::RawHeaderProxy(headers));
+    m_request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(headers));
 
     m_task.reset(new NetJob("YggdrasilProfileStep", APPLICATION->network()));
     m_task->setAskRetry(false);
@@ -96,15 +96,21 @@ void YggdrasilProfileStep::perform()
 
 void YggdrasilProfileStep::onRequestDone()
 {
-    if (m_request->error() == QNetworkReply::ContentNotFoundError) {
+    if (m_request->replyStatusCode() == 404 ||
+        (m_request->replyStatusCode() <= 0 && m_request->error() == QNetworkReply::ContentNotFoundError)) {
         // Profile not found - this can happen if the profile was deleted
         // We'll keep the basic profile info from auth
         emit finished(AccountTaskState::STATE_WORKING, tr("Using basic profile information"));
         return;
     }
 
-    if (m_request->error() != QNetworkReply::NoError) {
+    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode());
+    if (m_networkError.kind != AuthNetworkError::Kind::None) {
         qWarning() << "Yggdrasil profile request failed:" << m_request->errorString();
+        if (!m_networkError.offline()) {
+            emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Yggdrasil request failed: %1").arg(m_request->errorString()));
+            return;
+        }
         emit finished(AccountTaskState::STATE_OFFLINE, tr("Yggdrasil profile server is unavailable: %1").arg(m_request->errorString()));
         return;
     }

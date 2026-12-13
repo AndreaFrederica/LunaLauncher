@@ -44,7 +44,7 @@
       </div>
       <template #actions>
         <EfButton variant="ghost" @click="createOpen = false">取消</EfButton>
-        <EfButton variant="accent" :busy="creating" :disabled="!form.version" @click="createInstance">创建</EfButton>
+        <EfButton variant="accent" :busy="creating" :disabled="!form.version || (!!form.loader && !form.loaderVersion)" @click="createInstance">创建</EfButton>
       </template>
     </EfDialog>
 
@@ -69,6 +69,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import EfButton from '../components/EfButton.vue';
 import EfDialog from '../components/EfDialog.vue';
 import EfEmpty from '../components/feedback/EfEmpty.vue';
@@ -94,7 +95,7 @@ const emit = defineEmits<{
   toast: [type: 'success' | 'error' | 'info', title: string, message?: string];
 }>();
 function instanceVersion(item: any) {
-  const version = String(item.version || item.runtime?.minecraft || item.minecraftVersion || 'Minecraft');
+  const version = String(item.minecraftVersion || item.runtime?.minecraftVersion || item.version || item.runtime?.minecraft || 'Minecraft');
   const loader = String(item.loaderType || '').trim();
   return loader && loader !== 'vanilla' ? `${version} · ${loader.toUpperCase()}${item.loaderVersion ? ` ${item.loaderVersion}` : ''}` : `${version} · Vanilla`;
 }
@@ -111,12 +112,15 @@ const actionKind = ref<'' | 'rename' | 'copy' | 'group'>('');
 const actionValue = ref('');
 const actionTitle = computed(() => actionKind.value ? '编辑实例' : '实例操作');
 
+const { t } = useI18n();
 const loaderOptions = [
   { label: '原版', value: '' },
   { label: 'Fabric', value: 'fabric' },
   { label: 'Quilt', value: 'quilt' },
   { label: 'Forge', value: 'forge' },
   { label: 'NeoForge', value: 'neoforge' },
+  { get label() { return t('pcl.features.cleanroom.label'); }, value: 'cleanroom' },
+  { get label() { return t('pcl.features.outlands.label'); }, value: 'outlands' },
   { label: 'Legacy Fabric', value: 'legacyfabric' },
 ];
 const loaderUid: Record<string, string> = {
@@ -124,6 +128,8 @@ const loaderUid: Record<string, string> = {
   quilt: 'org.quiltmc.quilt-loader',
   forge: 'net.minecraftforge',
   neoforge: 'net.neoforged',
+  cleanroom: 'com.cleanroommc.cleanroom',
+  outlands: 'top.outlands.outlands',
 };
 
 const versionOptions = computed(() => versions.value.map(entry => ({ label: versionOf(entry), value: versionOf(entry) })));
@@ -131,7 +137,10 @@ const loaderVersionOptions = computed(() => loaderVersions.value.map(entry => ({
 const filtered = computed(() => {
   const text = query.value.trim().toLowerCase();
   if (!text) return props.instances;
-  return props.instances.filter((item: any) => `${item.name} ${item.group || ''} ${item.version || ''} ${item.runtime?.minecraft || ''}`.toLowerCase().includes(text));
+  return props.instances.filter((item: any) => [
+    item.name, item.group, item.version, item.minecraftVersion, item.runtime?.minecraftVersion,
+    item.runtime?.minecraft, item.loaderType, item.loaderVersion,
+  ].join(' ').toLowerCase().includes(text));
 });
 
 function versionOf(entry: any) {
@@ -139,7 +148,7 @@ function versionOf(entry: any) {
 }
 
 watch(() => [form.value.loader, form.value.version], () => {
-  if (form.value.loader) void loadLoaderVersions(form.value.loader);
+  void loadLoaderVersions(form.value.loader);
 }, { flush: 'post' });
 
 async function openCreate() {
@@ -151,14 +160,17 @@ async function openCreate() {
       const list = Array.isArray(result) ? result : (result?.versions || []);
       versions.value = list;
       const latest = list[list.length - 1];
-      if (latest) form.value.version = versionOf(latest);
+      if (latest && !form.value.version) form.value.version = versionOf(latest);
     } catch {
       /* handled by shell */
     }
   }
 }
 
+let loaderRequest = 0;
 async function loadLoaderVersions(loader: string) {
+  const request = ++loaderRequest;
+  const previous = form.value.loaderVersion;
   loaderVersions.value = [];
   form.value.loaderVersion = '';
   if (!loader || !form.value.version) return;
@@ -166,17 +178,18 @@ async function loadLoaderVersions(loader: string) {
     const result: any = loader === 'legacyfabric'
       ? await props.execute('special.loader.versions', { loader: 'legacyfabric', minecraftVersion: form.value.version })
       : await props.execute('component.versions', { uid: loaderUid[loader], minecraftVersion: form.value.version });
-    const list = Array.isArray(result) ? result : (result?.versions || []);
+    if (request !== loaderRequest) return;
+    const list: any[] = Array.isArray(result) ? result : (result?.versions || []);
     loaderVersions.value = list;
-    const latest = list[list.length - 1];
-    if (latest) form.value.loaderVersion = versionOf(latest);
+    form.value.loaderVersion = previous && list.some(entry => versionOf(entry) === previous)
+      ? previous : versionOf(list[list.length - 1]);
   } catch {
     /* ignore */
   }
 }
 
 async function createInstance() {
-  if (!form.value.version) return;
+  if (!form.value.version || (form.value.loader && !form.value.loaderVersion)) return;
   creating.value = true;
   try {
     const parameters: Record<string, unknown> = {

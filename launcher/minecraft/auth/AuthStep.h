@@ -31,6 +31,7 @@ class AuthStep : public QObject {
     virtual ~AuthStep() noexcept = default;
 
     virtual QString describe() = 0;
+    AuthNetworkError networkError() const { return m_networkError; }
 
     // The progress UI polls the authentication flow repeatedly. Keep one
     // identity for this step so consumers can update the existing row instead
@@ -46,5 +47,6 @@ class AuthStep : public QObject {
 
    protected:
     AccountData* m_data;
+    AuthNetworkError m_networkError;
     QUuid m_progressId = QUuid::createUuid();
 };

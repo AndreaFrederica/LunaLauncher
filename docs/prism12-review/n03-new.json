@@ -1,0 +1,462 @@
+{
+  "cli": "a74020081d1234a3cf71027e3ad019114121fa50982135e9ea1927f48fda0feb",
+  "qtNetwork": "e94b61c2ebbaab58db6b525b79cdc78072723ea9bd8f838cd79ad850f25cc275",
+  "idleBefore": "2026-12-13T22:19:45+08:00",
+  "idleAfter": "2026-12-13T22:19:46+08:00",
+  "cases": {
+    "legacy304": {
+      "pass": true,
+      "initial": {
+        "base": "java",
+        "path": "expired.zip",
+        "last_changed_timestamp": 1797164386000,
+        "md5sum": "88af6fd0c58c19fb360fdf7e71cf5cb0",
+        "etag": "\"n03-v1\"",
+        "remote_changed_timestamp": "Wed, 01 Jan 2020 00:00:00 GMT",
+        "eternal": false,
+        "current_age": 0,
+        "max_age": 600
+      },
+      "saved": {
+        "base": "java",
+        "current_age": 0,
+        "etag": "\"n03-v1\"",
+        "last_changed_timestamp": 1797164386000,
+        "last_refresh": 1797171587,
+        "max_age": 600,
+        "md5sum": "88af6fd0c58c19fb360fdf7e71cf5cb0",
+        "path": "expired.zip",
+        "remote_changed_timestamp": "Wed, 01 Jan 2020 00:00:00 GMT"
+      },
+      "unchanged": true,
+      "result": {
+        "ok": true,
+        "extracted": true,
+        "requests": [
+          {
+            "name": "expired.zip",
+            "status": 304,
+            "ifNoneMatch": "\"n03-v1\"",
+            "ifModifiedSince": "Wed, 01 Jan 2020 00:00:00 GMT",
+            "headers": {}
+          }
+        ],
+        "error": ""
+      }
+    },
+    "missing304": {
+      "pass": true,
+      "result": {
+        "ok": false,
+        "extracted": false,
+        "requests": [
+          {
+            "name": "missing.zip",
+            "status": 304,
+            "ifNoneMatch": null,
+            "ifModifiedSince": null,
+            "headers": {}
+          },
+          {
+            "name": "missing.zip",
+            "status": 304,
+            "ifNoneMatch": null,
+            "ifModifiedSince": null,
+            "headers": {}
+          },
+          {
+            "name": "missing.zip",
+            "status": 304,
+            "ifNoneMatch": null,
+            "ifModifiedSince": null,
+            "headers": {}
+          }
+        ],
+        "error": "Missing cache file: <root>/persistent/cache/java/missing.zip"
+      },
+      "indexed": false
+    },
+    "restart304": {
+      "pass": true,
+      "prior304": true,
+      "result": {
+        "ok": true,
+        "extracted": true,
+        "requests": [],
+        "error": ""
+      }
+    },
+    "fresh": {
+      "pass": true,
+      "first": {
+        "ok": true,
+        "extracted": true,
+        "requests": [],
+        "error": ""
+      },
+      "second": {
+        "ok": true,
+        "extracted": true,
+        "requests": [],
+        "error": ""
+      },
+      "saved": {
+        "base": "java",
+        "current_age": 0,
+        "etag": "\"n03-v1\"",
+        "last_changed_timestamp": 1797171566000,
+        "last_refresh": 1797171566,
+        "max_age": 600,
+        "md5sum": "88af6fd0c58c19fb360fdf7e71cf5cb0",
+        "path": "fresh.zip",
+        "remote_changed_timestamp": "Wed, 01 Jan 2020 00:00:00 GMT"
+      }
+    },
+    "eternal": {
+      "pass": true,
+      "first": {
+        "ok": true,
+        "extracted": true,
+        "requests": [],
+        "error": ""
+      },
+      "second": {
+        "ok": true,
+        "extracted": true,
+        "requests": [],
+        "error": ""
+      },
+      "saved": {
+        "base": "java",
+        "etag": "\"n03-v1\"",
+        "eternal": true,
+        "last_changed_timestamp": 1765635586000,
+        "md5sum": "88af6fd0c58c19fb360fdf7e71cf5cb0",
+        "path": "eternal.zip",
+        "remote_changed_timestamp": "Wed, 01 Jan 2020 00:00:00 GMT"
+      }
+    },
+    "age": {
+      "pass": true,
+      "first": {
+        "ok": true,
+        "extracted": true,
+        "requests": [
+          {
+            "name": "age.zip",
+            "status": 200,
+            "ifNoneMatch": null,
+            "ifModifiedSince": null,
+            "headers": {
+              "ETag": "\"n03-v1\"",
+              "Last-Modified": "Wed, 01 Jan 2020 00:00:00 GMT",
+              "Cache-Control": "public, max-age=600",
+              "Age": "600"
+            }
+          }
+        ],
+        "error": ""
+      },
+      "second": {
+        "ok": true,
+        "extracted": true,
+        "requests": [
+          {
+            "name": "age.zip",
+            "status": 304,
+            "ifNoneMatch": "\"n03-v1\"",
+            "ifModifiedSince": "Wed, 01 Jan 2020 00:00:00 GMT",
+            "headers": {}
+          }
+        ],
+        "error": ""
+      },
+      "saved": {
+        "base": "java",
+        "current_age": 600,
+        "etag": "\"n03-v1\"",
+        "last_changed_timestamp": 1797171587597,
+        "last_refresh": 1797171587,
+        "max_age": 600,
+        "md5sum": "88af6fd0c58c19fb360fdf7e71cf5cb0",
+        "path": "age.zip",
+        "remote_changed_timestamp": "Wed, 01 Jan 2020 00:00:00 GMT"
+      }
+    },
+    "expires": {
+      "pass": true,
+      "first": {
+        "ok": true,
+        "extracted": true,
+        "requests": [
+          {
+            "name": "expires.zip",
+            "status": 200,
+            "ifNoneMatch": null,
+            "ifModifiedSince": null,
+            "headers": {
+              "ETag": "\"n03-v1\"",
+              "Last-Modified": "Wed, 01 Jan 2020 00:00:00 GMT",
+              "Date": "Sun, 13 Dec 2026 14:17:47 GMT",
+              "Expires": "Sun, 13 Dec 2026 14:27:47 GMT"
+            }
+          }
+        ],
+        "error": ""
+      },
+      "second": {
+        "ok": true,
+        "extracted": true,
+        "requests": [],
+        "error": ""
+      },
+      "saved": {
+        "base": "java",
+        "current_age": 0,
+        "etag": "\"n03-v1\"",
+        "last_changed_timestamp": 1797171587640,
+        "last_refresh": 1797171587,
+        "max_age": 600,
+        "md5sum": "88af6fd0c58c19fb360fdf7e71cf5cb0",
+        "path": "expires.zip",
+        "remote_changed_timestamp": "Wed, 01 Jan 2020 00:00:00 GMT"
+      }
+    },
+    "numeric": {
+      "pass": true,
+      "first": {
+        "ok": true,
+        "extracted": true,
+        "requests": [
+          {
+            "name": "numeric.zip",
+            "status": 200,
+            "ifNoneMatch": null,
+            "ifModifiedSince": null,
+            "headers": {
+              "ETag": "\"n03-v1\"",
+              "Last-Modified": "Wed, 01 Jan 2020 00:00:00 GMT",
+              "Date": "Sun, 13 Dec 2026 14:17:47 +0000",
+              "Expires": "Sun, 13 Dec 2026 14:27:47 +0000"
+            }
+          }
+        ],
+        "error": ""
+      },
+      "second": {
+        "ok": true,
+        "extracted": true,
+        "requests": [],
+        "error": ""
+      },
+      "saved": {
+        "base": "java",
+        "current_age": 0,
+        "etag": "\"n03-v1\"",
+        "last_changed_timestamp": 1797171587679,
+        "last_refresh": 1797171587,
+        "max_age": 600,
+        "md5sum": "88af6fd0c58c19fb360fdf7e71cf5cb0",
+        "path": "numeric.zip",
+        "remote_changed_timestamp": "Wed, 01 Jan 2020 00:00:00 GMT"
+      }
+    },
+    "gmtDate": {
+      "pass": true,
+      "first": {
+        "ok": true,
+        "extracted": true,
+        "requests": [
+          {
+            "name": "gmtDate.zip",
+            "status": 200,
+            "ifNoneMatch": null,
+            "ifModifiedSince": null,
+            "headers": {
+              "ETag": "\"n03-v1\"",
+              "Last-Modified": "Wed, 01 Jan 2020 00:00:00 GMT",
+              "Date": "Sun, 13 Dec 2026 14:17:47 GMT",
+              "Expires": "Sun, 13 Dec 2026 14:27:47 +0000"
+            }
+          }
+        ],
+        "error": ""
+      },
+      "second": {
+        "ok": true,
+        "extracted": true,
+        "requests": [],
+        "error": ""
+      },
+      "saved": {
+        "base": "java",
+        "current_age": 0,
+        "etag": "\"n03-v1\"",
+        "last_changed_timestamp": 1797171587745,
+        "last_refresh": 1797171587,
+        "max_age": 600,
+        "md5sum": "88af6fd0c58c19fb360fdf7e71cf5cb0",
+        "path": "gmtDate.zip",
+        "remote_changed_timestamp": "Wed, 01 Jan 2020 00:00:00 GMT"
+      }
+    },
+    "gmtExpires": {
+      "pass": true,
+      "first": {
+        "ok": true,
+        "extracted": true,
+        "requests": [
+          {
+            "name": "gmtExpires.zip",
+            "status": 200,
+            "ifNoneMatch": null,
+            "ifModifiedSince": null,
+            "headers": {
+              "ETag": "\"n03-v1\"",
+              "Last-Modified": "Wed, 01 Jan 2020 00:00:00 GMT",
+              "Date": "Sun, 13 Dec 2026 14:17:47 +0000",
+              "Expires": "Sun, 13 Dec 2026 14:27:47 GMT"
+            }
+          }
+        ],
+        "error": ""
+      },
+      "second": {
+        "ok": true,
+        "extracted": true,
+        "requests": [],
+        "error": ""
+      },
+      "saved": {
+        "base": "java",
+        "current_age": 0,
+        "etag": "\"n03-v1\"",
+        "last_changed_timestamp": 1797171587777,
+        "last_refresh": 1797171587,
+        "max_age": 600,
+        "md5sum": "88af6fd0c58c19fb360fdf7e71cf5cb0",
+        "path": "gmtExpires.zip",
+        "remote_changed_timestamp": "Wed, 01 Jan 2020 00:00:00 GMT"
+      }
+    },
+    "makeEternal": {
+      "pass": true,
+      "updates": [
+        true,
+        true
+      ],
+      "eternal": [
+        true,
+        true
+      ],
+      "requests": [
+        {
+          "name": "library.jar",
+          "status": 200,
+          "ifNoneMatch": null,
+          "ifModifiedSince": null,
+          "headers": {
+            "ETag": "\"n03-v1\"",
+            "Last-Modified": "Wed, 01 Jan 2020 00:00:00 GMT",
+            "Cache-Control": "max-age=0"
+          }
+        }
+      ]
+    },
+    "transient": {
+      "pass": true,
+      "downloads": [
+        {
+          "ok": true,
+          "extracted": true,
+          "requests": [
+            {
+              "name": "stage.zip",
+              "status": 200,
+              "ifNoneMatch": null,
+              "ifModifiedSince": null,
+              "headers": {
+                "ETag": "\"n03-v1\"",
+                "Last-Modified": "Wed, 01 Jan 2020 00:00:00 GMT",
+                "Cache-Control": "public, max-age=600"
+              }
+            }
+          ],
+          "error": ""
+        },
+        {
+          "ok": true,
+          "extracted": true,
+          "requests": [
+            {
+              "name": "stage.zip",
+              "status": 200,
+              "ifNoneMatch": null,
+              "ifModifiedSince": null,
+              "headers": {
+                "ETag": "\"n03-v1\"",
+                "Last-Modified": "Wed, 01 Jan 2020 00:00:00 GMT",
+                "Cache-Control": "public, max-age=600"
+              }
+            }
+          ],
+          "error": ""
+        }
+      ],
+      "liveCopies": 2,
+      "visible": [],
+      "retainedAfterClear": true,
+      "remainingAfterExit": 0,
+      "persistent": []
+    },
+    "clearMetadata": {
+      "pass": true,
+      "metadata": [
+        "meta/n03.json"
+      ],
+      "artifacts": [
+        "ATLauncherPacks/n03.JAR",
+        "java/age.zip",
+        "java/eternal.zip",
+        "java/expired.zip",
+        "java/expires.zip",
+        "java/fresh.zip",
+        "java/gmtDate.zip",
+        "java/gmtExpires.zip",
+        "java/numeric.zip"
+      ],
+      "after": [
+        "ATLauncherPacks/n03.JAR",
+        "java/age.zip",
+        "java/eternal.zip",
+        "java/expired.zip",
+        "java/expires.zip",
+        "java/fresh.zip",
+        "java/gmtDate.zip",
+        "java/gmtExpires.zip",
+        "java/numeric.zip"
+      ],
+      "protected": [
+        "libraries",
+        "fmllibs",
+        "asset_indexes",
+        "translations"
+      ],
+      "guards": true
+    },
+    "clearArtifacts": {
+      "pass": true,
+      "persisted": true,
+      "emptyAfterRestart": true,
+      "runtimeIntact": true,
+      "remaining": []
+    },
+    "artifactsFirst": {
+      "pass": true,
+      "metadata": [
+        "meta/n03.json"
+      ],
+      "artifacts": []
+    }
+  }
+}

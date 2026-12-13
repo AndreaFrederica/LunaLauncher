@@ -370,8 +370,14 @@ bool ThemeStoreTask::abort()
 {
     if (!isRunning())
         return false;
+    if (m_reply) {
+        auto reply = m_reply;
+        m_reply = nullptr;
+        reply->disconnect(this);
+        reply->abort();
+        if (reply)
+            reply->deleteLater();
+    }
     emitAborted();
-    if (m_reply)
-        m_reply->abort();
     return true;
 }

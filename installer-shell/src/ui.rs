@@ -13,14 +13,14 @@ use crate::app::{
 use crate::{default_install_dir, vanilla_install_directory};
 use luna_installer_shell::{archive, config, i18n, platform, sfx::PayloadSource};
 
-pub(crate) fn run_installer(source: PayloadSource) -> Result<()> {
+pub(crate) fn run_installer(source: PayloadSource, launch_after: bool) -> Result<()> {
     let fonts = load_shell_fonts(&source)?;
     eframe::run_native(
         "LunaLauncher Installer",
         shell_native_options(),
         Box::new(move |cc| {
             install_shell_fonts(&cc.egui_ctx, fonts);
-            Ok(Box::new(InstallerApp::new(source, &cc.egui_ctx)))
+            Ok(Box::new(InstallerApp::new(source, &cc.egui_ctx, launch_after)))
         }),
     )
     .map_err(|error| anyhow::anyhow!("run installer UI: {error}"))
@@ -39,7 +39,22 @@ impl std::fmt::Display for UpdateFailureShown {
 pub(crate) fn run_update(job: crate::update_job::UpdateJob, elevated_retry: bool) -> Result<()> {
     use luna_installer_shell::update;
 
+    let job = job.prepare()?;
+    fn start_worker(job: &crate::update_job::UpdateJob, elevated_retry: bool)
+        -> (mpsc::Receiver<(f32, String)>, std::thread::JoinHandle<Result<()>>)
+    {
+        let (sender, receiver) = mpsc::channel();
+        let worker_job = job.clone();
+        let worker = std::thread::spawn(move || {
+            worker_job.execute(elevated_retry, &mut |fraction, text| {
+                let _ = sender.send((fraction, text.to_owned()));
+            })
+        });
+        (receiver, worker)
+    }
+
     struct UpdateWindow {
+        elevated_retry: bool,
         job: crate::update_job::UpdateJob,
         receiver: mpsc::Receiver<(f32, String)>,
         worker: Option<std::thread::JoinHandle<Result<()>>>,
@@ -104,6 +119,7 @@ pub(crate) fn run_update(job: crate::update_job::UpdateJob, elevated_retry: bool
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
             let mut retry_requested = false;
+            let mut retry_swap = false;
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.heading(label("LunaLauncher 更新", "LunaLauncher Update"));
                 ui.add_space(16.0);
@@ -115,6 +131,12 @@ pub(crate) fn run_update(job: crate::update_job::UpdateJob, elevated_retry: bool
                     egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                         ui.colored_label(egui::Color32::LIGHT_RED, format!("{error:#}"));
                     });
+                    if update::can_retry_swap(error) {
+                        ui.label(label("管理员权限无法解除文件占用。", "Elevation cannot release open files."));
+                        retry_swap = ui.add_enabled(!busy, egui::Button::new(
+                            label("已关闭占用程序，重试", "Retry after closing programs"),
+                        )).clicked();
+                    }
                     if self.may_elevate && update::can_retry_as_administrator(error) {
                         ui.label(label("请先关闭此安装的启动器及其游戏。", "Close this launcher and its games before retrying."));
                         retry_requested = ui.add_enabled(!busy, egui::Button::new(
@@ -134,7 +156,15 @@ pub(crate) fn run_update(job: crate::update_job::UpdateJob, elevated_retry: bool
                     ui.add(egui::ProgressBar::new(self.fraction).show_percentage());
                 }
             });
-            if retry_requested {
+            if retry_swap {
+                *self.outcome.lock().unwrap() = None;
+                self.fraction = 0.0;
+                self.text.clear();
+                self.retry_notice.clear();
+                let (receiver, worker) = start_worker(&self.job, self.elevated_retry);
+                self.receiver = receiver;
+                self.worker = Some(worker);
+            } else if retry_requested {
                 let job = self.job.clone();
                 let owner = frame.window_handle().ok().and_then(|handle| match handle.as_raw() {
                     raw_window_handle::RawWindowHandle::Win32(window) => Some(window.hwnd.get()),
@@ -161,15 +191,9 @@ pub(crate) fn run_update(job: crate::update_job::UpdateJob, elevated_retry: bool
         install_shell_fonts(&cc.egui_ctx, fonts);
         let chinese = i18n::Language::detect() == i18n::Language::SimplifiedChinese;
         let may_elevate = !elevated_retry && crate::elevation::is_elevated().is_ok_and(|value| !value);
-        let (sender, receiver) = mpsc::channel();
-        let worker_job = job.clone();
-        let worker = std::thread::spawn(move || {
-            worker_job.execute(elevated_retry, &mut |fraction, text| {
-                let _ = sender.send((fraction, text.to_owned()));
-            })
-        });
+        let (receiver, worker) = start_worker(&job, elevated_retry);
         Ok(Box::new(UpdateWindow {
-            job, receiver, worker: Some(worker), retry: None, fraction: 0.0, outcome: outcome_ui,
+            job, elevated_retry, receiver, worker: Some(worker), retry: None, fraction: 0.0, outcome: outcome_ui,
             may_elevate, retry_notice: String::new(), chinese,
             text: if chinese { "准备更新…" } else { "Preparing update…" }.into(),
         }))
@@ -337,6 +361,7 @@ struct InstallerApp {
     migration_confirmed: bool,
     instance_store_format: config::InstanceStoreFormat,
     install_receiver: Option<mpsc::Receiver<InstallMessage>>,
+    launch_after: bool,
     installing: bool,
     extracting_only: bool,
     install_progress: f32,
@@ -411,7 +436,7 @@ impl LaunchChooserApp {
 }
 
 impl InstallerApp {
-    fn new(source: PayloadSource, context: &egui::Context) -> Self {
+    fn new(source: PayloadSource, context: &egui::Context, launch_after: bool) -> Self {
         let existing = config::load().ok().flatten();
         let destination = existing
             .as_ref()
@@ -482,6 +507,7 @@ impl InstallerApp {
             migration_source: String::new(),
             migration_confirmed: false,
             install_receiver: None,
+            launch_after,
             installing: false,
             extracting_only: false,
             install_progress: 0.0,
@@ -519,6 +545,9 @@ impl eframe::App for InstallerApp {
             .ok()
             .and_then(|handle| platform::monitor_for_window_handle(handle.as_raw()));
         self.poll_install(context);
+        if self.installing && context.input(|input| input.viewport().close_requested()) {
+            context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         egui::TopBottomPanel::bottom("installer-footer")
             .resizable(false)
             .show(context, |ui| self.show_footer(ui));
@@ -549,6 +578,9 @@ impl eframe::App for InstallerApp {
 
 impl InstallerApp {
     fn show_footer(&mut self, ui: &mut egui::Ui) {
+        if self.installing {
+            ui.disable();
+        }
         ui.horizontal(|ui| {
             if ui
                 .button(i18n::text(self.language, "footer.view"))
@@ -596,7 +628,14 @@ impl InstallerApp {
             return;
         };
         let mut keep_receiver = true;
-        for message in receiver.try_iter() {
+        while keep_receiver {
+            let message = match receiver.try_recv() {
+                Ok(message) => message,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    InstallMessage::Finished(Err("Worker stopped before reporting completion".into()))
+                }
+            };
             match message {
                 InstallMessage::Progress { fraction, text } => {
                     self.install_progress = fraction.clamp(0.0, 1.0);
@@ -615,9 +654,7 @@ impl InstallerApp {
                                 self.status = format!(
                                     "Extracted {count} files successfully; no installation was registered"
                                 );
-                                self.install_progress = 1.0;
-                                self.install_progress_text = "Extraction complete".to_owned();
-                            } else if self.entry_point == config::EntryPoint::Both {
+                            } else if self.launch_after && self.entry_point == config::EntryPoint::Both {
                                 self.screen = InstallerScreen::LaunchChoice;
                                 self.status = format!(
                                     "Installed {count} files successfully; choose a launcher UI"
@@ -626,7 +663,11 @@ impl InstallerApp {
                                 self.status = format!("Installed {count} files successfully");
                             }
                             self.install_progress = 1.0;
-                            self.install_progress_text = "Installation complete".to_owned();
+                            self.install_progress_text = if self.extracting_only {
+                                "Extraction complete"
+                            } else {
+                                "Installation complete"
+                            }.to_owned();
                         }
                         Err(error) => {
                             self.status = if self.extracting_only {
@@ -1286,7 +1327,7 @@ impl InstallerApp {
         let desktop_shortcuts = self.desktop_shortcuts;
         let start_menu_shortcuts = self.start_menu_shortcuts;
         let launch_monitor = self.launch_monitor;
-        let launch_after = entry_point != config::EntryPoint::Both;
+        let launch_after = self.launch_after && entry_point != config::EntryPoint::Both;
         self.install_receiver = Some(receiver);
         self.installing = true;
         self.extracting_only = false;

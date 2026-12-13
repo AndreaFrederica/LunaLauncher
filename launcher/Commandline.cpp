@@ -44,12 +44,13 @@
 namespace Commandline {
 
 // commandline splitter
-QStringList splitArgs(QString args)
+QStringList splitArgs(const QString& args)
 {
     QStringList argv;
     QString current;
     bool escape = false;
     QChar inquotes;
+    bool windowsPath = false;
     for (int i = 0; i < args.length(); i++) {
         QChar cchar = args.at(i);
 
@@ -59,27 +60,113 @@ QStringList splitArgs(QString args)
             escape = false;
             // in "quotes"
         } else if (!inquotes.isNull()) {
-            if (cchar == '\\')
+            // a backslash only escapes the matching quote or another backslash, so Windows paths survive intact
+            const bool trailingSeparator = windowsPath && i + 1 < args.length() && args.at(i + 1) == inquotes
+                && (i + 2 == args.length() || args.at(i + 2).isSpace());
+            if (cchar == '\\' && !trailingSeparator && i + 1 < args.length() && (args.at(i + 1) == inquotes || args.at(i + 1) == '\\')) {
                 escape = true;
-            else if (cchar == inquotes)
+            } else if (cchar == inquotes) {
                 inquotes = QChar::Null;
-            else
+            } else {
                 current += cchar;
+            }
             // otherwise
         } else {
-            if (cchar == ' ') {
+            if (cchar.isSpace()) {
                 if (!current.isEmpty()) {
                     argv << current;
                     current.clear();
                 }
-            } else if (cchar == '"' || cchar == '\'')
+            } else if (cchar == '"' || (cchar == '\'' && (current.isEmpty() || current.endsWith('=')))) {
                 inquotes = cchar;
-            else
+                // A drive path ending in a backslash still closes at the quote in legacy commands.
+                windowsPath = i + 3 < args.length() && args.at(i + 1).isLetter() && args.at(i + 2) == ':'
+                    && (args.at(i + 3) == '\\' || args.at(i + 3) == '/');
+            } else {
                 current += cchar;
+            }
         }
     }
-    if (!current.isEmpty())
+    if (!current.isEmpty()) {
         argv << current;
+    }
     return argv;
 }
+
+QString expandVariables(const QString& input, const QProcessEnvironment& dict)
+{
+    QString result = input;
+
+    enum class State : std::uint8_t { Base, MaybeBrace, Variable, Brace } state = State::Base;
+    int startIdx = -1;
+    for (int i = 0; i < result.length();) {
+        const QChar c = result.at(i++);
+        switch (state) {
+            case State::Base:
+                if (c == '$') {
+                    state = State::MaybeBrace;
+                }
+                break;
+            case State::MaybeBrace:
+                if (c == '{') {
+                    state = State::Brace;
+                    startIdx = i;
+                } else if (c.isLetterOrNumber() || c == '_') {
+                    state = State::Variable;
+                    startIdx = i - 1;
+                } else {
+                    state = State::Base;
+                }
+                break;
+            case State::Brace:
+                if (c == '}') {
+                    const auto res = dict.value(result.mid(startIdx, i - 1 - startIdx), "");
+                    if (!res.isEmpty()) {
+                        result.replace(startIdx - 2, i - startIdx + 2, res);
+                        i = startIdx - 2 + static_cast<int>(res.length());
+                    }
+                    state = State::Base;
+                }
+                break;
+            case State::Variable:
+                if (!c.isLetterOrNumber() && c != '_') {
+                    const auto res = dict.value(result.mid(startIdx, i - startIdx - 1), "");
+                    if (!res.isEmpty()) {
+                        result.replace(startIdx - 1, i - startIdx, res);
+                        i = startIdx - 1 + static_cast<int>(res.length());
+                    }
+                    state = State::Base;
+                }
+                break;
+        }
+    }
+    if (state == State::Variable) {
+        if (const auto res = dict.value(result.mid(startIdx), ""); !res.isEmpty()) {
+            result.replace(startIdx - 1, result.length() - startIdx + 1, res);
+        }
+    }
+    return result;
+}
+
+QStringList process(const QString& cmd, const QProcessEnvironment& dict)
+{
+    auto splited = splitArgs(cmd);
+    for (auto& arg : splited) {
+        arg = expandVariables(arg, dict);
+    }
+    return splited;
+}
+
+QString quoteForSplitCommand(const QString& input)
+{
+    // QProcess treats backslashes literally and three quotes as a literal quote.
+    QString escaped = input;
+    escaped.replace('"', QStringLiteral("\"\"\""));
+    for (const auto c : input) {
+        if (c.isSpace())
+            return '"' + escaped + '"';
+    }
+    return escaped;
+}
+
 }  // namespace Commandline

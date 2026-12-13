@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QWidget>
+#include <QPointer>
 #include <QLabel>
 #include <QPixmap>
 #include <memory>
@@ -43,7 +44,7 @@ private:
     void updateStyle();
     void saveIconToDisk(const QByteArray &iconData);
 
-    InstancePtr m_instance;
+    QPointer<BaseInstance> m_instance;
     int m_index;
     MinecraftTarget m_target;
     QString m_name;
@@ -74,7 +75,7 @@ private:
     void loadServerInfo();
     void clearLayout();
 
-    InstancePtr m_instance;
+    QPointer<BaseInstance> m_instance;
     QVBoxLayout *m_layout; // Layout of the container widget
     QWidget *m_container; // Widget inside ScrollArea
     QList<ServerEntryWidget*> m_entries;

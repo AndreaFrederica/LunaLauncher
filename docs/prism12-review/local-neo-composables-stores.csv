@@ -1,0 +1,4 @@
+路径,变更,状态,影响及用例或不适用理由
+neo-ui/src/composables/useLauncherUpdates.ts,A,已审,"逐项核对 Luna 提交 d0aa6cfe5 与当前实现。保留后台更新状态查询、15 秒轮询、60 秒请求节流、失败 5 分钟退避、automatic 开关、版本去重、卸载清理和仅通知不自动安装语义。Prism 12 及维护快照对该路径无变更。未发现确定性 bug，不改源码。"
+neo-ui/src/composables/useNeoDialogs.ts,A,已审,"逐项核对 Luna 提交 c3ae247cc 与当前实现。保留输入事件、选择值校正、确认返回 true、取消返回 null、密码标记和 finishDialog 先清理 resolver 的事件语义。Prism 12 及维护快照对该路径无变更。当前调用方使用单一活动对话，不引入队列以免改变 Classic/Luna 行为。"
+neo-ui/src/stores/launcher-session.ts,A,已审,"逐项核对当前旧导入兼容层及 common/runtime/launcher-session-store 实现。该文件只转出同一 Pinia store，不创建状态副本。保留旧主题导入路径、实例和账户选择同步、Tauri 事件桥及 dispose 语义。Prism 12 及维护快照对该路径无变更。未发现确定性 bug，不改源码。"

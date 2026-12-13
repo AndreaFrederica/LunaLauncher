@@ -193,7 +193,10 @@ void YukariConnectDownload::downloadExecutableFinished()
         return;
     }
 
-    file.write(exeData);
+    if (file.write(exeData) != exeData.size()) {
+        emitFailed(tr("Failed to write YukariConnect executable: %1").arg(file.errorString()));
+        return;
+    }
     file.close();
 
     // Make executable on Unix-like systems

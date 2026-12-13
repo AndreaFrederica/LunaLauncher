@@ -48,6 +48,18 @@ class ShaderPackIndexMigrateTask : public Task {
 };
 }  // namespace
 
+void ShaderPackFolderModel::onParseSucceeded(int ticket, QString resourceId)
+{
+    const int row = m_resources_index.value(resourceId, -1);
+    if (row < 0 || row >= size() || at(row).resolutionTicket() != ticket)
+        return;
+
+    auto& pack = at(row);
+    pack.setPackFormat(ShaderPackFormat::VALID);
+    pack.finishResolution(ticket);
+    ResourceFolderModel::onParseSucceeded(ticket, resourceId);
+}
+
 Task* ShaderPackFolderModel::createPreUpdateTask()
 {
     return new ShaderPackIndexMigrateTask(m_dir, ResourceFolderModel::indexDir());

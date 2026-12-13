@@ -139,6 +139,7 @@ class PackProfile : public QAbstractListModel {
     MinecraftInstance* instance() const;
 
     bool setComponentVersion(const QString& uid, const QString& version, bool important = false);
+    bool selectComponentVersion(const QString& uid, const QString& version, bool important);
 
     bool installEmpty(const QString& uid, const QString& name);
 

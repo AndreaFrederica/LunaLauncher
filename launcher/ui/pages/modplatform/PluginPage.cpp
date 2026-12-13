@@ -49,12 +49,4 @@ QMap<QString, QString> PluginPage::urlHandlers() const
     return {};
 }
 
-void PluginPage::addResourceToPage(ModPlatform::IndexedPack::Ptr pack,
-                                   ModPlatform::IndexedVersion& version,
-                                   ResourceFolderModel* base_model)
-{
-    bool is_indexed = !APPLICATION->settings()->get("ModMetadataDisabled").toBool();
-    m_model->addPack(pack, version, base_model, is_indexed);
-}
-
 }  // namespace ResourceDownload

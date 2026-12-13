@@ -18,7 +18,7 @@ PclDownloadBatchTask::PclDownloadBatchTask(QList<PclDownloadTask::Ptr> tasks) : 
     setObjectName(tr("Downloading files"));
     for (const auto& task : m_tasks) {
         auto step = std::make_shared<TaskStepProgress>(task->getUid());
-        step->label = QFileInfo(task->batchDescriptor().value("localPath").toString()).fileName();
+        step->label = QFileInfo(task->targetPath()).fileName();
         step->progressUnit = "bytes";
         step->status = tr("Waiting to download");
         m_step_progress.append(step);
@@ -30,6 +30,8 @@ PclDownloadBatchTask::PclDownloadBatchTask(QList<PclDownloadTask::Ptr> tasks) : 
 void PclDownloadBatchTask::executeTask()
 {
     m_done = false;
+    m_cancelled = false;
+    m_stopReason.clear();
     m_batchId = -1;
     m_lastDownloaded = 0;
     for (const auto& task : m_tasks)
@@ -67,9 +69,13 @@ void PclDownloadBatchTask::executeTask()
 
     QJsonArray files;
     for (const auto& task : m_tasks) {
-        files.append(task->batchDescriptor());
+        files.append(task->fileDescriptor());
     }
-    m_batchId = library.startBatchDownload(files);
+    if (!m_stopReason.isEmpty()) {
+        complete(false, m_stopReason);
+        return;
+    }
+    m_batchId = library.startDownload(files);
     if (m_batchId < 0) {
         complete(false, tr("PCL.Download failed to start the batch"));
         return;
@@ -91,15 +97,20 @@ void PclDownloadBatchTask::onNativeEvent(int taskId, int eventType, qint64 downl
         // Poll the complete file snapshot for consistent counts and total speed.
         return;
     }
+    m_progressTimer.stop();
+    m_stallClock.invalidate();
     pollProgress();
-    complete(eventType == static_cast<int>(PclDownloadEvent::Finished), PclDownloadLibrary::instance().taskErrorString(m_batchId));
+    if (m_done || taskId != m_batchId)
+        return;
+    const auto error = m_stopReason.isEmpty() ? PclDownloadLibrary::instance().taskErrorString(taskId) : m_stopReason;
+    complete(m_stopReason.isEmpty() && eventType == static_cast<int>(PclDownloadEvent::Finished), error);
 }
 
 void PclDownloadBatchTask::pollProgress()
 {
     if (m_done || m_batchId < 0)
         return;
-    const auto detail = PclDownloadLibrary::instance().batchProgressDetailJson(m_batchId);
+    const auto detail = PclDownloadLibrary::instance().taskProgressDetailJson(m_batchId);
     if (detail.isEmpty())
         return;
     const auto doc = QJsonDocument::fromJson(detail);
@@ -111,6 +122,9 @@ void PclDownloadBatchTask::pollProgress()
 
 void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
 {
+    if (m_done || !isRunning())
+        return;
+    const auto batchId = m_batchId;
     qint64 downloaded = 0;
     qint64 speed = 0;
     int completed = 0;
@@ -122,8 +136,10 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
         const auto& task = m_tasks.at(i);
         // Validate each finished file before marking it successful. When one
         // download fails, keep successful files out of the manual recovery list.
-        if (nativeState == 5 && !task->isFinished())
+        if (!m_cancelled && nativeState == 5 && !task->isFinished())
             task->finishBatchProxy();
+        if (m_done || batchId != m_batchId)
+            return;
         auto& step = *m_step_progress.at(i);
         const auto state = task->isFinished() ? (task->wasSuccessful() ? TaskStepState::Succeeded : TaskStepState::Failed) :
             nativeState == 6 ? TaskStepState::Failed : nativeState > 0 ? TaskStepState::Running : TaskStepState::Waiting;
@@ -141,9 +157,15 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
             step.status = status;
             step.details = details;
             emit stepProgress(step);
+            if (m_done || batchId != m_batchId)
+                return;
         }
         task->setProgress(current, total);
+        if (m_done || batchId != m_batchId)
+            return;
         task->setTransferRate(rate);
+        if (m_done || batchId != m_batchId)
+            return;
         downloaded += current;
         speed += rate;
         completed += state == TaskStepState::Succeeded;
@@ -151,13 +173,15 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
     if (downloaded != m_lastDownloaded) {
         m_lastDownloaded = downloaded;
         m_stallClock.restart();
-    } else if (m_stallTimeoutMs > 0 && m_stallClock.isValid() && m_stallClock.elapsed() >= m_stallTimeoutMs) {
-        PclDownloadLibrary::instance().abortBatch(m_batchId);
-        complete(false, tr("PCL.Download received no data for %1 s").arg(m_stallTimeoutMs / 1000));
+    } else if (m_stopReason.isEmpty() && m_stallTimeoutMs > 0 && m_stallClock.isValid() && m_stallClock.elapsed() >= m_stallTimeoutMs) {
+        m_stopReason = tr("PCL.Download received no data for %1 s").arg(m_stallTimeoutMs / 1000);
+        m_progressTimer.stop();
+        PclDownloadLibrary::instance().abortDownload(m_batchId);
         return;
     }
     setProgress(completed, m_tasks.size());
-    setTransferRate(speed);
+    if (!m_done && batchId == m_batchId)
+        setTransferRate(speed);
 }
 
 void PclDownloadBatchTask::complete(bool success, const QString& error)
@@ -170,20 +194,31 @@ void PclDownloadBatchTask::complete(bool success, const QString& error)
     bool allSucceeded = success;
     for (qsizetype i = 0; i < m_tasks.size(); ++i) {
         const auto& task = m_tasks.at(i);
-        if (success)
-            allSucceeded = task->finishBatchProxy() && allSucceeded;
-        else
-            task->failBatchProxy(error);
+        // updateFiles may already have validated and committed this file.
+        if (!task->isFinished()) {
+            if (m_cancelled)
+                task->abort();
+            if (success)
+                task->finishBatchProxy();
+            else
+                task->failBatchProxy(error);
+        }
+        allSucceeded = allSucceeded && task->wasSuccessful();
         auto& step = *m_step_progress.at(i);
         step.state = task->wasSuccessful() ? TaskStepState::Succeeded : TaskStepState::Failed;
         step.transferRate = 0;
-        step.status = task->wasSuccessful() ? tr("Downloaded") : tr("Download failed");
+        step.status = task->wasSuccessful() ? tr("Downloaded") : m_cancelled ? tr("Download aborted") : tr("Download failed");
         if (!task->wasSuccessful()) step.details = task->errorString();
         emit stepProgress(step);
     }
-    if (m_batchId >= 0)
-        PclDownloadLibrary::instance().releaseTask(m_batchId);
-    if (allSucceeded)
+    if (m_batchId >= 0) {
+        const auto completedId = m_batchId;
+        m_batchId = -1;
+        PclDownloadLibrary::instance().releaseTask(completedId);
+    }
+    if (m_cancelled)
+        emitAborted();
+    else if (allSucceeded)
         emitSucceeded();
     else
         emitFailed(error.isEmpty() ? tr("PCL.Download batch failed") : error);
@@ -191,11 +226,13 @@ void PclDownloadBatchTask::complete(bool success, const QString& error)
 
 bool PclDownloadBatchTask::abort()
 {
-    if (!isRunning())
+    if (m_done || !isRunning() || m_cancelled)
         return true;
+    m_cancelled = true;
+    m_stopReason = tr("PCL.Download batch aborted");
+    m_progressTimer.stop();
     if (m_batchId >= 0)
-        PclDownloadLibrary::instance().abortBatch(m_batchId);
-    complete(false, tr("PCL.Download batch aborted"));
+        PclDownloadLibrary::instance().abortDownload(m_batchId);
     return true;
 }
 

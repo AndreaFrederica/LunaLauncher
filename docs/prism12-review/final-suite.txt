@@ -1,0 +1,41 @@
+ 1/39 LunaLauncher:WindowsUpdateManifest_test         OK              0.03s
+ 2/39 LunaLauncher:AccountSnapshot_test               OK              0.03s
+ 3/39 LunaLauncher:FileSystem_test                    OK              0.20s
+ 4/39 LunaLauncher:InstanceStore_test                 OK              0.06s
+ 5/39 LunaLauncher:VanillaInstanceLayout_test         OK              0.04s
+ 6/39 LunaLauncher:VanillaInstall_test                OK              0.39s
+ 7/39 LunaLauncher:ImportedClientProfile_test         OK              1.13s
+ 8/39 LunaLauncher:VanillaProviderSync_test           OK              0.28s
+ 9/39 LunaLauncher:GZip_test                          OK              0.62s
+10/39 LunaLauncher:GradleSpecifier_test               OK              0.03s
+11/39 LunaLauncher:MojangVersionFormat_test           OK              0.05s
+12/39 LunaLauncher:Library_test                       OK              0.16s
+13/39 LunaLauncher:BMCLAPITest                        OK              0.07s
+14/39 LunaLauncher:BMCLAPICompareTest                 OK              2.43s
+15/39 LunaLauncher:ResourceFolderModel_test           OK              0.12s
+16/39 LunaLauncher:ResourcePackParse_test             OK              0.04s
+17/39 LunaLauncher:TexturePackParse_test              OK              0.04s
+18/39 LunaLauncher:DataPackParse_test                 OK              0.04s
+19/39 LunaLauncher:ShaderPackParse_test               OK              0.04s
+20/39 LunaLauncher:WorldSaveParse_test                OK              0.04s
+21/39 LunaLauncher:ParseUtils_test                    OK              0.03s
+22/39 LunaLauncher:Commandline_test                   OK              0.03s
+23/39 LunaLauncher:ModrinthUrl_test                   OK              0.04s
+24/39 LunaLauncher:Task_test                          OK              0.56s
+25/39 LunaLauncher:ProgressDialog_test                OK              0.38s
+26/39 LunaLauncher:DownloadIntegrity_test             OK              0.10s
+27/39 LunaLauncher:INIFile_test                       OK              0.07s
+28/39 LunaLauncher:JavaVersion_test                   OK              0.04s
+29/39 LunaLauncher:Packwiz_test                       OK              0.04s
+30/39 LunaLauncher:PCLPack_test                       OK              0.07s
+31/39 LunaLauncher:Index_test                         OK              0.04s
+32/39 LunaLauncher:Version_test                       OK              0.04s
+33/39 LunaLauncher:MetaComponentParse_test            OK              0.04s
+34/39 LunaLauncher:CatPack_test                       OK              0.04s
+35/39 LunaLauncher:ThemePackage_test                  OK              0.45s
+36/39 LunaLauncher:ThemeCenter_test                   OK              1.43s
+37/39 LunaLauncher:ClassicWorkflow_test               OK             44.75s
+38/39 LunaLauncher:XmlLogs_test                       OK              1.12s
+39/39 LunaLauncher:CurseForgeDownloadPageService_test OK              0.05s
+Ok:                39  
+Fail:              0   

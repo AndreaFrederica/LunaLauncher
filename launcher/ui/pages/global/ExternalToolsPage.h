@@ -39,6 +39,8 @@
 
 #include "ui/pages/BasePage.h"
 
+class QTreeWidgetItem;
+
 namespace Ui {
 class ExternalToolsPage;
 }
@@ -67,6 +69,7 @@ class ExternalToolsPage : public QWidget, public BasePage {
    private:
     void loadSettings();
     void applySettings();
+    QTreeWidgetItem* addWorldTool(const QString& name, const QString& command);
 
    private:
     Ui::ExternalToolsPage* ui;
@@ -79,6 +82,8 @@ class ExternalToolsPage : public QWidget, public BasePage {
     void on_mceditPathBtn_clicked();
     void on_mceditCheckBtn_clicked();
     void on_jsonEditorBrowseBtn_clicked();
+    void on_worldToolAddBtn_clicked();
+    void on_worldToolRemoveBtn_clicked();
     void on_curseForgeExternalToolBrowseBtn_clicked();
     void on_curseForgeExternalToolCheckBtn_clicked();
     void on_curseForgeExternalToolEnabledCheckBox_toggled(bool enabled);

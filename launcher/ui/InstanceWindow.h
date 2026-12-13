@@ -83,7 +83,7 @@ class InstanceWindow : public QMainWindow, public BasePageContainer {
     void updateButtons();
 
    private:
-    LaunchTask* m_proc;
+    LaunchTask* m_proc = nullptr;
     BaseInstance* m_instance;
     bool m_doNotSave = false;
     PageContainer* m_container = nullptr;

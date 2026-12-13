@@ -924,6 +924,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         });
         connect(fileLimit.get(), &Setting::settingReset, this, [configureFilePool] { configureFilePool(0); });
         m_settings->registerSetting("NumberOfConcurrentDownloads", 6);
+        m_settings->registerSetting("NetworkRetryLimit", 2);
         m_settings->registerSetting("NumberOfManualRetries", 1);
         m_settings->registerSetting("RequestTimeout", 60);
         m_settings->registerSetting("Aria2Enabled", false);
@@ -990,6 +991,11 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
         // Folders
         m_settings->registerSetting("InstanceDir", "instances");
+        m_settings->registerSetting("TemplateDir", "instance-template");
+        m_settings->registerSetting("DownloadGameFilesDuringInstanceCreation", true);
+        m_settings->registerSetting("EnableCat", true);
+        m_settings->registerSetting("EditInstanceOnDoubleClick", false);
+        m_settings->registerSetting("WorldTools", "{}");
         m_settings->registerSetting({ "CentralModsDir", "ModsDir" }, "mods");
         m_settings->registerSetting("IconsDir", "icons");
         m_settings->registerSetting("DownloadsDir", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
@@ -1009,6 +1015,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("DownloadsDirBookmark", "");
         m_settings->registerSetting("SkinsDirBookmark", "");
         m_settings->registerSetting("JavaDirBookmark", "");
+        m_settings->registerSetting("TemplateDirBookmark", "");
 #endif
 
         // Editors
@@ -1045,6 +1052,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         // Java Settings
         m_settings->registerSetting("JavaPath", "");
         m_settings->registerSetting("CustomJavaPaths", "");
+        m_settings->registerSetting("PinnedJavaPaths", "{}");
         m_settings->registerSetting("JavaSignature", "");
         m_settings->registerSetting("JavaArchitecture", "");
         m_settings->registerSetting("JavaRealArchitecture", "");
@@ -1064,7 +1072,9 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
         // Native library workarounds
         m_settings->registerSetting("UseNativeOpenAL", false);
+        m_settings->registerSetting("UseNativeSDL", false);
         m_settings->registerSetting("CustomOpenALPath", "");
+        m_settings->registerSetting("CustomSDLPath", "");
         m_settings->registerSetting("UseNativeGLFW", false);
         m_settings->registerSetting("CustomGLFWPath", "");
 
@@ -1085,6 +1095,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
         // Minecraft mods
         m_settings->registerSetting("ModMetadataDisabled", false);
+        m_settings->registerSetting("ModUpdateReleaseTypes", "[]");
         m_settings->registerSetting("ModDependenciesDisabled", false);
         m_settings->registerSetting("McModSearchEnabled", true);
         m_settings->registerSetting("SkipModpackUpdatePrompt", false);
@@ -1097,6 +1108,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("WrapperCommand", "");
 
         // Custom Commands
+        m_settings->registerSetting({ "PreLoadCommand", "PreLoadCmd" }, "");
         m_settings->registerSetting({ "PreLaunchCommand", "PreLaunchCmd" }, "");
         m_settings->registerSetting({ "PostExitCommand", "PostExitCmd" }, "");
 
@@ -1145,14 +1157,14 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         // HACK: This code feels so stupid is there a less stupid way of doing this?
         {
             m_settings->registerSetting("PastebinURL", "");
-            m_settings->registerSetting("PastebinType", PasteUpload::PasteType::Mclogs);
+            m_settings->registerSetting("PastebinType", PasteUpload::Type(PasteUpload::Type::Mclogs).toInt());
             m_settings->registerSetting("PastebinCustomAPIBase", "");
 
             QString pastebinURL = m_settings->get("PastebinURL").toString();
 
             bool userHadDefaultPastebin = pastebinURL == "https://0x0.st";
             if (!pastebinURL.isEmpty() && !userHadDefaultPastebin) {
-                m_settings->set("PastebinType", PasteUpload::PasteType::NullPointer);
+                m_settings->set("PastebinType", PasteUpload::Type(PasteUpload::Type::NullPointer).toInt());
                 m_settings->set("PastebinCustomAPIBase", pastebinURL);
                 m_settings->reset("PastebinURL");
             }
@@ -1160,7 +1172,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             bool ok;
             int pasteType = m_settings->get("PastebinType").toInt(&ok);
             // If PastebinType is invalid then reset the related settings.
-            if (!ok || !(PasteUpload::PasteType::First <= pasteType && pasteType <= PasteUpload::PasteType::Last)) {
+            if (!ok || !PasteUpload::Type(pasteType).isValid()) {
                 m_settings->reset("PastebinType");
                 m_settings->reset("PastebinCustomAPIBase");
             }
@@ -1358,6 +1370,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->get("DownloadsDir");
         m_settings->get("SkinsDir");
         m_settings->get("JavaDir");
+        m_settings->get("TemplateDir");
     }
 #endif
 
@@ -2394,7 +2407,8 @@ void Application::detectLibraries()
 #ifdef Q_OS_LINUX
     m_detectedGLFWPath = LibraryUtils::find(BuildConfig.GLFW_LIBRARY_NAME);
     m_detectedOpenALPath = LibraryUtils::find(BuildConfig.OPENAL_LIBRARY_NAME);
-    qDebug() << "Detected native libraries:" << m_detectedGLFWPath << m_detectedOpenALPath;
+    m_detectedSDLPath = LibraryUtils::find(BuildConfig.SDL_LIBRARY_NAME);
+    qDebug() << "Detected native libraries:" << m_detectedGLFWPath << m_detectedOpenALPath << m_detectedSDLPath;
 #endif
 }
 
@@ -2561,7 +2575,7 @@ bool Application::handleDataMigration(const QString& currentData,
         filters.append(startsWith("themes/"));
 
         ProgressDialog diag;
-        diag.setSkipButton(true, tr("Cancel and exit"));
+        diag.showSkipButton(tr("Cancel and exit"));
         DataMigrationTask task(oldData, currentData, any(std::move(filters)), configFile, BuildConfig.LAUNCHER_CONFIGFILE);
         diag.execWithTask(&task);
         if (task.wasSuccessful()) {

@@ -115,6 +115,9 @@ class Aria2Manager : public QObject {
     QHash<QString, Aria2DownloadInfo> m_downloads;
     QHash<QString, AddRequest> m_requests;
     QSet<QString> m_activeGids;
+    QHash<QString, quint64> m_refreshSerials;
+    quint64 m_nextRefreshSerial = 0;
+    quint64 m_processGeneration = 0;
     bool m_shutdownRequested = false;
     int m_restartAttempts = 0;
 };

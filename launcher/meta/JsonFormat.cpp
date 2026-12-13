@@ -35,7 +35,10 @@ MetadataVersion currentFormatVersion()
 // Index
 static std::shared_ptr<Index> parseIndexInternal(const QJsonObject& obj)
 {
-    const QList<QJsonObject> objects = requireIsArrayOf<QJsonObject>(obj, "packages");
+    const auto packages = requireIsArrayOf<QJsonObject>(obj, "packages");
+    if (!packages)
+        throw Json::JsonException(packages.error());
+    const auto& objects = *packages;
     QList<VersionList::Ptr> lists;
     lists.reserve(objects.size());
     std::transform(objects.begin(), objects.end(), std::back_inserter(lists), [](const QJsonObject& obj) {
@@ -79,7 +82,10 @@ static VersionList::Ptr parseVersionListInternal(const QJsonObject& obj)
 {
     const QString uid = requireString(obj, "uid");
 
-    const QList<QJsonObject> versionsRaw = requireIsArrayOf<QJsonObject>(obj, "versions");
+    const auto entries = requireIsArrayOf<QJsonObject>(obj, "versions");
+    if (!entries)
+        throw Json::JsonException(entries.error());
+    const auto& versionsRaw = *entries;
     QList<Version::Ptr> versions;
     versions.reserve(versionsRaw.size());
     std::transform(versionsRaw.begin(), versionsRaw.end(), std::back_inserter(versions), [uid](const QJsonObject& vObj) {

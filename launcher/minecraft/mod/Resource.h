@@ -78,6 +78,7 @@ enum class SortType {
     RELEASE_TYPE,
     REQUIRES,
     REQUIRED_BY,
+    FILENAME,
 };
 
 enum class EnableAction { ENABLE, DISABLE, TOGGLE };
@@ -138,6 +139,8 @@ class Resource : public QObject {
      *  = 0: 'this' is equal to 'other'
      *  < 0: 'this' comes before 'other'
      */
+    virtual QString version() const;
+    bool lockUpdate() const;
     virtual int compare(const Resource& other, SortType type = SortType::NAME) const;
 
     /** Returns whether the given filter should filter out 'this' (false),
@@ -160,6 +163,14 @@ class Resource : public QObject {
     {
         m_is_resolving = resolving;
         m_resolution_ticket = resolutionTicket;
+    }
+
+    void finishResolution(int ticket)
+    {
+        if (ticket != m_resolution_ticket)
+            return;
+        m_is_resolving = false;
+        m_is_resolved = true;
     }
 
     // Delete all files of this resource.

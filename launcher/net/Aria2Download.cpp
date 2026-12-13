@@ -3,9 +3,12 @@
 #include "net/Aria2Download.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
 #include <QNetworkRequest>
+#include <QUuid>
+#include <filesystem>
 
 #include "Application.h"
 #include "BuildConfig.h"
@@ -24,7 +27,7 @@ constexpr qint64 kAria2DefaultCacheMaxAge = 1 * 7 * 24 * 60 * 60;
 
 namespace Net {
 
-Aria2Download::Aria2Download(QString path) : Download(), m_targetPath(std::move(path))
+Aria2Download::Aria2Download(QString path) : Request(), m_targetPath(std::move(path))
 {
     logCat = taskDownloadLogC;
     connect(&m_stallTimer, &QTimer::timeout, this, &Aria2Download::checkStall);
@@ -38,22 +41,22 @@ bool Aria2Download::shouldUseFor(const QUrl& url)
     return url.scheme() == "http" || url.scheme() == "https";
 }
 
-Download::Ptr Aria2Download::makeFile(QUrl url, QString path, Options options)
+Request::Ptr Aria2Download::makeFile(QUrl url, QString path, Options options)
 {
     auto dl = makeShared<Aria2Download>(path);
     dl->m_url = std::move(url);
     dl->setObjectName(QString("ARIA2_FILE:") + dl->m_url.toString());
-    dl->m_options = options;
+    dl->initializeOptions(options);
     dl->m_sink.reset(new FileSink(path));
     return dl;
 }
 
-Download::Ptr Aria2Download::makeCached(QUrl url, MetaEntryPtr entry, Options options)
+Request::Ptr Aria2Download::makeCached(QUrl url, MetaEntryPtr entry, Options options)
 {
     auto dl = makeShared<Aria2Download>(entry->getFullPath());
     dl->m_url = std::move(url);
     dl->setObjectName(QString("ARIA2_CACHE:") + dl->m_url.toString());
-    dl->m_options = options;
+    dl->initializeOptions(options);
     dl->m_cacheEntry = entry;
     dl->m_isEternal = options.testFlag(Option::MakeEternal);
     auto md5Node = new ChecksumValidator(QCryptographicHash::Md5);
@@ -66,21 +69,22 @@ void Aria2Download::executeTask()
     // NetJob restarts failed actions on the same object, so each attempt has to
     // start from a clean slate instead of inheriting m_finished from the last one.
     m_finished = false;
+    ++m_attempt;
+    m_tempPath.clear();
     m_statusCode = -1;
     m_error = QNetworkReply::NoError;
     m_errorString.clear();
     m_gid.clear();
+    m_fallbackPending = false;
 
     if (!shouldUseFor(m_url)) {
-        Download::executeTask();
+        Request::executeTask();
         return;
     }
 
     setStatus(tr("Requesting %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
 
-    if (getState() == Task::State::AbortedByUser) {
-        emit aborted();
-        emit finished();
+    if (!isRunning() || m_abortRequested) {
         return;
     }
 
@@ -108,21 +112,36 @@ void Aria2Download::executeTask()
         return;
     }
 
-    m_tempPath = targetInfo.absoluteFilePath() + ".aria2download";
+    // A lost RPC response must never leave a writer sharing the next attempt's path.
+    m_tempPath = targetInfo.absoluteFilePath() + '.' + QUuid::createUuid().toString(QUuid::Id128) + ".aria2part";
     QFileInfo tempInfo(m_tempPath);
     auto options = buildAria2Options(request);
 
     connect(manager, &Aria2Manager::downloadChanged, this, &Aria2Download::aria2DownloadChanged, Qt::UniqueConnection);
     connect(manager, &Aria2Manager::downloadGidChanged, this, &Aria2Download::aria2DownloadGidChanged, Qt::UniqueConnection);
+    m_adding = true;
     manager->addDownload(m_url, tempInfo.absolutePath(), tempInfo.fileName(), options, this,
-                         [this](bool ok, const QString& gid, const QString& error) {
+                         [this, attempt = m_attempt](bool ok, const QString& gid, const QString& error) {
+                             if (attempt != m_attempt) {
+                                 if (ok) Aria2Manager::instance()->removeDownload(gid);
+                                 return;
+                             }
+                             m_adding = false;
                              if (!ok) {
+                                 if (m_abortRequested) {
+                                     emitAborted();
+                                     return;
+                                 }
                                  startQtFallback(error);
                                  return;
                              }
                              m_gid = gid;
-                             setStatus(tr("Downloading with aria2: %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
+                             if (m_abortRequested || getState() == Task::State::AbortedByUser) {
+                                 Aria2Manager::instance()->removeDownload(gid);
+                                 return;
+                             }
                              startStallWatch();
+                             setStatus(tr("Downloading with aria2: %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
                          });
 }
 
@@ -146,19 +165,19 @@ QJsonObject Aria2Download::buildAria2Options(QNetworkRequest& request) const
 
 void Aria2Download::startQtFallback(const QString& reason)
 {
-    qCWarning(taskDownloadLogC) << getUid().toString() << "Falling back to Qt download for" << m_url << "because" << reason;
     if (!Aria2Manager::instance()->fallbackToQtEnabled()) {
         m_error = QNetworkReply::UnknownNetworkError;
         m_errorString = reason;
         emitFailed(reason);
         return;
     }
-    Download::executeTask();
+    qCWarning(taskDownloadLogC) << getUid().toString() << "Falling back to Qt download for" << m_url << "because" << reason;
+    Request::executeTask();
 }
 
 void Aria2Download::aria2DownloadChanged(const QString& gid, const Aria2DownloadInfo& info)
 {
-    if (gid != m_gid || m_finished) {
+    if (gid.isEmpty() || gid != m_gid || m_finished) {
         return;
     }
 
@@ -179,19 +198,35 @@ void Aria2Download::aria2DownloadChanged(const QString& gid, const Aria2Download
 
     if (info.status == "complete") {
         stopStallWatch();
+        m_gid.clear();
+        if (m_abortRequested || m_state == State::AbortedByUser) {
+            m_finished = true;
+            m_sink->abort();
+            discardOutput();
+            emitAborted();
+            return;
+        }
         m_finished = true;
         m_statusCode = 200;
         finishFromTempFile();
     } else if (info.status == "error" || info.status == "removed") {
         stopStallWatch();
         m_finished = true;
-        m_error = info.status == "removed" ? QNetworkReply::OperationCanceledError : QNetworkReply::UnknownNetworkError;
-        m_errorString = info.errorMessage.isEmpty() ? tr("aria2 download failed with status %1").arg(info.status) : info.errorMessage;
+        if (!m_fallbackPending) {
+            m_error = info.status == "removed" ? QNetworkReply::OperationCanceledError : QNetworkReply::UnknownNetworkError;
+            m_errorString = info.errorMessage.isEmpty() ? tr("aria2 download failed with status %1").arg(info.status) : info.errorMessage;
+        }
         m_sink->abort();
-        QFile::remove(m_tempPath);
-        if (m_state == State::AbortedByUser) {
-            emit aborted();
-            emit finished();
+        discardOutput();
+        const bool wasAborted = m_abortRequested || m_state == State::AbortedByUser;
+        const bool shouldFallback = m_fallbackPending && !wasAborted;
+        const auto fallbackReason = m_errorString;
+        m_fallbackPending = false;
+        m_gid.clear();
+        if (wasAborted) {
+            emitAborted();
+        } else if (shouldFallback) {
+            startQtFallback(fallbackReason);
         } else {
             if (tryNextFallback()) return;
             emitFailed(m_errorString);
@@ -205,88 +240,87 @@ void Aria2Download::aria2DownloadGidChanged(const QString& oldGid, const QString
         return;
     }
     m_gid = newGid;
+    if (m_abortRequested || m_fallbackPending) {
+        Aria2Manager::instance()->removeDownload(newGid);
+        return;
+    }
     aria2DownloadChanged(newGid, info);
+}
+
+void Aria2Download::discardOutput()
+{
+    if (m_tempPath.isEmpty()) return;
+    QFile::remove(m_tempPath + ".aria2");
+    QFile::remove(m_tempPath);
+    m_tempPath.clear();
 }
 
 void Aria2Download::finishFromTempFile()
 {
-    QFile input(m_tempPath);
-    if (!input.open(QIODevice::ReadOnly)) {
-        m_error = QNetworkReply::ContentAccessDenied;
-        m_errorString = tr("Could not open aria2 output file %1: %2").arg(m_tempPath, input.errorString());
-        emitFailed(m_errorString);
+    if (!QFileInfo(m_tempPath).isFile()) {
+        m_error = QNetworkReply::UnknownContentError;
+        m_errorString = tr("aria2 finished but produced no file: %1").arg(m_targetPath);
+        discardOutput();
+        if (!tryNextFallback()) emitFailed(m_errorString);
         return;
     }
-
-    // Stream the temp file once: feed 256KB chunks into the MD5 hash while
-    // reporting progress. aria2 has already written the complete file, so we
-    // only hash it here — we do NOT push it back through the sink, which would
-    // trigger a second full-disk write and a PSaveFile::commit() that fails on
-    // Windows when antivirus locks the just-finished large file.
-    const qint64 total = input.size();
-    setProgress(0, total);
-
-    QCryptographicHash md5(QCryptographicHash::Md5);
-    qint64 processed = 0;
-    while (!input.atEnd()) {
-        if (m_state == State::AbortedByUser) {
-            input.close();
-            QFile::remove(m_tempPath);
-            emit aborted();
-            emit finished();
-            return;
-        }
-        QByteArray chunk = input.read(256 * 1024);
-        if (chunk.isEmpty() && input.error() != QFile::NoError) {
-            m_error = QNetworkReply::UnknownContentError;
-            m_errorString = input.errorString();
-            input.close();
-            QFile::remove(m_tempPath);
+    QByteArray md5;
+    if (m_sink->hasValidators()) {
+        QFile input(m_tempPath);
+        if (!input.open(QIODevice::ReadOnly)) {
+            m_error = QNetworkReply::ContentAccessDenied;
+            m_errorString = tr("Could not open aria2 output file %1: %2").arg(m_tempPath, input.errorString());
+            discardOutput();
             emitFailed(m_errorString);
             return;
         }
-        md5.addData(chunk);
-        processed += chunk.size();
-        setProgress(processed, total);
+        const auto attempt = m_attempt;
+        const auto valid = m_sink->validateExternalData(input);
+        input.close();
+        if (attempt != m_attempt || !isRunning() || m_abortRequested)
+            return;
+        if (!valid) {
+            m_error = QNetworkReply::UnknownContentError;
+            m_errorString = tr("aria2 output validation failed for %1: %2").arg(m_targetPath, valid.error());
+            discardOutput();
+            if (!tryNextFallback()) emitFailed(m_errorString);
+            return;
+        }
+        if (auto* cache = dynamic_cast<MetaCacheSink*>(m_sink.get()))
+            md5 = cache->md5Sum();
     }
-    input.close();
+    commitVerifiedFile(md5, 4);
+}
 
-    // Place the file: rename aria2's temp to the target. FS::move uses
-    // std::filesystem::rename (overwrite-capable on Windows via
-    // MoveFileExW + MOVEFILE_REPLACE_EXISTING) with a copy+delete fallback.
-    if (!FS::ensureFilePathExists(m_targetPath)) {
-        m_error = QNetworkReply::UnknownContentError;
-        m_errorString = tr("Could not create folder for %1").arg(m_targetPath);
-        QFile::remove(m_tempPath);
-        emitFailed(m_errorString);
+void Aria2Download::commitVerifiedFile(const QByteArray& md5, int retries)
+{
+    if (!isRunning() || m_abortRequested) return;
+    // Same directory: never fall back to copying over a known-good target.
+    std::error_code error;
+    std::filesystem::rename(QFileInfo(m_tempPath).filesystemFilePath(), QFileInfo(m_targetPath).filesystemFilePath(), error);
+    if (error && retries > 0) {
+        QTimer::singleShot(100, this, [this, attempt = m_attempt, md5, retries] {
+            if (attempt == m_attempt) commitVerifiedFile(md5, retries - 1);
+        });
         return;
     }
-    if (!FS::move(m_tempPath, m_targetPath)) {
+    if (error) {
         m_error = QNetworkReply::UnknownContentError;
         m_errorString = tr("Could not move aria2 output file from %1 to %2").arg(m_tempPath, m_targetPath);
-        QFile::remove(m_tempPath);
+        discardOutput();
         emitFailed(m_errorString);
         return;
     }
-
-    QString integrityError;
-    if (!verifyFileIntegrity(m_targetPath, &integrityError)) {
-        qCWarning(taskDownloadLogC) << getUid().toString() << "Integrity check failed for" << m_targetPath << ":" << integrityError;
-        m_error = QNetworkReply::UnknownContentError;
-        m_errorString = tr("Downloaded file failed verification: %1").arg(integrityError);
-        QFile::remove(m_targetPath);
-        if (tryNextFallback()) return;
-        emitFailed(m_errorString);
-        return;
-    }
+    QFile::remove(m_tempPath + ".aria2");
+    m_tempPath.clear();
 
     // For the cached (MetaCacheSink) case only: update the cache metadata
-    // manually, mirroring MetaCacheSink::finalizeCache. aria2 gives us no HTTP
-    // headers, so ETag and Last-Modified are left untouched — matching the old
-    // behavior where a SyntheticNetworkReply carried no such headers.
+    // manually. Old HTTP validators describe the previous file, not this download.
     if (m_cacheEntry) {
+        m_cacheEntry->setETag({});
+        m_cacheEntry->setRemoteChangedTimestamp({});
         QFileInfo targetInfo(m_targetPath);
-        m_cacheEntry->setMD5Sum(QString::fromLatin1(md5.result().toHex()));
+        m_cacheEntry->setMD5Sum(QString::fromLatin1(md5.toHex()));
         m_cacheEntry->setLocalChangedTimestamp(targetInfo.lastModified().toUTC().toMSecsSinceEpoch());
         if (m_isEternal) {
             m_cacheEntry->makeEternal(true);
@@ -294,6 +328,7 @@ void Aria2Download::finishFromTempFile()
             m_cacheEntry->setMaximumAge(kAria2DefaultCacheMaxAge);
         }
         m_cacheEntry->setCurrentAge(0);
+        m_cacheEntry->setLastRefresh(QDateTime::currentSecsSinceEpoch());
         m_cacheEntry->setStale(false);
         APPLICATION->metacache()->updateEntry(m_cacheEntry);
     }
@@ -303,13 +338,23 @@ void Aria2Download::finishFromTempFile()
 
 bool Aria2Download::abort()
 {
+    if (m_usingQt)
+        return Request::abort();
+    if (!isRunning() || m_abortRequested)
+        return true;
     stopStallWatch();
-    m_state = State::AbortedByUser;
-    if (!m_gid.isEmpty()) {
-        Aria2Manager::instance()->removeDownload(m_gid);
+    if (m_adding) {
+        m_abortRequested = true;
+        return true;
     }
-    QFile::remove(m_tempPath);
-    return true;
+    if (!m_gid.isEmpty()) {
+        m_abortRequested = true;
+        Aria2Manager::instance()->removeDownload(m_gid);
+        return true;
+    }
+    m_finished = true;
+    discardOutput();
+    return Request::abort();
 }
 
 void Aria2Download::startStallWatch()
@@ -355,16 +400,17 @@ void Aria2Download::handleStall()
     const QString reason = tr("aria2 received no data for %1 s from %2").arg(seconds).arg(m_url.toString());
     qCWarning(taskDownloadLogC) << getUid().toString() << reason;
 
-    m_finished = true;
     m_error = QNetworkReply::TimeoutError;
     m_errorString = reason;
+    m_fallbackPending = true;
 
     if (!m_gid.isEmpty()) {
         Aria2Manager::instance()->removeDownload(m_gid);
-        m_gid.clear();
+        return;
     }
+    m_finished = true;
     QFile::remove(m_tempPath);
-
+    m_fallbackPending = false;
     startQtFallback(reason);
 }
 

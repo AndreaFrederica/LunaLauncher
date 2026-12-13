@@ -105,14 +105,14 @@ bool containsReference(const QJsonObject& config, const QString& id)
 }
 class ManagedBackground final : public CatPack {
    public:
-    ManagedBackground(QString id, QFileInfo info) : m_id(std::move(id)), m_pack(info) {}
+    ManagedBackground(QString id, std::unique_ptr<JsonCatPack> pack) : m_id(std::move(id)), m_pack(std::move(pack)) {}
     QString id() const override { return m_id; }
-    QString name() const override { return m_pack.name(); }
-    QString path() const override { return m_pack.path(); }
+    QString name() const override { return m_pack->name(); }
+    QString path() const override { return m_pack->path(); }
 
    private:
     QString m_id;
-    JsonCatPack m_pack;
+    std::unique_ptr<JsonCatPack> m_pack;
 };
 }  // namespace
 
@@ -327,9 +327,9 @@ void AppearanceService::reloadCatalog()
             } else if (kind == "background") {
                 // Background manifests retain the existing Prism loader.
                 QFileInfo manifest(data.value("path").toString());
-                try {
-                    m_manager->addCatPack(std::make_unique<ManagedBackground>(id, manifest));
-                } catch (...) {
+                if (auto pack = JsonCatPack::create(manifest)) {
+                    m_manager->addCatPack(std::make_unique<ManagedBackground>(id, std::move(*pack)));
+                } else {
                     data.insert("unavailable", tr("Invalid background pack."));
                 }
             }

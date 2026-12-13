@@ -9,7 +9,7 @@
       </div>
       <PclButton v-if="catalogKind" variant="highlight" icon="download" :disabled="busy" @click="openDownload">{{ t('resource.download', { kind: kindLabel }) }}</PclButton>
       <PclButton icon="refresh-cw" :disabled="busy || loading || localBusy" @click="update">{{ t('resource.refresh') }}</PclButton>
-      <PclButton icon="rotate-ccw" :disabled="busy || loading" @click="update">{{ t('resource.rescan') }}</PclButton>
+      <PclButton icon="rotate-ccw" :disabled="busy || loading || localBusy" @click="update">{{ t('resource.rescan') }}</PclButton>
       <PclButton icon="folder-open" :disabled="busy" @click="openFolder">{{ t('resource.openFolder') }}</PclButton>
     </div>
 
@@ -33,10 +33,13 @@
       <span>{{ t('resource.selected', { count: selectedCount }) }}</span>
       <PclButton size="sm" :disabled="busy || localBusy" @click="setSelected(true)">{{ t('resource.enable') }}</PclButton>
       <PclButton size="sm" :disabled="busy || localBusy" @click="setSelected(false)">{{ t('resource.disable') }}</PclButton>
+      <PclButton v-if="lockTargets(true).length" size="sm" :disabled="busy || localBusy || loading" @click="setSelectedLock(true)">{{ t('resource.lockUpdates') }}</PclButton>
+      <PclButton v-if="lockTargets(false).length" size="sm" :disabled="busy || localBusy || loading" @click="setSelectedLock(false)">{{ t('resource.unlockUpdates') }}</PclButton>
       <PclButton size="sm" variant="red" :disabled="busy || localBusy" @click="removeSelected">{{ t('resource.delete') }}</PclButton>
-      <PclButton size="sm" variant="ghost" @click="clearSelected">{{ t('resource.clearSelection') }}</PclButton>
+      <PclButton size="sm" variant="ghost" :disabled="locking" @click="clearSelected">{{ t('resource.clearSelection') }}</PclButton>
     </div>
 
+    <PclHint v-if="lockError" theme="red" closable @close="lockError = ''">{{ lockError }}</PclHint>
     <PclHint v-if="error" theme="red" closable @close="error = ''">{{ error }}</PclHint>
     <div class="pcl-resource-loading" :class="{ 'is-active': loading || localBusy }" aria-live="polite">
       <PclLoading :text="t('resource.loading')" inline />
@@ -122,6 +125,7 @@ import PclLoading from '../../components/PclLoading.vue';
 import { PclResourceContextKey } from './PclResourceContext';
 import { useThemeResource } from '../../../../common/runtime/theme-runtime';
 import { onResourceChanged } from '../../../../common/runtime/resource-events';
+import { canLock, matchesLock, useUpdateLock } from '../../../../common/runtime/resource-update-lock';
 import PclCatalogBrowser from '../download/PclCatalogBrowser.vue';
 import ResourceUpdatesPanel from '../../../../components/ResourceUpdatesPanel.vue';
 import { launcher } from '../../../../boot/launcher-api';
@@ -135,7 +139,9 @@ type Execute = (operation: string, parameters?: Record<string, unknown>) => Prom
 const props = defineProps<{ instance: string; kind: string; busy: boolean; execute: Execute }>();
 const { t } = useI18n();
 const emit = defineEmits<{ 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any] }>();
-const query = ref<any>(''), installSource = ref<any>(''), resources = ref<any[]>([]), loading = ref(false), localBusy = ref(false), error = ref<any>('');
+const query = ref<any>(''), installSource = ref<any>(''), resources = ref<any[]>([]), loading = ref(false), working = ref(false), error = ref<any>('');
+const { locking, lockError, resetLock, setLock } = useUpdateLock(() => props.instance, () => props.kind, props.execute);
+const localBusy = computed({ get: () => working.value || locking.value, set: value => { working.value = value; } });
 const dropTarget = ref<HTMLElement | null>(null);
 const dragging = useResourceFileDrop(dropTarget, paths => { if (themeResourceActive) void installFiles(paths); });
 type ResourceView = 'grid' | 'list';
@@ -159,6 +165,13 @@ let unlistenResourceSignal: (() => void) | undefined;
 let resourceSubscriptionGeneration = 0;
 let resourceReloadTimer: ReturnType<typeof setTimeout> | undefined;
 let resourceRequestToken = 0;
+let reloadPending = false;
+watch(locking, active => {
+  if (!active && reloadPending) {
+    reloadPending = false;
+    void load();
+  }
+});
 let themeResourceActive = false;
 async function openDownload() {
   try {
@@ -253,11 +266,13 @@ const filtered = computed(() => {
 const selectedCount = computed(() => selected.value.size);
 const detailEntries = computed(() => {
   const item = detail.value || {};
+  const row = resources.value.find(candidate => resourceRef(candidate) === resourceRef(item));
   return [
     [t('resource.detailFile'), item.path || item.fileName || '—'],
     [t('resource.provider'), item.provider || item.metadata?.provider || t('resource.localResource')],
     [t('resource.detailVersion'), item.version || item.metadata?.version || '—'],
     [t('resource.detailStatus'), statusLabel(item)],
+    [t('resource.updateLock'), row && canLock(row) ? t(row.lockUpdate ? 'resource.updatesLocked' : 'resource.updatesUnlocked') : '—'],
     [t('resource.detailType'), item.type || '—'],
     [t('resource.detailLoader'), Array.isArray(item.loaders) ? item.loaders.join(', ') : (item.loaders || '—')],
     [t('resource.detailMinecraft'), Array.isArray(item.minecraftVersions) ? item.minecraftVersions.join(', ') : (item.minecraftVersion || '—')],
@@ -283,7 +298,7 @@ const detailLinks = computed(() => {
 });
 
 function resourceRef(item: any) {
-  return String(item.id || item.path || item.fileName || item.name || '');
+  return String(item.id ?? '') || String(item.path || item.fileName || item.name || '');
 }
 
 async function loadResourceIcons(requestToken: number) {
@@ -334,15 +349,18 @@ function formatSize(value: unknown) {
 function mergeResources(nextItems: any[]) {
   const previous = new Map(resources.value.map(item => [resourceRef(item), item]));
   return nextItems.map(item => {
-    const normalized = { ...item, enabled: item.enabled !== false };
+    const normalized = { ...item, lockUpdate: !!item.metadata && !!item.lockUpdate, enabled: item.enabled !== false };
     const current = previous.get(resourceRef(normalized));
     if (!current) return normalized;
+    if (!item.metadata) delete current.metadata;
     Object.assign(current, normalized);
     return current;
   });
 }
 async function load() {
   if (!themeResourceActive) return;
+  if (locking.value) { reloadPending = true; return; }
+  if (resourceReloadTimer) clearTimeout(resourceReloadTimer);
   const requestToken = ++resourceRequestToken;
   loading.value = true;
   error.value = '';
@@ -351,7 +369,8 @@ async function load() {
     const list = Array.isArray(result) ? result : (result?.resources || result?.items || result?.data || []);
     if (requestToken !== resourceRequestToken) return;
     resources.value = mergeResources(list);
-    selected.value.clear();
+    const keys = new Set(resources.value.map(resourceRef));
+    selected.value = new Set([...selected.value].filter(key => keys.has(key)));
     void loadResourceIcons(requestToken);
   } catch (exception) {
     if (requestToken === resourceRequestToken) error.value = exception instanceof Error ? exception.message : String(exception);
@@ -474,6 +493,15 @@ function toggleSelected(item: any) {
   else next.add(key);
   selected.value = next;
 }
+function lockTargets(locked: boolean) {
+  return resources.value.filter(item => canLock(item) && selected.value.has(resourceRef(item)) && !!item.lockUpdate !== locked);
+}
+
+function setSelectedLock(locked: boolean) {
+  if (!themeResourceActive || props.busy || localBusy.value || loading.value) return;
+  void setLock(lockTargets(locked), locked);
+}
+
 async function setSelected(enabled: boolean) {
   const items = resources.value.filter(item => selected.value.has(resourceRef(item)));
   localBusy.value = true;
@@ -500,19 +528,42 @@ async function removeSelected() {
     localBusy.value = false;
   }
 }
-watch(() => [props.instance, props.kind], () => { if (themeResourceActive) void load(); });
-watch(() => props.instance, () => { if (themeResourceActive) void unsubscribeResources().then(subscribeResources); });
+function resetResources() {
+  resourceRequestToken++;
+  reloadPending = false;
+  if (resourceReloadTimer) clearTimeout(resourceReloadTimer);
+  resources.value = [];
+  clearSelected();
+  detailOpen.value = false;
+  detail.value = null;
+}
+watch(() => [props.instance, props.kind], () => {
+  resetResources();
+  if (themeResourceActive) void load();
+});
+watch(() => props.instance, () => {
+  if (!themeResourceActive) return;
+  void unsubscribeResources();
+  void subscribeResources();
+});
 useThemeResource('pcl', () => {
   themeResourceActive = true;
   void load();
   void subscribeResources();
   unlistenResourceSignal = onResourceChanged(payload => {
+    if (payload.source === 'update-lock') {
+      if (matchesLock(payload, props.instance, props.kind)) {
+        if (locking.value) reloadPending = true;
+        else scheduleResourceReload();
+      }
+      return;
+    }
     if (!payload.instanceId || String(payload.instanceId) === String(props.instance)) scheduleResourceReload();
   });
   return () => {
     themeResourceActive = false;
-    resourceRequestToken++;
-    if (resourceReloadTimer) clearTimeout(resourceReloadTimer);
+    resetLock();
+    resetResources();
     unlistenResourceSignal?.();
     unlistenResourceSignal = undefined;
     void unsubscribeResources();

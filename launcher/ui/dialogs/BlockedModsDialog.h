@@ -66,7 +66,7 @@ class BlockedModsDialog : public QDialog {
     QFileSystemWatcher m_watcher;
     shared_qobject_ptr<ConcurrentTask> m_hashingTask;
     QSet<QString> m_pendingHashPaths;
-    bool m_rehashPending;
+    bool m_rehashPending = false;
     QString m_hashType;
     CurseForgeDownloadPageService* m_curseForgeDownloadPages = nullptr;
     bool m_headless = false;

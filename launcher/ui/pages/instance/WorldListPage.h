@@ -78,10 +78,13 @@ class WorldListPage : public QMainWindow, public BasePage {
     bool isWorldSafe(QModelIndex index);
     bool worldSafetyNagQuestion(const QString& actionType);
     void mceditError();
+    void populateWorldToolsMenu();
+    void launchWorldTool(const QString& name, QString command);
 
    private:
     Ui::WorldListPage* ui;
     WorldList* m_worlds;
+    QMenu* m_worldToolsMenu;
     unique_qobject_ptr<LoggedProcess> m_mceditProcess;
     bool m_mceditStarting = false;
 
@@ -99,7 +102,7 @@ class WorldListPage : public QMainWindow, public BasePage {
     void on_actionView_Folder_triggered();
     void on_actionData_Packs_triggered();
     void on_actionReset_Icon_triggered();
-    void worldChanged(const QModelIndex& current, const QModelIndex& previous);
+    void worldChanged();
     void mceditState(LoggedProcess::State state);
     void on_actionJoin_triggered();
 

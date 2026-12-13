@@ -20,6 +20,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QSaveFile>
 
 #include "Application.h"
 #include "FileSystem.h"
@@ -33,15 +34,19 @@ Nide8AuthDownload::Nide8AuthDownload(QObject* parent) : Task(parent)
 
 bool Nide8AuthDownload::abort()
 {
-    if (m_jarReply && m_jarReply->isRunning()) {
+    if (!canAbort() || !isRunning())
+        return false;
+    m_abortRequested = true;
+    if (m_jarReply && m_jarReply->isRunning())
         m_jarReply->abort();
-        return true;
-    }
-    return false;
+    if (!m_jarReply || !m_jarReply->isRunning())
+        emitAborted();
+    return true;
 }
 
 void Nide8AuthDownload::executeTask()
 {
+    m_abortRequested = false;
     setStatus(tr("Downloading nide8auth..."));
 
     // Ensure parent directory exists
@@ -50,6 +55,7 @@ void Nide8AuthDownload::executeTask()
     QString jarUrl = "https://login.mc-user.com:233/index/jar";
 
     QNetworkRequest request((QUrl(jarUrl)));
+    request.setTransferTimeout(15000);
     request.setRawHeader("User-Agent", APPLICATION->getUserAgent().toUtf8());
 
     m_jarReply = m_network->get(request);
@@ -64,6 +70,15 @@ void Nide8AuthDownload::executeTask()
 
 void Nide8AuthDownload::downloadJarFinished()
 {
+    if (!m_jarReply)
+        return;
+    if (m_abortRequested) {
+        m_jarReply->deleteLater();
+        m_jarReply = nullptr;
+        if (isRunning())
+            emitAborted();
+        return;
+    }
     if (m_jarReply->error() != QNetworkReply::NoError) {
         emitFailed(tr("Failed to download nide8auth.jar: %1").arg(m_jarReply->errorString()));
         m_jarReply->deleteLater();
@@ -75,21 +90,22 @@ void Nide8AuthDownload::downloadJarFinished()
     m_jarReply->deleteLater();
     m_jarReply = nullptr;
 
-    // Check if we got any data
-    if (jarData.isEmpty()) {
-        emitFailed(tr("Downloaded nide8auth.jar is empty"));
+    if (jarData.size() < 50 * 1024) {
+        emitFailed(tr("Downloaded nide8auth.jar is too small"));
         return;
     }
 
-    // Write to file
-    QFile file(m_jarPath);
+    // Publish the complete artifact atomically so a partial response cannot
+    // replace a previously valid cache.
+    QSaveFile file(m_jarPath);
     if (!file.open(QIODevice::WriteOnly)) {
         emitFailed(tr("Failed to open nide8auth.jar for writing: %1").arg(file.errorString()));
         return;
     }
-
-    file.write(jarData);
-    file.close();
+    if (file.write(jarData) != jarData.size() || !file.commit()) {
+        emitFailed(tr("Failed to save nide8auth.jar: %1").arg(file.errorString()));
+        return;
+    }
 
     qDebug() << "Successfully downloaded nide8auth.jar to" << m_jarPath;
     emitSucceeded();

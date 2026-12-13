@@ -28,7 +28,7 @@ The spec currently targets Fedora 42 through Rawhide and sets:
 
 - `CMAKE_INSTALL_PREFIX=/usr`
 - `Launcher_BUILD_PLATFORM=fedora${fedora}`
-- system Qt 6 packages
+- system Qt 6.8 or newer, including Qt SVG and Multimedia
 - standard RPM scriptlets for desktop, icon, and MIME caches
 
 ## Build an SRPM locally
@@ -37,6 +37,7 @@ Prerequisites:
 
 - `rpm-build`
 - `git`
+- initialized submodules (`git submodule update --init --recursive`)
 
 Run:
 
@@ -52,8 +53,11 @@ cmake --preset linux_fedora_packaging
 ```
 
 Use that preset only for packaging workflows. For normal local development,
-keep using the regular `linux` preset, which installs into the workspace-local
-`install/` directory.
+use the Pixi and Meson tasks described in the repository README.
+
+The default mode reads the spec, sources and submodule revisions from `HEAD`.
+For local changes, set `LUNALAUNCHER_SRPM_SOURCE_MODE=worktree`. This includes
+non-ignored untracked files, so review them before sharing the archive.
 
 The script writes the source tarball and SRPM under `dist/fedora/rpmbuild/`.
 
@@ -90,7 +94,7 @@ Recommended COPR package settings:
 
 - Source Type: `SCM`
 - SCM Type: `git`
-- Clone URL: `https://github.com/W-874/LunaLauncher.git`
+- Clone URL: `https://github.com/AndreaFrederica/LunaLauncher.git`
 - Committish: your target branch or tag
 - Spec File: `packaging/fedora/lunalauncher.spec`
 - SRPM Build Method: `make srpm`

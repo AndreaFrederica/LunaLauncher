@@ -29,7 +29,6 @@ AuthFlow::AuthFlow(AccountData* data, Action action, ProfileSelector selector) :
         if (action == Action::DeviceCode) {
             auto oauthStep = makeShared<MSADeviceCodeStep>(m_data);
             connect(oauthStep.get(), &MSADeviceCodeStep::authorizeWithBrowser, this, &AuthFlow::authorizeWithBrowserWithExtra);
-            connect(this, &Task::aborted, oauthStep.get(), &MSADeviceCodeStep::abort);
             m_steps.append(oauthStep);
         } else {
             auto oauthStep = makeShared<MSAStep>(m_data, action == Action::Refresh);
@@ -155,19 +154,18 @@ void AuthFlow::nextStep()
 
 void AuthFlow::stepFinished(AccountTaskState resultingState, QString message)
 {
-    if (m_currentStep) {
-        // Auth steps use STATE_WORKING to mean that this step completed and
-        // the flow should continue. Count it as completed in the progress
-        // model as well, otherwise the UI reports 0/N forever after the
-        // Microsoft token step has already advanced to the next request.
-        if (resultingState == AccountTaskState::STATE_WORKING || resultingState == AccountTaskState::STATE_SUCCEEDED)
-            m_finishedSteps.append(FinishedStep{ m_currentStep->progressId(), m_currentStep->describe() });
-        else if (resultingState != AccountTaskState::STATE_WORKING)
-        {
-            m_failedStep = m_currentStep->describe();
-            m_failedStepId = m_currentStep->progressId();
-        }
+    if (!isRunning() || !m_currentStep || sender() != m_currentStep.get())
+        return;
+    // A provider can emit multiple error signals for a single response.
+    disconnect(m_currentStep.get(), &AuthStep::finished, this, &AuthFlow::stepFinished);
+    if (resultingState == AccountTaskState::STATE_WORKING || resultingState == AccountTaskState::STATE_SUCCEEDED) {
+        m_finishedSteps.append(FinishedStep{ m_currentStep->progressId(), m_currentStep->describe() });
+    } else {
+        m_failedStep = m_currentStep->describe();
+        m_failedStepId = m_currentStep->progressId();
     }
+    if (resultingState == AccountTaskState::STATE_OFFLINE)
+        message = m_currentStep->networkError().description() + QStringLiteral(" ") + message;
     if (changeState(resultingState, message))
         nextStep();
 }
@@ -176,10 +174,13 @@ bool AuthFlow::changeState(AccountTaskState newState, QString reason)
 {
     m_taskState = newState;
     setDetails(reason);
+    if (isFinished())
+        return false;
     switch (newState) {
         case AccountTaskState::STATE_CREATED: {
             setStatus(tr("Waiting..."));
             m_data->errorString.clear();
+            m_data->offlineReason = {};
             return true;
         }
         case AccountTaskState::STATE_WORKING: {
@@ -197,7 +198,10 @@ bool AuthFlow::changeState(AccountTaskState newState, QString reason)
         }
         case AccountTaskState::STATE_OFFLINE: {
             LocalYggdrasil::instance().restoreAccountSnapshot(*m_data);
-            setStatus(tr("Failed to contact the authentication server."));
+            if (!isRunning())
+                return false;
+            m_data->offlineReason = m_currentStep->networkError();
+            setStatus(m_data->offlineReason.description());
             m_data->errorString = reason;
             m_data->accountState = AccountState::Offline;
             emitFailed(reason);
@@ -246,8 +250,16 @@ bool AuthFlow::changeState(AccountTaskState newState, QString reason)
 }
 bool AuthFlow::abort()
 {
-    if (m_currentStep)
+    if (!isRunning())
+        return false;
+    if (m_currentStep) {
+        // A step may synchronously signal failure from abort(). Cancellation
+        // must not be turned into a credential rejection or an offline login.
+        disconnect(m_currentStep.get(), &AuthStep::finished, this, &AuthFlow::stepFinished);
         m_currentStep->abort();
+    }
+    // MinecraftAccount::authFailed resets a cancelled refresh to Unchecked.
+    m_taskState = AccountTaskState::STATE_WORKING;
     emitAborted();
     return true;
 }

@@ -431,6 +431,8 @@ neo_ui_sources = files(
   'src/themes/pcl/icons/x.svg',
   'src/themes/pcl/pages/download/PclInstallProgressDialog.vue',
   'src/themes/pcl/pages/download/PclResourceDownloadWindow.vue',
+  'src/themes/pcl/pages/download/resourcePresentation.ts',
+  'src/themes/pcl/pages/download/resourceVersions.ts',
   'src/themes/pcl/pages/download/PclResourceDownloadContext.ts',
   'src/themes/pcl/pages/download/PclResourceDownloadDetailDialog.vue',
   'src/themes/pcl/pages/download/PclResourceDownloadConfirmDialog.vue',

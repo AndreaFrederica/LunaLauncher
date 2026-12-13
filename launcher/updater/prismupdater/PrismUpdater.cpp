@@ -63,7 +63,7 @@ namespace fs = std::filesystem;
 #include "Json.h"
 #include "StringUtils.h"
 
-#include "net/Download.h"
+#include "net/Request.h"
 #include "net/RawHeaderProxy.h"
 
 #include "MMCZip.h"
@@ -927,7 +927,7 @@ QFileInfo PrismUpdaterApp::downloadAsset(const GitHubReleaseAsset& asset)
     auto out_file_path = FS::PathCombine(temp_dir, asset.name);
 
     qDebug() << "downloading" << file_url << "to" << out_file_path;
-    auto download = Net::Download::makeFile(file_url, out_file_path);
+    auto download = Net::Request::makeFile(file_url, out_file_path);
     download->setNetwork(m_network);
     if (m_headless) {
         QEventLoop loop;
@@ -1464,7 +1464,7 @@ void PrismUpdaterApp::downloadReleasePage(const QString& api_url, int page)
 {
     int per_page = 30;
     auto page_url = QString("%1?per_page=%2&page=%3").arg(api_url).arg(QString::number(per_page)).arg(QString::number(page));
-    auto [download, response] = Net::Download::makeByteArray(page_url);
+    auto [download, response] = Net::Request::makeByteArray(page_url);
     download->setNetwork(m_network);
     m_current_url = page_url;
 
@@ -1475,7 +1475,7 @@ void PrismUpdaterApp::downloadReleasePage(const QString& api_url, int page)
     });
     download->addHeaderProxy(std::move(github_api_headers));
 
-    connect(download.get(), &Net::Download::succeeded, this, [this, response, per_page, api_url, page]() {
+    connect(download.get(), &Net::Request::succeeded, this, [this, response, per_page, api_url, page]() {
         int num_found = parseReleasePage(response);
         if (!(num_found < per_page)) {  // there may be more, fetch next page
             downloadReleasePage(api_url, page + 1);
@@ -1483,10 +1483,10 @@ void PrismUpdaterApp::downloadReleasePage(const QString& api_url, int page)
             run();
         }
     });
-    connect(download.get(), &Net::Download::failed, this, &PrismUpdaterApp::downloadError);
+    connect(download.get(), &Net::Request::failed, this, &PrismUpdaterApp::downloadError);
 
     m_current_task.reset(download);
-    connect(download.get(), &Net::Download::finished, this, [this]() {
+    connect(download.get(), &Net::Request::finished, this, [this]() {
         qDebug() << "Download" << m_current_task->getUid().toString() << "finished";
     });
 
@@ -1512,8 +1512,14 @@ int PrismUpdaterApp::parseReleasePage(const QByteArray* response)
             release.tag_name = Json::requireString(release_obj, "tag_name");
             release.created_at = QDateTime::fromString(Json::requireString(release_obj, "created_at"), Qt::ISODate);
             release.published_at = QDateTime::fromString(release_obj["published_at"].toString(), Qt::ISODate);
-            release.draft = Json::requireBoolean(release_obj, "draft");
-            release.prerelease = Json::requireBoolean(release_obj, "prerelease");
+            const auto draftFlag = Json::requireBoolean(release_obj, "draft");
+            if (!draftFlag)
+                throw Json::JsonException(draftFlag.error());
+            const auto prereleaseFlag = Json::requireBoolean(release_obj, "prerelease");
+            if (!prereleaseFlag)
+                throw Json::JsonException(prereleaseFlag.error());
+            release.draft = *draftFlag;
+            release.prerelease = *prereleaseFlag;
             release.body = release_obj["body"].toString();
             release.version = Version(WindowsUpdate::normalizedVersion(release.tag_name));
 

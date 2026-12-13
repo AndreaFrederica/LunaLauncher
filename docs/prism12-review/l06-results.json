@@ -1,0 +1,27 @@
+{
+  "old": {
+    "sha256": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+    "passed": [
+      "system / portable.txt / UserData / force-system / installer / env / relative CLI + stable ID + empty context",
+      "no-copy / marker replacement / filtered copy / occupied target rejection / real portable and system restarts without --dir",
+      "three deferred candidates / setup blocked / unknown rejected / dismiss persisted without cfg",
+      "named migration / explicit repeat / live instance + settings / asset + whole-instance conflicts / downloads excluded / source unchanged",
+      "restart retains migration and unknown key"
+    ]
+  },
+  "new": {
+    "sha256": "22af1c040bc801df66d59d222f5f5bed55f2f704628c989fde1922cff4db330b",
+    "passed": [
+      "system / portable.txt / UserData / force-system / installer / env / relative CLI + stable ID + empty context",
+      "no-copy / marker replacement / filtered copy / occupied target rejection / real portable and system restarts without --dir",
+      "three deferred candidates / setup blocked / unknown rejected / dismiss persisted without cfg",
+      "named migration / explicit repeat / live instance + settings / asset + whole-instance conflicts / downloads excluded / source unchanged",
+      "restart retains migration and unknown key"
+    ]
+  },
+  "roundtrip": [
+    "new: read 768, set 928, retained instance, language and unknown key",
+    "old: read 928, set 960, retained instance, language and unknown key",
+    "new: read 960, set 992, retained instance, language and unknown key"
+  ]
+}

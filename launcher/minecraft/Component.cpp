@@ -242,6 +242,11 @@ bool Component::isCustom()
     return m_file != nullptr;
 }
 
+bool Component::isForeignFile() const
+{
+    return m_foreignFile != nullptr;
+}
+
 bool Component::isCustomizable()
 {
     return m_metaVersion && getVersionFile();
@@ -409,6 +414,7 @@ bool Component::customize()
         emit dataChanged();
     } catch (const Exception& error) {
         qWarning() << "Version could not be loaded:" << error.cause();
+        return false;
     }
     return true;
 }

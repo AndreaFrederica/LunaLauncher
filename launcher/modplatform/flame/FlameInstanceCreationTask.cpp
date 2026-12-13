@@ -77,7 +77,7 @@
 #include "meta/Index.h"
 #include "minecraft/World.h"
 #include "minecraft/mod/tasks/LocalResourceParse.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "ui/pages/modplatform/OptionalModDialog.h"
 
 static const FlameAPI api;
@@ -147,10 +147,13 @@ bool FlameCreationTask::updateInstance()
     auto instance_list = APPLICATION->instances();
 
     // FIXME: How to handle situations when there's more than one install already for a given modpack?
-    BaseInstance* inst;
+    QPointer<BaseInstance> inst;
     if (auto original_id = originalInstanceID(); !original_id.isEmpty()) {
         inst = instance_list->getInstanceById(original_id);
-        Q_ASSERT(inst);
+        if (!inst || inst->isRunning()) {
+            m_abort = true;
+            return false;
+        }
     } else {
         inst = instance_list->getInstanceByManagedName(originalName());
 
@@ -184,6 +187,12 @@ bool FlameCreationTask::updateInstance()
         }
     }
 
+    // The confirmation dialog runs a nested event loop. A store change may
+    // have removed the instance, or a launch may have started in the meantime.
+    if (!inst || inst->isRunning()) {
+        m_abort = true;
+        return false;
+    }
     QDir old_inst_dir(inst->instanceRoot());
 
     QString old_index_folder(FS::PathCombine(old_inst_dir.absolutePath(), "flame"));
@@ -287,7 +296,8 @@ bool FlameCreationTask::updateInstance()
         m_processUpdateFileInfoJob = job;
         job->start();
 
-        loop.exec();
+        if (!job->isFinished())
+            loop.exec();
 
         m_processUpdateFileInfoJob = nullptr;
     } else {
@@ -309,10 +319,13 @@ bool FlameCreationTask::updateInstance()
         }
     }
 
-    setOverride(true, inst->id());
+    if (!inst || inst->isRunning()) {
+        m_abort = true;
+        return false;
+    }
+    bindUpdate(inst);
     qDebug() << "Will override instance!";
 
-    m_instance = inst;
 
     // We let it go through the createInstance() stage, just with a couple modifications for updating
     return false;
@@ -334,7 +347,8 @@ QString FlameCreationTask::getVersionForLoader(QString uid, QString loaderType, 
             if (!task->isRunning())
                 task->start();
 
-            loadVersionLoop.exec();
+            if (!task->isFinished())
+                loadVersionLoop.exec();
         }
 
         for (auto version : vlist->versions()) {
@@ -474,7 +488,7 @@ std::unique_ptr<BaseInstance> FlameCreationTask::createInstance()
     int recommendedRAM = m_pack.minecraft.recommendedRAM;
 
     // only set memory if this is a fresh instance
-    if (!m_instance && recommendedRAM > 0) {
+    if (!shouldOverride() && recommendedRAM > 0) {
         const uint64_t sysMiB = HardwareInfo::totalRamMiB();
         const uint64_t max = sysMiB * 0.9;
 
@@ -526,19 +540,13 @@ std::unique_ptr<BaseInstance> FlameCreationTask::createInstance()
     connect(m_modIdResolver.get(), &Flame::FileResolvingTask::status, this, &FlameCreationTask::setStatus);
     connect(m_modIdResolver.get(), &Flame::FileResolvingTask::stepProgress, this, &FlameCreationTask::propagateStepProgress);
     connect(m_modIdResolver.get(), &Flame::FileResolvingTask::details, this, &FlameCreationTask::setDetails);
-    m_modIdResolver->start();
+    // The loop covers resolution, downloads and metadata, not just the resolver.
+    // Start inside the loop so even a fully synchronous chain can quit it.
+    QMetaObject::invokeMethod(&loop, [resolver = m_modIdResolver] { resolver->start(); }, Qt::QueuedConnection);
 
     loop.exec();
 
     bool did_succeed = getError().isEmpty();
-
-    // Update information of the already installed instance, if any.
-    if (m_instance && did_succeed) {
-        setAbortable(false);
-        auto inst = m_instance.value();
-
-        inst->copyManagedPack(*instance);
-    }
 
     if (did_succeed) {
         return instance;
@@ -695,7 +703,7 @@ void FlameCreationTask::setupDownloadJob(QEventLoop& loop)
         const auto urls = MirrorDownload::downloadUrls(result.version.downloadUrl, mirror);
         const QString url = urls.constFirst();
         qDebug() << "Will download" << url << "to" << path;
-        auto dl = Net::ApiDownload::makeFile(QUrl(url), path);
+        auto dl = Net::ApiRequest::makeFile(QUrl(url), path);
         MirrorDownload::configureFallbacks(dl.get(), result.version.downloadUrl, mirror);
         if (!result.version.hash.isEmpty())
             dl->setExpectedIntegrity(result.version.hash_type, result.version.hash, result.version.fileSize);

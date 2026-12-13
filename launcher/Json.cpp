@@ -37,7 +37,9 @@
 
 #include <QFile>
 
-#include <math.h>
+#include <climits>
+#include <cmath>
+#include <cstring>
 #include "FileSystem.h"
 
 namespace Json {
@@ -66,21 +68,41 @@ QByteArray toText(const QJsonArray& array)
 static bool isBinaryJson(const QByteArray& data)
 {
     decltype(QJsonDocument::BinaryFormatTag) tag = QJsonDocument::BinaryFormatTag;
-    return memcmp(data.constData(), &tag, sizeof(QJsonDocument::BinaryFormatTag)) == 0;
+    return data.size() >= static_cast<qsizetype>(sizeof(tag)) && memcmp(data.constData(), &tag, sizeof(tag)) == 0;
 }
+static Result<QJsonDocument> parseDocument(const QByteArray& data, const QString& what)
+{
+    if (isBinaryJson(data))
+        return std::unexpected{ what + ": Invalid JSON. Binary JSON unsupported" };
+    QJsonParseError error;
+    auto doc = QJsonDocument::fromJson(data, &error);
+    if (error.error != QJsonParseError::NoError)
+        return std::unexpected{ what + ": Error parsing JSON at byte " + QString::number(error.offset) + ": " + error.errorString() };
+    return doc;
+}
+
+Result<QJsonObject> requireObject(const QByteArray& data, const QString& what)
+{
+    TRY_INTO(const auto& doc, parseDocument(data, what))
+    if (!doc.isObject())
+        return std::unexpected{ what + " is not an object" };
+    return doc.object();
+}
+
+Result<QJsonArray> requireArray(const QByteArray& data, const QString& what)
+{
+    TRY_INTO(const auto& doc, parseDocument(data, what))
+    if (!doc.isArray())
+        return std::unexpected{ what + " is not an array" };
+    return doc.array();
+}
+
 QJsonDocument requireDocument(const QByteArray& data, const QString& what)
 {
-    if (isBinaryJson(data)) {
-        // FIXME: Is this needed?
-        throw JsonException(what + ": Invalid JSON. Binary JSON unsupported");
-    } else {
-        QJsonParseError error;
-        QJsonDocument doc = QJsonDocument::fromJson(data, &error);
-        if (error.error != QJsonParseError::NoError) {
-            throw JsonException(what + ": Error parsing JSON: " + error.errorString());
-        }
-        return doc;
-    }
+    auto doc = parseDocument(data, what);
+    if (!doc)
+        throw JsonException(doc.error());
+    return std::move(*doc);
 }
 QJsonDocument requireDocument(const QString& filename, const QString& what)
 {
@@ -103,13 +125,19 @@ QJsonArray requireArray(const QJsonDocument& doc, const QString& what)
 
 QJsonDocument parseUntilGarbage(const QByteArray& json, QJsonParseError* error, QString* garbage)
 {
+    QJsonParseError localError;
+    if (error == nullptr)
+        error = &localError;
+    if (garbage != nullptr)
+        garbage->clear();
+
     auto doc = QJsonDocument::fromJson(json, error);
     if (error->error == QJsonParseError::GarbageAtEnd) {
         qsizetype offset = error->offset;
         QByteArray validJson = json.left(offset);
         doc = QJsonDocument::fromJson(validJson, error);
 
-        if (garbage)
+        if (garbage != nullptr)
             *garbage = json.right(json.size() - offset);
     }
 
@@ -127,7 +155,7 @@ void writeStringList(QJsonObject& to, const QString& key, const QStringList& val
 {
     if (!values.isEmpty()) {
         QJsonArray array;
-        for (auto value : values) {
+        for (const auto& value : values) {
             array.append(value);
         }
         to.insert(key, array);
@@ -166,146 +194,144 @@ QJsonValue toJson<QVariant>(const QVariant& variant)
 }
 
 template <>
-QByteArray requireIsType<QByteArray>(const QJsonValue& value, const QString& what)
+Result<QByteArray> requireIsType<QByteArray>(const QJsonValue& value, const QString& what)
 {
-    const QString string = value.toString(what);
+    TRY_INTO(const auto& string, requireIsType<QString>(value, what))
     // ensure that the string can be safely cast to Latin1
     if (string != QString::fromLatin1(string.toLatin1())) {
-        throw JsonException(what + " is not encodable as Latin1");
+        return std::unexpected(what + " is not encodable as Latin1");
     }
     return QByteArray::fromHex(string.toLatin1());
 }
 
 template <>
-QJsonArray requireIsType<QJsonArray>(const QJsonValue& value, const QString& what)
+Result<QJsonArray> requireIsType<QJsonArray>(const QJsonValue& value, const QString& what)
 {
     if (!value.isArray()) {
-        throw JsonException(what + " is not an array");
+        return std::unexpected(what + " is not an array");
     }
     return value.toArray();
 }
 
 template <>
-QString requireIsType<QString>(const QJsonValue& value, const QString& what)
+Result<QString> requireIsType<QString>(const QJsonValue& value, const QString& what)
 {
     if (!value.isString()) {
-        throw JsonException(what + " is not a string");
+        return std::unexpected(what + " is not a string");
     }
     return value.toString();
 }
 
 template <>
-bool requireIsType<bool>(const QJsonValue& value, const QString& what)
+Result<bool> requireIsType<bool>(const QJsonValue& value, const QString& what)
 {
     if (!value.isBool()) {
-        throw JsonException(what + " is not a bool");
+        return std::unexpected(what + " is not a bool");
     }
     return value.toBool();
 }
 
 template <>
-double requireIsType<double>(const QJsonValue& value, const QString& what)
+Result<double> requireIsType<double>(const QJsonValue& value, const QString& what)
 {
     if (!value.isDouble()) {
-        throw JsonException(what + " is not a double");
+        return std::unexpected(what + " is not a double");
     }
     return value.toDouble();
 }
 
 template <>
-int requireIsType<int>(const QJsonValue& value, const QString& what)
+Result<int> requireIsType<int>(const QJsonValue& value, const QString& what)
 {
-    const double doubl = requireIsType<double>(value, what);
-    if (fmod(doubl, 1) != 0) {
-        throw JsonException(what + " is not an integer");
-    }
-    return int(doubl);
+    return requireIsType<double>(value, what).and_then([what](const auto& v) -> Result<int> {
+        if (!std::isfinite(v) || std::trunc(v) != v || v < INT_MIN || v > INT_MAX) {
+            return std::unexpected(what + " is not an integer");
+        }
+        return int(v);
+    });
 }
 
 template <>
-QDateTime requireIsType<QDateTime>(const QJsonValue& value, const QString& what)
+Result<QDateTime> requireIsType<QDateTime>(const QJsonValue& value, const QString& what)
 {
-    const QString string = requireIsType<QString>(value, what);
-    const QDateTime datetime = QDateTime::fromString(string, Qt::ISODate);
-    if (!datetime.isValid()) {
-        throw JsonException(what + " is not a ISO formatted date/time value");
-    }
-    return datetime;
+    return requireIsType<QString>(value, what).and_then([what](const auto& v) -> Result<QDateTime> {
+        auto datetime = QDateTime::fromString(v, Qt::ISODate);
+        if (!datetime.isValid()) {
+            return std::unexpected(what + " is not a ISO formatted date/time value");
+        }
+        return datetime;
+    });
 }
 
 template <>
-QUrl requireIsType<QUrl>(const QJsonValue& value, const QString& what)
+Result<QUrl> requireIsType<QUrl>(const QJsonValue& value, const QString& what)
 {
-    const QString string = value.toString(what);
-    if (string.isEmpty()) {
-        return QUrl();
-    }
-    const QUrl url = QUrl(string, QUrl::StrictMode);
-    if (!url.isValid()) {
-        throw JsonException(what + " is not a correctly formatted URL");
-    }
-    return url;
+    return requireIsType<QString>(value, what).and_then([what](const auto& v) -> Result<QUrl> {
+        if (v.isEmpty()) {
+            return {};
+        }
+        auto url = QUrl(v, QUrl::StrictMode);
+        if (!url.isValid()) {
+            return std::unexpected(what + " is not a correctly formatted URL");
+        }
+        return url;
+    });
 }
 
 template <>
-QDir requireIsType<QDir>(const QJsonValue& value, const QString& what)
+Result<QDir> requireIsType<QDir>(const QJsonValue& value, const QString& what)
 {
-    const QString string = requireIsType<QString>(value, what);
-    // FIXME: does not handle invalid characters!
-    return QDir::current().absoluteFilePath(string);
+    return requireIsType<QString>(value, what).and_then([what](const auto& v) -> Result<QDir> {
+        // FIXME: does not handle invalid characters!
+        return QDir(QDir::current().absoluteFilePath(v));
+    });
 }
 
 template <>
-QUuid requireIsType<QUuid>(const QJsonValue& value, const QString& what)
+Result<QUuid> requireIsType<QUuid>(const QJsonValue& value, const QString& what)
 {
-    const QString string = requireIsType<QString>(value, what);
-    const QUuid uuid = QUuid(string);
-    if (uuid.toString() != string)  // converts back => valid
-    {
-        throw JsonException(what + " is not a valid UUID");
-    }
-    return uuid;
+    return requireIsType<QString>(value, what).and_then([what](const auto& v) -> Result<QUuid> {
+        auto uuid = QUuid(v);
+        if (uuid.toString() != v)  // converts back => valid
+        {
+            return std::unexpected(what + " is not a valid UUID");
+        }
+        return uuid;
+    });
 }
 
 template <>
-QJsonObject requireIsType<QJsonObject>(const QJsonValue& value, const QString& what)
+Result<QJsonObject> requireIsType<QJsonObject>(const QJsonValue& value, const QString& what)
 {
     if (!value.isObject()) {
-        throw JsonException(what + " is not an object");
+        return std::unexpected(what + " is not an object");
     }
     return value.toObject();
 }
 
 template <>
-QVariant requireIsType<QVariant>(const QJsonValue& value, const QString& what)
+Result<QVariant> requireIsType<QVariant>(const QJsonValue& value, const QString& what)
 {
     if (value.isNull() || value.isUndefined()) {
-        throw JsonException(what + " is null or undefined");
+        return std::unexpected(what + " is null or undefined");
     }
     return value.toVariant();
 }
 
 template <>
-QJsonValue requireIsType<QJsonValue>(const QJsonValue& value, const QString& what)
+Result<QJsonValue> requireIsType<QJsonValue>(const QJsonValue& value, const QString& what)
 {
     if (value.isNull() || value.isUndefined()) {
-        throw JsonException(what + " is null or undefined");
+        return std::unexpected(what + " is null or undefined");
     }
     return value;
 }
 
 QStringList toStringList(const QString& jsonString)
 {
-    QJsonParseError parseError;
-    QJsonDocument doc = QJsonDocument::fromJson(jsonString.toUtf8(), &parseError);
-
-    if (parseError.error != QJsonParseError::NoError || !doc.isArray())
-        return {};
-    try {
-        return requireIsArrayOf<QString>(doc);
-    } catch (Json::JsonException&) {
-        return {};
-    }
+    return requireArray(jsonString.toUtf8())
+        .and_then([](const QJsonArray& array) { return requireIsArrayOf<QString>(array, QStringLiteral("Document")); })
+        .value_or(QStringList{});
 }
 
 QString fromStringList(const QStringList& list)
@@ -321,14 +347,9 @@ QString fromStringList(const QStringList& list)
 
 QVariantMap toMap(const QString& jsonString)
 {
-    QJsonParseError parseError;
-    QJsonDocument doc = QJsonDocument::fromJson(jsonString.toUtf8(), &parseError);
-
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
-        return {};
-
-    QJsonObject obj = doc.object();
-    return obj.toVariantMap();
+    return requireObject(jsonString.toUtf8())
+        .transform([](const QJsonObject& object) { return object.toVariantMap(); })
+        .value_or(QVariantMap{});
 }
 
 QString fromMap(const QVariantMap& map)

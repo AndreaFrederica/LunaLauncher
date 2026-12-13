@@ -19,13 +19,10 @@
 #include "UnifiedPassLoginDialog.h"
 #include "ui_UnifiedPassLoginDialog.h"
 
-#include <QJsonObject>
-#include <QJsonArray>
 #include <QUrl>
 #include <QDesktopServices>
 
 #include "minecraft/auth/AuthFlow.h"
-#include "minecraft/auth/steps/YggdrasilProfileSelectStep.h"
 
 UnifiedPassLoginDialog::UnifiedPassLoginDialog(QWidget* parent) : QDialog(parent), ui(new Ui::UnifiedPassLoginDialog)
 {
@@ -127,37 +124,9 @@ void UnifiedPassLoginDialog::onAuthFlowStatus(QString status)
 
 void UnifiedPassLoginDialog::onAuthFlowSucceeded()
 {
-    // Check if we need profile selection
-    auto availableProfilesVar = m_account->accountData()->unifiedPassToken.extra.value("availableProfiles");
-    if (availableProfilesVar.isValid() && !availableProfilesVar.isNull()) {
-        QJsonArray profilesArray = availableProfilesVar.toJsonArray();
-
-        if (profilesArray.size() > 1) {
-            // Show profile selection dialog
-            // For now, just select the first one automatically
-            auto firstProfile = profilesArray[0].toObject();
-            QString profileId = firstProfile.value("id").toString();
-            QString profileName = firstProfile.value("name").toString();
-
-            // We need to manually set the selected profile and re-run the profile step
-            auto profileStep = makeShared<YggdrasilProfileSelectStep>(m_account->accountData());
-            profileStep->setSelectedProfile(profileId, profileName);
-
-            // Now run the profile step to get skin/cape info
-            m_authflow_task.reset(new AuthFlow(m_account->accountData(), AuthFlow::Action::Login));
-            connect(m_authflow_task.get(), &Task::failed, this, &UnifiedPassLoginDialog::onTaskFailed);
-            connect(m_authflow_task.get(), &Task::succeeded, this, &UnifiedPassLoginDialog::accept);
-            connect(m_authflow_task.get(), &Task::aborted, this, &UnifiedPassLoginDialog::reject);
-            connect(m_authflow_task.get(), &Task::status, this, &UnifiedPassLoginDialog::onAuthFlowStatus);
-
-            m_authflow_task->start();
-            return;
-        }
-    }
-
+    // AuthFlow already contains the profile selection and profile/skin steps.
     accept();
 }
-
 void UnifiedPassLoginDialog::onAuthFlowAborted()
 {
     ui->statusLabel->setText(tr("Login aborted"));

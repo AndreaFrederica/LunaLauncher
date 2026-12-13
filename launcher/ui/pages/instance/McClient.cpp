@@ -51,7 +51,13 @@ void McClient::readRawResponse()
 
     m_resp.append(m_socket.readAll());
     if (m_responseReadState == ResponseReadState::Waiting && m_resp.size() >= 5) {
-        m_wantedRespLength = readVarInt(m_resp);
+        try {
+            m_wantedRespLength = readVarInt(m_resp);
+        } catch (const Exception& e) {
+            m_responseReadState = ResponseReadState::Finished;
+            emitFail(e.cause());
+            return;
+        }
         m_responseReadState = ResponseReadState::GotLength;
     }
 

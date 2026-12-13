@@ -57,12 +57,13 @@ function saveEnvironment() {
   save('Env', JSON.stringify(variables));
 }
 const commandFields = [
+  { key: 'PreLoadCommand', label: 'preLoadCommand', placeholder: 'preLoadCommandHint' },
   { key: 'PreLaunchCommand', label: 'pcl.auto2.k7e026da625', placeholder: 'pcl.auto2.k7296ad4897' },
   { key: 'WrapperCommand', label: 'pcl.auto2.k49a71399fa', placeholder: 'pcl.auto2.kc5c2ba325b' },
   { key: 'PostExitCommand', label: 'pcl.auto2.kfa4f7c58eb', placeholder: 'pcl.auto2.kc80ce0c4e5' },
 ];
 const checks = [
-  { key: 'UseNativeGLFW', label: 'pcl.auto2.kb6565ef62e' }, { key: 'UseNativeOpenAL', label: 'pcl.auto2.k7377d6632f' },
+  { key: 'UseNativeGLFW', label: 'pcl.auto2.kb6565ef62e' }, { key: 'UseNativeOpenAL', label: 'pcl.auto2.k7377d6632f' }, { key: 'UseNativeSDL', label: 'neo.nativeSDL.enabled' },
   { key: 'UseDiscreteGpu', label: 'pcl.auto2.k3ddf18f61b' }, { key: 'OnlineFixes', label: 'pcl.auto2.k29eb9b95d0' },
   { key: 'ShowGameTime', label: 'pcl.auto2.kff9e4486e9' }, { key: 'RecordGameTime', label: 'pcl.auto2.k19241e920e' },
 ];

@@ -49,6 +49,8 @@
 #include <FileSystem.h>
 #include "Application.h"
 #include "DataMigrationTask.h"
+#include "Json.h"
+#include "modplatform/ModIndex.h"
 #include "settings/SettingsObject.h"
 #include "ui/themes/ITheme.h"
 #include "ui/themes/ThemeManager.h"
@@ -165,6 +167,16 @@ void LauncherPage::on_javaDirBrowseBtn_clicked()
     }
 }
 
+void LauncherPage::on_templateDirBrowseBtn_clicked()
+{
+    QString rawDir = QFileDialog::getExistingDirectory(this, tr("Instance Template Folder"), ui->templateDirTextBox->text());
+
+    if (!rawDir.isEmpty() && QDir(rawDir).exists()) {
+        QString cookedDir = FS::NormalizePath(rawDir);
+        ui->templateDirTextBox->setText(cookedDir);
+    }
+}
+
 void LauncherPage::on_skinsDirBrowseBtn_clicked()
 {
     QString raw_dir = QFileDialog::getExistingDirectory(this, tr("Skins Folder"), ui->skinsDirTextBox->text());
@@ -255,7 +267,7 @@ void LauncherPage::switchDataLocation(bool portable)
             return;
         }
         ProgressDialog dialog(this);
-        dialog.setSkipButton(true, tr("Cancel"));
+        dialog.showSkipButton(tr("Cancel"));
         if (!dialog.execWithTask(task.get())) {
             if (task->getState() != Task::State::AbortedByUser)
                 QMessageBox::critical(this, tr("Data Location"), task->failReason());
@@ -298,6 +310,7 @@ void LauncherPage::applySettings()
     s->set("FileOperationThreadLimit", ui->fileThreads->value());
     s->set("NumberOfConcurrentTasks", ui->numberOfConcurrentTasksSpinBox->value());
     s->set("NumberOfConcurrentDownloads", ui->numberOfConcurrentDownloadsSpinBox->value());
+    s->set("NetworkRetryLimit", ui->networkRetryLimitSpinBox->value());
     s->set("NumberOfManualRetries", ui->numberOfManualRetriesSpinBox->value());
     s->set("RequestTimeout", ui->timeoutSecondsSpinBox->value());
 
@@ -312,6 +325,7 @@ void LauncherPage::applySettings()
     s->set("DownloadsDir", ui->downloadsDirTextBox->text());
     s->set("SkinsDir", ui->skinsDirTextBox->text());
     s->set("JavaDir", ui->javaDirTextBox->text());
+    s->set("TemplateDir", ui->templateDirTextBox->text());
     s->set("DownloadsDirWatchRecursive", ui->downloadsDirWatchRecursiveCheckBox->isChecked());
     s->set("MoveModsFromDownloadsDir", ui->downloadsDirMoveCheckBox->isChecked());
 
@@ -340,9 +354,17 @@ void LauncherPage::applySettings()
     } else if (ui->neverRenameDirBtn->isChecked()) {
         s->set("InstRenamingMode", "MetadataOnly");
     }
+    s->set("EditInstanceOnDoubleClick", ui->editInstanceOnDoubleClick->isChecked());
+    s->set("DownloadGameFilesDuringInstanceCreation", ui->downloadGameFilesBtn->isChecked());
 
     // Mods
     s->set("ModMetadataDisabled", !ui->metadataEnableBtn->isChecked());
+    switch (ui->releaseChannelCombo->currentIndex()) {
+        case 1: s->set("ModUpdateReleaseTypes", QStringLiteral("[\"release\"]")); break;
+        case 2: s->set("ModUpdateReleaseTypes", QStringLiteral("[\"release\",\"beta\"]")); break;
+        case 0: s->set("ModUpdateReleaseTypes", QStringLiteral("[]")); break;
+        default: break;
+    }
     s->set("ModDependenciesDisabled", !ui->dependenciesEnableBtn->isChecked());
     s->set("ShowModIncompat", ui->showModIncompatCheckBox->isChecked());
     s->set("SkipModpackUpdatePrompt", !ui->modpackUpdatePromptBtn->isChecked());
@@ -383,6 +405,7 @@ void LauncherPage::loadSettings()
     ui->fileThreads->setValue(s->get("FileOperationThreadLimit").toInt());
     ui->numberOfConcurrentTasksSpinBox->setValue(s->get("NumberOfConcurrentTasks").toInt());
     ui->numberOfConcurrentDownloadsSpinBox->setValue(s->get("NumberOfConcurrentDownloads").toInt());
+    ui->networkRetryLimitSpinBox->setValue(s->get("NetworkRetryLimit").toInt());
     ui->numberOfManualRetriesSpinBox->setValue(s->get("NumberOfManualRetries").toInt());
     ui->timeoutSecondsSpinBox->setValue(s->get("RequestTimeout").toInt());
 
@@ -396,6 +419,7 @@ void LauncherPage::loadSettings()
     ui->downloadsDirTextBox->setText(s->get("DownloadsDir").toString());
     ui->skinsDirTextBox->setText(s->get("SkinsDir").toString());
     ui->javaDirTextBox->setText(s->get("JavaDir").toString());
+    ui->templateDirTextBox->setText(s->get("TemplateDir").toString());
     ui->downloadsDirWatchRecursiveCheckBox->setChecked(s->get("DownloadsDirWatchRecursive").toBool());
     ui->downloadsDirMoveCheckBox->setChecked(s->get("MoveModsFromDownloadsDir").toBool());
 
@@ -411,9 +435,27 @@ void LauncherPage::loadSettings()
     ui->askToRenameDirBtn->setChecked(renamingMode == "AskEverytime");
     ui->alwaysRenameDirBtn->setChecked(renamingMode == "PhysicalDir");
     ui->neverRenameDirBtn->setChecked(renamingMode == "MetadataOnly");
+    ui->editInstanceOnDoubleClick->setChecked(s->get("EditInstanceOnDoubleClick").toBool());
+    ui->downloadGameFilesBtn->setChecked(s->get("DownloadGameFilesDuringInstanceCreation").toBool());
 
     // Mods
     ui->metadataEnableBtn->setChecked(!s->get("ModMetadataDisabled").toBool());
+    const auto releaseSetting = s->get("ModUpdateReleaseTypes").toString();
+    const auto releaseTypes = ModPlatform::IndexedVersionType::normalizeReleaseTypes(Json::toStringList(releaseSetting));
+    auto* channels = ui->releaseChannelCombo;
+    if (channels->count() > 3)
+        channels->removeItem(3);
+    if (releaseSetting == "[]") {
+        channels->setCurrentIndex(0);
+    } else if (releaseTypes == QStringList{ "release" }) {
+        channels->setCurrentIndex(1);
+    } else if (releaseTypes.size() == 2 && releaseTypes.contains("release") && releaseTypes.contains("beta")) {
+        channels->setCurrentIndex(2);
+    } else {
+        // A hand-edited preference need not be representable by a Classic preset.
+        channels->addItem(tr("Custom selection"));
+        channels->setCurrentIndex(3);
+    }
     ui->metadataWarningLabel->setHidden(ui->metadataEnableBtn->isChecked());
     ui->dependenciesEnableBtn->setChecked(!s->get("ModDependenciesDisabled").toBool());
     ui->showModIncompatCheckBox->setChecked(s->get("ShowModIncompat").toBool());

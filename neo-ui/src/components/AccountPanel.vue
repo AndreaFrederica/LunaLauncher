@@ -10,7 +10,16 @@
     </q-list>
     <div v-if="profile" class="q-mt-lg">
       <q-card class="profile-card"><q-card-section><div class="text-h6">{{ profile.name }}</div><div class="text-caption text-grey-5">{{ profile.state }} · {{ profile.canPlayMinecraft ? t('neo.auto2.k9b0f2814f0') : t('neo.auto2.k6f206917cf') }}</div></q-card-section>
-        <q-card-section><div class="row q-col-gutter-lg"><div class="col-12 col-md-5"><q-img v-if="profile.skin?.url" :src="profile.skin.url" ratio="1" fit="contain" class="skin-preview"/><div v-else class="skin-empty">{{ t('neo.auto2.k33a99d8c22') }}</div><div class="row q-gutter-sm q-mt-md"><q-input class="col" dark outlined v-model="skinPath" :label="t('neo.auto2.k43c5578488')"/><q-btn :label="t('neo.auto2.k60e2bcad85')" :disable="busy || !skinPath" @click="installSkin"/></div><div class="row q-gutter-sm q-mt-sm"><q-select class="col" dark outlined v-model="skinName" :options="skinNames" :label="t('neo.auto2.k0c93f67140')"/><q-select class="col" dark outlined v-model="variant" :options="['classic','slim']" :label="t('neo.auto2.k98fd0cbd9c')"/><q-btn :label="t('neo.auto2.kb7ff9a5d59')" :disable="busy || !skinName" @click="uploadSkin"/></div><q-btn flat color="negative" :label="t('neo.auto2.kb77345b22c')" :disable="busy" class="q-mt-sm" @click="resetSkin"/></div>
+        <q-card-section><div class="row q-col-gutter-lg"><div class="col-12 col-md-5"><q-img v-if="profile.skin?.url" :src="profile.skin.url" ratio="1" fit="contain" class="skin-preview"/><div v-else class="skin-empty">{{ t('neo.auto2.k33a99d8c22') }}</div>
+          <q-select dark outlined class="q-mt-md" v-model="skinSource" :options="skinOptions" emit-value map-options
+                    :label="t('skinLibrary.source')" :disable="busy || importing"/>
+          <div class="row q-gutter-sm q-mt-sm">
+            <q-input class="col" dark outlined :model-value="skinInput" @update:model-value="skinInput = String($event ?? '')" :label="skinHint" :disable="busy || importing"
+                     @keyup.enter="installSkin" @keyup.esc="clearSkinInput"/>
+            <q-btn v-if="skinInput" flat :label="t('account.cancel')" :disable="importing" @click="clearSkinInput"/>
+            <q-btn :label="t('skinLibrary.install')" :loading="importing" :disable="busy || importing || !skinParams" @click="installSkin"/>
+          </div>
+          <div class="row q-gutter-sm q-mt-sm"><q-select class="col" dark outlined v-model="skinName" :options="skinNames" :label="t('neo.auto2.k0c93f67140')"/><q-select class="col" dark outlined v-model="variant" :options="['classic','slim']" :label="t('neo.auto2.k98fd0cbd9c')"/><q-btn :label="t('neo.auto2.kb7ff9a5d59')" :disable="busy || !skinName" @click="uploadSkin"/></div><q-btn flat color="negative" :label="t('neo.auto2.kb77345b22c')" :disable="busy" class="q-mt-sm" @click="resetSkin"/></div>
           <div class="col-12 col-md-7"><div class="text-subtitle1">{{ t('neo.auto2.ke79e543b08') }}</div><q-list bordered separator class="q-mt-sm"><q-item v-for="cape in profile.capes||[]" :key="cape.id" clickable @click="selectCape(cape)"><q-item-section>{{ cape.alias || cape.id }}</q-item-section><q-item-section side><q-icon :name="cape.current?'check_circle':'radio_button_unchecked'" :color="cape.current?'positive':'grey'"/></q-item-section></q-item></q-list><q-btn flat :label="t('neo.auto2.k284460ac4a')" :disable="busy" class="q-mt-sm" @click="chooseCape('')"/><div class="text-subtitle1 q-mt-lg">{{ t('neo.auto2.k7aa619777a') }}</div><q-list bordered separator><q-item v-for="skin in skins" :key="skin.name || skin.path"><q-item-section>{{ skin.name || skin.path }}</q-item-section><q-item-section side><q-btn flat color="negative" :label="t('neo.auto2.k3755f56f2f')" :disable="busy" @click="deleteSkin(skin)"/></q-item-section></q-item></q-list></div></div></q-card-section>
       </q-card>
       <q-card v-if="selectedAccount" class="config-card q-mt-md"><q-card-section><div class="text-subtitle1">{{ t('neo.auto2.kb2f403f0a0') }}</div><div class="text-caption text-grey-5">{{ t('neo.auto2.kef0c976f48') }}</div></q-card-section><q-card-section v-if="selectedAccount.type==='yggdrasil'"><div class="row q-col-gutter-sm"><q-input class="col-12 col-md-6" dark outlined v-model="config.authUrl" :label="t('neo.auto2.kdca415e711')"/><q-input class="col-12 col-md-6" dark outlined v-model="config.sessionUrl" :label="t('neo.auto2.kb3b714ae4b')"/><q-input class="col-12 col-md-6" dark outlined v-model="config.sourceName" :label="t('neo.auto2.kd82acb1b50')"/><q-select class="col-12 col-md-6" dark outlined v-model="config.tokenType" :options="['Standard','OAuth']" :label="t('neo.auto2.ka097cdf15d')"/><q-input class="col-12 col-md-6" dark outlined v-model="config.authenticateEndpoint" label="Authenticate endpoint"/><q-input class="col-12 col-md-6" dark outlined v-model="config.refreshEndpoint" label="Refresh endpoint"/><q-input class="col-12 col-md-6" dark outlined v-model="config.validateEndpoint" label="Validate endpoint"/><q-input class="col-12 col-md-6" dark outlined v-model="config.profileEndpoint" label="Profile endpoint"/><q-input class="col-12 col-md-6" dark outlined v-model="config.oauthTokenEndpoint" label="OAuth token endpoint"/></div><q-btn color="primary" class="q-mt-md" :disable="busy" :label="t('neo.auto2.k75a04f822b')" @click="saveConfig"/></q-card-section><q-card-section v-else-if="selectedAccount.type==='unified-pass'"><div class="row q-col-gutter-sm"><q-input class="col-12 col-md-6" dark outlined v-model="config.serverId" label="UnifiedPass Server ID"/><q-input class="col-12 col-md-6" dark outlined v-model="config.baseUrl" label="API Base URL"/></div><q-btn color="primary" class="q-mt-md" :disable="busy" :label="t('neo.auto2.k75a04f822b')" @click="saveConfig"/></q-card-section></q-card>
@@ -22,12 +31,14 @@
 import { useI18n } from "vue-i18n";
 const { t } = useI18n();
 import { ref, watch } from 'vue';
+import { useSkinInstall } from '../common/useSkinInstall';
 import { useLauncherSessionStore } from '../common/launcher-session';
 const props=defineProps<{accounts:any[];busy:boolean;execute:(op:string,p?:Record<string,unknown>)=>Promise<any>}>();
 const emit=defineEmits<{changed:[]}>();
 const launcherSession = useLauncherSessionStore();
-const selected=ref<any>(''),selectedAccount=ref<any>(null),profile=ref<any>(null),skins=ref<any[]>([]),skinPath=ref<any>(''),skinName=ref<any>(''),variant=ref<any>('classic'),error=ref<any>('');
+const selected=ref<any>(''),selectedAccount=ref<any>(null),profile=ref<any>(null),skins=ref<any[]>([]),skinName=ref<any>(''),variant=ref<any>('classic'),error=ref<any>('');
 const config=ref<any>({authUrl:'',sessionUrl:'',sourceName:'',tokenType:'Standard',authenticateEndpoint:'',refreshEndpoint:'',validateEndpoint:'',profileEndpoint:'',oauthTokenEndpoint:'',serverId:'',baseUrl:''});
+const { skinSource, skinOptions, skinInput, skinHint, skinParams, importing, clearSkinInput } = useSkinInstall(selected);
 const skinNames=ref<any[]>([]);
 function accountRef(account:any){return String(account?.internalId || account?.id || account?.profileName || '');}
 function accountTypeLabel(account:any){const type=String(account?.type||'').toLowerCase();if(type.includes('msa')||type.includes('microsoft'))return t('neo.auto2.k138a037eac');if(type.includes('ygg')){const server=account?.yggdrasil?.displayName||account?.yggdrasil?.sourceName||account?.authServer?.displayName||account?.authServerName||t('neo.auto2.k5bbd1b1fdd');return `${t('neo.extra.thirdPartyAuth')} · ${server}`;}if(type.includes('unified')){const server=account?.unifiedPass?.displayName||account?.unifiedPass?.serverName||account?.unifiedPass?.serverId||account?.authServer?.displayName||account?.authServerName||t('neo.extra.unifiedPass');return `${t('neo.extra.unifiedPass')} · ${server}`;}return t('neo.auto2.k0c85a32b2c');}
@@ -39,7 +50,19 @@ async function select(account:any){const reference=accountRef(account);selected.
 watch(()=>`${launcherSession.selectedAccountId}|${props.accounts.map(accountRef).join('|')}`,()=>{const preferred=props.accounts.find((account:any)=>accountRef(account)===launcherSession.selectedAccountId)||props.accounts.find((account:any)=>account.default)||props.accounts[0];if(preferred&&selected.value!==accountRef(preferred))void select(preferred);else if(!preferred){selected.value='';selectedAccount.value=null;profile.value=null;}},{immediate:true});
 async function move(a:any,delta:number){await attempt(async()=>{await props.execute('account.move',{account:accountRef(a),delta});emit('changed');});}
 async function remove(a:any){await attempt(async()=>{await props.execute('account.remove',{account:accountRef(a),confirm:true});profile.value=null;selected.value='';emit('changed');});}
-async function installSkin(){await attempt(async()=>{await props.execute('account.skin.install',{account:selected.value,path:skinPath.value});skinPath.value='';await select({id:selected.value});});}
+async function installSkin() {
+  const params = skinParams.value;
+  if (props.busy || importing.value || !params) return;
+  importing.value = true;
+  try {
+    await attempt(async () => {
+      await props.execute('account.skin.install', params);
+      if (selected.value !== params.account) return;
+      clearSkinInput();
+      await select(selectedAccount.value);
+    });
+  } finally { importing.value = false; }
+}
 async function uploadSkin(){await attempt(async()=>{await props.execute('account.skin.upload',{account:selected.value,skin:skinName.value,variant:variant.value});await select({id:selected.value});});}
 async function resetSkin(){await attempt(async()=>{await props.execute('account.skin.reset',{account:selected.value,confirm:true});await select({id:selected.value});});}
 async function deleteSkin(s:any){await attempt(async()=>{await props.execute('account.skin.delete',{account:selected.value,skin:s.name||s.path,confirm:true});await select({id:selected.value});});}

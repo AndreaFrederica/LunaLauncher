@@ -44,7 +44,8 @@ void SequentialTask::subTaskFailed(Task::Ptr task, const QString& msg)
 {
     qWarning() << msg;
     ConcurrentTask::subTaskFailed(task, msg);
-    emitFailed(msg);
+    if (isRunning() && !isStopping())
+        emitFailed(msg);
 }
 
 void SequentialTask::updateState()

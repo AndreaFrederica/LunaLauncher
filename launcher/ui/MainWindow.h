@@ -132,6 +132,8 @@ class MainWindow : public QMainWindow {
     void on_actionViewLogsFolder_triggered();
     void on_actionViewJavaFolder_triggered();
 
+    void on_actionViewTemplateFolder_triggered();
+
     void on_actionViewSkinsFolder_triggered();
 
     void on_actionViewSelectedInstFolder_triggered();
@@ -241,7 +243,9 @@ class MainWindow : public QMainWindow {
 
     void addInstance(const QString& url = QString(), const QMap<QString, QString>& extra_info = {});
     void activateInstance(BaseInstance* instance);
+    void editInstance(BaseInstance* instance);
     void setCatBackground(bool enabled);
+    void updateCatState();
     void updateInstanceToolIcon(QString new_icon);
     void setSelectedInstanceById(const QString& id);
     void updateStatusCenter();

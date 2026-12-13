@@ -99,7 +99,7 @@ void Nide8AuthPage::onDownloadButtonClicked()
     // Create download task and show progress dialog
     auto task = makeShared<Nide8AuthDownload>();
     ProgressDialog progressDialog(this);
-    progressDialog.setSkipButton(false);
+    progressDialog.hideSkipButton();
 
     if (progressDialog.execWithTask(task.get()) == QDialog::Accepted) {
         updateStatus();

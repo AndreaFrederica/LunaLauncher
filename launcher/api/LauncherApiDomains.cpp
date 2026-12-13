@@ -14,11 +14,9 @@
 #include "minecraft/auth/AccountList.h"
 #include "minecraft/auth/MinecraftAccount.h"
 #include "minecraft/auth/LocalYggdrasil.h"
-#include "minecraft/skins/CapeChange.h"
-#include "minecraft/skins/SkinDelete.h"
+#include "minecraft/skins/SkinRequests.h"
 #include "minecraft/skins/SkinList.h"
 #include "minecraft/skins/SkinModel.h"
-#include "minecraft/skins/SkinUpload.h"
 #include "InstanceList.h"
 #include "cli/OperationService.h"
 #include "net/NetJob.h"
@@ -27,10 +25,9 @@
 #include "archive/ExportToZipTask.h"
 #include "FileSystem.h"
 #include "net/PasteUpload.h"
-#include "screenshots/ImgurUpload.h"
+#include "screenshots/ImgurAPI.h"
 #include "GZip.h"
 #include "launch/LaunchDiagnostics.h"
-#include "screenshots/ImgurAlbumCreation.h"
 #include "minecraft/auth/YggdrasilPresets.h"
 #include "net/HttpMetaCache.h"
 #include "tools/MCEditTool.h"
@@ -204,20 +201,47 @@ QJsonObject listAccountSkins(const QJsonObject& parameters)
     return OperationService::success(result);
 }
 
-QJsonObject installAccountSkin(const QJsonObject& parameters)
+QJsonObject installAccountSkin(const QJsonObject& parameters, UserInteraction& interaction, LauncherApi& api)
 {
     const auto account = findAccount(parameters.value("account").toString());
     if (!account)
         return OperationService::failure(QObject::tr("Account not found: %1").arg(parameters.value("account").toString()), 2);
-    const auto path = parameters.value("path").toString().trimmed();
-    if (path.isEmpty())
-        return OperationService::failure(QObject::tr("A skin PNG path is required."), 2);
+    // The API validator checks property types but does not enforce JSON Schema oneOf.
+    if (parameters.contains("path") + parameters.contains("url") + parameters.contains("username") != 1)
+        return OperationService::failure(QObject::tr("Specify exactly one of path, url or username."), 2);
+    if (api.isCancellationRequested())
+        return OperationService::failure(QObject::tr("Skin import cancelled."));
+
+    auto request = [&]() -> Result<SkinImportRequest> {
+        if (parameters.contains("url"))
+            return SkinImportRequest::fromUrl(parameters.value("url").toString());
+        if (parameters.contains("username"))
+            return SkinImportRequest::fromUsername(parameters.value("username").toString());
+        const auto path = parameters.value("path").toString().trimmed();
+        if (path.isEmpty())
+            return std::unexpected(QObject::tr("A skin PNG path is required."));
+        if (path.startsWith("file:", Qt::CaseInsensitive))
+            return std::unexpected(QObject::tr("Use a local PNG path, not a file URL."));
+        return SkinImportRequest(path);
+    }();
+    if (!request)
+        return OperationService::failure(request.error(), 2);
+    if (auto* task = request->task()) {
+        QString error;
+        const bool complete = waitForAccountTask(task, interaction, &error, api);
+        if (api.isCancellationRequested() || task->getState() == Task::State::AbortedByUser)
+            return OperationService::failure(QObject::tr("Skin import cancelled."));
+        if (!complete)
+            return OperationService::failure(error, 3);
+    }
+
+    // Do not hold a skin index snapshot across the nested network event loop.
     SkinList skins(nullptr, skinDirectory(), account);
-    QString installedPath;
-    const auto error = skins.installSkin(path, parameters.value("name").toString().trimmed(), &installedPath);
-    if (!error.isEmpty())
-        return OperationService::failure(error, 2);
-    return OperationService::success(QJsonObject{ { "path", installedPath }, { "name", QFileInfo(installedPath).completeBaseName() }, { "installed", true } });
+    const auto installed = request->install(skins, parameters.value("name").toString().trimmed(),
+                                            account->accountData()->minecraftProfile.capes.keys());
+    if (!installed)
+        return OperationService::failure(installed.error(), 2);
+    return OperationService::success(QJsonObject{ { "path", *installed }, { "name", QFileInfo(*installed).completeBaseName() }, { "installed", true } });
 }
 
 QJsonObject deleteAccountSkin(const QJsonObject& parameters)
@@ -419,9 +443,9 @@ QJsonObject uploadAccountSkin(LauncherApi& api, const QJsonObject& parameters, U
     const auto skinName = skin->name();
 
     auto job = makeShared<NetJob>(QObject::tr("Change skin"), APPLICATION->network(), 1);
-    job->addNetAction(SkinUpload::make(account->accessToken(), skin->getPath(), variant));
+    job->addNetAction(makeSkinUploadRequest(account->accessToken(), skin->getPath(), variant));
     if (cape != account->accountData()->minecraftProfile.currentCape)
-        job->addNetAction(CapeChange::make(account->accessToken(), cape));
+        job->addNetAction(makeCapeChangeRequest(account->accessToken(), cape));
     job->addTask(account->refresh().staticCast<Task>());
     QString error;
     if (!waitForAccountTask(job.get(), interaction, &error, api))
@@ -471,7 +495,7 @@ QJsonObject resetAccountSkin(LauncherApi& api, const QJsonObject& parameters, Us
     if (account->accessToken().isEmpty())
         return OperationService::failure(QObject::tr("The account has no access token for skin changes."), 3);
     auto job = makeShared<NetJob>(QObject::tr("Reset skin"), APPLICATION->network(), 1);
-    job->addNetAction(SkinDelete::make(account->accessToken()));
+    job->addNetAction(makeSkinDeleteRequest(account->accessToken()));
     job->addTask(account->refresh().staticCast<Task>());
     QString error;
     if (!waitForAccountTask(job.get(), interaction, &error, api))
@@ -499,7 +523,7 @@ QJsonObject selectAccountCape(LauncherApi& api, const QJsonObject& parameters, U
     if (!knownCape)
         return OperationService::failure(QObject::tr("Cape not found: %1").arg(cape), 2);
     auto job = makeShared<NetJob>(QObject::tr("Change cape"), APPLICATION->network(), 1);
-    job->addNetAction(CapeChange::make(account->accessToken(), cape));
+    job->addNetAction(makeCapeChangeRequest(account->accessToken(), cape));
     job->addTask(account->refresh().staticCast<Task>());
     QString error;
     if (!waitForAccountTask(job.get(), interaction, &error, api))
@@ -1060,23 +1084,24 @@ QJsonObject uploadLog(LauncherApi& api, const QJsonObject& parameters, UserInter
     if (content.toUtf8().size() > 16 * 1024 * 1024)
         return OperationService::failure("Log exceeds the upload limit (16 MiB).", 2);
     int type = parameters.value("pasteType").toInt(APPLICATION->settings()->get("PastebinType").toInt());
-    type = qBound<int>(PasteUpload::First, type, PasteUpload::Last);
+    using PasteType = PasteUpload::Type;
+    type = qBound(PasteType(PasteType::NullPointer).toInt(), type, PasteType(PasteType::Mclogs).toInt());
+    const PasteType pasteType(type);
     QString base = parameters.value("baseUrl").toString(APPLICATION->settings()->get("PastebinCustomAPIBase").toString());
     bool truncated = false;
-    if (type == PasteUpload::Mclogs && parameters.value("truncate").toBool() && content.count('\n') >= PasteUpload::MaxMclogsLines) {
+    if (pasteType.value() == PasteType::Mclogs && parameters.value("truncate").toBool() && content.count('\n') >= PasteUpload::MaxMclogsLines) {
         content = PasteUpload::truncateLogForMclogs(content);
         truncated = true;
     }
     auto job = makeShared<NetJob>("API log upload", APPLICATION->network());
-    auto upload = new PasteUpload(content, base, static_cast<PasteUpload::PasteType>(type));
-    job->addNetAction(Net::NetRequest::Ptr(upload));
+    auto [upload, link] = pasteType.make(std::move(content), base);
+    if (!upload)
+        return OperationService::failure("Invalid paste service or URL.", 2);
+    job->addNetAction(upload);
     QString error;
     if (!waitForAccountTask(job.get(), interaction, &error, api))
         return OperationService::failure(error);
-    const QUrl link(upload->pasteLink());
-    if (!link.isValid() || link.host().isEmpty() || (link.scheme() != "https" && link.scheme() != "http"))
-        return OperationService::failure("The paste service did not return a valid share URL.");
-    return OperationService::success(QJsonObject{ { "url", upload->pasteLink() }, { "pasteType", type }, { "truncated", truncated } });
+    return OperationService::success(QJsonObject{ { "url", *link }, { "pasteType", type }, { "truncated", truncated } });
 }
 
 QJsonObject uploadScreenshot(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
@@ -1090,7 +1115,7 @@ QJsonObject uploadScreenshot(LauncherApi& api, const QJsonObject& parameters, Us
         return OperationService::failure(QObject::tr("Screenshot not found."), 2);
     auto shot = std::make_shared<ScreenShot>(file);
     auto job = makeShared<NetJob>("API screenshot upload", APPLICATION->network());
-    job->addNetAction(ImgurUpload::make(shot));
+    job->addNetAction(ImgurAPI::makeUpload(shot).first);
     QString error;
     if (!waitForAccountTask(job.get(), interaction, &error, api))
         return OperationService::failure(error);
@@ -1110,7 +1135,7 @@ QJsonObject uploadScreenshotAlbum(LauncherApi& api, const QJsonObject& parameter
         const auto file = safeFileInRoots(name.toString(), { root });
         if (!file.isFile()) return OperationService::failure("Screenshot not found: " + name.toString(), 2);
         auto shot = std::make_shared<ScreenShot>(file);
-        shots.append(shot); uploads->addNetAction(ImgurUpload::make(shot));
+        shots.append(shot); uploads->addNetAction(ImgurAPI::makeUpload(shot).first);
     }
     QString error;
     bool complete = waitForAccountTask(uploads.get(), interaction, &error, api);
@@ -1118,9 +1143,9 @@ QJsonObject uploadScreenshotAlbum(LauncherApi& api, const QJsonObject& parameter
     for (const auto& shot : shots) if (!shot->m_url.isEmpty()) images.append(QJsonObject{ { "url", shot->m_url }, { "id", shot->m_imgurId } });
     QJsonObject result{ { "images", images }, { "complete", false }, { "error", error } };
     if (!complete) return OperationService::success(result);
-    auto albumResult = std::make_shared<ImgurAlbumCreation::Result>();
+    auto [albumRequest, albumResult] = ImgurAPI::makeAlbum(shots);
     auto album = makeShared<NetJob>("API screenshot album", APPLICATION->network());
-    album->addNetAction(ImgurAlbumCreation::make(albumResult, shots));
+    album->addNetAction(albumRequest);
     complete = waitForAccountTask(album.get(), interaction, &error, api) && !albumResult->id.isEmpty();
     result.insert("complete", complete); result.insert("error", error);
     if (complete) {
@@ -1569,11 +1594,18 @@ void registerLauncherApiDomains(LauncherApi& api)
     api.registerOperation({ "account.skin.list", "List locally stored skins for an account.",
                             objectSchema({ { "account", accountRef } }, { "account" }), "account.skins" },
                            [](const QJsonObject& parameters, UserInteraction&) { return listAccountSkins(parameters); });
-    api.registerOperation({ "account.skin.install", "Add a local PNG skin to the launcher skin library.",
-                            objectSchema({ { "account", accountRef }, { "path", stringProperty("Skin PNG path.") },
-                                           { "name", stringProperty("Optional skin file name.") } },
-                                          { "account", "path" }), "account.skins" },
-                           [](const QJsonObject& parameters, UserInteraction&) { return installAccountSkin(parameters); });
+    auto skinInstallSchema = objectSchema({ { "account", accountRef }, { "path", stringProperty("Local skin PNG path.") },
+                                            { "url", stringProperty("Absolute HTTP(S) skin PNG URL.") },
+                                            { "username", stringProperty("Minecraft Java username.") },
+                                            { "name", stringProperty("Optional skin file name.") } }, { "account" });
+    skinInstallSchema.insert("oneOf", QJsonArray{ QJsonObject{ { "required", QJsonArray{ "path" } } },
+                                                  QJsonObject{ { "required", QJsonArray{ "url" } } },
+                                                  QJsonObject{ { "required", QJsonArray{ "username" } } } });
+    api.registerOperation({ "account.skin.install", "Add a skin from exactly one of path, url or username to the launcher skin library.",
+                            skinInstallSchema, "account.skins" },
+                          [&api](const QJsonObject& parameters, UserInteraction& interaction) {
+                              return installAccountSkin(parameters, interaction, api);
+                          });
     api.registerOperation({ "account.skin.delete", "Delete a local skin from the launcher skin library.",
                             objectSchema({ { "account", accountRef }, { "skin", stringProperty("Skin name or path.") },
                                            { "confirm", boolProperty("Confirm deletion.") }, { "trash", boolProperty("Move to trash.") } },

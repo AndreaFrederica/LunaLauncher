@@ -122,7 +122,7 @@ bool SkinList::update()
     auto folderContents = m_dir.entryInfoList();
     // if there are any untracked files...
     for (QFileInfo entry : folderContents) {
-        if (!entry.isFile() && entry.suffix() != "png")
+        if (!entry.isFile() || entry.suffix().compare("png", Qt::CaseInsensitive) != 0)
             continue;
 
         SkinModel w(entry.absoluteFilePath());
@@ -240,6 +240,8 @@ QVariant SkinList::data(const QModelIndex& index, int role) const
         return QVariant();
     auto skin = m_skinList[row];
     switch (role) {
+        case Qt::SizeHintRole:
+            return QSize(100, 66);
         case Qt::DecorationRole: {
             auto preview = skin.getPreview();
             if (preview.isNull()) {
@@ -248,9 +250,8 @@ QVariant SkinList::data(const QModelIndex& index, int role) const
             return preview;
         }
         case Qt::DisplayRole:
-            return skin.name();
+        case Qt::ToolTipRole:
         case Qt::UserRole:
-            return skin.name();
         case Qt::EditRole:
             return skin.name();
         default:
@@ -355,14 +356,10 @@ bool SkinList::deleteSkin(const QString& key, bool trash)
     int idx = getSkinIndex(key);
     if (idx != -1) {
         auto s = m_skinList[idx];
-        if (trash) {
-            if (FS::trash(s.getPath(), nullptr)) {
-                m_skinList.remove(idx);
-                save();
-                return true;
-            }
-        } else if (QFile::remove(s.getPath())) {
+        if (trash ? FS::trash(s.getPath(), nullptr) : QFile::remove(s.getPath())) {
+            beginRemoveRows({}, idx, idx);
             m_skinList.remove(idx);
+            endRemoveRows();
             save();
             return true;
         }
@@ -411,6 +408,7 @@ bool SkinList::setData(const QModelIndex& idx, const QVariant& value, int role)
         if (!skin.rename(newName))
             return false;
         save();
+        emit dataChanged(idx, idx, { Qt::DisplayRole, Qt::EditRole, Qt::ToolTipRole, Qt::UserRole });
     }
     return true;
 }
@@ -424,11 +422,12 @@ void SkinList::updateSkin(SkinModel* s)
             m_skinList[i].setModel(s->getModel());
             m_skinList[i].setURL(s->getURL());
             done = true;
+            emit dataChanged(index(i, 0), index(i, 0));
             break;
         }
     }
     if (!done) {
-        beginInsertRows(QModelIndex(), m_skinList.count(), m_skinList.count() + 1);
+        beginInsertRows(QModelIndex(), m_skinList.count(), m_skinList.count());
         m_skinList.append(*s);
         endInsertRows();
     }

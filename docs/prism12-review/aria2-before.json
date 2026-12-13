@@ -1,0 +1,198 @@
+{
+  "cli": "b48b044d8816bd6792ff01accde4afb27e8082537b4c07f7db91a27b4bd36cd1",
+  "aria2": "be2099c214f63a3cb4954b09a0becd6e2e34660b886d4c898d260febfe9d70c2",
+  "idleBefore": "2026-12-13T21:11:37+08:00",
+  "idleAfter": "2026-12-13T21:11:38+08:00",
+  "cases": [
+    {
+      "case": "valid",
+      "hits": [
+        {
+          "path": "/good.jar",
+          "marked": true,
+          "targetExists": false
+        }
+      ],
+      "ok": true,
+      "error": "",
+      "queueAfter": [
+        "complete"
+      ],
+      "cacheOk": true,
+      "observedSizes": [
+        131192
+      ],
+      "bytes": 131192,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "bad",
+      "hits": [
+        {
+          "path": "/bad.jar",
+          "marked": true,
+          "targetExists": false
+        },
+        {
+          "path": "/bad.jar",
+          "marked": true,
+          "targetExists": false
+        },
+        {
+          "path": "/bad.jar",
+          "marked": true,
+          "targetExists": false
+        }
+      ],
+      "ok": false,
+      "error": "Game update failed: it was impossible to fetch the required libraries.\nReason:\naria2 output validation failed for <root>/libraries/gtnh/natives/lwjgl3/3.4.3/lwjgl3-3.4.3-natives-windows.jar: Checksum mismatch: expected 9586d83903cec1009c3abb1eb7691be8ed985680, got 215134c292c9fdcddf2e565600e63e975cd6abfb",
+      "queueAfter": [
+        "complete",
+        "complete",
+        "complete"
+      ],
+      "observedSizes": [],
+      "bytes": null,
+      "file": "absent",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "short",
+      "hits": [
+        {
+          "path": "/short.jar",
+          "marked": true,
+          "targetExists": false
+        }
+      ],
+      "ok": true,
+      "error": "",
+      "queueAfter": [
+        "complete"
+      ],
+      "observedSizes": [
+        131160
+      ],
+      "bytes": 131160,
+      "file": "invalid",
+      "leftovers": [],
+      "pass": false
+    },
+    {
+      "case": "checksumSwitch",
+      "hits": [
+        {
+          "path": "/bad.jar",
+          "marked": true,
+          "targetExists": false
+        },
+        {
+          "path": "/good.jar",
+          "marked": true,
+          "targetExists": false
+        }
+      ],
+      "ok": true,
+      "error": "",
+      "queueAfter": [
+        "complete",
+        "complete"
+      ],
+      "observedSizes": [
+        131192
+      ],
+      "bytes": 131192,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "httpSwitch",
+      "hits": [
+        {
+          "path": "/404.jar",
+          "marked": true,
+          "targetExists": false
+        },
+        {
+          "path": "/good.jar",
+          "marked": true,
+          "targetExists": false
+        }
+      ],
+      "ok": true,
+      "error": "",
+      "queueAfter": [
+        "complete",
+        "error"
+      ],
+      "observedSizes": [
+        131192
+      ],
+      "bytes": 131192,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "cancel",
+      "hits": [
+        {
+          "path": "/slow.jar",
+          "marked": true,
+          "targetExists": false
+        }
+      ],
+      "started": true,
+      "during": [
+        ".aria2part",
+        ".aria2"
+      ],
+      "ok": false,
+      "error": "Aborted",
+      "queueAfter": [
+        "removed"
+      ],
+      "observedSizes": [],
+      "bytes": null,
+      "file": "absent",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "missingOff",
+      "hits": [],
+      "ok": false,
+      "error": "Game update failed: it was impossible to fetch the required libraries.\nReason:\naria2c was not found.",
+      "queueAfter": [],
+      "observedSizes": [],
+      "bytes": null,
+      "file": "absent",
+      "leftovers": [],
+      "pass": true
+    },
+    {
+      "case": "missingOn",
+      "hits": [
+        {
+          "path": "/good.jar",
+          "marked": false,
+          "targetExists": false
+        }
+      ],
+      "ok": true,
+      "error": "",
+      "queueAfter": [],
+      "observedSizes": [
+        131192
+      ],
+      "bytes": 131192,
+      "file": "verified",
+      "leftovers": [],
+      "pass": true
+    }
+  ]
+}

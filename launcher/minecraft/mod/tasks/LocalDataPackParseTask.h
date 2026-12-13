@@ -21,6 +21,9 @@
 
 #pragma once
 
+#include <atomic>
+#include <QImage>
+
 #include <QDebug>
 #include <QObject>
 
@@ -32,16 +35,16 @@ namespace DataPackUtils {
 
 enum class ProcessingLevel { Full, BasicInfoOnly };
 
-bool process(DataPack* pack, ProcessingLevel level = ProcessingLevel::Full);
+bool process(DataPack* pack, ProcessingLevel level = ProcessingLevel::Full, QImage* image = nullptr);
 
-bool processZIP(DataPack* pack, ProcessingLevel level = ProcessingLevel::Full);
-bool processFolder(DataPack* pack, ProcessingLevel level = ProcessingLevel::Full);
+bool processZIP(DataPack* pack, ProcessingLevel level = ProcessingLevel::Full, QImage* image = nullptr);
+bool processFolder(DataPack* pack, ProcessingLevel level = ProcessingLevel::Full, QImage* image = nullptr);
 
 bool processMCMeta(DataPack* pack, QByteArray&& raw_data);
 
 QString processComponent(const QJsonValue& value, bool strikethrough = false, bool underline = false);
 
-bool processPackPNG(const DataPack* pack, QByteArray&& raw_data);
+bool processPackPNG(const DataPack* pack, QByteArray&& raw_data, QImage* image = nullptr);
 
 /// processes ONLY the pack.png (rest of the pack may be invalid)
 bool processPackPNG(const DataPack* pack);
@@ -57,14 +60,19 @@ bool validateResourcePack(QFileInfo file);
 class LocalDataPackParseTask : public Task {
     Q_OBJECT
    public:
-    LocalDataPackParseTask(int token, DataPack* dp);
+    explicit LocalDataPackParseTask(const QFileInfo& file);
 
     void executeTask() override;
 
-    int token() const { return m_token; }
+    bool canAbort() const override { return true; }
+    bool abort() override { m_aborted.store(true); return true; }
+    void applyTo(DataPack& pack) const;
 
    private:
-    int m_token;
-
-    DataPack* m_data_pack;
+    const QFileInfo m_file;
+    std::atomic<bool> m_aborted = false;
+    int m_format = 0;
+    std::pair<int, int> m_minimum, m_maximum;
+    QString m_description;
+    QImage m_image;
 };

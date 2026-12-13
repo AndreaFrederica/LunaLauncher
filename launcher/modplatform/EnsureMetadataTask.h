@@ -16,12 +16,17 @@ class EnsureMetadataTask : public Task {
 
    public:
     EnsureMetadataTask(Resource*, QDir, ModPlatform::ResourceProvider = ModPlatform::ResourceProvider::MODRINTH);
-    EnsureMetadataTask(QList<Resource*>&, QDir, ModPlatform::ResourceProvider = ModPlatform::ResourceProvider::MODRINTH);
+    // A zero budget uses the launcher's configured concurrency.
+    EnsureMetadataTask(const QList<Resource*>&, QDir, ModPlatform::ResourceProvider = ModPlatform::ResourceProvider::MODRINTH,
+                       int hashConcurrency = 0);
     EnsureMetadataTask(QHash<QString, Resource*>&, QDir, ModPlatform::ResourceProvider = ModPlatform::ResourceProvider::MODRINTH);
+    void setUpdateLock(bool lockUpdate) { m_lockUpdate = lockUpdate; }
 
     ~EnsureMetadataTask() = default;
 
     Task::Ptr getHashingTask() { return m_hashingTask; }
+
+    bool canAbort() const override { return true; }
 
    public slots:
     bool abort() override;
@@ -40,6 +45,7 @@ class EnsureMetadataTask : public Task {
     enum class RemoveFromList { Yes, No };
     void emitReady(Resource*, QString key = {}, RemoveFromList = RemoveFromList::Yes);
     void emitFail(Resource*, QString key = {}, RemoveFromList = RemoveFromList::Yes);
+    void failRemaining(const QString& reason);
 
     // Hashes and stuff
     Hashing::Hasher::Ptr createNewHash(Resource*);
@@ -57,6 +63,7 @@ class EnsureMetadataTask : public Task {
     QHash<QString, Resource*> m_resources;
     QDir m_indexDir;
     ModPlatform::ResourceProvider m_provider;
+    bool m_lockUpdate = false;
 
     QHash<QString, ModPlatform::IndexedVersion> m_tempVersions;
     Task::Ptr m_hashingTask;

@@ -1,0 +1,6 @@
+PASS   : ClassicWorkflowTest::initTestCase()
+PASS   : ClassicWorkflowTest::resourceDependencyBindings()
+PASS   : ClassicWorkflowTest::resourceDependencyUpdate()
+PASS   : ClassicWorkflowTest::resourceRunningApi()
+PASS   : ClassicWorkflowTest::cleanupTestCase()
+Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted, 1424ms

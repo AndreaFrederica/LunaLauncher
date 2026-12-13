@@ -1,0 +1,57 @@
+﻿路径,变更,状态,影响及用例或不适用理由
+launcher/minecraft/auth/AccountData.cpp,保留,已审,已逐文件审阅账户持久化、刷新队列、模型信号和状态传播。
+launcher/minecraft/auth/AccountData.h,保留,已审,保留 Prism12 网络错误字段，纳入 Luna 认证状态传播。
+launcher/minecraft/auth/AccountList.cpp,M,已审,手工保留 Luna 账户刷新队列与事件语义，采用 Prism12 严格 JSON 错误处理和显式刷新标记。
+launcher/minecraft/auth/AccountList.h,保留,已审,保留刷新集合，移除旧 profileNames API 与当前调用方一致。
+launcher/minecraft/auth/AuthFlow.cpp,保留,已审,保留 Device Code 取消链路、Yggdrasil/UnifiedPass 扩展和本地快照。
+launcher/minecraft/auth/AuthFlow.h,保留,已审,已逐文件审阅认证会话、流程、步骤接口和 Luna 扩展字段。
+launcher/minecraft/auth/AuthSession.cpp,M,已审,已逐文件审阅认证会话、流程、步骤接口和 Luna 扩展字段。
+launcher/minecraft/auth/AuthSession.h,保留,已审,已逐文件审阅认证会话、流程、步骤接口和 Luna 扩展字段。
+launcher/minecraft/auth/AuthStep.h,保留,已审,已逐文件审阅认证会话、流程、步骤接口和 Luna 扩展字段。
+launcher/minecraft/auth/AuthlibInjector.cpp,M,已审,保留 Luna authlib-injector 镜像、缓存和 LaunchTask 集成，按对应实现交叉审阅。
+launcher/minecraft/auth/AuthlibInjector.h,保留,已审,保留 Luna authlib-injector 镜像、缓存和 LaunchTask 集成，按对应实现交叉审阅。
+launcher/minecraft/auth/AuthlibInjectorDownload.cpp,M,已审,修复为 HTTPS、SHA-256 强校验和 QSaveFile 原子发布，避免镜像错误或半成品覆盖。
+launcher/minecraft/auth/AuthlibInjectorDownload.h,M,已审,保留 Luna authlib-injector 镜像、缓存和 LaunchTask 集成，按对应实现交叉审阅。
+launcher/minecraft/auth/AuthlibInjectorDownloadTask.cpp,M,已审,保留 Luna authlib-injector 镜像、缓存和 LaunchTask 集成，按对应实现交叉审阅。
+launcher/minecraft/auth/AuthlibInjectorDownloadTask.h,M,已审,保留 Luna authlib-injector 镜像、缓存和 LaunchTask 集成，按对应实现交叉审阅。
+launcher/minecraft/auth/LocalYggdrasil.cpp,M,已审,保留 Luna 本地 Yggdrasil 服务、快照和回退行为，未用上游文件覆盖。
+launcher/minecraft/auth/LocalYggdrasil.h,保留,已审,保留 Luna 本地 Yggdrasil 服务、快照和回退行为，未用上游文件覆盖。
+launcher/minecraft/auth/MinecraftAccount.cpp,M,已审,已逐文件审阅 Minecraft 账户和 UUID 辅助逻辑，保留 Classic 会话字段。
+launcher/minecraft/auth/MinecraftAccount.h,保留,已审,已逐文件审阅 Minecraft 账户和 UUID 辅助逻辑，保留 Classic 会话字段。
+launcher/minecraft/auth/MinecraftUuid.h,M,已审,已逐文件审阅 Minecraft 账户和 UUID 辅助逻辑，保留 Classic 会话字段。
+launcher/minecraft/auth/Nide8Auth.cpp,M,已审,保留 Luna Nide8Auth 下载与启动集成，已检查取消、缓存下限和原子写入。
+launcher/minecraft/auth/Nide8Auth.h,保留,已审,保留 Luna Nide8Auth 下载与启动集成，已检查取消、缓存下限和原子写入。
+launcher/minecraft/auth/Nide8AuthDownload.cpp,M,已审,保留 Luna Nide8Auth 下载与启动集成，已检查取消、缓存下限和原子写入。
+launcher/minecraft/auth/Nide8AuthDownload.h,M,已审,保留 Luna Nide8Auth 下载与启动集成，已检查取消、缓存下限和原子写入。
+launcher/minecraft/auth/Nide8AuthDownloadTask.cpp,M,已审,保留 Luna Nide8Auth 下载与启动集成，已检查取消、缓存下限和原子写入。
+launcher/minecraft/auth/Nide8AuthDownloadTask.h,M,已审,保留 Luna Nide8Auth 下载与启动集成，已检查取消、缓存下限和原子写入。
+launcher/minecraft/auth/Parsers.cpp,M,已审,迁移 Prism12 Result/Json 解析与有限数值校验，保留 Luna 认证字段和错误兼容。
+launcher/minecraft/auth/Parsers.h,保留,已审,同步解析接口，调用方已按当前返回类型审阅。
+launcher/minecraft/auth/YggdrasilPresets.cpp,M,已审,保留 Luna Yggdrasil 配置、OAuth/标准令牌、预设和本地管理服务扩展。
+launcher/minecraft/auth/YggdrasilPresets.h,保留,已审,保留 Luna Yggdrasil 配置、OAuth/标准令牌、预设和本地管理服务扩展。
+launcher/minecraft/auth/steps/EntitlementsStep.cpp,M,已审,由 Download 迁移到 Request，保留 Luna 离线错误分类。
+launcher/minecraft/auth/steps/EntitlementsStep.h,M,已审,同步请求成员类型。
+launcher/minecraft/auth/steps/GetSkinStep.cpp,M,已审,由 Download 迁移到 Request，保留皮肤事件终态。
+launcher/minecraft/auth/steps/GetSkinStep.h,M,已审,同步请求成员类型。
+launcher/minecraft/auth/steps/LauncherLoginStep.cpp,M,已审,保留 Prism12 网络错误分类与 Luna 账户状态更新。
+launcher/minecraft/auth/steps/LauncherLoginStep.h,M,已审,同步 Request 类型。
+launcher/minecraft/auth/steps/MSADeviceCodeStep.cpp,M,已审,保留设备码轮询、取消、超时和 Prism12 响应校验。
+launcher/minecraft/auth/steps/MSADeviceCodeStep.h,M,已审,保留 abort 公共槽与当前事件语义。
+launcher/minecraft/auth/steps/MSAStep.cpp,保留,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/MSAStep.h,保留,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/MinecraftProfileStep.cpp,M,已审,保留 404 无档案行为与离线状态传播。
+launcher/minecraft/auth/steps/MinecraftProfileStep.h,M,已审,同步 Request 类型。
+launcher/minecraft/auth/steps/UnifiedPassAuthStep.cpp,M,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/UnifiedPassAuthStep.h,M,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/UnifiedPassMetaStep.cpp,M,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/UnifiedPassMetaStep.h,M,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/XboxAuthorizationStep.cpp,M,已审,保留 STS 错误映射并区分服务器离线。
+launcher/minecraft/auth/steps/XboxAuthorizationStep.h,M,已审,同步 Request 类型。
+launcher/minecraft/auth/steps/XboxUserStep.cpp,M,已审,保留 Xbox 错误分类并记录 networkError。
+launcher/minecraft/auth/steps/XboxUserStep.h,M,已审,同步 Request 类型。
+launcher/minecraft/auth/steps/YggdrasilAuthStep.cpp,M,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/YggdrasilAuthStep.h,M,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/YggdrasilProfileSelectStep.cpp,M,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/YggdrasilProfileSelectStep.h,保留,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/YggdrasilProfileStep.cpp,M,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。
+launcher/minecraft/auth/steps/YggdrasilProfileStep.h,M,已审,已逐文件对照 Prism12 与 Luna，保留认证步骤顺序、取消语义、错误状态和事件信号。

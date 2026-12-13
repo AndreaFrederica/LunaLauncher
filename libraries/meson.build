@@ -117,7 +117,14 @@ subdir('source_lists')
 
 qtermwidget_ui_generated = qt.preprocess(
   ui_files: files('qtermwidget/lib/util/SearchBar.ui'),
-  qresources: files('qtermwidget/lib/res.qrc'),
+)
+
+# Resource registration has no referenced symbols. Keep just the RCC object
+# when linking static QTermWidget into the launcher.
+qtermwidget_resources = static_library(
+  'qtermwidget_resources',
+  qt.preprocess(qresources: files('qtermwidget/lib/res.qrc')),
+  dependencies: qt_core_dep,
 )
 
 qtermwidget_moc_generated = qt.preprocess(
@@ -188,7 +195,11 @@ qtermwidget_lib = static_library(
   ] + qtermwidget_platform_deps,
 )
 
-qtermwidget_dep = declare_dependency(include_directories: qtermwidget_inc, link_with: qtermwidget_lib)
+qtermwidget_dep = declare_dependency(
+  include_directories: qtermwidget_inc,
+  link_with: qtermwidget_lib,
+  link_whole: qtermwidget_resources,
+)
 
 launcher_java_common_sources = [
   'launcher/org/prismlauncher/EntryPoint.java',

@@ -9,7 +9,7 @@
 class ServerPingTask : public Task {
     Q_OBJECT
    public:
-    explicit ServerPingTask(QString domain, int port) : Task(), m_domain(domain), m_port(port) {}
+    explicit ServerPingTask(QString domain, int port) : Task(), m_domain(domain), m_port(port) { setAbortable(true); }
     ~ServerPingTask() override = default;
     int m_outputOnlinePlayers = -1;
     QJsonObject m_outputData;
@@ -17,6 +17,7 @@ class ServerPingTask : public Task {
    private:
     QString m_domain;
     int m_port;
+    quint64 m_queryGeneration = 0;
 
    protected:
     virtual void executeTask() override;

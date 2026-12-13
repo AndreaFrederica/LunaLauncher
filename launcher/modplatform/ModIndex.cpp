@@ -55,7 +55,21 @@ QString IndexedVersionType::toString() const
 
 IndexedVersionType IndexedVersionType::fromString(const QString& type)
 {
-    return s_indexed_version_type_names.value(type, IndexedVersionType::Unknown);
+    return s_indexed_version_type_names.value(type.toLower(), IndexedVersionType::Unknown);
+}
+
+QStringList IndexedVersionType::normalizeReleaseTypes(const QStringList& names)
+{
+    QStringList types;
+    for (const auto& name : names) {
+        const auto type = fromString(name);
+        if (!type.isValid())
+            continue;
+        const auto normalized = type.toString();
+        if (!types.contains(normalized))
+            types.append(normalized);
+    }
+    return types;
 }
 
 const char* ProviderCapabilities::name(ResourceProvider p)

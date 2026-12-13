@@ -2,6 +2,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QMap>
+#include <QRegularExpression>
 
 QString MotdRenderer::render(const QJsonValue &motd)
 {
@@ -16,11 +17,7 @@ QString MotdRenderer::parseComponent(const QJsonValue &component, const QString 
 
     if (component.isString()) {
         text = component.toString().toHtmlEscaped();
-        // Handle legacy color codes in string (e.g. §a) - simplified for now, just stripping or keeping
-        // For a full implementation, we'd need to parse § codes.
-        // Let's assume JSON format primarily, or simple string without codes for now.
-        // If it contains codes, they will be displayed as is or we can strip them.
-        return text; // Basic string return
+        return currentStyle.isEmpty() ? text : QString("<span style=\"%1\">%2</span>").arg(currentStyle, text);
     } else if (component.isObject()) {
         QJsonObject obj = component.toObject();
 
@@ -94,6 +91,8 @@ QString MotdRenderer::mapColorToHex(const QString &colorName)
         {"white", "#FFFFFF"}
     };
 
-    if (colorName.startsWith("#")) return colorName; // Hex code
+    static const QRegularExpression rgb(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+    if (rgb.match(colorName).hasMatch())
+        return colorName;
     return colorMap.value(colorName, "#AAAAAA"); // Default gray
 }

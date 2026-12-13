@@ -23,7 +23,7 @@ void GetSkinStep::perform()
         auto url = QUrl(source);
         if (m_data->type == AccountType::MSA)
             url = LocalYggdrasil::instance().textureUrl(url);
-        auto [request, response] = Net::Download::makeByteArray(url);
+        auto [request, response] = Net::Request::makeByteArray(url);
         auto* download = request.get();
         connect(download, &Task::finished, this, [this, download, response, capeId] {
             if (download->error() != QNetworkReply::NoError)

@@ -4,6 +4,7 @@
 
 !include "x64.nsh"
 
+AllowSkipFiles off
 Unicode true
 
 Name "@Launcher_DisplayName@"
@@ -393,6 +394,10 @@ Section "@Launcher_DisplayName@"
   WriteRegStr HKCU Software\Classes\curseforge "URL Protocol" ""
   WriteRegStr HKCU Software\Classes\curseforge\shell\open\command "" '"$INSTDIR\@Launcher_APP_BINARY_NAME@.exe" "%1"'
 
+  ; Write the URL Handler into registry for modrinth
+  WriteRegStr HKCU Software\Classes\modrinth "URL Protocol" ""
+  WriteRegStr HKCU Software\Classes\modrinth\shell\open\command "" '"$INSTDIR\@Launcher_APP_BINARY_NAME@.exe" "%1"'
+
   ; Write the URL Handler into registry for prismlauncher
   WriteRegStr HKCU Software\Classes\@Launcher_APP_BINARY_NAME@ "URL Protocol" ""
   WriteRegStr HKCU Software\Classes\@Launcher_APP_BINARY_NAME@\shell\open\command "" '"$INSTDIR\@Launcher_APP_BINARY_NAME@.exe" "%1"'
@@ -462,6 +467,20 @@ SectionEnd
 Section "Uninstall"
 
   nsExec::Exec /TIMEOUT=2000 'TaskKill /IM @Launcher_APP_BINARY_NAME@.exe /F'
+
+  ; A newer installation or another handler may have taken over this scheme.
+  ReadRegStr $0 HKCU SOFTWARE\@Launcher_CommonName@ "InstallDir"
+  ${If} $0 == "$INSTDIR"
+    ReadRegStr $1 HKCU Software\Classes\modrinth\shell\open\command ""
+    ${If} $1 == '"$INSTDIR\@Launcher_APP_BINARY_NAME@.exe" "%1"'
+      DeleteRegValue HKCU Software\Classes\modrinth\shell\open\command ""
+      DeleteRegKey /ifempty HKCU Software\Classes\modrinth\shell\open\command
+      DeleteRegKey /ifempty HKCU Software\Classes\modrinth\shell\open
+      DeleteRegKey /ifempty HKCU Software\Classes\modrinth\shell
+      DeleteRegValue HKCU Software\Classes\modrinth "URL Protocol"
+      DeleteRegKey /ifempty HKCU Software\Classes\modrinth
+    ${EndIf}
+  ${EndIf}
 
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\@Launcher_CommonName@"
   DeleteRegKey HKCU SOFTWARE\@Launcher_CommonName@

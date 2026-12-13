@@ -761,9 +761,9 @@ QJsonObject ThemeDownloadDialog::queryParameters() const
 }
 void ThemeDownloadDialog::query(bool refresh, int page, const QString& contentId)
 {
+    const auto generation = ++m_queryGeneration;
     if (m_query && m_query->isRunning())
         m_query->abort();
-    const auto generation = ++m_queryGeneration;
     auto params = queryParameters();
     params.insert("page", page);
     params.insert("refresh", refresh);
@@ -944,7 +944,7 @@ void ThemeDownloadDialog::startInstall(QJsonObject request, std::function<void(b
     m_service->retainTask(task);
     connect(task.get(), &Task::succeeded, m_service, [] { APPLICATION->themeManager()->refresh(); });
     if (completion) {
-        connect(task.get(), &Task::finished, this, [this, task, completion = std::move(completion)] {
+        connect(task.get(), &Task::finished, this, [task = task.get(), completion = std::move(completion)] {
             if (task->wasSuccessful()) {
                 const auto unresolved = task->result().value("unresolvedDependencies").toArray();
                 if (!unresolved.isEmpty()) {
@@ -1554,8 +1554,11 @@ void ThemeDownloadDialog::installCompletionItem(const QJsonObject& item)
             install.insert("name", raw->result().value("items").toArray().first().toObject().value("name"));
         install.insert("fileId", file.value("id"));
         install.insert("name", file.value("name"));
-        install.insert("title", item.value("name").toString().isEmpty() ? raw->result().value("items").toArray().at(0).toObject().value("name")
-                                                                          : item.value("name"));
+        const auto items = raw->result().value("items").toArray();
+        const auto title = !item.value("name").toString().isEmpty() ? item.value("name")
+                          : !items.isEmpty() ? items.first().toObject().value("name")
+                                             : file.value("name");
+        install.insert("title", title);
         install.insert("version", file.value("version"));
         install.insert("components", QJsonArray{ item.value("category") });
         startInstall(install, [this, item](bool succeeded, const QString& error) {

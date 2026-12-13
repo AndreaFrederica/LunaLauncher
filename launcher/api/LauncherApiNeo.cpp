@@ -32,6 +32,7 @@ void registerLauncherApiNeoOperations(LauncherApi& api)
         "Start an asynchronous Neo UI task immediately. Independent instance keys run in parallel; conflicting keys queue.",
         objectSchema({ { "operation", stringProperty("Any asynchronous operation: instance/import/update/launch/export/convert, instance-store mutations, instance.store-transfer, startup data migration/switching, vanilla.loader.install, sync.profile mutations, java/account/resource/modpack/server operations.") },
                        { "parameters", QJsonObject{ { "type", "object" }, { "description", "Operation parameters." } } },
+                       { "idempotencyKey", stringProperty("Optional retry key. Reuse only for the same operation; a different operation is rejected.") },
                        { "priority", stringProperty("normal or high.") } }, { "operation", "parameters" }),
         "neo", true },
         [](const QJsonObject& p, UserInteraction& interaction) {

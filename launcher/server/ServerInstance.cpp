@@ -183,7 +183,7 @@ std::shared_ptr<ModFolderModel> ServerInstance::loaderModList() const
     if (!m_loaderModList)
     {
         bool is_indexed = !APPLICATION->settings()->get("ModMetadataDisabled").toBool();
-        m_loaderModList.reset(new ModFolderModel(QDir(FS::PathCombine(instanceRoot(), "mods")), const_cast<ServerInstance*>(this), is_indexed, true));
+        m_loaderModList.reset(new ModFolderModel("mods", QDir(FS::PathCombine(instanceRoot(), "mods")), const_cast<ServerInstance*>(this), is_indexed, true));
     }
     return m_loaderModList;
 }

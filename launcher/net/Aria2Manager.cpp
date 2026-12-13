@@ -547,6 +547,8 @@ QStringList Aria2Manager::splitExtraArgs(const QString& raw) const
 
 void Aria2Manager::processFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
+    ++m_processGeneration;
+    m_refreshSerials.clear();
     m_pollTimer.stop();
     m_webSocket.close();
 
@@ -558,6 +560,7 @@ void Aria2Manager::processFinished(int exitCode, QProcess::ExitStatus exitStatus
 
     failActiveDownloads(tr("%1 (exit code %2)").arg(reason).arg(exitCode));
     m_activeGids.clear();
+    m_refreshSerials.clear();
     m_status = tr("Stopped (exit code %1)").arg(exitCode);
     m_shutdownRequested = false;
     m_restartAttempts = 0;
@@ -580,6 +583,7 @@ void Aria2Manager::restartActiveDownloads(const QString& reason)
     if (m_restartAttempts >= MAX_RESTART_ATTEMPTS) {
         failActiveDownloads(tr("%1. Restart limit reached.").arg(reason));
         m_activeGids.clear();
+        m_refreshSerials.clear();
         m_status = tr("Stopped");
         emit statusChanged();
         emit downloadsChanged();
@@ -594,6 +598,7 @@ void Aria2Manager::restartActiveDownloads(const QString& reason)
     if (!ensureStarted(&error)) {
         failActiveDownloads(tr("%1. Restart failed: %2").arg(reason, error));
         m_activeGids.clear();
+        m_refreshSerials.clear();
         emit downloadsChanged();
         return;
     }
@@ -613,6 +618,7 @@ void Aria2Manager::restartActiveDownloads(const QString& reason)
             info.errorMessage = tr("Cannot restart aria2 download: missing request data.");
             m_downloads.insert(gid, info);
             m_activeGids.remove(gid);
+            m_refreshSerials.remove(gid);
             emit downloadChanged(gid, info);
         }
     }
@@ -631,8 +637,8 @@ void Aria2Manager::readdDownload(const QString& oldGid, const AddRequest& reques
     params << QJsonArray{ request.url.toString() };
     params << options;
 
-    rpc("aria2.addUri", params, this, [this, oldGid, request](bool ok, const QJsonValue& result, const QString& error) {
-        if (!m_activeGids.contains(oldGid)) {
+    rpc("aria2.addUri", params, this, [this, oldGid, request, generation = m_processGeneration](bool ok, const QJsonValue& result, const QString& error) {
+        if (generation != m_processGeneration || !m_activeGids.contains(oldGid)) {
             return;
         }
         if (!ok) {
@@ -641,6 +647,7 @@ void Aria2Manager::readdDownload(const QString& oldGid, const AddRequest& reques
             info.errorMessage = tr("Failed to restart aria2 download: %1").arg(error);
             m_downloads.insert(oldGid, info);
             m_activeGids.remove(oldGid);
+            m_refreshSerials.remove(oldGid);
             m_requests.remove(oldGid);
             emit downloadChanged(oldGid, info);
             emit downloadsChanged();
@@ -656,6 +663,7 @@ void Aria2Manager::readdDownload(const QString& oldGid, const AddRequest& reques
         m_downloads.insert(newGid, info);
 
         m_activeGids.remove(oldGid);
+        m_refreshSerials.remove(oldGid);
         m_activeGids.insert(newGid);
         m_requests.remove(oldGid);
         m_requests.insert(newGid, request);
@@ -779,8 +787,12 @@ void Aria2Manager::addDownload(const QUrl& url,
     params << options;
 
     rpc("aria2.addUri", params, context,
-        [this, url, dir, out, extraOptions, callback = std::move(callback)](bool ok, const QJsonValue& result, const QString& error) {
-            if (!ok) {
+        [this, url, dir, out, extraOptions, generation = m_processGeneration, callback = std::move(callback)](bool ok, const QJsonValue& result, const QString& error) {
+            if (generation != m_processGeneration) {
+                callback(false, {}, tr("aria2 stopped while adding the download."));
+                return;
+            }
+            if (!ok || result.toString().isEmpty()) {
                 callback(false, {}, error);
                 return;
             }
@@ -801,20 +813,30 @@ void Aria2Manager::addDownload(const QUrl& url,
 
 void Aria2Manager::removeDownload(const QString& gid)
 {
-    if (gid.isEmpty() || !isRunning()) {
+    if (gid.isEmpty()) {
         return;
     }
-    rpc("aria2.forceRemove", QJsonArray{ "token:" + m_secret, gid }, this, [this, gid](bool, const QJsonValue&, const QString&) {
-        if (m_downloads.contains(gid)) {
-            auto info = m_downloads.value(gid);
-            info.status = "removed";
-            m_downloads.insert(gid, info);
-        }
+    auto markRemoved = [this, gid] {
+        auto info = m_downloads.value(gid);
+        info.gid = gid;
+        info.status = "removed";
+        m_downloads.insert(gid, info);
         m_activeGids.remove(gid);
+        m_refreshSerials.remove(gid);
         m_requests.remove(gid);
         emit downloadsChanged();
         emit downloadChanged(gid, m_downloads.value(gid));
-    });
+    };
+    if (!isRunning()) {
+        markRemoved();
+        return;
+    }
+    rpc("aria2.forceRemove", QJsonArray{ "token:" + m_secret, gid }, this,
+        [this, gid, generation = m_processGeneration](bool, const QJsonValue&, const QString&) {
+            // Removal acknowledgement is not a terminal download status.
+            if (generation == m_processGeneration && m_activeGids.contains(gid))
+                refreshDownload(gid);
+        });
 }
 
 void Aria2Manager::rpc(const QString& method, const QJsonArray& params, QObject* context, RpcCallback callback)
@@ -826,6 +848,7 @@ void Aria2Manager::rpc(const QString& method, const QJsonArray& params, QObject*
     payload.insert("params", params);
 
     QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1/jsonrpc").arg(m_port)));
+    request.setTransferTimeout(10000);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
 
     auto reply = m_network.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
@@ -869,32 +892,38 @@ void Aria2Manager::poll()
 
 void Aria2Manager::refreshDownload(const QString& gid)
 {
-    if (!isRunning() || gid.isEmpty()) {
+    // Polling and WebSocket notifications share one in-flight query per GID.
+    // Replacing it every tick would starve replies slower than the poll interval.
+    if (!isRunning() || gid.isEmpty() || !m_activeGids.contains(gid) || m_refreshSerials.contains(gid)
+        || m_downloads.value(gid).status == "restarting") {
         return;
     }
 
+    const auto serial = ++m_nextRefreshSerial;
+    m_refreshSerials.insert(gid, serial);
     QJsonArray keys{ "gid", "status", "totalLength", "completedLength", "downloadSpeed", "errorCode", "errorMessage", "files" };
     rpc("aria2.tellStatus", QJsonArray{ "token:" + m_secret, gid, keys }, this,
-        [this, gid](bool ok, const QJsonValue& result, const QString& error) {
-            if (!ok) {
-                if (!m_activeGids.contains(gid)) {
-                    return;
-                }
-                auto info = m_downloads.value(gid);
-                info.status = "error";
-                info.errorMessage = error;
-                m_downloads.insert(gid, info);
-                m_activeGids.remove(gid);
-                emit downloadChanged(gid, info);
+        [this, gid, serial](bool ok, const QJsonValue& result, const QString& error) {
+            if (m_refreshSerials.value(gid) != serial)
+                return;
+            m_refreshSerials.remove(gid);
+            if (!m_activeGids.contains(gid))
+                return;
+            const auto object = result.toObject();
+            if (!ok || object.value("gid").toString() != gid || object.value("status").toString().isEmpty()) {
+                // A lost status reply says nothing about the file writer. Keep polling.
+                m_downloads[gid].errorMessage = ok ? tr("Invalid aria2 status response.") : error;
                 emit downloadsChanged();
                 return;
             }
-            updateDownloadFromJson(gid, result.toObject());
+            updateDownloadFromJson(gid, object);
         });
 }
 
 void Aria2Manager::updateDownloadFromJson(const QString& gid, const QJsonObject& object)
 {
+    if (!m_activeGids.contains(gid))
+        return;
     auto info = m_downloads.value(gid);
     info.gid = gid;
     info.status = object.value("status").toString(info.status);
@@ -917,6 +946,7 @@ void Aria2Manager::updateDownloadFromJson(const QString& gid, const QJsonObject&
     m_downloads.insert(gid, info);
     if (info.status == "complete" || info.status == "error" || info.status == "removed") {
         m_activeGids.remove(gid);
+        m_refreshSerials.remove(gid);
         m_requests.remove(gid);
     }
     emit downloadChanged(gid, info);

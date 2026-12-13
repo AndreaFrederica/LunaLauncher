@@ -168,9 +168,7 @@ void ServerEntryWidget::updateUI(bool isOnline, int players, const QString &motd
     m_iconLabel->setPixmap(icon);
 
     m_fullMotdHtml = QString("<html><body><b>%1</b><br>%2<br><br>Players: %3</body></html>")
-        .arg(m_target.address)
-        .arg(motdHtml)
-        .arg(players);
+        .arg(m_target.address.toHtmlEscaped(), motdHtml, QString::number(players));
 
     setToolTip(m_fullMotdHtml);
 }
@@ -194,8 +192,16 @@ void ServerEntryWidget::saveIconToDisk(const QByteArray &iconData)
                 if (m_index >= 0 && m_index < (int)serversList.size()) {
                     auto& serverTag = serversList[m_index].as<nbt::tag_compound>();
 
-                    // Update icon field
-                    serverTag.insert("icon", iconData.toBase64().toStdString());
+                    // The list can change while the status request is in flight.
+                    const auto name = QString::fromStdString(std::string(serverTag.at("name")));
+                    const auto target = MinecraftTarget::parse(QString::fromStdString(std::string(serverTag.at("ip"))), false);
+                    if (name != m_name || target.address != m_target.address || target.port != m_target.port)
+                        return;
+
+                    const auto encoded = iconData.toBase64().toStdString();
+                    if (serverTag.has_key("icon", nbt::tag_type::String) && std::string(serverTag.at("icon")) == encoded)
+                        return;
+                    serverTag.put("icon", encoded);
 
                     // Write back
                     std::ostringstream s;

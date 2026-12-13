@@ -1,0 +1,436 @@
+{
+  "sha256": {
+    "new": {
+      "PCL.Download.dll": "515325aef050da284a84c48782b8e8dae455bf7284a9eda850738584ea59424f",
+      "lunalauncher-cli.exe": "6535d890f52e117ca4548818c36331e1385b62b74430b39fb7a029a7a9b325c0"
+    },
+    "old": {
+      "PCL.Download.dll": "2069d9395fc99f11312627c157131199ff02f1ce228e3a9bafa7ca1b780a8440",
+      "lunalauncher-cli.exe": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4"
+    }
+  },
+  "cases": [
+    {
+      "fallback": false,
+      "count": 1,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat",
+        "n08-0.dat"
+      ],
+      "ranges": [
+        "bytes=0-0"
+      ],
+      "verified": [
+        "n08-0.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "new",
+      "dll": "new",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": false,
+      "count": 3,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat",
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-1.dat",
+        "n08-2.dat",
+        "n08-2.dat"
+      ],
+      "ranges": [
+        "bytes=0-0",
+        "bytes=0-0",
+        "bytes=0-0"
+      ],
+      "verified": [
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "new",
+      "dll": "new",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": false,
+      "count": 1,
+      "ok": false,
+      "gets": [
+        "manifest"
+      ],
+      "ranges": [],
+      "verified": [],
+      "qtWarning": false,
+      "error": "Cannot load library <runtime>\\PCL.Download.dll: 找不到指定的模块。",
+      "cli": "new",
+      "dll": "missing",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": false,
+      "count": 3,
+      "ok": false,
+      "gets": [
+        "manifest"
+      ],
+      "ranges": [],
+      "verified": [],
+      "qtWarning": false,
+      "error": "Multiple subtasks failed\nCannot load library <runtime>\\PCL.Download.dll: 找不到指定的模块。\nCannot load library <runtime>\\PCL.Download.dll: 找不到指定的模块。\nCannot load library <runtime>\\PCL.Download.dll: 找不到指定的模块。",
+      "cli": "new",
+      "dll": "missing",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": true,
+      "count": 1,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat"
+      ],
+      "qtWarning": true,
+      "error": "",
+      "cli": "new",
+      "dll": "missing",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": true,
+      "count": 3,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "qtWarning": true,
+      "error": "",
+      "cli": "new",
+      "dll": "missing",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": false,
+      "count": 1,
+      "ok": false,
+      "gets": [
+        "manifest"
+      ],
+      "ranges": [],
+      "verified": [],
+      "qtWarning": false,
+      "error": "Failed to resolve entry point 'pcl_download_start_v2': Unknown error",
+      "cli": "new",
+      "dll": "old",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": false,
+      "count": 3,
+      "ok": false,
+      "gets": [
+        "manifest"
+      ],
+      "ranges": [],
+      "verified": [],
+      "qtWarning": false,
+      "error": "Multiple subtasks failed\nFailed to resolve entry point 'pcl_download_start_v2': Unknown error\nFailed to resolve entry point 'pcl_download_start_v2': Unknown error\nFailed to resolve entry point 'pcl_download_start_v2': Unknown error",
+      "cli": "new",
+      "dll": "old",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": true,
+      "count": 1,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat"
+      ],
+      "qtWarning": true,
+      "error": "",
+      "cli": "new",
+      "dll": "old",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": true,
+      "count": 3,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "qtWarning": true,
+      "error": "",
+      "cli": "new",
+      "dll": "old",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": false,
+      "count": 1,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat",
+        "n08-0.dat"
+      ],
+      "ranges": [
+        "bytes=0-0"
+      ],
+      "verified": [
+        "n08-0.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "old",
+      "dll": "old",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": false,
+      "count": 3,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat",
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-1.dat",
+        "n08-1.dat",
+        "n08-2.dat",
+        "n08-2.dat"
+      ],
+      "ranges": [
+        "bytes=0-0",
+        "bytes=0-0",
+        "bytes=0-0",
+        "bytes=0-0"
+      ],
+      "verified": [
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "old",
+      "dll": "old",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": false,
+      "count": 1,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "old",
+      "dll": "missing",
+      "match": true,
+      "policyOk": false
+    },
+    {
+      "fallback": false,
+      "count": 3,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "old",
+      "dll": "missing",
+      "match": true,
+      "policyOk": false
+    },
+    {
+      "fallback": true,
+      "count": 1,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "old",
+      "dll": "missing",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": true,
+      "count": 3,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "old",
+      "dll": "missing",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": false,
+      "count": 1,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "old",
+      "dll": "new",
+      "match": true,
+      "policyOk": false
+    },
+    {
+      "fallback": false,
+      "count": 3,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "old",
+      "dll": "new",
+      "match": true,
+      "policyOk": false
+    },
+    {
+      "fallback": true,
+      "count": 1,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "old",
+      "dll": "new",
+      "match": true,
+      "policyOk": true
+    },
+    {
+      "fallback": true,
+      "count": 3,
+      "ok": true,
+      "gets": [
+        "manifest",
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "ranges": [],
+      "verified": [
+        "n08-0.dat",
+        "n08-1.dat",
+        "n08-2.dat"
+      ],
+      "qtWarning": false,
+      "error": "",
+      "cli": "old",
+      "dll": "new",
+      "match": true,
+      "policyOk": true
+    }
+  ]
+}

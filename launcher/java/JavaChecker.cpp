@@ -105,10 +105,11 @@ void JavaChecker::executeTask()
     process->setProcessEnvironment(CleanEnviroment());
     qDebug() << "Running java checker:" << checkerExecutable << args.join(" ");
 
-    connect(process.get(), &QProcess::finished, this, &JavaChecker::finished);
-    connect(process.get(), &QProcess::errorOccurred, this, &JavaChecker::error);
-    connect(process.get(), &QProcess::readyReadStandardOutput, this, &JavaChecker::stdoutReady);
-    connect(process.get(), &QProcess::readyReadStandardError, this, &JavaChecker::stderrReady);
+    // Completion can release the checker. Let QProcess finish dispatching first.
+    connect(process.get(), &QProcess::finished, this, &JavaChecker::finished, Qt::QueuedConnection);
+    connect(process.get(), &QProcess::errorOccurred, this, &JavaChecker::error, Qt::QueuedConnection);
+    connect(process.get(), &QProcess::readyReadStandardOutput, this, &JavaChecker::stdoutReady, Qt::QueuedConnection);
+    connect(process.get(), &QProcess::readyReadStandardError, this, &JavaChecker::stderrReady, Qt::QueuedConnection);
     connect(&killTimer, &QTimer::timeout, this, &JavaChecker::timeout);
     killTimer.setSingleShot(true);
     killTimer.start(15000);
@@ -117,6 +118,8 @@ void JavaChecker::executeTask()
 
 void JavaChecker::stdoutReady()
 {
+    if (!process)
+        return;
     QByteArray data = process->readAllStandardOutput();
     QString added = QString::fromLocal8Bit(data);
     added.remove('\r');
@@ -125,6 +128,8 @@ void JavaChecker::stdoutReady()
 
 void JavaChecker::stderrReady()
 {
+    if (!process)
+        return;
     QByteArray data = process->readAllStandardError();
     QString added = QString::fromLocal8Bit(data);
     added.remove('\r');
@@ -134,7 +139,8 @@ void JavaChecker::stderrReady()
 void JavaChecker::finished(int exitcode, QProcess::ExitStatus status)
 {
     killTimer.stop();
-    QProcessPtr _process = process;
+    stdoutReady();
+    stderrReady();
     process.reset();
 
     Result result = {
@@ -200,15 +206,16 @@ void JavaChecker::finished(int exitcode, QProcess::ExitStatus status)
 
 void JavaChecker::error(QProcess::ProcessError err)
 {
-    if (err == QProcess::FailedToStart) {
-        qDebug() << "Java checker has failed to start.";
-        qDebug() << "Process environment:";
-        qDebug() << process->environment();
-        qDebug() << "Native environment:";
-        qDebug() << QProcessEnvironment::systemEnvironment().toStringList();
-        killTimer.stop();
-        emit checkFinished({ m_path, m_id });
-    }
+    // Crashes (including timeout kills) also emit finished(). Complete only once.
+    if (err != QProcess::FailedToStart || !process)
+        return;
+
+    killTimer.stop();
+    Result result{ m_path, m_id };
+    result.errorLog = process->errorString();
+    qDebug() << "Java checker has failed to start:" << result.errorLog;
+    process.reset();
+    emit checkFinished(result);
     emitSucceeded();
 }
 

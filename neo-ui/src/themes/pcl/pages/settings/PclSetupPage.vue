@@ -44,6 +44,7 @@
                     <PclCacheSettings v-show="section === 'cache'" />
 
           <div v-show="section === 'java'" class="pcl-settings-section">
+            <PinnedJavaPaths v-if="!isInstance" :settings="settings" :scope="scope" :busy="busy" :execute="execute" @changed="emit('changed')" />
             <PclJavaPanel :scope="scope" :settings="settings" :busy="busy" :execute="execute" @changed="emit('changed')" />
           </div>
 
@@ -106,6 +107,7 @@ import PclListItem from '../../components/PclListItem.vue';
 import PclIcon from '../../components/PclIcon.vue';
 import PclAccountPage from '../accounts/PclAccountPage.vue';
 import PclJavaPanel from './PclJavaPanel.vue';
+import PinnedJavaPaths from '../../../../components/PinnedJavaPaths.vue';
 import PclAppearancePanel from './PclAppearancePanel.vue';
 import InstanceStoreWorkspace from '../../../../components/InstanceStoreWorkspace.vue';
 import type { PclNavGroup } from '../../types';
@@ -456,7 +458,7 @@ async function chooseFilePath(key: string, label: string) {
   await save(key, selected);
 }
 const overrideGroups: Record<string, string[]> = {
-  OverrideNativeWorkarounds: ['UseNativeGLFW', 'UseNativeOpenAL', 'CustomGLFWPath', 'CustomOpenALPath'],
+  OverrideNativeWorkarounds: ['UseNativeGLFW', 'UseNativeOpenAL', 'UseNativeSDL', 'CustomGLFWPath', 'CustomOpenALPath', 'CustomSDLPath'],
   OverridePerformance: ['EnableFeralGamemode', 'EnableMangoHud', 'UseDiscreteGpu', 'UseZink'],
   OverrideLegacySettings: ['OnlineFixes'], OverrideGameTime: ['ShowGameTime', 'RecordGameTime'],
   OverrideAssetVerification: ['AssetVerificationMode', 'AssetCacheExpiryDays'],
@@ -464,7 +466,7 @@ const overrideGroups: Record<string, string[]> = {
   OverrideWindow: ['LaunchMaximized', 'MinecraftWinWidth', 'MinecraftWinHeight'],
   OverrideMemory: ['MinMemAlloc', 'MaxMemAlloc', 'PermGen'],
   OverrideMiscellaneous: ['CloseAfterLaunch', 'QuitAfterGameStop'],
-  OverrideCommands: ['PreLaunchCommand', 'WrapperCommand', 'PostExitCommand'],
+  OverrideCommands: ['PreLoadCommand', 'PreLaunchCommand', 'WrapperCommand', 'PostExitCommand'],
   OverrideJavaArgs: ['JvmArgs'],
   OverrideEnv: ['Env'],
 };

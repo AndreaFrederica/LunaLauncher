@@ -1,0 +1,43 @@
+{
+  "package": {
+    "schemaVersion": 1,
+    "protocol": 1,
+    "version": "12.0.0-20261214",
+    "artifacts": [
+      {
+        "platform": "windows",
+        "architecture": "x64",
+        "neoUi": true,
+        "asset": "LunaLauncher-Windows-x64-v12.0.0-20261214-Compact-Setup.exe",
+        "size": 74036222,
+        "sha256": "bbb4a8ead386476beaaed9a2526e5db70d7ed54296fedc4388214d155d9e7a57"
+      }
+    ]
+  },
+  "before": {
+    "memory": 6144,
+    "name": "Luna 便携实例"
+  },
+  "oldDLL": "2069d9395fc99f11312627c157131199ff02f1ce228e3a9bafa7ca1b780a8440",
+  "upgrade": {
+    "memory": 6144,
+    "name": "Luna 便携实例",
+    "hashes": {
+      "lunalauncher.exe": "bd5236904cc174e3e4f87ce3dba154709f8d6acaf70dc22521b210c63f646bf1",
+      "lunalauncher-cli.exe": "6439ef5753884c3e0ec7b96583f46412f2049894bc9191ca2af60fad78204015",
+      "luna-neo-ui.exe": "271836c7cf540b8a3e5ae5779a5cc3e10554472b9dad3f80d36c9ae93500ecd1",
+      "PCL.Download.dll": "515325aef050da284a84c48782b8e8dae455bf7284a9eda850738584ea59424f"
+    }
+  },
+  "repair": {
+    "memory": 6144,
+    "name": "Luna 便携实例",
+    "hashes": {
+      "lunalauncher.exe": "bd5236904cc174e3e4f87ce3dba154709f8d6acaf70dc22521b210c63f646bf1",
+      "lunalauncher-cli.exe": "6439ef5753884c3e0ec7b96583f46412f2049894bc9191ca2af60fad78204015",
+      "luna-neo-ui.exe": "271836c7cf540b8a3e5ae5779a5cc3e10554472b9dad3f80d36c9ae93500ecd1",
+      "PCL.Download.dll": "515325aef050da284a84c48782b8e8dae455bf7284a9eda850738584ea59424f"
+    }
+  },
+  "repairedNeoSmoke": true
+}

@@ -77,8 +77,8 @@
 APIPage::APIPage(QWidget* parent) : QWidget(parent), ui(new Ui::APIPage)
 {
     // This is here so you can reorder the entries in the combobox without messing stuff up
-    int comboBoxEntries[] = { PasteUpload::PasteType::Mclogs, PasteUpload::PasteType::NullPointer, PasteUpload::PasteType::PasteGG,
-                              PasteUpload::PasteType::Hastebin };
+    using PasteType = PasteUpload::Type;
+    const PasteType comboBoxEntries[]{ PasteType::Mclogs, PasteType::NullPointer, PasteType::PasteGG, PasteType::Hastebin };
 
     static const QRegularExpression s_validUrlRegExp("https?://.+");
     static const QRegularExpression s_validMSAClientID(
@@ -88,7 +88,7 @@ APIPage::APIPage(QWidget* parent) : QWidget(parent), ui(new Ui::APIPage)
     ui->setupUi(this);
 
     for (auto pasteType : comboBoxEntries) {
-        ui->pasteTypeComboBox->addItem(PasteUpload::PasteTypes.at(pasteType).name, pasteType);
+        ui->pasteTypeComboBox->addItem(pasteType.toString(), pasteType.toInt());
     }
 
     // Add mirror type dropdown
@@ -354,7 +354,7 @@ void APIPage::updateBaseURLNote(int index)
 void APIPage::updateBaseURLPlaceholder(int index)
 {
     int pasteType = ui->pasteTypeComboBox->itemData(index).toInt();
-    QString pasteDefaultURL = PasteUpload::PasteTypes.at(pasteType).defaultBase;
+    QString pasteDefaultURL = PasteUpload::Type(pasteType).defaultBase();
     ui->baseURLEntry->setPlaceholderText(pasteDefaultURL);
 }
 
@@ -450,7 +450,7 @@ void APIPage::loadSettings()
     ui->baseURLEntry->setText(pastebinURL);
     int pasteTypeIndex = ui->pasteTypeComboBox->findData(pasteType);
     if (pasteTypeIndex == -1) {
-        pasteTypeIndex = ui->pasteTypeComboBox->findData(PasteUpload::PasteType::Mclogs);
+        pasteTypeIndex = ui->pasteTypeComboBox->findData(PasteUpload::Type(PasteUpload::Type::Mclogs).toInt());
         ui->baseURLEntry->clear();
     }
 

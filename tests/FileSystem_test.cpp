@@ -7,6 +7,7 @@
 #include <tasks/Task.h>
 
 #include <FileSystem.h>
+#include <Json.h>
 #include <StringUtils.h>
 
 #include <filesystem>
@@ -81,6 +82,48 @@ class FileSystemTest : public QObject {
     const QString leadingSlash = "/foo";
 
    private slots:
+    void diagnosticsPreserveContext()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto missing = root.filePath("missing.json");
+        try {
+            FS::read(missing);
+            QFAIL("Reading a missing file must fail");
+        } catch (const FS::FileSystemException& ex) {
+            QVERIFY(ex.cause().contains(missing));
+        }
+        FS::write(missing, {});
+        QVERIFY(FS::read(missing).isEmpty());
+        const auto broken = Json::requireObject(QByteArray("{"), missing);
+        QVERIFY(!broken && broken.error().contains(missing) && broken.error().contains("byte"));
+        const auto wrongRoot = Json::requireArray(QByteArray("{}"), missing);
+        QVERIFY(!wrongRoot && wrongRoot.error().contains(missing));
+        const auto valid = Json::requireObject(QByteArray(R"({"key":false})"), missing);
+        QVERIFY(valid && valid->value("key").isBool() && !valid->value("key").toBool());
+    }
+
+    void migrationSkipsExistingFiles()
+    {
+        QTemporaryDir source, destination;
+        QVERIFY(source.isValid() && destination.isValid());
+        FS::write(source.filePath("existing.cfg"), "old");
+        FS::write(source.filePath("nested/new.cfg"), "new");
+        FS::write(destination.filePath("existing.cfg"), "user");
+        FS::copy copy(source.path(), destination.path());
+        copy.skipExisting(true);
+        QVERIFY(copy(true));
+        QCOMPARE(copy.totalCopied(), 1);
+        QVERIFY(!QFileInfo::exists(destination.filePath("nested/new.cfg")));
+        QVERIFY(copy());
+        QCOMPARE(copy.totalCopied(), 1);
+        QCOMPARE(FS::read(destination.filePath("existing.cfg")), QByteArray("user"));
+        QCOMPARE(FS::read(destination.filePath("nested/new.cfg")), QByteArray("new"));
+        QVERIFY(copy());
+        QCOMPARE(copy.totalCopied(), 0);
+        QCOMPARE(copy.totalFailed(), 0);
+    }
+
     void test_pathCombine()
     {
         QCOMPARE(QString("/foo/foo"), FS::PathCombine(bothSlash, bothSlash));
@@ -320,7 +363,7 @@ class FileSystemTest : public QObject {
 
             LinkTask lnk_tsk(folder, target_dir.path());
             lnk_tsk.linkRecursively(false);
-            connect(&lnk_tsk, &Task::finished,
+            connect(&lnk_tsk, &Task::finished, &lnk_tsk,
                     [&lnk_tsk] { QVERIFY2(lnk_tsk.wasSuccessful(), "Task finished but was not successful when it should have been."); });
             lnk_tsk.start();
 
@@ -416,7 +459,7 @@ class FileSystemTest : public QObject {
             auto re = Filters::regexp(QRegularExpression("[.]?mcmeta"));
             lnk_tsk.matcher(re);
             lnk_tsk.linkRecursively(true);
-            connect(&lnk_tsk, &Task::finished,
+            connect(&lnk_tsk, &Task::finished, &lnk_tsk,
                     [&lnk_tsk] { QVERIFY2(lnk_tsk.wasSuccessful(), "Task finished but was not successful when it should have been."); });
             lnk_tsk.start();
 
@@ -463,7 +506,7 @@ class FileSystemTest : public QObject {
             lnk_tsk.matcher(re);
             lnk_tsk.linkRecursively(true);
             lnk_tsk.whitelist(true);
-            connect(&lnk_tsk, &Task::finished,
+            connect(&lnk_tsk, &Task::finished, &lnk_tsk,
                     [&lnk_tsk] { QVERIFY2(lnk_tsk.wasSuccessful(), "Task finished but was not successful when it should have been."); });
             lnk_tsk.start();
 
@@ -507,7 +550,7 @@ class FileSystemTest : public QObject {
 
             LinkTask lnk_tsk(folder, target_dir.path());
             lnk_tsk.linkRecursively(true);
-            connect(&lnk_tsk, &Task::finished,
+            connect(&lnk_tsk, &Task::finished, &lnk_tsk,
                     [&lnk_tsk] { QVERIFY2(lnk_tsk.wasSuccessful(), "Task finished but was not successful when it should have been."); });
             lnk_tsk.start();
 
@@ -555,7 +598,7 @@ class FileSystemTest : public QObject {
             qDebug() << target_dir.path();
 
             LinkTask lnk_tsk(file, target_dir.filePath("pack.mcmeta"));
-            connect(&lnk_tsk, &Task::finished,
+            connect(&lnk_tsk, &Task::finished, &lnk_tsk,
                     [&lnk_tsk] { QVERIFY2(lnk_tsk.wasSuccessful(), "Task finished but was not successful when it should have been."); });
             lnk_tsk.start();
 
@@ -590,7 +633,7 @@ class FileSystemTest : public QObject {
             LinkTask lnk_tsk(folder, target_dir.path());
             lnk_tsk.linkRecursively(true);
             lnk_tsk.setMaxDepth(0);
-            connect(&lnk_tsk, &Task::finished,
+            connect(&lnk_tsk, &Task::finished, &lnk_tsk,
                     [&lnk_tsk] { QVERIFY2(lnk_tsk.wasSuccessful(), "Task finished but was not successful when it should have been."); });
             lnk_tsk.start();
 
@@ -640,7 +683,7 @@ class FileSystemTest : public QObject {
             LinkTask lnk_tsk(folder, target_dir.path());
             lnk_tsk.linkRecursively(true);
             lnk_tsk.setMaxDepth(-1);
-            connect(&lnk_tsk, &Task::finished,
+            connect(&lnk_tsk, &Task::finished, &lnk_tsk,
                     [&lnk_tsk] { QVERIFY2(lnk_tsk.wasSuccessful(), "Task finished but was not successful when it should have been."); });
             lnk_tsk.start();
 

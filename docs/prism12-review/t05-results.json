@@ -1,0 +1,124 @@
+{
+  "baseline": {
+    "cli": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+    "catalog": {
+      "operations": 308,
+      "tools": 308,
+      "maxActive": 6,
+      "startFields": [
+        "operation",
+        "parameters",
+        "priority"
+      ],
+      "additionalProperties": false,
+      "ftbStore": false
+    },
+    "mcp": {
+      "parseRecovery": -32700,
+      "busy": -32000,
+      "staleOrDuplicate": -32602,
+      "prompts": [
+        "text",
+        "secret"
+      ],
+      "validation": "missing authUrl; ping OK"
+    },
+    "asyncInput": {
+      "successRetry": "same ID; one task",
+      "choices": 3,
+      "selected": "storeb",
+      "state": "succeeded",
+      "marker": true
+    },
+    "lifecycle": {
+      "timeoutSeconds": 1.059,
+      "terminalNotifications": [
+        "cancelled",
+        "failed"
+      ],
+      "finalError": "任务超时",
+      "queuedFollower": "started after timeout",
+      "restart": [
+        "running -> interrupted",
+        "queued -> interrupted",
+        "failed -> failed"
+      ],
+      "sameKey": [
+        "running",
+        "failed",
+        "interrupted after restart"
+      ],
+      "freshKey": "new task",
+      "crossOperationReused": true,
+      "returnedOperation": "account.login",
+      "syntheticPasswordInJournal": true
+    },
+    "openFindings": [
+      "plaintext synthetic password in task journal",
+      "same key across operations returned unrelated task",
+      "non-unique timeout terminal notification",
+      "top-level idempotencyKey missing in schema"
+    ]
+  },
+  "review": {
+    "cli": "ed0ab7fe7fa2fbf7b8f4be1fbd45ce391424522a37002f08c8abfb640a77f03d",
+    "catalog": {
+      "operations": 309,
+      "tools": 309,
+      "maxActive": 6,
+      "startFields": [
+        "operation",
+        "parameters",
+        "priority"
+      ],
+      "additionalProperties": false,
+      "ftbStore": true
+    },
+    "mcp": {
+      "parseRecovery": -32700,
+      "busy": -32000,
+      "staleOrDuplicate": -32602,
+      "prompts": [
+        "text",
+        "secret"
+      ],
+      "validation": "missing authUrl; ping OK"
+    },
+    "asyncInput": {
+      "successRetry": "same ID; one task",
+      "choices": 3,
+      "selected": "storeb",
+      "state": "succeeded",
+      "marker": true
+    },
+    "lifecycle": {
+      "timeoutSeconds": 1.027,
+      "terminalNotifications": [
+        "cancelled",
+        "failed"
+      ],
+      "finalError": "任务超时",
+      "queuedFollower": "started after timeout",
+      "restart": [
+        "running -> interrupted",
+        "queued -> interrupted",
+        "failed -> failed"
+      ],
+      "sameKey": [
+        "running",
+        "failed",
+        "interrupted after restart"
+      ],
+      "freshKey": "new task",
+      "crossOperationReused": true,
+      "returnedOperation": "account.login",
+      "syntheticPasswordInJournal": true
+    },
+    "openFindings": [
+      "plaintext synthetic password in task journal",
+      "same key across operations returned unrelated task",
+      "non-unique timeout terminal notification",
+      "top-level idempotencyKey missing in schema"
+    ]
+  }
+}

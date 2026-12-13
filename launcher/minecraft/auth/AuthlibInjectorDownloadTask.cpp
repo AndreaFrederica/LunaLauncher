@@ -40,19 +40,22 @@ AuthlibInjectorDownloadTask::AuthlibInjectorDownloadTask(LaunchTask* parent) : L
 
 bool AuthlibInjectorDownloadTask::abort()
 {
-    if (m_infoReply && m_infoReply->isRunning()) {
+    if (!canAbort() || !isRunning())
+        return false;
+    m_abortRequested = true;
+    if (m_infoReply && m_infoReply->isRunning())
         m_infoReply->abort();
-        return true;
-    }
-    if (m_jarReply && m_jarReply->isRunning()) {
+    if (m_jarReply && m_jarReply->isRunning())
         m_jarReply->abort();
-        return true;
-    }
-    return false;
+    if ((!m_infoReply || !m_infoReply->isRunning()) && (!m_jarReply || !m_jarReply->isRunning()))
+        emitAborted();
+    return true;
 }
 
 void AuthlibInjectorDownloadTask::executeTask()
 {
+    m_abortRequested = false;
+    m_triedOfficial = false;
     setStatus(tr("Checking authlib-injector version..."));
 
     // Check if we already have a valid cached version
@@ -69,6 +72,8 @@ void AuthlibInjectorDownloadTask::executeTask()
                           ? QStringLiteral("https://authlib-injector.yushi.moe/artifact/latest.json")
                           : mirror.authlibInjectorBase + QStringLiteral("artifact/latest.json");
 
+    const auto officialInfoUrl = QStringLiteral("https://authlib-injector.yushi.moe/artifact/latest.json");
+    m_triedOfficial = infoUrl == officialInfoUrl;
     QNetworkRequest request((QUrl(infoUrl)));
     request.setTransferTimeout(15000);
     request.setRawHeader("User-Agent", APPLICATION->getUserAgent().toUtf8());
@@ -84,9 +89,19 @@ void AuthlibInjectorDownloadTask::executeTask()
 
 void AuthlibInjectorDownloadTask::downloadInfoFinished()
 {
+    if (m_abortRequested) {
+        m_infoReply->deleteLater();
+        m_infoReply = nullptr;
+        if (isRunning())
+            emitAborted();
+        return;
+    }
     if (m_infoReply->error() != QNetworkReply::NoError) {
         if (m_triedOfficial) {
-            emitFailed(tr("Could not download authlib-injector metadata: %1").arg(m_infoReply->errorString()));
+            const auto reason = m_infoReply->errorString();
+            m_infoReply->deleteLater();
+            m_infoReply = nullptr;
+            emitFailed(tr("Could not download authlib-injector metadata: %1").arg(reason));
             return;
         }
         m_triedOfficial = true;
@@ -165,6 +180,13 @@ void AuthlibInjectorDownloadTask::startJarDownload(const QString& url, const QSt
 
 void AuthlibInjectorDownloadTask::downloadJarFinished()
 {
+    if (m_abortRequested) {
+        m_jarReply->deleteLater();
+        m_jarReply = nullptr;
+        if (isRunning())
+            emitAborted();
+        return;
+    }
     if (m_jarReply->error() != QNetworkReply::NoError) {
         emitFailed(tr("Failed to download authlib-injector: %1").arg(m_jarReply->errorString()));
         m_jarReply->deleteLater();

@@ -85,12 +85,14 @@ struct Language {
             result = u8"Español de Latinoamérica";
         } else if (key == "en_NZ") {
             result = u8"New Zealand English";  // No idea why qt translates this to just english and not to New Zealand English
-        } else if (key == "en@pirate") {
+        } else if (key == "en@pirate" || key == "en_US@pirate") {
             result = u8"Tongue of the High Seas";
-        } else if (key == "en@uwu") {
+        } else if (key == "en@uwu" || key == "en_US@uwu") {
             result = u8"Cute Engwish";
         } else if (key == "tok") {
             result = u8"toki pona";
+        } else if (key == "zh_Hant_HK") {
+            result = u8"繁體中文 (香港)";
         } else if (key == "nan") {
             result = u8"閩南語";  // Using traditional Chinese script. Not sure if we should use simplified instead?
         } else {
@@ -124,7 +126,8 @@ struct Language {
     bool isIdenticalTo(const Language& other) const
     {
         return (key == other.key && file_name == other.file_name && file_size == other.file_size && file_sha1 == other.file_sha1 &&
-                translated == other.translated && fuzzy == other.fuzzy && total == other.fuzzy && localFileType == other.localFileType);
+                translated == other.translated && untranslated == other.untranslated && fuzzy == other.fuzzy && total == other.total &&
+                localFileType == other.localFileType);
     }
 
     Language& apply(Language& other)
@@ -136,6 +139,7 @@ struct Language {
         file_size = other.file_size;
         file_sha1 = other.file_sha1;
         translated = other.translated;
+        untranslated = other.untranslated;
         fuzzy = other.fuzzy;
         total = other.total;
         localFileType = other.localFileType;
@@ -169,7 +173,7 @@ struct TranslationsModel::Private {
     std::unique_ptr<QTranslator> m_qt_translator;
     std::unique_ptr<QTranslator> m_app_translator;
 
-    Net::Download* m_index_task;
+    Net::Request* m_index_task;
     QString m_downloadingTranslation;
     NetJob::Ptr m_dl_job;
     NetJob::Ptr m_index_job;
@@ -239,44 +243,36 @@ void TranslationsModel::indexReceived()
 }
 
 namespace {
-void readIndex(const QString& path, QMap<QString, Language>& languages)
+Result<QMap<QString, Language>> readIndex(const QString& path)
 {
     QByteArray data;
     try {
         data = FS::read(path);
-    } catch ([[maybe_unused]] const Exception& e) {
-        qCritical() << "Translations Download Failed: index file not readable";
-        return;
+    } catch (Exception& e) {
+        return std::unexpected{ e.cause() };
     }
 
-    try {
-        auto toplevel_doc = Json::requireDocument(data);
-        auto doc = Json::requireObject(toplevel_doc);
-        auto file_type = Json::requireString(doc, "file_type");
-        if (file_type != "MMC-TRANSLATION-INDEX") {
-            qCritical() << "Translations Download Failed: index file is of unknown file type" << file_type;
-            return;
-        }
-        auto version = Json::requireInteger(doc, "version");
-        if (version > 2) {
-            qCritical() << "Translations Download Failed: index file is of unknown format version" << file_type;
-            return;
-        }
-        auto langObjs = Json::requireObject(doc, "languages");
-        for (auto iter = langObjs.begin(); iter != langObjs.end(); iter++) {
-            Language lang(iter.key());
+    TRY_INTO(const auto& doc, Json::requireObject(data, "Translation index"))
+    TRY_INTO(const auto& type, Json::requireIsType<QString>(doc, "file_type"))
+    if (type != "MMC-TRANSLATION-INDEX")
+        return std::unexpected{ QStringLiteral("Unknown translation index type: ") + type };
+    TRY_INTO(const auto version, Json::requireIsType<int>(doc, "version"))
+    if (version > 2)
+        return std::unexpected{ QStringLiteral("Unsupported translation index version: %1").arg(version) };
 
-            auto langObj = Json::requireObject(iter.value());
-            lang.setTranslationStats(langObj["translated"].toInt(), langObj["untranslated"].toInt(), langObj["fuzzy"].toInt());
-            lang.file_name = Json::requireString(langObj, "file");
-            lang.file_sha1 = Json::requireString(langObj, "sha1");
-            lang.file_size = Json::requireInteger(langObj, "size");
-
-            languages.insert(lang.key, lang);
-        }
-    } catch ([[maybe_unused]] Json::JsonException& e) {
-        qCritical() << "Translations Download Failed: index file could not be parsed as json";
+    TRY_INTO(const auto& entries, Json::requireIsType<QJsonObject>(doc, "languages"))
+    QMap<QString, Language> languages;
+    for (auto it = entries.constBegin(); it != entries.constEnd(); ++it) {
+        const auto field = QStringLiteral("languages.") + it.key();
+        TRY_INTO(const auto& entry, Json::requireIsType<QJsonObject>(it.value(), field))
+        Language lang(it.key());
+        lang.setTranslationStats(entry["translated"].toInt(), entry["untranslated"].toInt(), entry["fuzzy"].toInt());
+        TRY_INTO(lang.file_name, Json::requireIsType<QString>(entry, "file", field + ".file"))
+        TRY_INTO(lang.file_sha1, Json::requireIsType<QString>(entry, "sha1", field + ".sha1"))
+        TRY_INTO(lang.file_size, Json::requireIsType<int>(entry, "size", field + ".size"))
+        languages.insert(lang.key, lang);
     }
+    return languages;
 }
 }  // namespace
 
@@ -285,7 +281,11 @@ void TranslationsModel::reloadLocalFiles()
     QMap<QString, Language> languages = { { defaultLangCode, Language(defaultLangCode) } };
 
     // Read index from user data directory
-    readIndex(d->m_dir.absoluteFilePath("index_v2.json"), languages);
+    const auto indexPath = d->m_dir.absoluteFilePath("index_v2.json");
+    if (auto parsed = readIndex(indexPath))
+        languages.insert(*parsed);
+    else
+        qWarning() << "Cannot load translation index" << indexPath << parsed.error();
 
     // Collect translation files from both directories
     QList<QDir> translationDirs;
@@ -673,7 +673,7 @@ void TranslationsModel::downloadIndex()
     d->m_index_job.reset(new NetJob("Translations Index", APPLICATION->network()));
     MetaEntryPtr entry = APPLICATION->metacache()->resolveEntry("translations", "index_v2.json");
     entry->setStale(true);
-    auto task = Net::Download::makeCached(QUrl(BuildConfig.TRANSLATION_FILES_URL + "index_v2.json"), entry);
+    auto task = Net::Request::makeCached(QUrl(BuildConfig.TRANSLATION_FILES_URL + "index_v2.json"), entry);
     d->m_index_task = task.get();
     d->m_index_job->addNetAction(task);
     d->m_index_job->setAskRetry(false);
@@ -727,7 +727,7 @@ void TranslationsModel::downloadTranslation(QString key)
     entry->setStale(true);
 
     qDebug() << "Downloading translation" << key << "from" << fileUrl;
-    auto dl = Net::Download::makeCached(fileUrl, entry);
+    auto dl = Net::Request::makeCached(fileUrl, entry);
     dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha1, lang->file_sha1));
     dl->setProgress(dl->getProgress(), lang->file_size);
 

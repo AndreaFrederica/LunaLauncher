@@ -348,7 +348,7 @@ QJsonObject setComponentVersion(LauncherApi& api, const QJsonObject& parameters,
             return OperationService::failure(error);
         if (const auto result = profile->reload(Net::Mode::Offline); !result)
             return OperationService::failure(result.error);
-    } else if (!profile->setComponentVersion(uid, version, important))
+    } else if (!profile->selectComponentVersion(uid, version, important))
         return OperationService::failure(QObject::tr("The component version could not be changed."));
 
     const bool resolve = parameters.value("resolve").toBool(true);

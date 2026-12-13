@@ -51,7 +51,7 @@
 
 #include "ui/widgets/ProjectItem.h"
 
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 
 #include <QComboBox>
 #include <QKeyEvent>
@@ -66,6 +66,14 @@ ModrinthPage::ModrinthPage(NewInstanceDialog* dialog, QWidget* parent)
     m_ui->searchEdit->installEventFilter(this);
     m_model = new Modrinth::ModpackListModel(this);
     m_ui->packView->setModel(m_model);
+    connect(m_model, &QAbstractItemModel::rowsInserted, this, [this] {
+        const auto term = m_ui->searchEdit->text();
+        if (term.startsWith('#') && term.size() > 1 && m_model->rowCount({}) == 1) {
+            const auto index = m_model->index(0, 0);
+            m_ui->packView->setCurrentIndex(index);
+            m_ui->packView->scrollTo(index);
+        }
+    });
 
     m_ui->versionSelectionBox->view()->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_ui->versionSelectionBox->view()->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);

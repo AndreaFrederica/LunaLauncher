@@ -41,6 +41,9 @@ class Handler(BaseHTTPRequestHandler):
     def respond(self, body):
         global active, large_active, peak, large_peak
         kind = self.path.split('/')[1]
+        if self.headers.get_all('X-PCL-File') != [self.path]:
+            self.send_error(400, 'Missing or mismatched per-file header')
+            return
         payload = payloads[kind]
         self.send_response(200)
         self.send_header('Content-Length', str(len(payload)))
@@ -96,9 +99,9 @@ init = bind('init', [])
 smart = bind('set_smart_concurrency', [ctypes.c_int], None)
 limit = bind('set_thread_limit', [ctypes.c_int], None)
 proxy = bind('set_proxy', [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_char_p], None)
-start = bind('batch_start', [ctypes.c_char_p])
-state = bind('batch_get_state', [ctypes.c_int])
-abort = bind('batch_abort', [ctypes.c_int], None)
+start = bind('start_v2', [ctypes.c_char_p])
+state = bind('get_state', [ctypes.c_int])
+abort = bind('abort', [ctypes.c_int], None)
 release = bind('release', [ctypes.c_int], None)
 assert init() == 0
 proxy(b'None', b'', 0, b'', b'')
@@ -122,7 +125,9 @@ def run(name, groups, enabled, manual=4, cancel=False, switch=False):
         for i, kind in enumerate(kinds):
             path = root / name / f'{group}-{i}'
             data = payloads[kind]
-            files.append(dict(urls=[f'http://127.0.0.1:{server.server_port}/{kind}/{i}'], localPath=str(path),
+            route = f'/{kind}/{group}/{i}'
+            source = dict(url=f'http://127.0.0.1:{server.server_port}{route}', headers={'X-PCL-File': route})
+            files.append(dict(sources=[source], localPath=str(path),
                               expectedSize=-1 if kind == 'unknown' else len(data), hash=hashlib.sha1(data).hexdigest()))
             records.append((path, data))
         task = start(json.dumps(files).encode())

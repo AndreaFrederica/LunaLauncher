@@ -1,0 +1,822 @@
+{
+  "version": "new",
+  "script": "6e5991c0d1588024d3602ac4792f2c1f694c8779cf8b10e7d65ce79c56c2c87b",
+  "cli": "75fc7559c7ad2e992e956a416a718742282e5da94fe2c04b54723bb50f2be18e",
+  "fixture": "0de06e4a930f7fc29a28d97dd06e8f95300a0239c3439b65bfdb35f26ad0ff12",
+  "java": "dcdd66691e946d477cc5538361479cf2b223cb4d5b86034ff492edeee01d1305",
+  "matched": 425,
+  "manifest": "b1ef6d28567b307a0d5de459014b94e5998a62f6ba38dd9aa74a6034f4784789",
+  "cases": {
+    "direct": {
+      "api_ok": true,
+      "success": true,
+      "started": true,
+      "exit": 0,
+      "reason": "",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        },
+        {
+          "phase": "post",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "native_wrapper": {
+      "api_ok": true,
+      "success": true,
+      "started": true,
+      "exit": 0,
+      "reason": "",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        },
+        {
+          "phase": "post",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "shell_on": {
+      "api_ok": true,
+      "success": true,
+      "started": true,
+      "exit": 0,
+      "reason": "",
+      "shell_marker": true,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        },
+        {
+          "phase": "post",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "shell_off": {
+      "api_ok": false,
+      "success": false,
+      "started": false,
+      "exit": null,
+      "reason": "Pre-Launch command could not start: Process failed to start: \u7cfb\u7edf\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6\u3002",
+      "shell_marker": false,
+      "java_check": false,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "disabled": {
+      "api_ok": true,
+      "success": true,
+      "started": true,
+      "exit": 0,
+      "reason": "",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        },
+        {
+          "phase": "post",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "expand": {
+      "api_ok": true,
+      "success": true,
+      "started": true,
+      "exit": 0,
+      "reason": "",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        },
+        {
+          "phase": "post",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "quotes": {
+      "api_ok": true,
+      "success": true,
+      "started": true,
+      "exit": 0,
+      "reason": "",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "single words",
+            "C:\\Demo Folder\\file.jar"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "two words",
+            "single words",
+            "C:\\Demo Folder\\file.jar"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "single words",
+            "C:\\Demo Folder\\file.jar"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        },
+        {
+          "phase": "post",
+          "code": 0,
+          "args": [
+            "two words",
+            "single words",
+            "C:\\Demo Folder\\file.jar"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "empty": {
+      "api_ok": true,
+      "success": true,
+      "started": true,
+      "exit": 0,
+      "reason": "",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": []
+    },
+    "pre_fail": {
+      "api_ok": false,
+      "success": false,
+      "started": false,
+      "exit": null,
+      "reason": "Pre-Launch command failed with code 11.",
+      "shell_marker": false,
+      "java_check": false,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 11,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "append_fail": {
+      "api_ok": false,
+      "success": false,
+      "started": false,
+      "exit": null,
+      "reason": "Pre-Launch command failed with code 12.",
+      "shell_marker": false,
+      "java_check": false,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 12,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "shell_fail": {
+      "api_ok": false,
+      "success": false,
+      "started": false,
+      "exit": null,
+      "reason": "Pre-Launch command failed with code 17.",
+      "shell_marker": false,
+      "java_check": false,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "wrapper_fail": {
+      "api_ok": true,
+      "success": false,
+      "started": true,
+      "exit": 13,
+      "reason": "Game crashed.",
+      "shell_marker": false,
+      "java_check": false,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 13,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        }
+      ]
+    },
+    "post_fail": {
+      "api_ok": true,
+      "success": false,
+      "started": true,
+      "exit": 0,
+      "reason": "Post-Launch command failed with code 14.",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        },
+        {
+          "phase": "post",
+          "code": 14,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "missing_pre": {
+      "api_ok": false,
+      "success": false,
+      "started": false,
+      "exit": null,
+      "reason": "Pre-Launch command could not start: Process failed to start: \u7cfb\u7edf\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6\u3002",
+      "shell_marker": false,
+      "java_check": false,
+      "trace": []
+    },
+    "missing_wrapper": {
+      "api_ok": false,
+      "success": false,
+      "started": false,
+      "exit": null,
+      "reason": "The wrapper command \"L03-not-present-26623.exe\" couldn't be found.",
+      "shell_marker": false,
+      "java_check": false,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "apostrophe": {
+      "api_ok": true,
+      "success": true,
+      "started": true,
+      "exit": 0,
+      "reason": "",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "O'Brien",
+            "next"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "O'Brien",
+            "next"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        },
+        {
+          "phase": "post",
+          "code": 0,
+          "args": [
+            "O'Brien",
+            "next"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "trailing_slash": {
+      "api_ok": true,
+      "success": true,
+      "started": true,
+      "exit": 0,
+      "reason": "",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "C:\\Demo Folder\\",
+            "next"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "C:\\Demo Folder\\",
+            "next"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        },
+        {
+          "phase": "post",
+          "code": 0,
+          "args": [
+            "C:\\Demo Folder\\",
+            "next"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "escaped_slash": {
+      "api_ok": true,
+      "success": true,
+      "started": true,
+      "exit": 0,
+      "reason": "",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "C:\\Demo Folder\\",
+            "next"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "C:\\Demo Folder\\",
+            "next"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        },
+        {
+          "phase": "post",
+          "code": 0,
+          "args": [
+            "C:\\Demo Folder\\",
+            "next"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "empty_pre": {
+      "api_ok": false,
+      "success": false,
+      "started": false,
+      "exit": null,
+      "reason": "Pre-Launch command is empty, skipping.",
+      "shell_marker": false,
+      "java_check": false,
+      "trace": []
+    },
+    "empty_append": {
+      "api_ok": false,
+      "success": false,
+      "started": false,
+      "exit": null,
+      "reason": "Pre-Launch command is empty, skipping.",
+      "shell_marker": false,
+      "java_check": false,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    },
+    "empty_post": {
+      "api_ok": true,
+      "success": false,
+      "started": true,
+      "exit": 0,
+      "reason": "Post-Launch command is empty, skipping.",
+      "shell_marker": false,
+      "java_check": true,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "wrap",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true,
+          "java": "java.exe",
+          "entry": "org.prismlauncher.EntryPoint"
+        }
+      ]
+    },
+    "empty_wrap": {
+      "api_ok": false,
+      "success": false,
+      "started": false,
+      "exit": null,
+      "reason": "The wrapper command is empty.",
+      "shell_marker": false,
+      "java_check": false,
+      "trace": [
+        {
+          "phase": "pre",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        },
+        {
+          "phase": "append",
+          "code": 0,
+          "args": [
+            "two words",
+            "<game>"
+          ],
+          "cwd": true,
+          "game": true
+        }
+      ]
+    }
+  }
+}

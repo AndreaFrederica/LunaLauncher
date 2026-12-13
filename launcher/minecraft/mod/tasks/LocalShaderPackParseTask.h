@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include <QDebug>
 #include <QObject>
 
@@ -44,19 +46,14 @@ bool validate(QFileInfo file);
 class LocalShaderPackParseTask : public Task {
     Q_OBJECT
    public:
-    LocalShaderPackParseTask(int token, ShaderPack& sp);
+    explicit LocalShaderPackParseTask(const QFileInfo& file);
 
     bool canAbort() const override { return true; }
     bool abort() override;
 
     void executeTask() override;
 
-    int token() const { return m_token; }
-
    private:
-    int m_token;
-
-    ShaderPack& m_shader_pack;
-
-    bool m_aborted = false;
+    const QFileInfo m_file;
+    std::atomic<bool> m_aborted = false;
 };

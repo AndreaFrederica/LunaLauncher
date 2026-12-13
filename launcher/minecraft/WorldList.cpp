@@ -42,6 +42,7 @@
 #include <QMimeData>
 #include <QString>
 #include <QThreadPool>
+#include <QPointer>
 #include <QUrl>
 #include <QUuid>
 #include <Qt>
@@ -413,21 +414,27 @@ int64_t calculateWorldSize(const QFileInfo& file)
 
 void WorldList::loadWorldsAsync()
 {
+    QPointer<WorldList> self(this);
     for (int i = 0; i < m_worlds.size(); ++i) {
         auto file = m_worlds.at(i).container();
         int row = i;
-        QThreadPool::globalInstance()->start([this, file, row]() mutable {
+        QThreadPool::globalInstance()->start([self, file, row]() mutable {
             auto size = calculateWorldSize(file);
+            if (!self)
+                return;
 
             QMetaObject::invokeMethod(
-                this,
-                [this, size, row, file]() {
-                    if (row < m_worlds.size() && m_worlds[row].container() == file) {
-                        m_worlds[row].setSize(size);
+                self.data(),
+                [self, size, row, file]() {
+                    if (!self)
+                        return;
+                    auto* worldList = self.data();
+                    if (row < worldList->m_worlds.size() && worldList->m_worlds[row].container() == file) {
+                        worldList->m_worlds[row].setSize(size);
 
                         // Notify views
-                        QModelIndex modelIndex = index(row);
-                        emit dataChanged(modelIndex, modelIndex, { SizeRole });
+                        QModelIndex modelIndex = worldList->index(row);
+                        emit worldList->dataChanged(modelIndex, modelIndex, { SizeRole });
                     }
                 },
                 Qt::QueuedConnection);

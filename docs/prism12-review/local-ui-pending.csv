@@ -1,0 +1,83 @@
+﻿路径,变更,状态,影响及用例或不适用理由
+launcher/ui/dialogs/BlockedModsDialog.ui,M,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/dialogs/ProgressDialog.ui,M,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/dialogs/ThemeDownloadDialog.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/dialogs/ThemeDownloadDialog.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/dialogs/UnifiedPassLoginDialog.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/dialogs/YggdrasilLoginDialog.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/dialogs/YggdrasilPresetEditDialog.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/dialogs/YggdrasilPresetsDialog.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/dialogs/YggdrasilProfileSelectDialog.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/APIPage.h,M,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/APIPage.ui,M,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/AccountListPage.h,M,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/AccountListPage.ui,M,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/AssetsPage.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/AuthlibInjectorPage.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/JavaPage.ui,M,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/Nide8AuthPage.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/TerracottaOnlinePanel.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/TerracottaOnlinePanel.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/TerracottaOnlinePanel.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/TerracottaPage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/TerracottaPage.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/YukariConnectOnlinePanel.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/YukariConnectOnlinePanel.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/YukariConnectOnlinePanel.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/YukariConnectPage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/global/YukariConnectPage.ui,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/CustomPlayerModelPage.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/CustomPlayerModelPage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/CustomUIPanelPage.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/CustomUIPanelPage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/ExternalProvenancePage.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/ExternalProvenancePage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/PluginFolderPage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/SchematicsPage.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/SchematicsPage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/YesSteveModelPage.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/instance/YesSteveModelPage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/CustomPage.ui,M,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/ImportPage.ui,M,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/JSApiModPage.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/JSApiModPage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/JSApiPluginPage.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/JSApiPluginPage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/PluginModel.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/PluginModel.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/hangar/HangarResourceModels.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/hangar/HangarResourceModels.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/hangar/HangarResourcePages.cpp,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/hangar/HangarResourcePages.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/pages/modplatform/modrinth/ModrinthPluginPage.h,A,已审,已逐文件对照 Luna 当前实现、Prism 12.0.0 与维护快照。完成 Classic 页面生命周期、模型边界、信号连接、异步任务、文件路径安全、错误传播和 UI XML 结构审阅，保留 NeoUI 边界。源码阶段已直接修复确定性问题，未编译未测试。
+launcher/ui/themes/AppearanceService.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/AppearanceService.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ITheme.cpp,M,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ITheme.h,M,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ModernDarkTheme.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ModernDarkTheme.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ThemeInstallTask.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ThemePackage.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ThemePackage.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ThemePreview.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ThemeStore.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ThemeStore.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ThemeStyle.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ThemeStyle.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ThemeThumbnailLoader.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/ThemeThumbnailLoader.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/WindowChromeController.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/themes/WindowChromeController.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/AppearanceWidget.h,M,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/InfoFrame.h,M,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/MotdRenderer.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/MotdRenderer.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/ServerPreviewWidget.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/ServerPreviewWidget.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/SpecialLoaderVersionList.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/SpecialLoaderVersionList.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/SubTaskProgressBar.cpp,M,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/SubTaskProgressBar.h,M,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/UserHeaderWidget.cpp,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/UserHeaderWidget.h,A,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。
+launcher/ui/widgets/VariableSizedImageObject.h,M,已审,已逐文件完成源码静态审阅，核对主题接口与 Classic 调用边界、主题包路径隔离、异步任务生命周期、窗口装饰恢复、服务器预览、MOTD 渲染、版本模型和控件状态。保留 Luna 事件语义与 NeoUI 边界。本批未进行编译、测试或运行验证。

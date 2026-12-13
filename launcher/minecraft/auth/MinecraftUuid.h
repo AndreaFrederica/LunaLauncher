@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <QCryptographicHash>
+#include <cstdint>
 #include <QString>
 #include <QUuid>
 
@@ -14,4 +16,21 @@ inline QUuid parseMinecraftUuid(QString value)
         value.insert(8, '-');
     }
     return QUuid(value);
+}
+
+inline QUuid offlineMinecraftUuid(const QString& username)
+{
+    auto input = QString("OfflinePlayer:%1").arg(username).toUtf8();
+
+    // basically a reimplementation of Java's UUID#nameUUIDFromBytes
+    QByteArray digest = QCryptographicHash::hash(input, QCryptographicHash::Md5);
+
+    auto bOr = [](QByteArray& array, qsizetype index, std::uint8_t value) { array[index] |= value; };
+    auto bAnd = [](QByteArray& array, qsizetype index, std::uint8_t value) { array[index] &= value; };
+    bAnd(digest, 6, 0x0f);  // clear version
+    bOr(digest, 6, 0x30);   // set to version 3
+    bAnd(digest, 8, 0x3f);  // clear variant
+    bOr(digest, 8, 0x80);   // set to IETF variant
+
+    return QUuid::fromRfc4122(digest);
 }

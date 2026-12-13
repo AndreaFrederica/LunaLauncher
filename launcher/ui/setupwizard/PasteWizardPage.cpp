@@ -23,10 +23,11 @@ bool PasteWizardPage::validatePage()
     QString prevPasteURL = s->get("PastebinURL").toString();
     s->reset("PastebinURL");
     if (ui->previousSettingsRadioButton->isChecked()) {
-        bool usingDefaultBase = prevPasteURL == PasteUpload::PasteTypes.at(PasteUpload::PasteType::NullPointer).defaultBase;
-        s->set("PastebinType", PasteUpload::PasteType::NullPointer);
-        if (!usingDefaultBase)
+        const PasteUpload::Type nullPointer(PasteUpload::Type::NullPointer);
+        s->set("PastebinType", nullPointer.toInt());
+        if (prevPasteURL != nullPointer.defaultBase()) {
             s->set("PastebinCustomAPIBase", prevPasteURL);
+        }
     }
 
     return true;

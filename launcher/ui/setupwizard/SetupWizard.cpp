@@ -22,6 +22,10 @@ SetupWizard::SetupWizard(QWidget* parent) : QWizard(parent)
     retranslate();
 
     connect(this, &QWizard::currentIdChanged, this, &SetupWizard::pageChanged);
+    connect(button(QWizard::CustomButton1), &QAbstractButton::clicked, this, [this]() {
+        if (auto* basePagePtr = getCurrentBasePage())
+            basePagePtr->refresh();
+    });
 }
 
 void SetupWizard::retranslate()
@@ -56,13 +60,6 @@ void SetupWizard::pageChanged(int id)
     }
     if (basePagePtr->wantsRefreshButton()) {
         setButtonLayout({ QWizard::CustomButton1, QWizard::Stretch, QWizard::BackButton, QWizard::NextButton, QWizard::FinishButton });
-        auto customButton = button(QWizard::CustomButton1);
-        connect(customButton, &QAbstractButton::clicked, [this]() {
-            auto basePagePtr = getCurrentBasePage();
-            if (basePagePtr) {
-                basePagePtr->refresh();
-            }
-        });
     } else {
         setButtonLayout({ QWizard::Stretch, QWizard::BackButton, QWizard::NextButton, QWizard::FinishButton });
     }

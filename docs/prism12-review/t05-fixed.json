@@ -1,0 +1,69 @@
+{
+  "review": {
+    "cli": "ed62501c0cece39b0fe9422f3179ab2d611b7f0dd0da124baf8794fb080e979d",
+    "catalog": {
+      "operations": 309,
+      "tools": 309,
+      "maxActive": 6,
+      "keyType": "string",
+      "startFields": [
+        "idempotencyKey",
+        "operation",
+        "parameters",
+        "priority"
+      ],
+      "additionalProperties": false,
+      "ftbStore": true
+    },
+    "mcp": {
+      "parseRecovery": -32700,
+      "busy": -32000,
+      "staleOrDuplicate": -32602,
+      "prompts": [
+        "text",
+        "secret"
+      ],
+      "validation": "missing authUrl; ping OK"
+    },
+    "asyncInput": {
+      "successRetry": "same ID; one task",
+      "choices": 3,
+      "selected": "storeb",
+      "state": "succeeded",
+      "marker": true
+    },
+    "lifecycle": {
+      "timeoutSeconds": 1.04,
+      "terminalNotifications": [
+        "failed"
+      ],
+      "finalError": "任务超时",
+      "queuedFollower": "started after timeout",
+      "restart": [
+        "running -> interrupted",
+        "queued -> interrupted",
+        "failed -> failed"
+      ],
+      "sameKey": [
+        "running",
+        "failed",
+        "interrupted after restart"
+      ],
+      "freshKey": "new task",
+      "crossOperationReused": false,
+      "crossOperationRejected": true,
+      "returnedOperation": null,
+      "timeoutCancelRequested": false,
+      "journalHasParameters": false,
+      "syntheticPasswordInJournal": false
+    },
+    "legacy": {
+      "cleanOnDisk": true,
+      "cleanInList": true,
+      "keptDisplayName": true,
+      "keptRetryKey": true
+    },
+    "manualCancel": "queued/running: repeated cancel, one cancelled terminal each",
+    "openFindings": []
+  }
+}

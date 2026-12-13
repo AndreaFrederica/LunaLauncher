@@ -58,4 +58,5 @@ class AuthlibInjectorDownloadTask : public LaunchStep {
     qint64 m_totalSize = 0;
     qint64 m_downloadedSize = 0;
     bool m_triedOfficial = false;
+    bool m_abortRequested = false;
 };

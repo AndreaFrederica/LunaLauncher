@@ -3,6 +3,7 @@
  *  Copyright (C) 2025 AndreaFrederica <andreafrederica@outlook.com>
 */
 #include "ServerPage.h"
+#include <QProcess>
 #include "server/ServerInstanceCreationTask.h"
 #include "ui/dialogs/NewInstanceDialog.h"
 #include <QVBoxLayout>
@@ -61,7 +62,7 @@ void ServerPage::onFieldChanged()
 {
     if (auto dialog = qobject_cast<NewInstanceDialog*>(window())) {
         QString exe = m_exePathEdit->text();
-        QStringList args = m_argsEdit->text().split(' ', Qt::SkipEmptyParts);
+        QStringList args = QProcess::splitCommand(m_argsEdit->text());
 
         // Allow empty executable for empty server instance
         auto task = new ServerInstanceCreationTask(exe, args);

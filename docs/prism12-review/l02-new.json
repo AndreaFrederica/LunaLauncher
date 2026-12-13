@@ -1,0 +1,97 @@
+{
+  "version": "12.0.0.0",
+  "cli": "ed0ab7fe7fa2fbf7b8f4be1fbd45ce391424522a37002f08c8abfb640a77f03d",
+  "matched": 425,
+  "script": "76f325bc6e3c8a83db37fb64c7a53761849efc1355185354ccf11a7ad505ee8c",
+  "manifest": "64b5c1cfa5d6f9709aa8653169c319fd129014adbbb7694a440eb5e6678e2aa4",
+  "java": "dcdd66691e946d477cc5538361479cf2b223cb4d5b86034ff492edeee01d1305",
+  "java_version": "JAVA_VERSION=\"21.0.7\"",
+  "java_check": "d113464ee6d08c88054bdf6bb3d508d9e7f0012fb89bea2f0d4d8e094a7c8b21",
+  "table": "547d77aca356507123619f94752475bc092457d0f77dc954f55d6cc9e206f8a9",
+  "cases": {
+    "failure": {
+      "launchId": "{f639a975-d027-43d8-83fc-2b0420a02e4b}",
+      "name": "L02A",
+      "gameStarted": false,
+      "succeeded": false,
+      "aborted": false,
+      "reason": "Pre-Launch command failed with code 23.\n\n",
+      "consoleTruncated": false,
+      "launch_ok": false,
+      "exitCode": null,
+      "exitCodePresent": false,
+      "markers": [
+        "failure"
+      ],
+      "java_check": false,
+      "headless_exception": false,
+      "table_stack": false,
+      "console_chars": 639
+    },
+    "normal": {
+      "launchId": "{4308ef84-886a-4c9a-9e48-7c9243a86297}",
+      "name": "L02A",
+      "gameStarted": true,
+      "succeeded": true,
+      "aborted": false,
+      "reason": "",
+      "consoleTruncated": false,
+      "launch_ok": true,
+      "exitCode": 0,
+      "exitCodePresent": true,
+      "markers": [
+        "normal"
+      ],
+      "java_check": true,
+      "headless_exception": false,
+      "table_stack": false,
+      "console_chars": 1599
+    },
+    "stop": {
+      "launchId": "{9b67af8d-7e2e-4282-85bf-bd282e0b459d}",
+      "name": "L02B",
+      "gameStarted": true,
+      "succeeded": false,
+      "aborted": true,
+      "reason": "Aborted",
+      "consoleTruncated": false,
+      "launch_ok": true,
+      "exitCode": 62097,
+      "exitCodePresent": true,
+      "markers": [
+        "stop"
+      ],
+      "java_check": false,
+      "headless_exception": false,
+      "table_stack": false,
+      "console_chars": 1535
+    },
+    "crash": {
+      "launchId": "{172dc6d3-57d4-48ad-b26a-12f1319820d9}",
+      "name": "L02B",
+      "gameStarted": true,
+      "succeeded": false,
+      "aborted": false,
+      "reason": "Game crashed.",
+      "consoleTruncated": false,
+      "launch_ok": true,
+      "exitCode": 2,
+      "exitCodePresent": true,
+      "markers": [
+        "crash"
+      ],
+      "java_check": false,
+      "headless_exception": true,
+      "table_stack": true,
+      "console_chars": 2153
+    }
+  },
+  "kill_after_main_class_loaded": true,
+  "poll_and_push": {
+    "original": 4,
+    "after_failure": 3,
+    "after_crash": 0,
+    "duplicate_ids": 0,
+    "empty_at_end_cursor": true
+  }
+}

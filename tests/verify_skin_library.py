@@ -2,6 +2,8 @@
 """Check local skin imports against an installed sidecar, without real accounts."""
 import argparse
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import struct
 import tempfile
@@ -20,7 +22,48 @@ def write_png(path, width=64, height=64):
                      + chunk(b'IEND', b''))
 
 
-def verify(executable):
+def verify_remote(s, account, source, installed):
+    requests = []
+
+    class Fixture(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            requests.append(self.path)
+            body = source.read_bytes() if self.path == '/skin.png' else b'invalid'
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f'http://127.0.0.1:{server.server_port}'
+            url = base + '/skin.png'
+            for params in [dict(url=url), dict(url=url, name='skin')]:
+                result = s.ok('account.skin.install', account=account, **params)
+                target = Path(result['path'])
+                assert target not in installed and target.read_bytes() == source.read_bytes(), result
+                installed.append(target)
+            before = s.ok('account.skin.list', account=account)
+            for params in [{}, dict(url=''), dict(username='bad/name'), dict(username='a'*17),
+                           dict(url=source.as_uri()), dict(url='ftp://127.0.0.1/skin.png'),
+                           dict(path=str(source), url=url), dict(url=url, username='Fixture'),
+                           dict(username='Fixture', path=str(source)), dict(url=base+'/invalid.png')]:
+                reply = s.execute('account.skin.install', account=account, **params)
+                assert not reply.get('ok'), reply
+                assert s.ok('account.skin.list', account=account) == before
+            assert requests == ['/skin.png', '/skin.png', '/invalid.png'], requests
+        finally:
+            server.shutdown()
+            thread.join()
+    print('PASS: URL imports, distinct names, exclusive sources and invalid images')
+
+
+def verify(executable, remote=False):
     with tempfile.TemporaryDirectory(prefix='luna-skin-library-') as temporary:
         root = Path(temporary)
         account = 'SkinFixture'
@@ -69,6 +112,8 @@ def verify(executable):
                 result = s.execute('account.skin.install', account=account, path=str(path), name=name)
                 assert not result.get('ok'), result
                 assert s.ok('account.skin.list', account=account) == before
+            if remote:
+                verify_remote(s, account, source, installed)
             print('PASS: invalid/corrupt/disguised/wrong-size images and invalid names rejected without library changes')
         finally:
             s.close()
@@ -85,4 +130,6 @@ def verify(executable):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, default=Path('install-webui-release/lunalauncher-cli.exe'))
-    verify(parser.parse_args().exe.resolve())
+    parser.add_argument('--remote', action='store_true', help='Include Prism 12 loopback and argument checks')
+    args = parser.parse_args()
+    verify(args.exe.resolve(), args.remote)

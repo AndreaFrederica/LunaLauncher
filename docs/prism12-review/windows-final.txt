@@ -1,0 +1,38 @@
+shell-test
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.29s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+final-neo-test
+PASS: external assets, API/events, pending-login guard, manager, live switching and backend continuity
+PASS: persisted selection and graceful exit with manager open
+PASS: recovery from data/missing (override=None)
+PASS: recovery from data/broken (override=None)
+PASS: recovery from data/probe-a (override=builtin)
+PASS: Luna Deck cards, launch failure/retry, console subscription, filtering, settings and switching
+final-handoff
+PASS: real NeoUI bridge update response, native exit and CLI cleanup
+final-rollback
+PASS: discovered a custom-named legacy Setup from the previous backup and updated both EXEs
+PASS: standalone auto-discovery and repair, explicit upgrade, downgrade rejection, and version validation
+PASS: locked external Setup rolls back both entries and update succeeds after unlock
+PASS: real SFX update, Unicode portable path, manifest/hash, UI choice, data preservation, corrupt payload rejection, executable failure rollback
+final-upgrade
+upgrade PASS
+repair PASS
+PASS: external assets, API/events, pending-login guard, manager, live switching and backend continuity
+PASS: persisted selection and graceful exit with manager open
+PASS: recovery from data/missing (override=None)
+PASS: recovery from data/broken (override=None)
+PASS: recovery from data/probe-a (override=builtin)
+PASS: Luna Deck cards, launch failure/retry, console subscription, filtering, settings and switching
+final-portable
+PASS: cold list/info/get identify Forge, Cleanroom, Outlands, Fabric, vanilla, disabled loader and broken metadata
+PASS: portable relocation, system-mode pruning and explicit external store preservation
+final-client
+ok 1 - generated bridge keeps the documented API version
+ok 2 - neo.task.* controls bypass the normal request queue
+ok 3 - onExit receives the backend payload rather than the Tauri event wrapper
+ok 4 - runtime refreshes instances, accounts and selection from one shared model
+ok 5 - read-only requests are cached between calls
+# tests 5
+# pass 5
+# fail 0

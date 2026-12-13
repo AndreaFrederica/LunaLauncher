@@ -11,7 +11,7 @@ public:
     explicit CustomPlayerModel(QFileInfo file);
     virtual ~CustomPlayerModel() = default;
 
-    QString version() const { return m_version; }
+    QString version() const override { return m_version; }
     QString author() const { return m_author; }
 
 private:

@@ -62,7 +62,7 @@ QString currentSystem()
     return "linux";
 #elif defined(Q_OS_MACOS)
     return "osx";
-#elif defined(Q_OS_WINDOWS)
+#elif defined(Q_OS_WIN)
     return "windows";
 #elif defined(Q_OS_FREEBSD)
     return "freebsd";

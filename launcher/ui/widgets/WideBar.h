@@ -22,10 +22,10 @@ class WideBar : public QToolBar {
     void addSeparator();
 
     void insertSpacer(QAction* action);
-    void insertSeparator(QAction* before);
+    QAction* insertSeparator(QAction* before);
     void insertActionBefore(QAction* before, QAction* action);
     void insertActionAfter(QAction* after, QAction* action);
-    void insertWidgetBefore(QAction* before, QWidget* widget);
+    QAction* insertWidgetBefore(QAction* before, QWidget* widget);
 
     QMenu* createContextMenu(QWidget* parent = nullptr, const QString& title = QString());
     void showVisibilityMenu(const QPoint&);

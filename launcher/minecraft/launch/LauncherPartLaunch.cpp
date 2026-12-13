@@ -256,8 +256,11 @@ void LauncherPartLaunch::executeTask()
 
     QString wrapperCommandStr = instance->getWrapperCommand().trimmed();
     if (!wrapperCommandStr.isEmpty()) {
-        wrapperCommandStr = m_parent->substituteVariables(wrapperCommandStr);
-        auto wrapperArgs = Commandline::splitArgs(wrapperCommandStr);
+        auto wrapperArgs = Commandline::process(wrapperCommandStr, instance->createEnvironment());
+        if (wrapperArgs.isEmpty()) {
+            emitFailed(tr("The wrapper command is empty."));
+            return;
+        }
         auto wrapperCommand = wrapperArgs.takeFirst();
         auto realWrapperCommand = QStandardPaths::findExecutable(wrapperCommand);
         if (realWrapperCommand.isEmpty()) {
@@ -268,7 +271,7 @@ void LauncherPartLaunch::executeTask()
         }
         emit logLine("Wrapper command is:\n" + wrapperCommandStr + "\n\n", MessageLevel::Launcher);
         args.prepend(javaPath);
-        m_process.start(wrapperCommand, wrapperArgs + args);
+        m_process.start(realWrapperCommand, wrapperArgs + args);
     } else {
         m_process.start(javaPath, args);
     }
@@ -276,8 +279,8 @@ void LauncherPartLaunch::executeTask()
 #ifdef WITH_GAMEMODE
     if (instance->settings()->get("EnableFeralGamemode").toBool() && APPLICATION->capabilities() & Application::SupportsGameMode) {
         auto pid = m_process.processId();
-        if (pid) {
-            gamemode_request_start_for(pid);
+        if (pid > 0) {
+            gamemode_request_start_for(static_cast<pid_t>(pid));
         }
     }
 #endif
@@ -287,10 +290,9 @@ void LauncherPartLaunch::on_state(LoggedProcess::State state)
 {
     switch (state) {
         case LoggedProcess::FailedToStart: {
-            //: Error message displayed if instace can't start
-            const char* reason = QT_TR_NOOP("Could not launch Minecraft!");
+            const auto reason = tr("Could not launch Minecraft: %1").arg(m_process.errorString());
             emit logLine(reason, MessageLevel::Fatal);
-            emitFailed(tr(reason));
+            emitFailed(reason);
             return;
         }
         case LoggedProcess::Aborted:
@@ -298,7 +300,10 @@ void LauncherPartLaunch::on_state(LoggedProcess::State state)
             m_parent->setGameExitCode(m_process.exitCode());
             m_parent->setPid(-1);
             m_parent->instance()->setMinecraftRunning(false);
-            emitFailed(tr("Game crashed."));
+            if (m_parent->wasAbortedByUser())
+                emitAborted();
+            else
+                emitFailed(tr("Game crashed."));
             return;
         }
         case LoggedProcess::Finished: {
@@ -311,6 +316,10 @@ void LauncherPartLaunch::on_state(LoggedProcess::State state)
             // if the exit code wasn't 0, report this as a crash
             auto exitCode = m_process.exitCode();
             m_parent->setGameExitCode(exitCode);
+            if (m_parent->wasAbortedByUser()) {
+                emitAborted();
+                return;
+            }
             if (exitCode != 0) {
                 emitFailed(tr("Game crashed."));
                 return;

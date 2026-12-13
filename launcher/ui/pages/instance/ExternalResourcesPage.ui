@@ -232,6 +232,14 @@
     <string>View the homepages of all selected items.</string>
    </property>
   </action>
+  <action name="actionLockUpdates">
+   <property name="text"><string>Lock Updates</string></property>
+   <property name="toolTip"><string>Skip the selected resources when checking for updates.</string></property>
+  </action>
+  <action name="actionUnlockUpdates">
+   <property name="text"><string>Unlock Updates</string></property>
+   <property name="toolTip"><string>Include the selected resources when checking for updates.</string></property>
+  </action>
  </widget>
  <customwidgets>
   <customwidget>

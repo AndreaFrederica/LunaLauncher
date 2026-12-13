@@ -26,13 +26,18 @@
 
 #include "minecraft/mod/ShaderPackFolderModel.h"
 #include "modplatform/helpers/HashUtils.h"
-#include "net/ApiDownload.h"
+#include "minecraft/MinecraftInstance.h"
+#include "minecraft/PackProfile.h"
+#include "modplatform/ModIndex.h"
+#include "net/ApiRequest.h"
 #include "net/ChecksumValidator.h"
 
 ResourceDownloadTask::ResourceDownloadTask(ModPlatform::IndexedPack::Ptr pack,
                                            ModPlatform::IndexedVersion version,
                                            ResourceFolderModel* packs,
-                                           bool is_indexed)
+                                           bool is_indexed,
+                                           QString downloadReason,
+                                           QString dependentOn)
     : m_pack(std::move(pack)), m_pack_version(std::move(version)), m_pack_model(packs)
 {
     if (is_indexed) {
@@ -45,7 +50,19 @@ ResourceDownloadTask::ResourceDownloadTask(ModPlatform::IndexedPack::Ptr pack,
     m_filesNetJob.reset(new NetJob(tr("Resource download"), APPLICATION->network()));
     m_filesNetJob->setStatus(tr("Downloading resource:\n%1").arg(m_pack_version.downloadUrl));
 
-    auto action = Net::ApiDownload::makeFile(m_pack_version.downloadUrl, m_pack_model->dir().absoluteFilePath(getFilename()));
+    Net::ModrinthDownloadMeta meta;
+    if (auto* instance = dynamic_cast<MinecraftInstance*>(m_pack_model->instance())) {
+        if (auto profile = instance->getPackProfile()) {
+            const auto loaders = profile->getModLoadersList();
+            meta.reason = std::move(downloadReason);
+            meta.gameVersion = profile->getComponentVersion("net.minecraft");
+            if (!loaders.isEmpty())
+                meta.loader = ModPlatform::getModLoaderAsString(loaders.first());
+            meta.dependentOn = std::move(dependentOn);
+        }
+    }
+    auto action = Net::ApiRequest::makeFile(m_pack_version.downloadUrl, m_pack_model->dir().absoluteFilePath(getFilename()),
+                                            Net::Request::Option::NoOptions, std::move(meta));
     if (!m_pack_version.hash_type.isEmpty() && !m_pack_version.hash.isEmpty()) {
         switch (Hashing::algorithmFromString(m_pack_version.hash_type)) {
             case Hashing::Algorithm::Md4:

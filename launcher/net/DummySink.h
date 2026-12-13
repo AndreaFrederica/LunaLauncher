@@ -18,16 +18,18 @@
 
 #pragma once
 
+#include "Sink.h"
+
 namespace Net {
 
 class DummySink : public Sink {
    public:
     explicit DummySink() {}
     ~DummySink() override {}
-    auto init(QNetworkRequest& request) -> Task::State override { return Task::State::Running; }
-    auto write(QByteArray& data) -> Task::State override { return Task::State::Succeeded; }
-    auto abort() -> Task::State override { return Task::State::AbortedByUser; }
-    auto finalize(QNetworkReply& reply) -> Task::State override { return Task::State::Succeeded; }
+    auto init(QNetworkRequest& request) -> InitResult override { return InitType::Ok; }
+    auto write(const QByteArray& data) -> ::Result<> override { return {}; }
+    auto abort() -> void override { }
+    auto finalize(QNetworkReply& reply) -> ::Result<> override { return {}; }
     auto hasLocalData() -> bool override { return false; }
 };
 

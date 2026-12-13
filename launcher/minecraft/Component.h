@@ -72,6 +72,7 @@ class Component : public QObject, public ProblemProvider {
     bool isRevertible();
     bool isRemovable();
     bool isCustom();
+    bool isForeignFile() const;
     bool isVersionChangeable(bool wait = true);
     bool isKnownModloader() const;
     QStringList knownConflictingComponents();

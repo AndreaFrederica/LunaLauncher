@@ -6,8 +6,7 @@
 #include "ServerYamlEditorPage.h"
 #include <QVBoxLayout>
 #include <QLabel>
-#include <QFile>
-#include <QTextStream>
+#include <QTextDocument>
 #include <QMessageBox>
 #include <QFont>
 
@@ -67,43 +66,27 @@ QString ServerYamlEditorPage::getFilePath() const
 
 void ServerYamlEditorPage::loadFile()
 {
-    QFile file(getFilePath());
-
-    if (file.exists() && file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        QTextStream in(&file);
-        m_originalText = in.readAll();
-        m_editor->setPlainText(m_originalText);
-        file.close();
-    } else {
-        m_originalText.clear();
-        m_editor->setPlainText(tr("# File not found. It will be created when you save."));
-    }
+    if (m_editor->document()->isModified()) return;
+    const bool loaded = m_file.load(getFilePath());
+    m_editor->setReadOnly(!loaded);
+    m_editor->setPlaceholderText(loaded ? tr("Enter YAML to create or edit this configuration.") : tr("Cannot read this configuration."));
+    m_editor->setPlainText(loaded ? QString::fromUtf8(m_file.bytes()) : QString());
+    m_originalText = m_editor->toPlainText();
+    m_editor->document()->setModified(false);
 }
 
 bool ServerYamlEditorPage::apply()
 {
-    // Avoid initializing config if editor has placeholder or empty
-    QString text = m_editor->toPlainText().trimmed();
-    if (text.isEmpty() || text.startsWith("# File not found"))
-        return true;
-    // Skip writing if unchanged
-    if (!m_originalText.isEmpty() && text == m_originalText.trimmed())
-        return true;
-    saveFile();
-    return true;
-}
-
-void ServerYamlEditorPage::saveFile()
-{
-    QFile file(getFilePath());
-
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QMessageBox::critical(this, tr("Error"),
-            tr("Failed to save %1").arg((m_fileType == Bukkit) ? "bukkit.yml" : "spigot.yml"));
-        return;
+    const auto text = m_editor->toPlainText();
+    if (text == m_originalText || m_editor->isReadOnly()) return true;
+    auto bytes = text.toUtf8();
+    if (m_file.bytes().contains("\r\n")) bytes.replace("\n", "\r\n");
+    if (m_file.bytes().startsWith("\xef\xbb\xbf")) bytes.prepend("\xef\xbb\xbf");
+    if (!m_file.save(getFilePath(), bytes)) {
+        QMessageBox::critical(this, tr("Error"), tr("Cannot save %1. Check for external changes or write errors.").arg(getFilePath()));
+        return false;
     }
-
-    QTextStream out(&file);
-    out << m_editor->toPlainText();
-    file.close();
+    m_originalText = text;
+    m_editor->document()->setModified(false);
+    return true;
 }

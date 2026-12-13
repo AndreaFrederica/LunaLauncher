@@ -97,7 +97,9 @@ class ResourceModel : public QAbstractListModel {
     void addPack(ModPlatform::IndexedPack::Ptr pack,
                  ModPlatform::IndexedVersion& version,
                  ResourceFolderModel* packs,
-                 bool is_indexed = false);
+                 bool is_indexed = false,
+                 const QString& reason = QStringLiteral("standalone"),
+                 const QString& dependentOn = {});
     void removePack(const QString& rem);
     QList<DownloadTaskPtr> selectedPacks() { return m_selected; }
 

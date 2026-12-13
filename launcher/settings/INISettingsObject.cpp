@@ -18,6 +18,7 @@
 
 #include <QDebug>
 #include <QFile>
+#include <QScopedValueRollback>
 
 INISettingsObject::INISettingsObject(QStringList paths, QObject* parent) : SettingsObject(parent)
 {
@@ -55,6 +56,8 @@ bool INISettingsObject::reload()
     if (!loaded.loadFile(m_filePath))
         return false;
     m_ini = std::move(loaded);
+    // Replay Luna's change notifications without scheduling a write for every setting.
+    QScopedValueRollback<bool> reloading(m_reloading, true);
     return SettingsObject::reload();
 }
 
@@ -67,7 +70,7 @@ void INISettingsObject::resumeSave()
 {
     m_suspendSave = false;
     if (m_doSave) {
-        m_ini.saveFile(m_filePath);
+        doSave();
     }
 }
 
@@ -98,10 +101,14 @@ void INISettingsObject::changeSetting(const Setting& setting, QVariant value)
 
 void INISettingsObject::doSave()
 {
+    if (m_reloading)
+        return;
     if (m_suspendSave) {
         m_doSave = true;
     } else {
-        m_ini.saveFile(m_filePath);
+        qDebug() << "Saving INI settings to" << m_filePath;
+        if (m_ini.saveFile(m_filePath))
+            m_doSave = false;
     }
 }
 

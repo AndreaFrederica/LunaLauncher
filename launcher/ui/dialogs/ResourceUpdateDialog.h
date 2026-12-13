@@ -8,6 +8,8 @@
 
 #include "modplatform/CheckUpdateTask.h"
 
+#include <optional>
+
 class Mod;
 class ModrinthCheckUpdate;
 class FlameCheckUpdate;
@@ -23,11 +25,11 @@ class ResourceUpdateDialog final : public ReviewMessageBox {
                                   bool includeDeps,
                                   QList<ModPlatform::ModLoaderType> loadersList = {});
 
-    void checkCandidates();
+    void checkCandidates(std::optional<QStringList> releaseTypeOverride = std::nullopt);
 
     void appendResource(const CheckUpdateTask::Update& info, QStringList requiredBy = {});
 
-    const QList<ResourceDownloadTask::Ptr> getTasks();
+    QList<ResourceDownloadTask::Ptr> getTasks() const;
     auto indexDir() const -> QDir { return m_resourceModel->indexDir(); }
 
     auto noUpdates() const -> bool { return m_noUpdates; };
@@ -58,7 +60,6 @@ class ResourceUpdateDialog final : public ReviewMessageBox {
     QList<std::tuple<Resource*, QString>> m_failedMetadata;
     QList<std::tuple<Resource*, QString, QUrl>> m_failedCheckUpdate;
 
-    QHash<QString, ResourceDownloadTask::Ptr> m_tasks;
     BaseInstance* m_instance;
 
     bool m_noUpdates = false;

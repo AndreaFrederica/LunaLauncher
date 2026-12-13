@@ -45,7 +45,6 @@
 #include <FileSystem.h>
 #include <GZip.h>
 #include <QDir>
-#include <QDirIterator>
 #include <QFileSystemWatcher>
 #include <QShortcut>
 #include <QUrl>
@@ -220,7 +219,6 @@ void OtherLogsPage::on_selectLogBox_currentIndexChanged(const int index)
     } else {
         m_currentFile = file;
         reload();
-        setControlsEnabled(true);
     }
 }
 
@@ -243,6 +241,8 @@ void OtherLogsPage::reload()
         if (m_instance) {
             setControlsEnabled(false);
         } else {
+            if (m_model && m_model->parent() == this)
+                m_model->deleteLater();
             m_model = APPLICATION->logModel.get();
             m_proxy->setSourceModel(m_model);
             ui->text->setModel(m_proxy);
@@ -255,11 +255,16 @@ void OtherLogsPage::reload()
 
     QFile file(FS::PathCombine(m_basePath, m_currentFile));
     if (!file.open(QFile::ReadOnly)) {
+        // Keep the selected path for retry. An empty path selects the live launcher log.
+        ui->text->setModel(nullptr);
+        ui->text->clear();
         setControlsEnabled(false);
-        ui->btnReload->setEnabled(true);  // allow reload
-        m_currentFile = QString();
+        ui->btnReload->setEnabled(true);
         QMessageBox::critical(this, tr("Error"), tr("Unable to open %1 for reading: %2").arg(m_currentFile, file.errorString()));
     } else {
+        setControlsEnabled(true);
+        ui->text->setModel(nullptr);
+        ui->text->clear();
         auto setPlainText = [this](const QString& text) {
             QTextDocument* doc = ui->text->document();
             doc->setDefaultFont(m_proxy->getFont());
@@ -277,12 +282,12 @@ void OtherLogsPage::reload()
         MessageLevel last = MessageLevel::Unknown;
 
         auto handleLine = [this, &last](QString line) {
+            if (line.endsWith('\n'))
+                line.chop(1);
+            if (line.endsWith('\r'))
+                line.chop(1);
             if (line.isEmpty())
                 return false;
-            if (line.back() == '\n')
-                line.resize(line.size() - 1);
-            if (line.back() == '\r')
-                line.resize(line.size() - 1);
             MessageLevel level = MessageLevel::Unknown;
 
             QString lineTemp = line;  // don't edit out the time and level for clarity
@@ -297,10 +302,9 @@ void OtherLogsPage::reload()
             return m_model->isOverFlow();
         };
 
-        // Try to determine a level for each line
-        ui->text->clear();
-        ui->text->setModel(nullptr);
         if (!m_instance) {
+            if (m_model && m_model->parent() == this)
+                m_model->deleteLater();
             m_model = new LogModel(this);
             m_model->setMaxLines(getConsoleMaxLines(APPLICATION->settings()));
             m_model->setStopOnOverflow(shouldStopOnConsoleOverflow(APPLICATION->settings()));
@@ -308,28 +312,30 @@ void OtherLogsPage::reload()
         }
         m_model->clear();
         if (file.fileName().endsWith(".gz")) {
-            QString line;
-            auto error = GZip::readGzFileByBlocks(&file, [&line, handleLine](const QByteArray& d) {
-                auto block = d;
-                int newlineIndex = block.indexOf('\n');
-                while (newlineIndex != -1) {
-                    line += QString::fromUtf8(block).left(newlineIndex);
-                    block.remove(0, newlineIndex + 1);
-                    if (handleLine(line)) {
-                        line.clear();
-                        return false;
+            // A UTF-8 character can straddle two gzip blocks. Decode only complete lines.
+            QByteArray pending;
+            const auto error = GZip::readGzFileByBlocks(&file, [&pending, handleLine](const QByteArray& block) {
+                qsizetype start = 0;
+                for (;;) {
+                    const auto end = block.indexOf('\n', start);
+                    if (end < 0) {
+                        pending.append(block.constData() + start, block.size() - start);
+                        return true;
                     }
-                    line.clear();
-                    newlineIndex = block.indexOf('\n');
+                    pending.append(block.constData() + start, end - start);
+                    const bool stop = handleLine(QString::fromUtf8(pending));
+                    pending.clear();
+                    if (stop)
+                        return false;
+                    start = end + 1;
                 }
-                line += QString::fromUtf8(block);
-                return true;
             });
             if (!error.isEmpty()) {
                 setPlainText(tr("The file (%1) encountered an error when reading: %2.").arg(file.fileName(), error));
                 return;
-            } else if (!line.isEmpty()) {
-                handleLine(line);
+            }
+            if (!pending.isEmpty()) {
+                handleLine(QString::fromUtf8(pending));
             }
         } else {
             while (!file.atEnd() && !handleLine(QString::fromUtf8(file.readLine()))) {
@@ -352,7 +358,9 @@ void OtherLogsPage::reload()
 void OtherLogsPage::on_btnPaste_clicked()
 {
     QString name = m_currentFile.isEmpty() ? displayName() : m_currentFile;
-    GuiUtil::uploadPaste(name, ui->text->toPlainText(), this);
+    const auto result = GuiUtil::uploadPaste(name, ui->text->toPlainText(), this);
+    if (!result)
+        QMessageBox::critical(this, tr("Failed to upload logs!"), result.error());
 }
 
 void OtherLogsPage::on_btnCopy_clicked()

@@ -1,0 +1,175 @@
+﻿路径,变更,状态,影响及用例或不适用理由
+launcher/minecraft/Agent.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/AssetsUtils.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/AssetsUtils.h,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/Component.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/Component.h,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/ComponentUpdateTask.cpp,M,已审,已人工审阅。保留 Prism 组件解析、Luna 外部实例 profile 回退和任务取消语义。发现的 saveJsonFile 失败仅影响 UID 持久化，当前不改变内存结果，留待构建阶段再决定是否增加错误传播。
+launcher/minecraft/ComponentUpdateTask.h,M,已审,已人工审阅。任务接口、子任务暴露和 abort 合约与实现一致。
+launcher/minecraft/ComponentUpdateTask_p.h,M,已审,已人工审阅。私有状态仅承载组件、远程任务和解析状态，无跨线程裸指针新增风险。
+launcher/minecraft/GradleSpecifier.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/ImportedClientProfile.cpp,A,已审,已人工审阅。检查导入客户端 SHA-1/SHA-256、JAR 主类和本地库路径边界，保留外部客户端来源信息和篡改拒绝策略。
+launcher/minecraft/ImportedClientProfile.h,A,已审,已人工审阅。导入客户端契约与实现一致，未用 Prism 12 定义覆盖 Luna 记录字段。
+launcher/minecraft/LaunchProfile.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/LaunchProfile.h,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/Library.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/Library.h,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/LibraryDownloadPatches.cpp,A,已审,已人工审阅。JSON5 解析使用受限 QuickJS、超时/内存限制、URL 校验、覆盖层合并和文件打开路径均保留。
+launcher/minecraft/LibraryDownloadPatches.h,A,已审,已人工审阅。规则结构和查询接口与 JSON5 实现一致。
+launcher/minecraft/Logging.cpp,M,已审,已人工审阅。日志分类和实例上下文注册保持 Luna 诊断入口，无需替换为上游实现。
+launcher/minecraft/Logging.h,M,已审,已人工审阅。日志类别声明与实现一致。
+launcher/minecraft/MinecraftClientRoute.cpp,A,已审,已人工审阅并修复。类路径去重和外部客户端判定改为按平台使用正确的路径大小写语义，避免 Linux 上大小写不同的合法 JAR 被误删或合并。
+launcher/minecraft/MinecraftClientRoute.h,A,已审,已人工审阅。外部客户端路由接口保留 Classic/NeoUI 共同使用的 JVM 参数和 Forge ignoreList 支持。
+launcher/minecraft/MinecraftInstance.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/MinecraftInstance.h,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/MirrorDownload.cpp,A,已审,此前已逐文件对照 Prism 12、维护快照和 Luna，核对认证步骤、下载状态、缓存、实例启动和取消/错误传播语义。覆盖 L04/L05/N01/N02。未编译或运行验证。
+launcher/minecraft/MirrorDownload.h,A,已审,此前已逐文件对照 Prism 12、维护快照和 Luna，核对认证步骤、下载状态、缓存、实例启动和取消/错误传播语义。覆盖 L04/L05/N01/N02。未编译或运行验证。
+launcher/minecraft/MojangDownloadInfo.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/MojangVersionFormat.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/MojangVersionFormat.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/OneSixVersionFormat.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/OneSixVersionFormat.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/PackProfile_p.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/ParseUtils.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/ParseUtils.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/ProfileUtils.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/ProfileUtils.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/Rule.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/Rule.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/ShortcutUtils.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/ShortcutUtils.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/SpecialLoaderInstanceCreationTask.cpp,A,已审,已人工审阅。实例创建、profile 初始化、特殊 loader 安装和失败传播顺序正确，保留 Luna staging/settings 语义。
+launcher/minecraft/SpecialLoaderInstanceCreationTask.h,A,已审,已人工审阅。特殊 loader 创建任务字段和基类生命周期匹配。
+launcher/minecraft/VanillaInstanceCreationTask.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/VanillaInstanceCreationTask.h,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/VersionFile.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/VersionFile.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/VersionFilterData.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/VersionFilterData.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/World.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/World.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/WorldList.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/WorldList.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/AutoInstallJava.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/launch/AutoInstallJava.h,M,已审,已人工审阅。自动 Java 安装任务接口与现有启动流水线一致。
+launcher/minecraft/launch/ClaimAccount.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/ClaimAccount.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/CreateGameFolders.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/CreateGameFolders.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/EnsureAvailableMemory.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/launch/EnsureAvailableMemory.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/EnsureOfflineLibraries.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/launch/EnsureOfflineLibraries.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/ExtractNatives.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/launch/ExtractNatives.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/LauncherPartLaunch.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/launch/LauncherPartLaunch.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/MinecraftTarget.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/MinecraftTarget.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/ModMinecraftJar.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/launch/ModMinecraftJar.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/PrintInstanceInfo.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/PrintInstanceInfo.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/ReconstructAssets.cpp,M,已审,已人工审阅。资源重建只依赖现有实例 profile 和任务状态，未发现需迁移的 Prism 12 行为。
+launcher/minecraft/launch/ReconstructAssets.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/ScanModFolders.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/launch/ScanModFolders.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/launch/VerifyJavaInstall.cpp,M,已审,已人工审阅。Java 安装验证错误路径和任务终态保持 Luna 启动语义。
+launcher/minecraft/launch/VerifyJavaInstall.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/CustomPlayerModel.cpp,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/CustomPlayerModel.h,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/CustomPlayerModelFolderModel.cpp,A,已审,静态逐文件审阅完成，待源码阶段统一验证。
+launcher/minecraft/mod/CustomPlayerModelFolderModel.h,A,已审,静态逐文件审阅完成，待源码阶段统一验证。
+launcher/minecraft/mod/DataPack.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/DataPack.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/DataPackFolderModel.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/DataPackFolderModel.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/MetadataHandler.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/Mod.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/Mod.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/ModDependency.h,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/ModDetails.h,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/mod/ModFolderModel.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/mod/ModFolderModel.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/ModVersionRange.cpp,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/ModVersionRange.h,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/Plugin.cpp,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/Plugin.h,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/PluginFolderModel.cpp,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/PluginFolderModel.h,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/Resource.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/Resource.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/ResourceFolderModel.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/mod/ResourceFolderModel.h,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/mod/ResourcePack.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/ResourcePack.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/ResourcePackFolderModel.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/ResourcePackFolderModel.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/SchematicResource.cpp,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/SchematicResource.h,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/SchematicsFolderModel.cpp,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/SchematicsFolderModel.h,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/ShaderPack.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/ShaderPack.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/ShaderPackFolderModel.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/ShaderPackFolderModel.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/TexturePack.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/TexturePack.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/TexturePackFolderModel.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/TexturePackFolderModel.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/WorldSave.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/WorldSave.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/YesSteveModel.cpp,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/YesSteveModel.h,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/YesSteveModelFolderModel.cpp,A,已审,静态逐文件审阅完成，待源码阶段统一验证。
+launcher/minecraft/mod/YesSteveModelFolderModel.h,A,已审,静态逐文件审阅完成，待源码阶段统一验证。
+launcher/minecraft/mod/tasks/GetModDependenciesTask.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/mod/tasks/GetModDependenciesTask.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalDataPackParseTask.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalDataPackParseTask.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalModParseTask.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalModParseTask.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalResourceParse.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalResourceParse.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalResourceUpdateTask.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalResourceUpdateTask.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalShaderPackParseTask.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalShaderPackParseTask.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalTexturePackParseTask.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalTexturePackParseTask.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalWorldSaveParseTask.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/LocalWorldSaveParseTask.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/ModPreflightTask.cpp,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/tasks/ModPreflightTask.h,A,已审,已逐文件核对 Luna 模组资源模型、依赖范围解析、插件扫描和 ModPreflight 任务。保留 Luna 的扩展资源类型和 Classic 模组行为，覆盖 P03/U03。未编译。
+launcher/minecraft/mod/tasks/ResourceFolderLoadTask.cpp,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/mod/tasks/ResourceFolderLoadTask.h,M,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/online/Terracotta.cpp,A,已审,已人工审阅。Terracotta IPC/HTTP 状态机、配置、启动停止、代次和平台路径均保留 Luna 集成。
+launcher/minecraft/online/Terracotta.h,A,已审,已人工审阅。Terracotta 类型、生命周期和错误接口与实现一致。
+launcher/minecraft/online/TerracottaDownload.cpp,A,已审,已人工审阅并修复。下载器保留镜像、平台包和归档提取逻辑，新增可执行文件/临时归档写入长度检查，避免短写后仍标记成功。
+launcher/minecraft/online/TerracottaDownload.h,A,已审,已人工审阅。下载任务状态和取消接口与实现一致。
+launcher/minecraft/online/TerracottaReleaseUtils.cpp,A,已审,已人工审阅。发布资产平台匹配和可执行文件查找规则完整。
+launcher/minecraft/online/TerracottaReleaseUtils.h,A,已审,已人工审阅。发布工具平台枚举和选择接口与实现一致。
+launcher/minecraft/online/YukariConnect.cpp,A,已审,已人工审阅。YukariConnect 配置、检测、启动停止和 IPC 错误路径保留 Luna 语义。
+launcher/minecraft/online/YukariConnect.h,A,已审,已人工审阅。YukariConnect 生命周期接口与实现一致。
+launcher/minecraft/online/YukariConnectDownload.cpp,A,已审,已人工审阅并修复。发布信息、平台资产选择和元数据保存逻辑保留，新增可执行文件写入长度检查，避免短写后误报成功。
+launcher/minecraft/online/YukariConnectDownload.h,A,已审,已人工审阅。下载任务成员、回复生命周期和取消接口与实现一致。
+launcher/minecraft/skins/CapeChange.cpp,D,已审,已逐文件复核该 Classic 源文件的删除及其替代实现，确认由 Luna 当前皮肤请求接口承接，保留现有功能边界。源码阶段未编译。
+launcher/minecraft/skins/CapeChange.h,D,已审,已逐文件复核该 Classic 源文件的删除及其替代实现，确认由 Luna 当前皮肤请求接口承接，保留现有功能边界。源码阶段未编译。
+launcher/minecraft/skins/SkinDelete.cpp,D,已审,已逐文件复核该 Classic 源文件的删除及其替代实现，确认由 Luna 当前皮肤请求接口承接，保留现有功能边界。源码阶段未编译。
+launcher/minecraft/skins/SkinDelete.h,D,已审,已逐文件复核该 Classic 源文件的删除及其替代实现，确认由 Luna 当前皮肤请求接口承接，保留现有功能边界。源码阶段未编译。
+launcher/minecraft/skins/SkinList.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/skins/SkinList.h,M,已审,已人工审阅并修复。文件监听状态原为未初始化 bool，已默认初始化为 false，保留皮肤列表生命周期和保存行为。
+launcher/minecraft/skins/SkinModel.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/skins/SkinModel.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/skins/SkinRequests.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/skins/SkinRequests.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/skins/SkinUpload.cpp,D,已审,已逐文件复核该 Classic 源文件的删除及其替代实现，确认由 Luna 当前皮肤请求接口承接，保留现有功能边界。源码阶段未编译。
+launcher/minecraft/skins/SkinUpload.h,D,已审,已逐文件复核该 Classic 源文件的删除及其替代实现，确认由 Luna 当前皮肤请求接口承接，保留现有功能边界。源码阶段未编译。
+launcher/minecraft/update/AssetUpdateTask.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/update/AssetUpdateTask.h,M,已审,已人工审阅。资产更新任务声明与实现和子任务模型一致。
+launcher/minecraft/update/FoldersTask.cpp,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/update/FoldersTask.h,未变更,已审,已逐文件检查 Prism 12 与维护快照差异及 Luna 当前实现，确认无需要额外手工迁移的源码变更。源码阶段未编译。
+launcher/minecraft/update/LegacyFMLLibrariesTask.cpp,M,已审,已逐文件复核 Prism 12、维护快照与 Luna 当前实现，沿用主表差异结论并保留 Classic 行为。源码阶段未编译。
+launcher/minecraft/update/LegacyFMLLibrariesTask.h,M,已审,已人工审阅。旧 FML 库下载任务声明仍被 Classic loader 路径使用，不能删除。
+launcher/minecraft/update/LibrariesTask.cpp,M,已审,已人工审阅。库下载、外部客户端路由、ForgeWrapper 本地库准备、失败和取消路径完整，未执行构建验证。
+launcher/minecraft/update/LibrariesTask.h,M,已审,已人工审阅。库更新任务接口与实现一致，保留 ForgeWrapper 辅助入口。

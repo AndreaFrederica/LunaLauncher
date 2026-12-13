@@ -26,20 +26,20 @@
 
 namespace TexturePackUtils {
 
-bool process(TexturePack& pack, ProcessingLevel level)
+bool process(TexturePack& pack, ProcessingLevel level, QImage* image)
 {
     switch (pack.type()) {
         case ResourceType::FOLDER:
-            return TexturePackUtils::processFolder(pack, level);
+            return TexturePackUtils::processFolder(pack, level, image);
         case ResourceType::ZIPFILE:
-            return TexturePackUtils::processZIP(pack, level);
+            return TexturePackUtils::processZIP(pack, level, image);
         default:
             qWarning() << "Invalid type for resource pack parse task!";
             return false;
     }
 }
 
-bool processFolder(TexturePack& pack, ProcessingLevel level)
+bool processFolder(TexturePack& pack, ProcessingLevel level, QImage* image)
 {
     Q_ASSERT(pack.type() == ResourceType::FOLDER);
 
@@ -72,7 +72,7 @@ bool processFolder(TexturePack& pack, ProcessingLevel level)
 
         auto data = mcmeta_file.readAll();
 
-        bool packPNG_result = TexturePackUtils::processPackPNG(pack, std::move(data));
+        bool packPNG_result = TexturePackUtils::processPackPNG(pack, std::move(data), image);
 
         mcmeta_file.close();
         if (!packPNG_result) {
@@ -85,7 +85,7 @@ bool processFolder(TexturePack& pack, ProcessingLevel level)
     return true;
 }
 
-bool processZIP(TexturePack& pack, ProcessingLevel level)
+bool processZIP(TexturePack& pack, ProcessingLevel level, QImage* image)
 {
     Q_ASSERT(pack.type() == ResourceType::ZIPFILE);
 
@@ -93,22 +93,22 @@ bool processZIP(TexturePack& pack, ProcessingLevel level)
     bool packProcessed = false;
     bool iconProcessed = false;
 
-    return zip.parse([&packProcessed, &iconProcessed, &pack, level](MMCZip::ArchiveReader::File* file, bool& stop) {
+    return zip.parse([&packProcessed, &iconProcessed, &pack, level, image](MMCZip::ArchiveReader::File* file, bool& stop) {
         if (!packProcessed && file->filename() == "pack.txt") {
             packProcessed = true;
             auto data = file->readAll();
             stop = packProcessed && (iconProcessed || level == ProcessingLevel::BasicInfoOnly);
             return TexturePackUtils::processPackTXT(pack, std::move(data));
         }
-        if (!iconProcessed && file->filename() == "pack.png") {
+        if (level != ProcessingLevel::BasicInfoOnly && !iconProcessed && file->filename() == "pack.png") {
             iconProcessed = true;
             auto data = file->readAll();
             stop = packProcessed && iconProcessed;
-            return TexturePackUtils::processPackPNG(pack, std::move(data));
+            return TexturePackUtils::processPackPNG(pack, std::move(data), image);
         }
         file->skip();
         return true;
-    });
+    }).has_value();
 }
 
 bool processPackTXT(TexturePack& pack, QByteArray&& raw_data)
@@ -117,11 +117,14 @@ bool processPackTXT(TexturePack& pack, QByteArray&& raw_data)
     return true;
 }
 
-bool processPackPNG(const TexturePack& pack, QByteArray&& raw_data)
+bool processPackPNG(const TexturePack& pack, QByteArray&& raw_data, QImage* image)
 {
     auto img = QImage::fromData(raw_data);
     if (!img.isNull()) {
-        pack.setImage(img);
+        if (image)
+            *image = img.scaled(64, 64, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        else
+            pack.setImage(img);
     } else {
         qWarning() << "Failed to parse pack.png.";
         return false;
@@ -155,7 +158,7 @@ bool processPackPNG(const TexturePack& pack)
             } else {
                 return png_invalid();  // pack.png does not exists or is not a valid file.
             }
-            return false;
+            return true;
         }
         case ResourceType::ZIPFILE: {
             MMCZip::ArchiveReader zip(pack.fileinfo().filePath());
@@ -169,8 +172,9 @@ bool processPackPNG(const TexturePack& pack)
                 if (!pack_png_result) {
                     return png_invalid();  // pack.png invalid
                 }
+                return true;
             }
-            return png_invalid();  // could not set pack.mcmeta as current file.
+            return png_invalid();  // pack.png not found in the archive.
         }
         default:
             qWarning() << "Invalid type for resource pack parse task!";
@@ -186,7 +190,7 @@ bool validate(QFileInfo file)
 
 }  // namespace TexturePackUtils
 
-LocalTexturePackParseTask::LocalTexturePackParseTask(int token, TexturePack& rp) : Task(false), m_token(token), m_texture_pack(rp) {}
+LocalTexturePackParseTask::LocalTexturePackParseTask(int token, TexturePack& rp) : Task(false), m_token(token), m_file(rp.fileinfo()) {}
 
 bool LocalTexturePackParseTask::abort()
 {
@@ -196,13 +200,18 @@ bool LocalTexturePackParseTask::abort()
 
 void LocalTexturePackParseTask::executeTask()
 {
-    if (!TexturePackUtils::process(m_texture_pack)) {
-        emitFailed("this is not a texture pack");
+    if (m_aborted) {
+        emitAborted();
         return;
     }
 
+    TexturePack snapshot(m_file);
+    const bool valid = TexturePackUtils::process(snapshot, TexturePackUtils::ProcessingLevel::Full, &m_image);
+    m_description = snapshot.description();
     if (m_aborted)
         emitAborted();
+    else if (!valid)
+        emitFailed("this is not a texture pack");
     else
         emitSucceeded();
 }

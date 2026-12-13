@@ -102,8 +102,12 @@ MinecraftSettingsWidget::MinecraftSettingsWidget(MinecraftInstance* instance, QW
         m_ui->serverJoinGroupBox->hide();
         m_ui->globalDataPacksGroupBox->hide();
         m_ui->loaderGroup->hide();
+        m_ui->latestMCVersionGroupBox->hide();
         m_ui->assetVerificationGroupBox->hide();
     } else {
+        m_ui->latestMCVersionGroupBox->setVisible(!dynamic_cast<VanillaInstance*>(m_instance));
+        connect(m_instance->settings()->getSetting("UseLatestMinecraftVersion").get(), &Setting::SettingChanged, this,
+                [this](const Setting&, const QVariant& value) { m_ui->latestMCVersionGroupBox->setChecked(value.toBool()); });
         m_javaSettings = new JavaSettingsWidget(m_instance, this);
         m_ui->javaScrollArea->setWidget(m_javaSettings);
 
@@ -185,6 +189,7 @@ MinecraftSettingsWidget::MinecraftSettingsWidget(MinecraftInstance* instance, QW
     }
 
     connect(m_ui->useNativeOpenALCheck, &QAbstractButton::toggled, m_ui->lineEditOpenALPath, &QWidget::setEnabled);
+    connect(m_ui->useNativeSDLCheck, &QAbstractButton::toggled, m_ui->lineEditSDLPath, &QWidget::setEnabled);
     connect(m_ui->useNativeGLFWCheck, &QAbstractButton::toggled, m_ui->lineEditGLFWPath, &QWidget::setEnabled);
 
     void (QComboBox::*currentIndexChangedSignal)(int)(&QComboBox::currentIndexChanged);
@@ -242,7 +247,8 @@ void MinecraftSettingsWidget::loadSettings()
 
     // Custom commands
     m_ui->customCommands->initialize(m_instance != nullptr, m_instance == nullptr || settings->get("OverrideCommands").toBool(),
-                                     settings->get("PreLaunchCommand").toString(), settings->get("WrapperCommand").toString(),
+                                     settings->get("PreLoadCommand").toString(), settings->get("PreLaunchCommand").toString(),
+                                     settings->get("WrapperCommand").toString(),
                                      settings->get("PostExitCommand").toString());
 
     // Environment variables
@@ -268,6 +274,13 @@ void MinecraftSettingsWidget::loadSettings()
     m_ui->lineEditOpenALPath->setPlaceholderText(APPLICATION->m_detectedOpenALPath);
 #else
     m_ui->lineEditOpenALPath->setPlaceholderText(tr("Path to %1 library file").arg(BuildConfig.OPENAL_LIBRARY_NAME));
+#endif
+    m_ui->useNativeSDLCheck->setChecked(settings->get("UseNativeSDL").toBool());
+    m_ui->lineEditSDLPath->setText(settings->get("CustomSDLPath").toString().trimmed());
+#ifdef Q_OS_LINUX
+    m_ui->lineEditSDLPath->setPlaceholderText(APPLICATION->m_detectedSDLPath);
+#else
+    m_ui->lineEditSDLPath->setPlaceholderText(tr("Path to %1 library file").arg(BuildConfig.SDL_LIBRARY_NAME));
 #endif
 
     // Performance
@@ -347,6 +360,10 @@ void MinecraftSettingsWidget::loadSettings()
             m_ui->rift->setChecked(instLoaders & ModPlatform::Rift);
         }
 
+        m_ui->latestMCVersionGroupBox->setChecked(settings->get("UseLatestMinecraftVersion").toBool());
+        const bool anyVersion = settings->get("UseLatestMinecraftVersionType").toString() == "any";
+        m_ui->releaseRadioButton->setChecked(!anyVersion);
+        m_ui->anyRadioButton->setChecked(anyVersion);
         m_ui->loaderGroup->blockSignals(false);
         for (auto c : blockSignalsCheckBoxes) {
             c->blockSignals(false);
@@ -436,10 +453,12 @@ void MinecraftSettingsWidget::saveSettings()
             settings->set("OverrideCommands", custcmd);
 
         if (custcmd) {
+            settings->set("PreLoadCommand", m_ui->customCommands->preLoadCommand());
             settings->set("PreLaunchCommand", m_ui->customCommands->prelaunchCommand());
             settings->set("WrapperCommand", m_ui->customCommands->wrapperCommand());
             settings->set("PostExitCommand", m_ui->customCommands->postexitCommand());
         } else {
+            settings->reset("PreLoadCommand");
             settings->reset("PreLaunchCommand");
             settings->reset("WrapperCommand");
             settings->reset("PostExitCommand");
@@ -466,12 +485,16 @@ void MinecraftSettingsWidget::saveSettings()
             settings->set("UseNativeGLFW", m_ui->useNativeGLFWCheck->isChecked());
             settings->set("CustomGLFWPath", m_ui->lineEditGLFWPath->text());
             settings->set("UseNativeOpenAL", m_ui->useNativeOpenALCheck->isChecked());
+            settings->set("UseNativeSDL", m_ui->useNativeSDLCheck->isChecked());
             settings->set("CustomOpenALPath", m_ui->lineEditOpenALPath->text());
+            settings->set("CustomSDLPath", m_ui->lineEditSDLPath->text());
         } else {
             settings->reset("UseNativeGLFW");
             settings->reset("CustomGLFWPath");
             settings->reset("UseNativeOpenAL");
+            settings->reset("UseNativeSDL");
             settings->reset("CustomOpenALPath");
+            settings->reset("CustomSDLPath");
         }
 
         // Performance
@@ -530,6 +553,8 @@ void MinecraftSettingsWidget::saveSettings()
                 settings->reset("JoinWorldOnLaunch");
             }
 
+            settings->set("UseLatestMinecraftVersion", m_ui->latestMCVersionGroupBox->isChecked());
+            settings->set("UseLatestMinecraftVersionType", m_ui->anyRadioButton->isChecked() ? "any" : "release");
             // Use an account for this instance
             bool useAccountForInstance = m_ui->instanceAccountGroupBox->isChecked();
             settings->set("UseAccountForInstance", useAccountForInstance);
@@ -689,7 +714,7 @@ void MinecraftSettingsWidget::triggerVerifyAssets()
 
     unique_qobject_ptr<Task> task(new AssetUpdateTask(m_instance, true));
     ProgressDialog dlg(this);
-    dlg.setSkipButton(true, tr("Abort"));
+    dlg.showSkipButton();
     const int result = dlg.execWithTask(task.get());
 
     settings->set("OverrideAssetVerification", hadOverride);

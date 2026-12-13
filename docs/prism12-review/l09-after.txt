@@ -1,0 +1,17 @@
+CLI SHA256 22af1c040bc801df66d59d222f5f5bed55f2f704628c989fde1922cff4db330b
+template HTTP []
+PASS template
+off HTTP ['/index.json', '/net.minecraft/index.json', '/net.minecraft/1.20.1.json']
+PASS off
+on HTTP ['/index.json', '/net.minecraft/index.json', '/net.minecraft/1.20.1.json', '/client.jar', '/assets.json']
+PASS on
+force-off HTTP ['/index.json', '/net.minecraft/index.json', '/net.minecraft/1.20.1.json']
+PASS force-off
+force-on HTTP ['/index.json', '/net.minecraft/index.json', '/net.minecraft/1.20.1.json', '/client.jar', '/assets.json']
+PASS force-on
+warning HTTP ['/index.json', '/net.minecraft/index.json', '/net.minecraft/1.20.1.json']
+PASS warning
+cancel events 4 terminal 1 cancelled
+cancel HTTP ['/index.json', '/net.minecraft/index.json', '/net.minecraft/1.20.1.json', '/client.jar']
+PASS cancel
+FAILED: []

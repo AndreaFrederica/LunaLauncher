@@ -446,13 +446,13 @@ void ThemeManager::initializeCatPacks()
 
             QFileInfo manifest(dir.absoluteFilePath("catpack.json"));
             if (manifest.isFile()) {
-                try {
-                    // Load background manifest
-                    themeDebugLog() << "Loading background manifest from:" << manifest.absoluteFilePath();
-                    addCatPack(std::unique_ptr<CatPack>(new JsonCatPack(manifest)));
+                themeDebugLog() << "Loading background manifest from:" << manifest.absoluteFilePath();
+                auto pack = JsonCatPack::create(manifest);
+                if (pack) {
+                    addCatPack(std::move(*pack));
                     loadedCatIds.insert(catId);
-                } catch (const Exception& e) {
-                    themeWarningLog() << "Couldn't load catpack json:" << e.cause();
+                } else {
+                    themeWarningLog() << "Couldn't load catpack json:" << pack.error();
                 }
             } else {
                 loadFiles(dir);

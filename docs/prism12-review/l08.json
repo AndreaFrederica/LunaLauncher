@@ -1,0 +1,29 @@
+{
+  "release": {
+    "selected": "1.20.2",
+    "fixedJava": true,
+    "pinned": "1.20.1"
+  },
+  "any": {
+    "selected": "24w01a",
+    "fixedJava": true,
+    "pinned": "1.20.1"
+  },
+  "offline": {
+    "version": "1.20.1",
+    "javaCheck": true,
+    "requests": 0
+  },
+  "requests": [
+    "/index.json",
+    "/net.minecraft/index.json",
+    "/net.minecraft/1.20.1.json",
+    "/net.minecraft/1.20.2.json",
+    "/client.jar",
+    "/assets.json",
+    "/client.jar",
+    "/net.minecraft/24w01a.json",
+    "/client.jar"
+  ],
+  "cli": "2b114ae18191a34ed3b867f62aa039581d847dae6a6cd5f6610e9094b533f47d"
+}

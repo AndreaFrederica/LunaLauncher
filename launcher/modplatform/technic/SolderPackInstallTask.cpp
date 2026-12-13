@@ -43,7 +43,7 @@
 #include "Application.h"
 #include "SolderPackManifest.h"
 #include "TechnicPackProcessor.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/ChecksumValidator.h"
 
 Technic::SolderPackInstallTask::SolderPackInstallTask(QNetworkAccessManager* network,
@@ -73,7 +73,7 @@ void Technic::SolderPackInstallTask::executeTask()
 
     m_filesNetJob = makeShared<NetJob>(tr("Resolving modpack files"), APPLICATION->network());
     auto sourceUrl = QString("%1/modpack/%2/%3").arg(m_solderUrl.toString(), m_pack, m_version);
-    auto [action, response] = Net::ApiDownload::makeByteArray(sourceUrl);
+    auto [action, response] = Net::ApiRequest::makeByteArray(sourceUrl);
     m_filesNetJob->addNetAction(action);
 
     auto job = m_filesNetJob.get();
@@ -90,8 +90,8 @@ void Technic::SolderPackInstallTask::fileListSucceeded(QByteArray* response)
     QJsonParseError parse_error{};
     QJsonDocument doc = QJsonDocument::fromJson(*response, &parse_error);
     if (parse_error.error != QJsonParseError::NoError) {
-        qWarning() << "Error while parsing JSON response from Solder at" << parse_error.offset << "reason:" << parse_error.errorString();
-        qWarning() << *response;
+        m_filesNetJob.reset();
+        emitFailed(tr("Could not parse pack manifest at byte %1: %2").arg(parse_error.offset).arg(parse_error.errorString()));
         return;
     }
     auto obj = doc.object();
@@ -114,7 +114,7 @@ void Technic::SolderPackInstallTask::fileListSucceeded(QByteArray* response)
     for (const auto& mod : build.mods) {
         auto path = FS::PathCombine(m_outputDir.path(), QString("%1").arg(i));
 
-        auto dl = Net::ApiDownload::makeFile(mod.url, path);
+        auto dl = Net::ApiRequest::makeFile(mod.url, path);
         if (!mod.md5.isEmpty()) {
             dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Md5, mod.md5));
         }

@@ -22,20 +22,23 @@
 #include "ResourceType.h"
 
 namespace ModPlatform {
-static const QMap<ResourceType, QString> s_packedTypeNames = { { ResourceType::ResourcePack, QObject::tr("resource pack") },
-                                                               { ResourceType::TexturePack, QObject::tr("texture pack") },
-                                                               { ResourceType::DataPack, QObject::tr("data pack") },
-                                                               { ResourceType::ShaderPack, QObject::tr("shader pack") },
-                                                               { ResourceType::World, QObject::tr("world save") },
-                                                               { ResourceType::Mod, QObject::tr("mod") },
-                                                               { ResourceType::Plugin, QObject::tr("plugin") },
-                                                               { ResourceType::Unknown, QObject::tr("unknown") } };
-
 namespace ResourceTypeUtils {
 
 QString getName(ResourceType type)
 {
-    return s_packedTypeNames.constFind(type).value();
+    switch (type) {
+        case ResourceType::ResourcePack: return QObject::tr("resource pack");
+        case ResourceType::TexturePack: return QObject::tr("texture pack");
+        case ResourceType::DataPack: return QObject::tr("data pack");
+        case ResourceType::ShaderPack: return QObject::tr("shader pack");
+        case ResourceType::World: return QObject::tr("world save");
+        case ResourceType::Mod: return QObject::tr("mod");
+        case ResourceType::Plugin: return QObject::tr("plugin");
+        case ResourceType::Modpack: return QObject::tr("modpack");
+        case ResourceType::Screenshots: return QObject::tr("screenshots");
+        case ResourceType::Unknown: break;
+    }
+    return QObject::tr("unknown");
 }
 
 }  // namespace ResourceTypeUtils

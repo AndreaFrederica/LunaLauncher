@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/flatpak.yml'
       - 'scripts/flatpak/**'
+      - 'scripts/appimage/AppRun'
+      - 'scripts/appimage-tools.json'
+      - 'program_info/org.lunalauncher.LunaLauncher.desktop.in'
       - 'scripts/pixi_flatpak.py'
       - 'scripts/pixi_appimage.py'
       - 'tests/flatpak_smoke.py'

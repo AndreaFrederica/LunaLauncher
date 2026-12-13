@@ -29,8 +29,10 @@
 #include "meta/Index.h"
 #include "meta/CleanroomMeta.h"
 #include "ui/dialogs/ProgressDialog.h"
+#include "ui/dialogs/CustomMessageBox.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
+#include "minecraft/Component.h"
 #include "api/LauncherApiSpecial.h"
 #include "ui/widgets/PageContainer.h"
 #include "ui/widgets/SpecialLoaderVersionList.h"
@@ -193,11 +195,58 @@ void InstallLoaderDialog::validate(BasePage* page)
     buttons->button(QDialogButtonBox::Ok)->setEnabled(pageCast(page)->selectedVersion() != nullptr);
 }
 
+bool InstallLoaderDialog::resolveLoaderConflicts(InstallLoaderPage* page)
+{
+    QList<ComponentPtr> conflicts;
+    const auto knownLoader = Component::KNOWN_MODLOADERS.find(page->id());
+    if (knownLoader != Component::KNOWN_MODLOADERS.cend()) {
+        for (const auto& conflictId : knownLoader->knownConflictingComponents) {
+            const auto conflict = profile->getComponent(conflictId);
+            if (conflict && conflict->isEnabled() && !conflict->isCustom())
+                conflicts.append(conflict);
+        }
+    }
+
+    const QString targetVersion = QStringLiteral("%1 %2").arg(page->displayName(), page->selectedVersion()->descriptor());
+    for (const auto& conflict : conflicts) {
+        const QString conflictVersion = QStringLiteral("%1 %2").arg(conflict->getName(), conflict->getVersion());
+        auto* messageBox = CustomMessageBox::selectable(
+            this, tr("Installing a second loader"),
+            tr("%1 is known to conflict with %2, which is enabled on this instance. Having both enabled at the same time will "
+               "likely break the instance.\n\nWhat would you like to do with %2?")
+                .arg(targetVersion, conflictVersion),
+            QMessageBox::Warning, QMessageBox::Cancel);
+        auto* keepButton = messageBox->addButton(tr("Keep it"), QMessageBox::AcceptRole);
+        auto* disableButton = conflict->canBeDisabled() ? messageBox->addButton(tr("Disable it"), QMessageBox::ActionRole) : nullptr;
+        auto* uninstallButton = conflict->isRemovable() ? messageBox->addButton(tr("Uninstall it"), QMessageBox::DestructiveRole) : nullptr;
+        messageBox->exec();
+
+        const auto* clicked = messageBox->clickedButton();
+        if (clicked == keepButton)
+            continue;
+        if (disableButton && clicked == disableButton) {
+            conflict->setEnabled(false);
+            profile->resolve(Net::Mode::Online);
+            continue;
+        }
+        if (uninstallButton && clicked == uninstallButton) {
+            profile->remove(conflict->getID());
+            profile->resolve(Net::Mode::Online);
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+
 void InstallLoaderDialog::done(int result)
 {
     if (result == Accepted) {
         auto* page = pageCast(container->selectedPage());
         if (page->selectedVersion()) {
+            if (!resolveLoaderConflicts(page))
+                return;
+
             if (page->isSpecial()) {
                 const auto selected = page->selectedSpecialVersion();
                 QString error;

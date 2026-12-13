@@ -34,6 +34,8 @@
  */
 
 #pragma once
+
+#include "AuthNetworkError.h"
 #include <QByteArray>
 #include <QJsonObject>
 #include <QList>
@@ -162,6 +164,7 @@ struct AccountData {
     // runtime only information (not saved with the account)
     QString internalId;
     QString errorString;
+    AuthNetworkError offlineReason;
     AccountState accountState = AccountState::Unchecked;
     CacheState cacheState = CacheState::Unknown;
 };

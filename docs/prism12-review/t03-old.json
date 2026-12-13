@@ -1,0 +1,32 @@
+{
+  "lunalauncher-cli.exe": "dceb460c0045b7d96ad314ef76849999cc38155a3e35b6c78c144ee93e4969b4",
+  "lunalauncher.exe": "5d2715172facd7f19e212518a6311b78823477620874f7010f94914a9b61cc5a",
+  "t03.py": "03945f0acf374d3fefb7601344afba4046d27a306190ab43c731a2d602cc7ca8",
+  "listed": 1,
+  "initial": 0,
+  "filtered_initial": 0,
+  "delta": [
+    "queued",
+    "running",
+    "failed"
+  ],
+  "push_matches_poll": true,
+  "filtered": true,
+  "extra_tasks": 184,
+  "final_sequence": 562,
+  "dropped_after_1": 49,
+  "retained": 512,
+  "limit": 7,
+  "pages": 74,
+  "last_page": 1,
+  "unsubscribe": true,
+  "running_first_poll": 0,
+  "running_status_bracket": [
+    "running",
+    "running"
+  ],
+  "second_client_exit_before_ping_reply": 0,
+  "reconnect_initial": 0,
+  "classic_reconnect": "old invalid; fresh delta",
+  "initial_replay_ok": false
+}

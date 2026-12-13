@@ -83,7 +83,7 @@ VersionSelectDialog::VersionSelectDialog(BaseVersionList* vlist, QString title, 
 
     QMetaObject::connectSlotsByName(this);
     setWindowModality(Qt::WindowModal);
-    setWindowTitle(title);
+    m_dialogTitle = std::move(title);
 
     m_vlist = vlist;
 
@@ -94,8 +94,7 @@ VersionSelectDialog::VersionSelectDialog(BaseVersionList* vlist, QString title, 
 
 void VersionSelectDialog::retranslate()
 {
-    // FIXME: overrides custom title given in constructor!
-    setWindowTitle(tr("Choose Version"));
+    setWindowTitle(m_dialogTitle.isEmpty() ? tr("Choose Version") : m_dialogTitle);
     m_refreshButton->setToolTip(tr("Reloads the version list."));
     m_refreshButton->setText(tr("&Refresh"));
 }

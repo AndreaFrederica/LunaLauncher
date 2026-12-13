@@ -37,7 +37,7 @@ def main():
 
     exe = args.install.resolve() / "lunalauncher-cli.exe"
     data = root / "data"
-    fixtures = [("forge", "net.minecraftforge", "14.23.5.2864"), ("cleanroom", "com.cleanroommc.cleanroom", "0.6.13-alpha"), ("fabric", "net.fabricmc.fabric-loader", "0.16.0"), ("vanilla", None, ""), ("disabled", "net.minecraftforge", "14.23.5.2864")]
+    fixtures = [("forge", "net.minecraftforge", "14.23.5.2864"), ("cleanroom", "com.cleanroommc.cleanroom", "0.6.13-alpha"), ("outlands", "top.outlands.outlands", "2026.12.05"), ("fabric", "net.fabricmc.fabric-loader", "0.16.0"), ("vanilla", None, ""), ("disabled", "net.minecraftforge", "14.23.5.2864")]
     for name, uid, version in fixtures:
         instance = data / "instances" / name
         instance.mkdir(parents=True)
@@ -62,7 +62,7 @@ def main():
             actual_version = item.get("minecraftVersion") or item.get("runtime", {}).get("minecraftVersion")
             assert actual_version == "1.12.2", item
     assert listing["broken"]["loaderType"] == "unknown", listing["broken"]
-    print("PASS: cold list/info/get identify Forge, Cleanroom, Fabric, vanilla, disabled loader and broken metadata")
+    print("PASS: cold list/info/get identify Forge, Cleanroom, Outlands, Fabric, vanilla, disabled loader and broken metadata")
 
     # A real portable relocation must discard its old automatic store while
     # retaining an explicitly registered external folder.

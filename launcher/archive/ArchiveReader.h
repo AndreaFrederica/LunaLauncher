@@ -17,6 +17,7 @@
  */
 #pragma once
 
+#include "Result.h"
 #include <QByteArray>
 #include <QDateTime>
 #include <QDir>
@@ -40,7 +41,7 @@ class ArchiveReader {
 
     QStringList getFiles();
     QString getZipName();
-    bool collectFiles(bool onlyFiles = true);
+    Result<> collectFiles(bool onlyFiles = true);
     bool exists(const QString& filePath) const;
 
     class File {
@@ -76,8 +77,8 @@ class ArchiveReader {
     };
 
     std::unique_ptr<File> goToFile(const QString& filename);
-    bool parse(const std::function<bool(File*)>&);
-    bool parse(const std::function<bool(File*, bool&)>&);
+    Result<> parse(const std::function<bool(File*)>&);
+    Result<> parse(const std::function<bool(File*, bool&)>&);
 
    private:
     QString m_archivePath;

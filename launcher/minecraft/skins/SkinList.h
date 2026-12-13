@@ -73,7 +73,7 @@ class SkinList : public QAbstractListModel {
 
    private:
     shared_qobject_ptr<QFileSystemWatcher> m_watcher;
-    bool m_isWatching;
+    bool m_isWatching = false;
     QList<SkinModel> m_skinList;
     QDir m_dir;
     MinecraftAccountPtr m_acct;

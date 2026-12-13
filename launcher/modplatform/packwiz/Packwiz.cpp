@@ -21,12 +21,16 @@
 
 #include <QDebug>
 #include <QDir>
-#include <QObject>
+#include <QFile>
+#include <QFileInfo>
+#include <QMutex>
+#include <QSaveFile>
 #include <algorithm>
 #include <compare>
+#include <exception>
+#include <limits>
 #include <sstream>
 #include <string>
-#include <utility>
 
 #include "FileSystem.h"
 #include "StringUtils.h"
@@ -39,6 +43,15 @@
 namespace Packwiz {
 
 namespace {
+// Serialize read-modify-write with full replacements and removals in this process.
+QMutex indexWriteMutex;
+constexpr char lockKey[] = "x-prismlauncher-lock-update";
+
+bool validSlug(const QString& slug)
+{
+    return !slug.isEmpty() && !slug.contains('/') && !slug.contains('\\') && !slug.contains(':') && !slug.contains(QChar::Null);
+}
+
 auto getRealIndexName(const QDir& indexDir, const QString& normalizedFname, bool shouldFindMatch = false) -> QString
 {
     const QFile indexFile(indexDir.absoluteFilePath(normalizedFname));
@@ -48,8 +61,9 @@ auto getRealIndexName(const QDir& indexDir, const QString& normalizedFname, bool
         // Tries to get similar entries
         for (auto& fileName : indexDir.entryList(QDir::Filter::Files)) {
             if (QString::compare(normalizedFname, fileName, Qt::CaseInsensitive) == 0) {
+                if (realFname != normalizedFname)
+                    return {}; // Ambiguous case-insensitive match.
                 realFname = fileName;
-                break;
             }
         }
 
@@ -73,7 +87,7 @@ auto indexFileName(const QString& modSlug) -> QString
 }
 
 // Helper functions for extracting data from the TOML file
-auto stringEntry(toml::table table, const QString& entryName) -> QString
+auto stringEntry(const toml::table& table, const QString& entryName) -> QString
 {
     auto* node = table.get(StringUtils::toStdString(entryName));
     if (!node) {
@@ -81,10 +95,11 @@ auto stringEntry(toml::table table, const QString& entryName) -> QString
         return {};
     }
 
-    return node->value_or("");
+    const auto* text = node->as_string();
+    return text ? QString::fromStdString(text->get()) : QString{};
 }
 
-auto intEntry(toml::table table, const QString& entryName) -> int
+auto intEntry(const toml::table& table, const QString& entryName) -> int
 {
     auto* node = table.get(StringUtils::toStdString(entryName));
     if (!node) {
@@ -92,7 +107,43 @@ auto intEntry(toml::table table, const QString& entryName) -> int
         return {};
     }
 
-    return node->value_or(0);
+    const auto* id = node->as_integer();
+    return id && id->get() > 0 && id->get() <= std::numeric_limits<int>::max() ? static_cast<int>(id->get()) : 0;
+}
+
+bool validIdentity(const V1::Mod& mod)
+{
+    if (!validSlug(mod.slug) || mod.filename.trimmed().isEmpty())
+        return false;
+    if (mod.provider == ModPlatform::ResourceProvider::FLAME) {
+        const auto validId = [](const QVariant& id) {
+            bool ok = false;
+            const auto value = id.toString().toInt(&ok);
+            return ok && value > 0 && QString::number(value) == id.toString();
+        };
+        return validId(mod.project_id) && validId(mod.file_id);
+    }
+    return (mod.provider == ModPlatform::ResourceProvider::LUNAPOST || mod.provider == ModPlatform::ResourceProvider::MODRINTH)
+        && !mod.project_id.toString().trimmed().isEmpty() && !mod.file_id.toString().trimmed().isEmpty();
+}
+
+bool saveIndex(const QString& path, const toml::table& table)
+{
+    const QFileInfo target(path);
+    if (target.isSymLink() || (target.exists() && !target.isFile()))
+        return false;
+    std::ostringstream stream;
+    stream << table;
+    if (!stream)
+        return false;
+    const auto bytes = QByteArray::fromStdString(stream.str());
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+        qCritical() << "Could not save metadata" << path << file.errorString();
+        return false;
+    }
+    return true;
 }
 
 bool sortMCVersions(const QString& a, const QString& b)
@@ -143,40 +194,18 @@ auto V1::createModFormat([[maybe_unused]] const QDir& index_dir,
     return mod;
 }
 
-void V1::updateModIndex(const QDir& index_dir, Mod& mod)
+bool V1::updateModIndex(const QDir& index_dir, const Mod& mod)
 {
-    if (!mod.isValid()) {
+    if (!validIdentity(mod)) {
         qCritical() << QString("Tried to update metadata of an invalid mod!");
-        return;
+        return false;
     }
 
-    // Ensure the corresponding mod's info exists, and create it if not
-
-    auto normalized_fname = indexFileName(mod.slug);
-    auto real_fname = getRealIndexName(index_dir, normalized_fname);
-
-    QFile index_file(index_dir.absoluteFilePath(real_fname));
-
-    if (real_fname != normalized_fname)
-        index_file.rename(normalized_fname);
-
-    // There's already data on there!
-    // TODO: We should do more stuff here, as the user is likely trying to
-    // override a file. In this case, check versions and ask the user what
-    // they want to do!
-    if (index_file.exists()) {
-        index_file.remove();
-    } else {
-        FS::ensureFilePathExists(index_file.fileName());
-    }
+    const auto normalized_fname = indexFileName(mod.slug);
 
     toml::table update;
     switch (mod.provider) {
         case (ModPlatform::ResourceProvider::FLAME):
-            if (mod.file_id.toInt() == 0 || mod.project_id.toInt() == 0) {
-                qCritical() << QString("Did not write file %1 because missing information!").arg(normalized_fname);
-                return;
-            }
             update = toml::table{
                 { "file-id", mod.file_id.toInt() },
                 { "project-id", mod.project_id.toInt() },
@@ -184,10 +213,6 @@ void V1::updateModIndex(const QDir& index_dir, Mod& mod)
             break;
         case (ModPlatform::ResourceProvider::LUNAPOST):
         case (ModPlatform::ResourceProvider::MODRINTH):
-            if (mod.mod_id().toString().isEmpty() || mod.version().toString().isEmpty()) {
-                qCritical() << QString("Did not write file %1 because missing information!").arg(normalized_fname);
-                return;
-            }
             update = toml::table{
                 { "mod-id", mod.mod_id().toString().toStdString() },
                 { "version", mod.version().toString().toStdString() },
@@ -196,7 +221,9 @@ void V1::updateModIndex(const QDir& index_dir, Mod& mod)
         case (ModPlatform::ResourceProvider::HANGAR):
             // Packwiz does not support HANGAR provider
             qWarning() << QString("Packwiz export for HANGAR provider is not supported for file %1").arg(normalized_fname);
-            return;
+            return false;
+        default:
+            return false;
     }
 
     toml::array loaders;
@@ -206,11 +233,6 @@ void V1::updateModIndex(const QDir& index_dir, Mod& mod)
     toml::array mcVersions;
     for (auto version : mod.mcVersions) {
         mcVersions.push_back(version.toStdString());
-    }
-
-    if (!index_file.open(QIODevice::ReadWrite)) {
-        qCritical() << "Could not open file" << normalized_fname << "error:" << index_file.errorString();
-        return;
     }
 
     toml::array deps;
@@ -223,16 +245,14 @@ void V1::updateModIndex(const QDir& index_dir, Mod& mod)
         deps.push_back(tbl);
     }
 
-    // Put TOML data into the file
-    QTextStream in_stream(&index_file);
-    {
-        auto tbl = toml::table{ { "name", mod.name.toStdString() },
+    auto tbl = toml::table{ { "name", mod.name.toStdString() },
                                 { "filename", mod.filename.toStdString() },
                                 { "side", ModPlatform::SideUtils::toString(mod.side).toStdString() },
                                 { "x-prismlauncher-loaders", loaders },
                                 { "x-prismlauncher-mc-versions", mcVersions },
                                 { "x-prismlauncher-release-type", mod.releaseType.toString().toStdString() },
                                 { "x-prismlauncher-version-number", mod.version_number.toStdString() },
+                                { lockKey, mod.lockUpdate },
                                 { "x-prismlauncher-dependencies", deps },
                                 { "download",
                                   toml::table{
@@ -242,17 +262,19 @@ void V1::updateModIndex(const QDir& index_dir, Mod& mod)
                                       { "hash", mod.hash.toStdString() },
                                   } },
                                 { "update", toml::table{ { ModPlatform::ProviderCapabilities::name(mod.provider), update } } } };
-        std::stringstream ss;
-        ss << tbl;
-        in_stream << QString::fromStdString(ss.str());
-    }
-
-    index_file.flush();
-    index_file.close();
+    QMutexLocker guard(&indexWriteMutex);
+    if (!FS::ensureFolderPathExists(index_dir.absolutePath()))
+        return false;
+    // Preserve the existing spelling on case-sensitive volumes. Never unlink the old index first.
+    const auto name = getRealIndexName(index_dir, normalized_fname);
+    return !name.isEmpty() && saveIndex(index_dir.absoluteFilePath(name), tbl);
 }
 
-void V1::deleteModIndex(const QDir& index_dir, QString& mod_slug)
+void V1::deleteModIndex(const QDir& index_dir, const QString& mod_slug)
 {
+    if (!validSlug(mod_slug))
+        return;
+    QMutexLocker guard(&indexWriteMutex);
     auto normalized_fname = indexFileName(mod_slug);
     auto real_fname = getRealIndexName(index_dir, normalized_fname);
     if (real_fname.isEmpty())
@@ -270,36 +292,35 @@ void V1::deleteModIndex(const QDir& index_dir, QString& mod_slug)
     }
 }
 
-auto V1::getIndexForMod(const QDir& index_dir, QString slug) -> Mod
+static toml::table readIndex(const QDir& index_dir, const QString& real_fname)
 {
-    Mod mod;
-
-    auto normalized_fname = indexFileName(slug);
-    auto real_fname = getRealIndexName(index_dir, normalized_fname, true);
-    if (real_fname.isEmpty())
-        return {};
-
     toml::table table;
 #if TOML_EXCEPTIONS
     try {
         table = toml::parse_file(StringUtils::toStdString(index_dir.absoluteFilePath(real_fname)));
-    } catch (const toml::parse_error& err) {
-        qWarning() << QString("Could not open file %1!").arg(normalized_fname);
+    } catch (const std::exception& err) { // libc++ may miss toml::parse_error (Prism #6047).
+        qWarning() << QString("Could not open file %1!").arg(real_fname);
         qWarning() << "Reason:" << QString(err.what());
         return {};
     }
 #else
     toml::parse_result result = toml::parse_file(StringUtils::toStdString(index_dir.absoluteFilePath(real_fname)));
     if (!result) {
-        qWarning() << QString("Could not open file %1!").arg(normalized_fname);
+        qWarning() << QString("Could not open file %1!").arg(real_fname);
         qWarning() << "Reason:" << result.error().description();
         return {};
     }
     table = result.table();
 #endif
 
-    // index_file.close();
+    return table;
+}
 
+static V1::Mod decodeIndex(toml::table& table, const QString& slug)
+{
+    V1::Mod mod;
+    if (table.empty())
+        return {};
     mod.slug = slug;
 
     {  // Basic info
@@ -328,6 +349,7 @@ auto V1::getIndexForMod(const QDir& index_dir, QString slug) -> Mod
         }
     }
     mod.version_number = table["x-prismlauncher-version-number"].value_or("");
+    mod.lockUpdate = table[lockKey].value_or(false);
 
     {  // [download] info
         auto download_table = table["download"].as_table();
@@ -388,6 +410,46 @@ auto V1::getIndexForMod(const QDir& index_dir, QString slug) -> Mod
     }
 
     return mod;
+}
+
+auto V1::getIndexForMod(const QDir& index_dir, const QString& slug) -> Mod
+{
+    if (!validSlug(slug))
+        return {};
+    const auto name = getRealIndexName(index_dir, indexFileName(slug), true);
+    if (name.isEmpty())
+        return {};
+    auto table = readIndex(index_dir, name);
+    return decodeIndex(table, slug);
+}
+
+QMutexLocker<QMutex> V1::beginIndexReplacement()
+{
+    return QMutexLocker<QMutex>(&indexWriteMutex);
+}
+
+bool V1::setUpdateLock(const QDir& indexDir, const Mod& expected, bool locked)
+{
+    if (!validIdentity(expected))
+        return false;
+    QMutexLocker guard(&indexWriteMutex);
+    const auto name = getRealIndexName(indexDir, indexFileName(expected.slug), true);
+    if (name.isEmpty())
+        return false;
+    const auto path = indexDir.absoluteFilePath(name);
+    const QFileInfo target(path);
+    if (target.isSymLink() || !target.isFile())
+        return false;
+    auto table = readIndex(indexDir, name);
+    const auto current = decodeIndex(table, expected.slug);
+    if (!validIdentity(current) || current.provider != expected.provider || current.project_id.toString() != expected.project_id.toString()
+        || current.file_id.toString() != expected.file_id.toString() || current.filename != expected.filename)
+        return false;
+    if (current.lockUpdate == locked && (!table.contains(lockKey) || table[lockKey].is_boolean()))
+        return true;
+    // Keep provider-specific tables and extensions that are not represented in Mod.
+    table.insert_or_assign(lockKey, locked);
+    return saveIndex(path, table);
 }
 
 auto V1::getIndexForMod(const QDir& index_dir, QVariant& mod_id) -> Mod

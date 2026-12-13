@@ -38,6 +38,7 @@
  */
 
 #include "ResourcePage.h"
+#include "Json.h"
 #include "mcmod/McModIndex.h"
 #include "modplatform/ModIndex.h"
 #include "ui/dialogs/CustomMessageBox.h"
@@ -310,6 +311,9 @@ void ResourcePage::versionListUpdated(const QModelIndex& index)
 
         if (current_pack) {
             auto installedVersion = m_model->getInstalledPackVersion(current_pack);
+            const auto releaseTypes = ModPlatform::IndexedVersionType::normalizeReleaseTypes(
+                Json::toStringList(APPLICATION->settings()->get("ModUpdateReleaseTypes").toString()));
+            int preferredIndex = -1;
 
             for (int i = 0; i < current_pack->versions.size(); i++) {
                 auto& version = current_pack->versions[i];
@@ -325,11 +329,11 @@ void ResourcePage::versionListUpdated(const QModelIndex& index)
                 }
 
                 m_ui->versionSelectionBox->addItem(versionText, QVariant(i));
+                if (preferredIndex < 0 && (releaseTypes.isEmpty() || releaseTypes.contains(version.version_type.toString())))
+                    preferredIndex = m_ui->versionSelectionBox->count() - 1;
             }
             if (m_ui->versionSelectionBox->count() > 0) {
-                m_ui->versionSelectionBox->setCurrentIndex(0);
-                qDebug() << "[Select] Defaulting version index to 0 for pack" << current_pack->name
-                         << "data=" << m_ui->versionSelectionBox->itemData(0).toInt();
+                m_ui->versionSelectionBox->setCurrentIndex(qMax(0, preferredIndex));
             }
         }
         if (m_ui->versionSelectionBox->count() == 0) {
@@ -403,10 +407,11 @@ void ResourcePage::removeResourceFromDialog(const QString& pack_name)
     m_parentDialog->removeResource(pack_name);
 }
 
-void ResourcePage::addResourceToPage(ModPlatform::IndexedPack::Ptr pack, ModPlatform::IndexedVersion& ver, ResourceFolderModel* base_model)
+void ResourcePage::addResourceToPage(ModPlatform::IndexedPack::Ptr pack, ModPlatform::IndexedVersion& ver,
+                                     ResourceFolderModel* base_model, const QString& reason, const QString& dependentOn)
 {
     bool is_indexed = !APPLICATION->settings()->get("ModMetadataDisabled").toBool();
-    m_model->addPack(pack, ver, base_model, is_indexed);
+    m_model->addPack(pack, ver, base_model, is_indexed, reason, dependentOn);
 }
 
 void ResourcePage::modelReset()
@@ -475,15 +480,22 @@ void ResourcePage::onResourceToggle(const QModelIndex& index)
         else {
             ModPlatform::IndexedVersion* chosen = nullptr;
             int chosenIndex = -1;
-            if (m_selectedVersionIndex >= 0 && m_selectedVersionIndex < pack->versions.size()) {
+            if (isSelected && m_selectedVersionIndex >= 0 && m_selectedVersionIndex < pack->versions.size()) {
                 auto& v = pack->versions[m_selectedVersionIndex];
                 if (m_model->checkVersionFilters(v))
                     { chosen = &v; chosenIndex = m_selectedVersionIndex; }
             }
             if (!chosen) {
-                auto it = std::find_if(pack->versions.begin(), pack->versions.end(), [this](const ModPlatform::IndexedVersion& version) {
-                    return m_model->checkVersionFilters(version);
+                const auto releaseTypes = ModPlatform::IndexedVersionType::normalizeReleaseTypes(
+                    Json::toStringList(APPLICATION->settings()->get("ModUpdateReleaseTypes").toString()));
+                auto it = std::find_if(pack->versions.begin(), pack->versions.end(), [this, &releaseTypes](const ModPlatform::IndexedVersion& version) {
+                    return m_model->checkVersionFilters(version) &&
+                           (releaseTypes.isEmpty() || releaseTypes.contains(version.version_type.toString()));
                 });
+                if (it == pack->versions.end())
+                    it = std::find_if(pack->versions.begin(), pack->versions.end(), [this](const ModPlatform::IndexedVersion& version) {
+                        return m_model->checkVersionFilters(version);
+                    });
                 if (it != pack->versions.end())
                     { chosen = &(*it); chosenIndex = static_cast<int>(std::distance(pack->versions.begin(), it)); }
             }

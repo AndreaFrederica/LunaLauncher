@@ -16,7 +16,11 @@ class RecursiveFileSystemWatcher : public QObject {
     void setWatchFiles(bool watchFiles);
     bool watchFiles() const { return m_watchFiles; }
 
-    void setMatcher(Filter matcher) { m_matcher = std::move(matcher); }
+    void setMatcher(Filter matcher)
+    {
+        m_matcher = std::move(matcher);
+        setFiles(scanRecursive(m_root));
+    }
 
     QStringList files() const { return m_files; }
 

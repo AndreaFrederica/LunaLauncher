@@ -59,7 +59,7 @@ auto ExtractZipTask::extractZip() -> ZipResult
     QSet<QString> fileNames;
     QSet<QString> parentNames;
     qsizetype entryCount = 0;
-    if (!m_input.parse([&](ArchiveReader::File* file) {
+    if (const auto scan = m_input.parse([&](ArchiveReader::File* file) {
             if (m_cancelled.load()) return false;
             ++entryCount;
             if (independent && file->filename().startsWith(m_subdirectory)) {
@@ -87,8 +87,8 @@ auto ExtractZipTask::extractZip() -> ZipResult
                 totalBytes += std::max<qint64>(0, file->size());
             }
             return file->skip();
-        })) {
-        return ZipResult(tr("Failed to enumerate files in archive"));
+        }); !scan) {
+        return ZipResult(tr("Failed to enumerate files in archive: %1").arg(scan.error()));
     }
 
     std::mutex state;
@@ -134,7 +134,7 @@ auto ExtractZipTask::extractZip() -> ZipResult
         qsizetype index = 0;
         const auto begin = entryCount * range / workers;
         const auto end = entryCount * (range + 1) / workers;
-        const bool ok = reader.parse([&](ArchiveReader::File* f, bool& stop) {
+        const auto ok = reader.parse([&](ArchiveReader::File* f, bool& stop) {
             if (failed.load() || m_cancelled.load()) return false;
             if (index++ < begin) return f->skip();
             if (index > end) { stop = true; return true; }
@@ -188,7 +188,12 @@ auto ExtractZipTask::extractZip() -> ZipResult
 
             return true;
         });
-        if (!ok) failed.store(true);
+        if (!ok) {
+            std::lock_guard lock(state);
+            if (!result && !m_cancelled.load())
+                result = ZipResult(tr("Failed to parse file %1: %2").arg(fileName, ok.error()));
+            failed.store(true);
+        }
     });
     directoryWriter.reset();
     if (failed.load()) {

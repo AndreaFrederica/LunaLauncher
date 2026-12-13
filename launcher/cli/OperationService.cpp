@@ -59,13 +59,12 @@
 #include "modplatform/ModApiMirror.h"
 #include "ui/themes/ThemeManager.h"
 #include "modplatform/flame/CurseForgeDownloadPageService.h"
-#include "net/ApiDownload.h"
-#include "net/Download.h"
+#include "net/ApiRequest.h"
 #include "net/NetJob.h"
 #include "net/Aria2Manager.h"
 #include "net/PclDownloadLibrary.h"
 #include "net/RawHeaderProxy.h"
-#include "net/Upload.h"
+#include "net/Request.h"
 #include "settings/Setting.h"
 #include "settings/SettingsObject.h"
 #include "tasks/SequentialTask.h"
@@ -322,7 +321,7 @@ QString settingCategory(const QString& id)
     };
     static const QSet<QString> paths{
         "InstanceDir", "CentralModsDir", "IconsDir", "DownloadsDir", "SkinsDir", "JavaDir", "GlobalDataPacksPath",
-        "JavaPath", "CustomGLFWPath", "CustomOpenALPath", "Aria2ExecutablePath", "CurseForgeExternalToolPath",
+        "JavaPath", "CustomGLFWPath", "CustomOpenALPath", "CustomSDLPath", "Aria2ExecutablePath", "CurseForgeExternalToolPath",
         "FTBAppInstancesPath", "InstanceDirBookmark", "CentralModsDirBookmark", "IconsDirBookmark",
         "DownloadsDirBookmark", "SkinsDirBookmark", "JavaDirBookmark"
     };
@@ -331,7 +330,7 @@ QString settingCategory(const QString& id)
         "Aria2ProxyType", "Aria2ProxyAddr", "Aria2ProxyPort", "Aria2ProxyUser", "Aria2ProxyPass"
     };
     static const QSet<QString> downloads{
-        "NumberOfConcurrentTasks", "FileOperationThreadLimit", "KeepImportedClientFilename", "NumberOfConcurrentDownloads", "NumberOfManualRetries", "AssetCacheExpiryDays",
+        "NumberOfConcurrentTasks", "FileOperationThreadLimit", "KeepImportedClientFilename", "NumberOfConcurrentDownloads", "NetworkRetryLimit", "NumberOfManualRetries", "AssetCacheExpiryDays",
         "DownloadsDirWatchRecursive", "MoveModsFromDownloadsDir", "ModMetadataDisabled", "ModDependenciesDisabled", "McModSearchEnabled",
         "SkipModpackUpdatePrompt", "GlobalDataPacksEnabled", "ModDownloadLoaders", "OverrideModDownloadLoaders",
         "AssetVerificationMode", "DownloadBackend", "PclDownloadFallbackToQt", "PclDownloadThreadLimit", "PclDownloadChunkLimit", "CacheDownloadArtifacts",
@@ -348,19 +347,21 @@ QString settingCategory(const QString& id)
         "OverrideJavaLocation", "IgnoreJavaCompatibility", "JvmArgs", "IgnoreJavaWizard", "AutomaticJavaSwitch",
         "AutomaticJavaDownload", "PermGen", "LowMemWarning", "MinMemAlloc", "MaxMemAlloc", "JavaSignature",
         "JavaArchitecture", "JavaRealArchitecture", "JavaVersion", "JavaVendor", "LastHostname",
-        "UserAskedAboutAutomaticJavaDownload"
+        "UserAskedAboutAutomaticJavaDownload", "PinnedJavaPaths"
     };
     static const QSet<QString> launch{
         "LaunchMaximized", "MinecraftWinWidth", "MinecraftWinHeight", "CloseAfterLaunch", "QuitAfterGameStop",
+        "UseLatestMinecraftVersion", "UseLatestMinecraftVersionType",
         "JoinServerOnLaunch", "JoinServerOnLaunchAddress", "JoinWorldOnLaunch", "InstanceAccountId",
-        "PreLaunchCommand", "WrapperCommand", "PostExitCommand", "Env", "LastOfflinePlayerName", "MSAClientIDOverride",
+        "TemplateDir", "DownloadGameFilesDuringInstanceCreation", "EditInstanceOnDoubleClick", "EnableCat", "WorldTools",
+        "PreLoadCommand", "PreLaunchCommand", "WrapperCommand", "PostExitCommand", "Env", "LastOfflinePlayerName", "MSAClientIDOverride",
         "JProfilerPath", "JVisualVMPath", "MCEditPath", "Profiler"
     };
     static const QSet<QString> console{
         "ShowConsole", "AutoCloseConsole", "ShowConsoleOnError", "LogPrePostOutput", "ConsoleMaxLines", "ConsoleOverflowStop"
     };
     static const QSet<QString> compatibility{
-        "OnlineFixes", "UseNativeGLFW", "UseNativeOpenAL", "EnableFeralGamemode", "EnableMangoHud", "UseDiscreteGpu", "RecommendDiscreteGpu",
+        "OnlineFixes", "UseNativeGLFW", "UseNativeOpenAL", "UseNativeSDL", "EnableFeralGamemode", "EnableMangoHud", "UseDiscreteGpu", "RecommendDiscreteGpu",
         "UseZink", "OverrideLegacySettings"
     };
     static const QSet<QString> time{ "ShowGameTime", "RecordGameTime", "ShowGlobalGameTime", "ShowGameTimeWithoutDays" };
@@ -547,7 +548,7 @@ QJsonObject OperationService::execute(const QString& operation, const QJsonObjec
             const auto result = setupMicrosoftProfile(account, name, interaction);
             APPLICATION->accounts()->saveList(); return result;
         }
-        auto [request, response] = Net::Download::makeByteArray(QUrl("https://api.minecraftservices.com/minecraft/profile/name/" + name + "/available"));
+        auto [request, response] = Net::Request::makeByteArray(QUrl("https://api.minecraftservices.com/minecraft/profile/name/" + name + "/available"));
         request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(QList<Net::HeaderPair>{ { "Authorization", "Bearer " + account->accessToken().toUtf8() } }));
         request->setNetwork(APPLICATION->network());
         QString error;
@@ -623,7 +624,9 @@ QJsonObject OperationService::execute(const QString& operation, const QJsonObjec
     if (operation == "instance.store-transfer") {
         const auto instanceId = parameters.value("instance").toString();
         const auto targetStoreId = parameters.value("targetStoreId").toString();
-        const auto mode = parameters.value("mode").toString("copy");
+        const auto mode = parameters.value("mode").toString("copy").toLower();
+        if ((parameters.contains("mode") && !parameters.value("mode").isString()) || (mode != "copy" && mode != "move"))
+            return failure(tr("Store transfer mode must be copy or move."), 2);
         auto* instance = APPLICATION->instances()->getInstanceById(instanceId);
         auto* targetStore = APPLICATION->instanceStores()->find(targetStoreId);
         if (!instance || !targetStore) return failure(tr("The instance or target store does not exist."), 2);
@@ -1106,22 +1109,16 @@ QJsonObject OperationService::copyInstance(const QJsonObject& parameters, UserIn
     if (parameters.contains("copyScreenshots"))
         prefs.enableCopyScreenshots(parameters.value("copyScreenshots").toBool());
 
-    QSet<QString> previousIds;
-    for (int i = 0; i < APPLICATION->instances()->count(); ++i)
-        previousIds.insert(APPLICATION->instances()->at(i)->id());
     auto copyTask = new InstanceCopyTask(instance, prefs);
     copyTask->setName(name);
     copyTask->setIcon(parameters.value("icon").toString(instance->iconKey()));
     copyTask->setGroup(parameters.value("group").toString(APPLICATION->instances()->getInstanceGroup(instance->id())));
-    auto task = APPLICATION->instances()->wrapInstanceTask(copyTask);
+    Task::Ptr task(APPLICATION->instances()->wrapInstanceTask(copyTask));
     QString error;
-    if (!waitForTask(task, interaction, &error))
+    if (!waitForTask(task.get(), interaction, &error))
         return failure(error);
-    for (int i = 0; i < APPLICATION->instances()->count(); ++i) {
-        const auto copied = APPLICATION->instances()->at(i);
-        if (!previousIds.contains(copied->id()))
-            return success(QJsonObject{ { "id", copied->id() }, { "name", copied->name() } });
-    }
+    if (auto* copied = APPLICATION->instances()->getInstanceById(copyTask->committedInstanceId()))
+        return success(QJsonObject{ { "id", copied->id() }, { "name", copied->name() } });
     return success(QJsonObject{ { "name", name } });
 }
 
@@ -1256,7 +1253,7 @@ QJsonObject OperationService::installResource(const QJsonObject& parameters, Use
             return failure(tr("The resource URL does not contain a file name."), 2);
         localPath = FS::getUniqueResourceName(QDir(m_downloads.path()).filePath(fileName));
         auto job = makeShared<NetJob>("CLI::DownloadResource", APPLICATION->network());
-        job->addNetAction(Net::Download::makeFile(url, localPath));
+        job->addNetAction(Net::Request::makeFile(url, localPath));
         QString error;
         if (!waitForTask(job.get(), interaction, &error))
             return failure(error);
@@ -1620,7 +1617,7 @@ QJsonObject OperationService::setupMicrosoftProfile(const MinecraftAccountPtr& a
         return failure(tr("Minecraft profile names must contain 3-16 letters, digits, or underscores."), 2);
 
     const auto payload = QJsonDocument(QJsonObject{ { "profileName", name } }).toJson(QJsonDocument::Compact);
-    auto [request, response] = Net::Upload::makeByteArray(QUrl("https://api.minecraftservices.com/minecraft/profile"), payload);
+    auto [request, response] = Net::Request::makeByteArray(QUrl("https://api.minecraftservices.com/minecraft/profile"), payload);
     request->addHeaderProxy(std::make_unique<Net::RawHeaderProxy>(QList<Net::HeaderPair>{
         { "Content-Type", "application/json" },
         { "Accept", "application/json" },
@@ -1759,7 +1756,7 @@ QJsonObject OperationService::loginAccount(const QJsonObject& parameters, UserIn
 QJsonObject OperationService::fetchJson(const QUrl& url, const QString& taskName, QJsonDocument* document, UserInteraction& interaction)
 {
     auto job = makeShared<NetJob>(taskName, APPLICATION->network());
-    auto [action, response] = Net::ApiDownload::makeByteArray(url);
+    auto [action, response] = Net::ApiRequest::makeByteArray(url);
     job->addNetAction(action);
     QString error;
     if (!waitForTask(job.get(), interaction, &error))
@@ -2025,14 +2022,9 @@ QJsonObject OperationService::launchInstance(const QJsonObject& parameters, User
         }
 
         auto accounts = APPLICATION->accounts();
-        if (replacement != expired) {
-            const bool wasDefault = accounts->defaultAccount() == expired;
-            const int index = accounts->findAccountByProfileId(expired->profileId());
-            if (index >= 0)
-                accounts->removeAccount(accounts->index(index));
-            accounts->addAccount(replacement);
-            if (wasDefault)
-                accounts->setDefaultAccount(replacement);
+        if (!accounts->replaceAuthenticatedAccount(expired, replacement)) {
+            interaction.status(tr("Please sign in with the original account."));
+            return nullptr;
         }
         accounts->saveList();
         return replacement;

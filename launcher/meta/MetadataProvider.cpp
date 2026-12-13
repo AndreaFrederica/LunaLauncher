@@ -22,11 +22,12 @@ void registerBuiltinProviders()
 
     // Pre-register provider UIDs and load their lists so component controls
     // can become available without querying the default Prism metadata API.
+    const bool preload = qEnvironmentVariableIsEmpty("LUNA_DISABLE_BACKGROUND_DOWNLOADS");
     auto* index = APPLICATION->metadataIndex();
     for (const auto& provider : s_providers) {
         for (const auto& uid : provider->knownUids()) {
             auto list = index->get(uid);
-            if (!list->isLoaded()) {
+            if (preload && !list->isLoaded()) {
                 auto task = provider->loadVersionListTask(list.get());
                 auto* taskPtr = task.get();
                 s_activeProviderTasks.append(task);

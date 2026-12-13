@@ -17,7 +17,7 @@
 #include "Application.h"
 #include "BuildConfig.h"
 #include "modplatform/flame/CurseForgeExternalTool.h"
-#include "net/Download.h"
+#include "net/Request.h"
 #include "settings/SettingsObject.h"
 
 CurseForgeDownloadPageService::CurseForgeDownloadPageService(Provider provider, QObject* parent)
@@ -255,7 +255,7 @@ bool CurseForgeDownloadPageService::startLauncherDownload(const QString& rawUrl,
     const auto outputPath = QDir(m_downloadDirectory.path()).filePath(fileName);
     QFile::remove(outputPath);
 
-    auto download = Net::Download::makeFile(url, outputPath);
+    auto download = Net::Request::makeFile(url, outputPath);
     const auto& page = m_pages.at(fileIndex - 1);
     download->setExpectedIntegrity(page.hashAlgorithm, page.hash);
     m_activeDownload = download;

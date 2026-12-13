@@ -172,6 +172,8 @@ void ExportToModListDialog::done(int result)
             FS::write(output, ui->finalText->toPlainText().toUtf8());
         } catch (const FS::FileSystemException& e) {
             qCritical() << "Failed to save mod list file :" << e.cause();
+            QMessageBox::critical(this, tr("Export failed"), e.cause());
+            return;
         }
     }
 

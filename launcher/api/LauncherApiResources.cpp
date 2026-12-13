@@ -185,6 +185,35 @@ bool waitForTask(Task* task, UserInteraction& interaction, QString* error, Launc
     return task->wasSuccessful();
 }
 
+QJsonObject setResourceUpdateLock(const QJsonObject& parameters)
+{
+    const auto id = parameters.value("resource").toString();
+    const auto locked = parameters.value("locked");
+    if (id.isEmpty() || !locked.isBool())
+        return OperationService::failure(QObject::tr("An exact resource ID and a boolean lock state are required."), 2);
+
+    const auto instance = APPLICATION->instances()->getInstanceById(parameters.value("instance").toString());
+    if (!instance)
+        return OperationService::failure(QObject::tr("Instance not found."), 2);
+    const auto model = findResourceModel(instance, parameters.value("kind").toString(), parameters.value("world").toString());
+    if (!model)
+        return OperationService::failure(QObject::tr("Resource model unavailable."), 2);
+
+    ApiSupport::ensureResourceModelReady(model);
+    for (int row = 0; row < model->size(); ++row) {
+        const auto& resource = model->at(row);
+        if (resource.internal_id() != id)
+            continue;
+        if (!resource.metadata())
+            return OperationService::failure(QObject::tr("This resource has no update metadata."), 2);
+        const auto action = locked.toBool() ? EnableAction::ENABLE : EnableAction::DISABLE;
+        if (!model->setUpdateLock({ model->index(row, 0) }, action))
+            return OperationService::failure(QObject::tr("Could not save the update lock. Refresh the resource list and try again."));
+        return OperationService::success(QJsonObject{ { "resource", id }, { "lockUpdate", locked } });
+    }
+    return OperationService::failure(QObject::tr("Resource not found: %1").arg(id), 2);
+}
+
 QJsonObject inspectResource(const QJsonObject& parameters)
 {
     const auto instance = findInstance(parameters.value("instance").toString());
@@ -582,6 +611,13 @@ void registerLauncherApiResourceOperations(LauncherApi& api)
                                           { "world", stringProperty("Optional world folder for datapacks.") },
                                           { "kind", stringProperty("Resource kind (mods, resourcepacks, shaderpacks, ...).") },
                                           { "resource", stringProperty("Resource ID, name, or file name.") } };
+    auto lockRef = resourceRef;
+    lockRef.insert("instance", stringProperty("Exact installed instance ID."));
+    lockRef.insert("resource", stringProperty("Exact resource ID including any .disabled suffix."));
+    lockRef.insert("locked", QJsonObject{ { "type", "boolean" } });
+    api.registerOperation({ "resource.set-update-lock", "Lock or unlock automatic updates for one indexed resource.",
+                            objectSchema(lockRef, { "instance", "kind", "resource", "locked" }), "resources", true },
+                          [](const QJsonObject& parameters, UserInteraction&) { return setResourceUpdateLock(parameters); });
     api.registerOperation({ "resource.inspect", "Inspect an installed resource and its metadata.",
                             objectSchema(resourceRef, { "instance", "kind", "resource" }), "resources" },
                           [](const QJsonObject& parameters, UserInteraction&) { return inspectResource(parameters); });

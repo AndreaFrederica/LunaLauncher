@@ -323,7 +323,7 @@ void ThemeInstallTask::download(const QJsonObject& metadata)
         shared_qobject_ptr<QNetworkAccessManager>(QSharedPointer<QNetworkAccessManager>(m_network, [](QNetworkAccessManager*) {}));
     m_download = makeShared<NetJob>(tr("Download theme package"), network);
     m_download->setAskRetry(false);
-    m_download->addNetAction(Net::Download::makeFile(url, path));
+    m_download->addNetAction(Net::Request::makeFile(url, path));
     setStatus(tr("Downloading theme package"));
     setProgress(0, 0);
     connect(m_download.get(), &Task::progress, this, [this](qint64 current, qint64 total) {

@@ -11,69 +11,81 @@ export async function waitForTask(
   timeoutMs = 20 * 60 * 1000,
 ): Promise<any> {
   if (!taskId) throw new Error(i18n.global.t('pcl.tasks.emptyId'));
-  let unlisten: (() => void) | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return new Promise(async (resolve, reject) => {
-    let settled = false;
+  return new Promise((resolve, reject) => {
+    let settled = false, received = false;
+    let unlisten: (() => void) | undefined;
     const finish = (snapshot: any, error?: Error) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       unlisten?.();
-      if (timer) clearTimeout(timer);
       if (error) reject(error);
       else resolve(snapshot);
     };
-    try {
-      unlisten = await launcher.onEvent((event: any) => {
-        if (event?.kind !== 'task' || (!event.task && !event.data)) return;
-        const snapshot = event.task || event.data;
-        if (String(snapshot.taskId || '') !== taskId) return;
-        onUpdate?.(snapshot);
-        if (snapshot.finished || ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(String(snapshot.state || '').toLowerCase())) {
-          finish(snapshot);
-        }
-      });
-      if (settled) { unlisten?.(); return; }
-      // Attach first, then read: a completion between the snapshot and listener
-      // registration would otherwise leave the launch dialog waiting forever.
-      try {
-        const current: any = await launcher.execute('neo.task.status', { taskId });
-        if (current && !settled) {
-          onUpdate?.(current);
-          if (current.finished || ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(String(current.state || '').toLowerCase())) {
-            finish(current);
-            return;
-          }
-        }
-      } catch {
-        // The task may be queued and not visible through the legacy status API.
-      }
-
-    } catch (error) {
-      finish(null, error instanceof Error ? error : new Error(String(error)));
-      return;
+    const timer = setTimeout(() => finish(null, new Error(i18n.global.t('pcl.tasks.timeout'))), timeoutMs);
+    function update(snapshot: any, initial = false) {
+      if (settled || snapshot?.taskId !== taskId) return;
+      const done = snapshot.finished || ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(String(snapshot.state || '').toLowerCase());
+      if (initial && received && !done) return;
+      received = true;
+      onUpdate?.(snapshot);
+      if (done) finish(snapshot);
     }
-    if (!settled) timer = setTimeout(() => finish(null, new Error(i18n.global.t('pcl.tasks.timeout'))), timeoutMs);
+    async function listen() {
+      unlisten = await launcher.onEvent(event => {
+        if (event?.kind === 'task') update(event.task || event.data);
+      });
+      if (settled) { unlisten(); return; }
+      // A task can already be terminal when the listener becomes ready.
+      const result = await launcher.execute('neo.task.status', { taskId }).catch(() => null);
+      if (result && result.ok !== false) update(result.data ?? result, true);
+    }
+    void listen().catch(error => finish(null, error instanceof Error ? error : new Error(String(error))));
   });
 }
-
 
 /** Replay the current task list and then receive pushed snapshots. */
 export async function subscribeTaskSnapshots(
   onSnapshot: (snapshot: any) => void,
   taskId = '',
+  signal?: AbortSignal,
 ): Promise<() => void> {
-  const result: any = await launcher.execute('neo.task.subscribe', taskId ? { taskId } : {});
-  const subscriptionId = String(result?.subscriptionId || '');
-  if (!subscriptionId) return () => {};
-  const unlisten = await launcher.onStream((batch: any) => {
-    if (!batch || batch.subscriptionId !== subscriptionId) return;
-    for (const event of batch.events || []) {
-      if (event.kind === 'task.snapshot' && event.task) onSnapshot(event.task);
+  const result = await launcher.execute<{ subscriptionId: string }>('neo.task.subscribe', taskId ? { taskId } : {});
+  // Desktop returns ApiResult; adapters may already unwrap the payload.
+  const subscriptionId = result.data?.subscriptionId ?? ('subscriptionId' in result ? String(result.subscriptionId) : '');
+  if (result.ok === false || !subscriptionId) throw new Error(result.error || 'Missing task subscription');
+  let closed = false;
+  let unlisten: (() => void) | undefined;
+  function release() {
+    if (closed) return;
+    closed = true;
+    signal?.removeEventListener('abort', release);
+    try { unlisten?.(); } finally {
+      void launcher.execute('event.unsubscribe', { subscriptionId }).catch(() => {});
     }
-  });
-  return () => {
-    unlisten();
-    void launcher.execute('event.unsubscribe', { subscriptionId }).catch(() => {});
-  };
+  }
+  if (signal?.aborted) { release(); return release; }
+  signal?.addEventListener('abort', release, { once: true });
+  try {
+    unlisten = await launcher.onStream(batch => {
+      if (closed || batch.subscriptionId !== subscriptionId) return;
+      for (const event of batch.events || []) {
+        if (!closed && event.kind === 'task.snapshot' && event.task) onSnapshot(event.task);
+      }
+    }, {
+      subscriptionId,
+      async recover() {
+        const list = await launcher.execute<{ tasks: any[] }>('neo.task.list');
+        if (!list.ok || !list.data?.tasks) throw new Error(list.error || 'Task refresh failed');
+        for (const task of list.data.tasks) {
+          if (!closed && (!taskId || task.taskId === taskId)) onSnapshot(task);
+        }
+      },
+    });
+    if (closed) unlisten();
+    return release;
+  } catch (error) {
+    release();
+    throw error;
+  }
 }

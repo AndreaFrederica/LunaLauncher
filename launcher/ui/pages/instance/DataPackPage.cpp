@@ -52,6 +52,8 @@ DataPackPage::DataPackPage(BaseInstance* instance, DataPackFolderModel* model, Q
     ui->actionChangeVersion->setToolTip(tr("Change a data pack's version."));
     connect(ui->actionChangeVersion, &QAction::triggered, this, &DataPackPage::changeDataPackVersion);
     ui->actionsToolbar->insertActionAfter(ui->actionUpdateItem, ui->actionChangeVersion);
+    ui->actionsToolbar->insertActionAfter(ui->actionChangeVersion, ui->actionLockUpdates);
+    ui->actionsToolbar->insertActionAfter(ui->actionLockUpdates, ui->actionUnlockUpdates);
 }
 
 void DataPackPage::updateFrame(const QModelIndex& current, [[maybe_unused]] const QModelIndex& previous)
@@ -103,7 +105,7 @@ void DataPackPage::downloadDialogFinished(int result)
         }
 
         ProgressDialog loadDialog(this);
-        loadDialog.setSkipButton(true, tr("Abort"));
+        loadDialog.showSkipButton();
         loadDialog.execWithTask(tasks);
 
         m_model->update();
@@ -183,7 +185,7 @@ void DataPackPage::updateDataPacks()
         }
 
         ProgressDialog loadDialog(this);
-        loadDialog.setSkipButton(true, tr("Abort"));
+        loadDialog.showSkipButton();
         loadDialog.execWithTask(tasks);
 
         m_model->update();
@@ -256,7 +258,7 @@ void DataPackPage::changeDataPackVersion()
         }
 
         ProgressDialog loadDialog(this);
-        loadDialog.setSkipButton(true, tr("Abort"));
+        loadDialog.showSkipButton();
         loadDialog.execWithTask(tasks);
 
         m_model->update();

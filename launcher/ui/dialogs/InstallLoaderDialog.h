@@ -24,6 +24,7 @@
 class MinecraftInstance;
 class PageContainer;
 class PackProfile;
+class InstallLoaderPage;
 class QDialogButtonBox;
 
 class InstallLoaderDialog final : public QDialog, protected BasePageProvider {
@@ -36,6 +37,7 @@ class InstallLoaderDialog final : public QDialog, protected BasePageProvider {
     QString dialogTitle() override;
 
     void validate(BasePage* page);
+    bool resolveLoaderConflicts(InstallLoaderPage* page);
     void done(int result) override;
 
    private:

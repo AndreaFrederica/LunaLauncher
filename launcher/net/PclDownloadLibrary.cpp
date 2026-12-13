@@ -21,7 +21,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QStringList>
 
 #include <cstring>
 
@@ -115,40 +114,31 @@ bool PclDownloadLibrary::load()
     if (m_loaded)
         return true;
 
-    if (auto* app = QCoreApplication::instance()) {
-        // Prefer the directory of the running executable (portable layout).
-        m_lib.setFileName(app->applicationDirPath() + QStringLiteral("/PCL.Download"));
-        if (!m_lib.load()) {
-            // Fall back to the system library search path.
-            m_lib.setFileName(QStringLiteral("PCL.Download"));
-            if (!m_lib.load()) {
-                m_loadError = m_lib.errorString();
-                qCWarning(taskDownloadLogC) << "PclDownloadLibrary: failed to load PCL.Download:" << m_loadError;
-                return false;
-            }
-        }
-    } else {
+    if (!QCoreApplication::instance()) {
+        m_loadError = QStringLiteral("PCL.Download requires a running application");
+        return false;
+    }
+
+    m_loadError.clear();
+#ifdef Q_OS_WIN
+    m_lib.setFileName(QCoreApplication::applicationDirPath() + QStringLiteral("/PCL.Download.dll"));
+#else
+    m_lib.setFileName(QCoreApplication::applicationDirPath() + QStringLiteral("/PCL.Download"));
+    if (!m_lib.load())
         m_lib.setFileName(QStringLiteral("PCL.Download"));
-        if (!m_lib.load()) {
-            m_loadError = m_lib.errorString();
-            qCWarning(taskDownloadLogC) << "PclDownloadLibrary: failed to load PCL.Download:" << m_loadError;
-            return false;
-        }
+#endif
+    if (!m_lib.isLoaded() && !m_lib.load()) {
+        m_loadError = m_lib.errorString();
+        qCWarning(taskDownloadLogC) << "PclDownloadLibrary: failed to load PCL.Download:" << m_loadError;
+        return false;
     }
 
     // clang-format off
     if (!resolve(pcl_download_init,                      "pcl_download_init"))                      return false;
     if (!resolve(pcl_download_shutdown,                  "pcl_download_shutdown"))                  return false;
-    if (!resolve(pcl_download_file,                      "pcl_download_file"))                      return false;
-    if (!resolve(pcl_download_file_wait,                 "pcl_download_file_wait"))                 return false;
-    if (!resolve(pcl_download_file_abort,                "pcl_download_file_abort"))                return false;
+    if (!resolve(pcl_download_start_v2,                  "pcl_download_start_v2"))                  return false;
+    if (!resolve(pcl_download_abort,                     "pcl_download_abort"))                     return false;
     if (!resolve(pcl_download_release,                   "pcl_download_release"))                   return false;
-    if (!resolve(pcl_download_batch_start,               "pcl_download_batch_start"))               return false;
-    if (!resolve(pcl_download_batch_get_state,           "pcl_download_batch_get_state"))           return false;
-    if (!resolve(pcl_download_batch_get_progress,        "pcl_download_batch_get_progress"))        return false;
-    if (!resolve(pcl_download_batch_get_progress_detail, "pcl_download_batch_get_progress_detail")) return false;
-    if (!resolve(pcl_download_batch_wait,                "pcl_download_batch_wait"))                return false;
-    if (!resolve(pcl_download_batch_abort,               "pcl_download_batch_abort"))               return false;
     if (!resolve(pcl_download_get_state,                 "pcl_download_get_state"))                 return false;
     if (!resolve(pcl_download_get_progress,              "pcl_download_get_progress"))              return false;
     if (!resolve(pcl_download_get_progress_detail,       "pcl_download_get_progress_detail"))       return false;
@@ -208,79 +198,19 @@ void PclDownloadLibrary::nativeEventCallback(int taskId,
     bridge->enqueueTaskEvent(taskId, eventType, downloaded, total, speed, threads);
 }
 
-int PclDownloadLibrary::startFileDownload(const QUrl& url, const QString& localPath, const QString& hash, qint64 expectedSize)
-{
-    return startFileDownload(QStringList{ url.toString() }, localPath, hash, expectedSize);
-}
 
-int PclDownloadLibrary::startFileDownload(const QStringList& urls,
-                                          const QString& localPath,
-                                          const QString& hash,
-                                          qint64 expectedSize)
-{
-    if (!isLoaded() || urls.isEmpty() || localPath.isEmpty())
-        return -1;
-
-    QJsonArray urlArray;
-    for (const auto& url : urls) {
-        if (!url.isEmpty())
-            urlArray.append(url);
-    }
-    if (urlArray.isEmpty())
-        return -1;
-
-    const QByteArray urlsJson = QJsonDocument(urlArray).toJson(QJsonDocument::Compact);    const QByteArray pathUtf8 = localPath.toUtf8();
-    const QByteArray hashUtf8 = hash.toUtf8();
-
-    return pcl_download_file(urlsJson.constData(), pathUtf8.constData(), hashUtf8.isEmpty() ? nullptr : hashUtf8.constData(),
-                             static_cast<int64_t>(expectedSize));
-}
-
-int PclDownloadLibrary::startBatchDownload(const QJsonArray& files)
+int PclDownloadLibrary::startDownload(const QJsonArray& files)
 {
     if (!isLoaded() || files.isEmpty())
         return -1;
     const auto json = QJsonDocument(files).toJson(QJsonDocument::Compact);
-    return pcl_download_batch_start(json.constData());
-}
-
-int PclDownloadLibrary::batchState(int batchId)
-{
-    return isLoaded() && batchId >= 0 ? pcl_download_batch_get_state(batchId) : -1;
-}
-
-double PclDownloadLibrary::batchProgress(int batchId)
-{
-    return isLoaded() && batchId >= 0 ? pcl_download_batch_get_progress(batchId) : 0.0;
-}
-
-QByteArray PclDownloadLibrary::batchProgressDetailJson(int batchId)
-{
-    if (!isLoaded() || batchId < 0)
-        return {};
-    const char* ptr = pcl_download_batch_get_progress_detail(batchId);
-    if (!ptr)
-        return {};
-    QByteArray result(ptr, static_cast<qsizetype>(std::strlen(ptr)));
-    pcl_free_string(ptr);
-    return result;
-}
-
-QString PclDownloadLibrary::batchErrorString(int batchId)
-{
-    return taskErrorString(batchId);
-}
-
-void PclDownloadLibrary::abortBatch(int batchId)
-{
-    if (isLoaded() && batchId >= 0)
-        pcl_download_batch_abort(batchId);
+    return pcl_download_start_v2(json.constData());
 }
 
 void PclDownloadLibrary::abortDownload(int taskId)
 {
     if (isLoaded() && taskId >= 0)
-        pcl_download_file_abort(taskId);
+        pcl_download_abort(taskId);
 }
 
 void PclDownloadLibrary::releaseTask(int taskId)

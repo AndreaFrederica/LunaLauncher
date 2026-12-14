@@ -1,4 +1,5 @@
 //! Update an existing Windows installation without running first-install setup.
+mod in_place;
 use crate::{
     archive,
     config::{self, EntryPoint, InstallConfig, InstanceLayoutMode, InstanceStoreFormat},
@@ -101,60 +102,7 @@ fn protected(name: &str) -> bool {
     )
 }
 
-fn preserve(
-    old: &Path,
-    new: &Path,
-    relative: &Path,
-    owned: &HashSet<PathBuf>,
-    moved: &mut Vec<PathBuf>,
-) -> Result<()> {
-    let source = old.join(relative);
-    let destination = new.join(relative);
-    let metadata = fs::symlink_metadata(&source)?;
-    // Records are replaced during finalization; leave the originals in the
-    // backup so rollback never restores a rewritten record.
-    if matches!(
-        relative.to_str(),
-        Some(
-            ".luna-install.json"
-                | ".luna-update.json"
-                | ".luna-update.lock"
-                | "luna-installer-shell.exe"
-        )
-    ) {
-        return Ok(());
-    }
-    if metadata.is_dir()
-        && !metadata.file_type().is_symlink()
-        && relative != Path::new("UserData")
-        && (destination.exists() || owned.iter().any(|path| path.starts_with(relative)))
-    {
-        for item in fs::read_dir(source)? {
-            preserve(old, new, &relative.join(item?.file_name()), owned, moved)?;
-        }
-    } else if !owned.contains(relative) && !destination.exists() {
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::rename(&source, &destination)
-            .with_context(|| format!("preserve {}", source.display()))?;
-        moved.push(relative.to_path_buf());
-    }
-    Ok(())
-}
-
-fn restore_preserved(from: &Path, backup: &Path, moved: &[PathBuf]) -> Result<()> {
-    for relative in moved.iter().rev() {
-        let destination = backup.join(relative);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::rename(from.join(relative), destination)?;
-    }
-    Ok(())
-}
-
-/// The old program directory remains as a sibling backup after success.
+/// Copy and verify the affected originals before replacing any live file.
 /// On activation/finalization failure the original files and runtime state return.
 pub fn replace<F>(
     source: &PayloadSource,
@@ -168,38 +116,8 @@ where
     replace_with_progress(source, target, old_entries, finalize, &mut |_, _| {})
 }
 
-#[derive(Debug)]
-struct SwapBlocked(PathBuf);
-
-impl std::fmt::Display for SwapBlocked {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "无法重命名安装目录 {}，已重试 5 秒。请关闭占用程序或 UserData 的游戏、终端及其他程序，或检查父目录修改权限。原安装未替换", self.0.display())
-    }
-}
-
 pub fn can_retry_swap(error: &anyhow::Error) -> bool {
-    error.downcast_ref::<SwapBlocked>().is_some() && error.downcast_ref::<UnsafeToRetry>().is_none()
-}
-
-// A transient directory handle can prevent the swap even after every launcher
-// process has exited. Retry only the first rename, before any state is moved.
-fn move_installation(target: &Path, backup: &Path, progress: &mut dyn FnMut(f32, &str)) -> Result<()> {
-    for attempt in 0..=20 {
-        match fs::rename(target, backup) {
-            Ok(()) => return Ok(()),
-            Err(err) if cfg!(windows) && matches!(err.raw_os_error(), Some(5 | 32 | 33)) => {
-                if attempt == 20 {
-                    return Err(err).context(SwapBlocked(target.to_owned()));
-                }
-                if attempt == 0 {
-                    progress(0.70, &format!("安装目录可能被占用，正在重试… ({err})"));
-                }
-                std::thread::sleep(std::time::Duration::from_millis(250));
-            }
-            Err(err) => return Err(err).with_context(|| format!("move the existing installation at {}", target.display())),
-        }
-    }
-    unreachable!()
+    error.downcast_ref::<in_place::FileBlocked>().is_some() && error.downcast_ref::<UnsafeToRetry>().is_none()
 }
 
 fn replace_with_progress<F>(
@@ -241,57 +159,7 @@ where
             "正在解压更新文件…",
         );
     })?;
-    let backup = tempfile::Builder::new()
-        .prefix(".luna-update-backup-")
-        .tempdir_in(parent)?
-        .keep();
-    fs::remove_dir(&backup)?;
-    move_installation(target, &backup, progress)?;
-    let owned: HashSet<PathBuf> = old_entries
-        .iter()
-        .chain(entries.iter())
-        .filter(|name| !name.ends_with('/') && !protected(name))
-        .map(PathBuf::from)
-        .collect();
-    let mut moved = Vec::new();
-    let mut activated = false;
-    let result = (|| {
-        progress(0.75, "正在保留数据并替换程序…");
-        for item in fs::read_dir(&backup)? {
-            preserve(
-                &backup,
-                staging.path(),
-                Path::new(&item?.file_name()),
-                &owned,
-                &mut moved,
-            )?;
-        }
-        fs::rename(staging.path(), target)?;
-        activated = true;
-        progress(0.9, "正在验证程序并更新系统注册…");
-        finalize(target, &entries)
-    })();
-    if let Err(error) = result {
-        progress(0.9, "更新失败，正在恢复原来的程序…");
-        let current = if activated { target } else { staging.path() };
-        let rollback = (|| -> Result<()> {
-            restore_preserved(current, &backup, &moved)?;
-            if activated {
-                fs::remove_dir_all(target)?;
-            }
-            fs::rename(&backup, target)?;
-            Ok(())
-        })();
-        if let Err(rollback_error) = rollback {
-            let staging = staging.keep();
-            return Err(rollback_error.context(UnsafeToRetry(format!(
-                "update failed ({error:#}); recover the installation from {} and {}",
-                backup.display(), staging.display()
-            ))));
-        }
-        return Err(error.context("update failed; previous installation restored"));
-    }
-    Ok(backup)
+    in_place::replace(target, staging.path(), old_entries, &entries, finalize, progress)
 }
 
 fn setup_payload(path: &Path) -> Option<PayloadSource> {
@@ -402,6 +270,10 @@ fn configure_user_integration(target: &Path, saved: &InstallConfig) -> Result<()
     platform::configure_windows_installation(target, saved.portable_mode)?;
     platform::configure_user_path(target, saved.add_to_path && !saved.portable_mode)?;
     platform::configure_uninstall_shortcut(target, saved.start_menu_shortcuts)
+}
+
+pub fn installed_entry(target: &Path) -> Result<EntryPoint> {
+    Ok(existing_config(target)?.entry_point)
 }
 
 pub fn restart_launcher(
@@ -531,7 +403,7 @@ pub fn apply_with_progress(
     }
     progress(0.05, "等待当前安装的启动器退出（最长 120 秒）…");
     platform::wait_for_installation_exit(&target)?;
-    // Keep the lock outside the directory being renamed (Windows open-file semantics).
+    // Share the sibling maintenance lock with the uninstaller.
     let lock_path = target.with_file_name(format!(
         ".{}.luna-update.lock",
         target.file_name().unwrap().to_string_lossy()
@@ -579,9 +451,9 @@ pub fn apply_with_progress(
             |new, entries| {
                 let shell = new.join("luna-installer-shell.exe");
                 if sfx {
-                    fs::copy(&source.path, shell)?;
+                    source.copy_stub_to(&shell)?;
                 } else {
-                    fs::copy(std::env::current_exe()?, shell)?;
+                    PayloadSource::from_path(std::env::current_exe()?)?.copy_stub_to(&shell)?;
                 }
                 // Keep setup choices; updating never calls configure_launcher or migration.
                 saved.installed_entries = entries.to_vec();
@@ -818,23 +690,28 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn transient_directory_lock_is_retried_before_swap() {
+    fn update_never_moves_locked_root_and_copies_originals_before_commit() {
         use std::os::windows::fs::OpenOptionsExt;
-        let root = tempfile::tempdir().unwrap();
-        let target = root.path().join("installation");
-        let backup = root.path().join("backup");
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("app");
+        let stage = dir.path().join("stage");
         fs::create_dir(&target).unwrap();
-        fs::write(target.join("marker"), "original").unwrap();
-        // Open a directory without FILE_SHARE_DELETE.
-        let mut lock = Some(fs::OpenOptions::new().read(true).share_mode(3)
-            .custom_flags(0x02000000).open(&target).unwrap());
-        move_installation(&target, &backup, &mut |_, _| {
-            assert!(target.join("marker").is_file());
-            assert!(!backup.exists());
-            drop(lock.take());
+        fs::create_dir(&stage).unwrap();
+        fs::write(target.join("a"), "original").unwrap();
+        fs::write(stage.join("a"), "new").unwrap();
+        let _lock = fs::OpenOptions::new().read(true).share_mode(3).custom_flags(0x02000000).open(&target).unwrap();
+        let mut checked = false;
+        let backup = in_place::replace(&target, &stage, &[], &["a".into()], |_,_| Ok(()), &mut |_, phase| {
+            if !checked && phase == "正在逐文件替换程序…" {
+                assert_eq!(fs::read(target.join("a")).unwrap(), b"original");
+                let copy = fs::read_dir(dir.path()).unwrap().flatten().find(|d| d.file_name().to_string_lossy().starts_with(".luna-update-backup-")).unwrap();
+                assert_eq!(fs::read(copy.path().join("a")).unwrap(), b"original");
+                checked = true;
+            }
         }).unwrap();
-        assert!(lock.is_none());
-        assert_eq!(fs::read_to_string(backup.join("marker")).unwrap(), "original");
+        assert!(checked);
+        assert_eq!(fs::read(target.join("a")).unwrap(), b"new");
+        assert_eq!(fs::read(backup.join("a")).unwrap(), b"original");
     }
 
     #[test]

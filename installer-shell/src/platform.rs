@@ -9,17 +9,6 @@ use sha2::{Digest, Sha256};
 
 use crate::config::{EntryPoint, InstanceStoreFormat};
 
-pub fn show_update_error(message: &str) {
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_OK, MB_ICONERROR};
-        let body: Vec<u16> = message.encode_utf16().chain(Some(0)).collect();
-        let title: Vec<u16> = "LunaLauncher 更新失败".encode_utf16().chain(Some(0)).collect();
-        MessageBoxW(std::ptr::null_mut(), body.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
-    }
-    #[cfg(not(windows))]
-    eprintln!("LunaLauncher update failed: {message}");
-}
 
 #[cfg(windows)]
 pub fn registered_install_directory() -> Option<PathBuf> {
@@ -381,7 +370,7 @@ fn register_windows_installation_at(install_dir: &Path, hkcu: &winreg::RegKey) -
     uninstall.set_value(
         "QuietUninstallString",
         &format!(
-            "\"{}\" --uninstall \"{}\"",
+            "\"{}\" --uninstall \"{}\" --silent",
             shell.display(),
             install_dir.display()
         ),
@@ -706,14 +695,18 @@ pub fn default_data_directory() -> Result<PathBuf> {
 }
 
 pub fn validate_data_directory(path: &Path, install_dir: &Path) -> Result<()> {
+    validate_data_directory_in(path, install_dir, crate::i18n::Language::detect())
+}
+
+pub fn validate_data_directory_in(path: &Path, install_dir: &Path, language: crate::i18n::Language) -> Result<()> {
     if !path.is_absolute() || path.parent().is_none() {
-        bail!("请选择绝对路径的数据文件夹（不能是磁盘根目录）。 / Choose an absolute data folder, not a filesystem root.");
+        bail!(crate::i18n::text(language, "data.absolute"));
     }
     if path.components().any(|part| matches!(part, std::path::Component::ParentDir)) {
-        bail!("数据目录不能包含 .. / The data folder cannot contain ..");
+        bail!(crate::i18n::text(language, "data.parent"));
     }
     if path.to_str().is_none_or(|text| text.contains(['\r', '\n'])) {
-        bail!("数据目录包含无效字符。 / The data folder contains invalid characters.");
+        bail!(crate::i18n::text(language, "data.invalid"));
     }
     // Ordinary uninstall removes the program tree. Keep custom data outside it;
     // portable mode already has an explicit preserved UserData directory.
@@ -724,7 +717,7 @@ pub fn validate_data_directory(path: &Path, install_dir: &Path) -> Result<()> {
     let data_key = data_key.strip_prefix("//?/").unwrap_or(&data_key);
     let install_key = install_key.strip_prefix("//?/").unwrap_or(&install_key);
     if data_key == install_key || data_key.starts_with(&format!("{install_key}/")) {
-        bail!("数据目录须位于程序安装目录之外；如需随程序保存，请选择便携模式。 / Keep data outside the install folder, or use portable mode.");
+        bail!(crate::i18n::text(language, "data.outside"));
     }
     Ok(())
 }
@@ -1003,87 +996,6 @@ pub fn remove_shortcuts(
     configure_uninstall_shortcut(install_dir, false)
 }
 
-pub fn schedule_delete(path: &Path) -> Result<()> {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    #[cfg(windows)]
-    {
-        let path = windows_script_path(&path);
-        let script = format!(
-            "Start-Sleep -Milliseconds 700; Remove-Item -LiteralPath '{}' -Recurse -Force -ErrorAction SilentlyContinue",
-            powershell_quote(&path)
-        );
-        Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                &script,
-            ])
-            .spawn()
-            .context("schedule Windows installation removal")?;
-        return Ok(());
-    }
-    #[cfg(not(windows))]
-    {
-        let script = format!(
-            "sleep 1; rm -rf -- '{}'",
-            shell_quote(&path.display().to_string())
-        );
-        Command::new("sh")
-            .args(["-c", &script])
-            .spawn()
-            .context("schedule installation removal")?;
-        Ok(())
-    }
-}
-
-pub fn schedule_remove_installation(path: &Path, preserve_user_data: bool) -> Result<()> {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    #[cfg(windows)]
-    {
-        let root = powershell_quote(&windows_script_path(&path));
-        let script = if preserve_user_data {
-            format!(
-                "Start-Sleep -Milliseconds 700; if (Test-Path -LiteralPath '{root}') {{ Get-ChildItem -LiteralPath '{root}' -Force | Where-Object {{ $_.Name -ne 'UserData' }} | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }}"
-            )
-        } else {
-            format!(
-                "Start-Sleep -Milliseconds 700; Remove-Item -LiteralPath '{root}' -Recurse -Force -ErrorAction SilentlyContinue"
-            )
-        };
-        Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                &script,
-            ])
-            .spawn()
-            .context("schedule Windows installation removal")?;
-        return Ok(());
-    }
-    #[cfg(not(windows))]
-    {
-        if preserve_user_data {
-            let script = format!(
-                "sleep 1; find '{}' -mindepth 1 -maxdepth 1 ! -name UserData -exec rm -rf -- {{}} +",
-                shell_quote(&path.display().to_string())
-            );
-            Command::new("sh")
-                .args(["-c", &script])
-                .spawn()
-                .context("schedule installation cleanup")?;
-        } else {
-            schedule_delete(&path)?;
-        }
-        Ok(())
-    }
-}
-
 fn remove_if_exists(path: PathBuf) -> Result<()> {
     if path.exists() {
         std::fs::remove_file(path)?;
@@ -1250,11 +1162,6 @@ fn windows_script_path(path: &Path) -> String {
     } else {
         value.strip_prefix(r"\\?\").unwrap_or(&value).to_owned()
     }
-}
-
-#[cfg(not(windows))]
-fn shell_quote(value: &str) -> String {
-    value.replace('\'', "'\\''")
 }
 
 #[cfg(not(windows))]

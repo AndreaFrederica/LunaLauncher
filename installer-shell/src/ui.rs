@@ -1,312 +1,163 @@
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
-use std::time::Duration;
-
-use anyhow::{Context, Result};
-use eframe::egui;
-use raw_window_handle::HasWindowHandle;
-use rfd::FileDialog;
-
 use crate::app::{
     InstallMessage, LauncherSetup, extract_only_with_progress, install_with_progress,
 };
 use crate::{default_install_dir, vanilla_install_directory};
+use anyhow::{Context, Result};
+use config::{EntryPoint, InstanceLayoutMode as Layout};
+use cpui::{App, Bitmap, Color, Options, Theme, Ui};
+use i18n::Language;
 use luna_installer_shell::{archive, config, i18n, platform, sfx::PayloadSource};
-
-pub(crate) fn run_installer(source: PayloadSource, launch_after: bool) -> Result<()> {
-    let fonts = load_shell_fonts(&source)?;
-    eframe::run_native(
-        "LunaLauncher Installer",
-        shell_native_options(),
-        Box::new(move |cc| {
-            install_shell_fonts(&cc.egui_ctx, fonts);
-            Ok(Box::new(InstallerApp::new(source, &cc.egui_ctx, launch_after)))
-        }),
-    )
-    .map_err(|error| anyhow::anyhow!("run installer UI: {error}"))
-}
-
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+    time::Duration,
+};
+mod folder;
+mod uninstall_window;
+pub(crate) use uninstall_window::run_uninstall;
+#[cfg(windows)]
+mod update_window;
+#[cfg(windows)]
+pub(crate) use update_window::*;
+#[cfg(not(windows))]
 #[derive(Debug)]
 pub(crate) struct UpdateFailureShown;
-
+#[cfg(not(windows))]
 impl std::fmt::Display for UpdateFailureShown {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("update failed")
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Update failed")
     }
 }
+#[cfg(not(windows))]
+pub(crate) fn show_error(error: &str) {
+    eprintln!("{error}")
+}
 
-#[cfg(windows)]
-pub(crate) fn run_update(job: crate::update_job::UpdateJob, elevated_retry: bool) -> Result<()> {
-    use luna_installer_shell::update;
-
-    let job = job.prepare()?;
-    fn start_worker(job: &crate::update_job::UpdateJob, elevated_retry: bool)
-        -> (mpsc::Receiver<(f32, String)>, std::thread::JoinHandle<Result<()>>)
-    {
-        let (sender, receiver) = mpsc::channel();
-        let worker_job = job.clone();
-        let worker = std::thread::spawn(move || {
-            worker_job.execute(elevated_retry, &mut |fraction, text| {
-                let _ = sender.send((fraction, text.to_owned()));
-            })
-        });
-        (receiver, worker)
+fn options(title: &str) -> Options {
+    let options = Options::new(title).themes(
+        Theme::light().with_accent(Color::hex(0x2463c9)),
+        Theme::dark().with_accent(Color::hex(0x93c5fd)),
+    );
+    match Bitmap::from_png(include_bytes!(
+        "../../launcher/exresources/icons/lunalauncher.png"
+    )) {
+        Ok(icon) => options.icon(icon),
+        Err(_) => options,
     }
-
-    struct UpdateWindow {
-        elevated_retry: bool,
-        job: crate::update_job::UpdateJob,
-        receiver: mpsc::Receiver<(f32, String)>,
-        worker: Option<std::thread::JoinHandle<Result<()>>>,
-        retry: Option<std::thread::JoinHandle<Result<Option<u32>>>>,
-        fraction: f32,
-        text: String,
-        outcome: Arc<std::sync::Mutex<Option<Result<()>>>>,
-        may_elevate: bool,
-        retry_notice: String,
-        chinese: bool,
+}
+fn run(title: &str, app: impl App + 'static) -> Result<()> {
+    cpui::run(options(title).size(760, 620).min_size(620, 480), app)
+        .map_err(|e| anyhow::anyhow!("{e}"))
+}
+fn header(ui: &mut Ui, language: &mut Language) {
+    ui.row().w_fill().gap(12).children(|ui| {
+        ui.title("LunaLauncher");
+        ui.spacer();
+        let lang = *language;
+        if ui
+            .button(i18n::text(lang, "language.switch"))
+            .outline()
+            .clicked()
+        {
+            *language = if lang == Language::SimplifiedChinese {
+                Language::English
+            } else {
+                Language::SimplifiedChinese
+            };
+        }
+    });
+    ui.separator();
+}
+fn launch_choices(
+    ui: &mut Ui,
+    dir: &Path,
+    monitor: Option<platform::LaunchMonitor>,
+    lang: Language,
+    status: &mut String,
+    data: Option<&Path>,
+) {
+    ui.heading(i18n::text(lang, "launch.choose"));
+    ui.text(display_path(dir)).w_fill().muted().selectable();
+    for (entry, name) in [
+        (EntryPoint::Classic, "Classic UI"),
+        (EntryPoint::Neo, "NeoUI"),
+    ] {
+        if ui.button(name).w_fill().large().outline().clicked() {
+            let result = if let Some(data) = data {
+                luna_installer_shell::update::restart_launcher(dir, Some(entry), Some(data))
+            } else {
+                platform::launch_with_monitor(dir, entry, monitor)
+            };
+            match result {
+                Ok(()) => ui.quit(),
+                Err(e) => *status = format!("{e:#}"),
+            }
+        }
     }
-
-    impl eframe::App for UpdateWindow {
-        fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-            let label = |zh, en| if self.chinese { zh } else { en };
-            while let Ok((fraction, text)) = self.receiver.try_recv() {
-                self.fraction = fraction;
-                self.text = text;
-            }
-            if self.worker.as_ref().is_some_and(|worker| worker.is_finished()) {
-                let result = self.worker.take().unwrap().join()
-                    .unwrap_or_else(|_| Err(anyhow::anyhow!("update worker panicked")));
-                if result.is_ok() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-                *self.outcome.lock().unwrap() = Some(result);
-            }
-            if self.retry.as_ref().is_some_and(|worker| worker.is_finished()) {
-                let result = self.retry.take().unwrap().join()
-                    .unwrap_or_else(|_| Err(anyhow::anyhow!("administrator retry worker panicked")));
-                match result {
-                    Ok(Some(0)) => {
-                        self.may_elevate = false;
-                        let result = (|| {
-                            update::refresh_user_integration(&self.job.target)
-                                .context("files updated; refresh current-user setup integration")?;
-                            if self.job.launch {
-                                update::restart_launcher(&self.job.target, self.job.entry, self.job.data.as_deref())?;
-                            }
-                            Ok(())
-                        })();
-                        if result.is_ok() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        } else if let Err(error) = &result {
-                            self.job.record_failure(error);
-                        }
-                        *self.outcome.lock().unwrap() = Some(result);
-                    }
-                    Ok(Some(code)) => {
-                        self.retry_notice = format!("{} ({code})", label("管理员重试失败", "Administrator retry failed"));
-                    }
-                    Ok(None) => {
-                        self.retry_notice = label("已取消管理员授权，可以再次重试。", "Administrator approval was cancelled. You can retry again.").into();
-                    }
-                    Err(error) => {
-                        self.retry_notice = format!("{}: {error:#}", label("无法启动管理员重试", "Could not start administrator retry"));
-                    }
-                }
-            }
-            let busy = self.worker.is_some() || self.retry.is_some();
-            if busy && ctx.input(|input| input.viewport().close_requested()) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            }
-            let mut retry_requested = false;
-            let mut retry_swap = false;
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.heading(label("LunaLauncher 更新", "LunaLauncher Update"));
-                ui.add_space(16.0);
-                let outcome = self.outcome.lock().unwrap();
-                if let Some(Err(error)) = outcome.as_ref() {
-                    ui.label(label("更新失败，请查看详细原因", "Update failed"));
-                    // Keep the last completed phase visible when the updater stops.
-                    ui.add(egui::ProgressBar::new(self.fraction).show_percentage());
-                    egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-                        ui.colored_label(egui::Color32::LIGHT_RED, format!("{error:#}"));
-                    });
-                    if update::can_retry_swap(error) {
-                        ui.label(label("管理员权限无法解除文件占用。", "Elevation cannot release open files."));
-                        retry_swap = ui.add_enabled(!busy, egui::Button::new(
-                            label("已关闭占用程序，重试", "Retry after closing programs"),
-                        )).clicked();
-                    }
-                    if self.may_elevate && update::can_retry_as_administrator(error) {
-                        ui.label(label("请先关闭此安装的启动器及其游戏。", "Close this launcher and its games before retrying."));
-                        retry_requested = ui.add_enabled(!busy, egui::Button::new(
-                            label("使用管理员权限重试", "Retry as administrator"),
-                        )).clicked();
-                    }
-                    if self.retry.is_some() {
-                        ui.label(label("正在等待管理员更新完成…", "Waiting for the administrator update…"));
-                    } else if !self.retry_notice.is_empty() {
-                        ui.label(&self.retry_notice);
-                    }
-                    if ui.add_enabled(!busy, egui::Button::new(label("关闭", "Close"))).clicked() {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                } else {
-                    ui.label(&self.text);
-                    ui.add(egui::ProgressBar::new(self.fraction).show_percentage());
+    if !status.is_empty() {
+        ui.text(&*status);
+    }
+}
+struct Chooser {
+    dir: PathBuf,
+    monitor: Option<platform::LaunchMonitor>,
+    data: Option<PathBuf>,
+    language: Language,
+    status: String,
+}
+impl App for Chooser {
+    fn ui(&mut self, ui: &mut Ui) {
+        ui.column().fill().p(24).gap(14).children(|ui| {
+            header(ui, &mut self.language);
+            ui.scroll().fill().children(|ui| {
+                ui.column().w_fill().gap(14).children(|ui| {
+                    launch_choices(
+                        ui,
+                        &self.dir,
+                        self.monitor,
+                        self.language,
+                        &mut self.status,
+                        self.data.as_deref(),
+                    );
+                });
+            });
+            ui.separator();
+            ui.row().w_fill().justify_end().children(|ui| {
+                if ui
+                    .button(i18n::text(self.language, "common.close"))
+                    .outline()
+                    .clicked()
+                {
+                    ui.quit();
                 }
             });
-            if retry_swap {
-                *self.outcome.lock().unwrap() = None;
-                self.fraction = 0.0;
-                self.text.clear();
-                self.retry_notice.clear();
-                let (receiver, worker) = start_worker(&self.job, self.elevated_retry);
-                self.receiver = receiver;
-                self.worker = Some(worker);
-            } else if retry_requested {
-                let job = self.job.clone();
-                let owner = frame.window_handle().ok().and_then(|handle| match handle.as_raw() {
-                    raw_window_handle::RawWindowHandle::Win32(window) => Some(window.hwnd.get()),
-                    _ => None,
-                }).unwrap_or_default();
-                self.retry_notice.clear();
-                self.retry = Some(std::thread::spawn(move || {
-                    let executable = std::env::current_exe()?;
-                    let mut args = job.worker_args(&executable)?;
-                    args.push("--elevated-retry".into());
-                    Ok(crate::elevation::run_and_wait(&executable, &args, owner)?)
-                }));
-            }
-            if self.worker.is_some() || self.retry.is_some() {
-                ctx.request_repaint_after(Duration::from_millis(100));
-            }
-        }
-    }
-
-    let fonts = load_shell_fonts(&job.source)?;
-    let outcome = Arc::new(std::sync::Mutex::new(None));
-    let outcome_ui = outcome.clone();
-    eframe::run_native("LunaLauncher Update", shell_native_options(), Box::new(move |cc| {
-        install_shell_fonts(&cc.egui_ctx, fonts);
-        let chinese = i18n::Language::detect() == i18n::Language::SimplifiedChinese;
-        let may_elevate = !elevated_retry && crate::elevation::is_elevated().is_ok_and(|value| !value);
-        let (receiver, worker) = start_worker(&job, elevated_retry);
-        Ok(Box::new(UpdateWindow {
-            job, elevated_retry, receiver, worker: Some(worker), retry: None, fraction: 0.0, outcome: outcome_ui,
-            may_elevate, retry_notice: String::new(), chinese,
-            text: if chinese { "准备更新…" } else { "Preparing update…" }.into(),
-        }))
-    })).map_err(|error| anyhow::anyhow!("update progress window: {error}"))?;
-    outcome.lock().unwrap().take()
-        .unwrap_or_else(|| Err(anyhow::anyhow!("update did not finish")))
-        .context(UpdateFailureShown)
-}
-
-fn shell_native_options() -> eframe::NativeOptions {
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([760.0, 680.0])
-        .with_min_inner_size([620.0, 520.0])
-        .with_max_inner_size([1100.0, 900.0])
-        .with_resizable(true)
-        .with_maximize_button(true);
-    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!(
-        "../../launcher/exresources/icons/lunalauncher.png"
-    )) {
-        viewport = viewport.with_icon(icon);
-    }
-    eframe::NativeOptions {
-        viewport,
-        ..Default::default()
+        });
     }
 }
-
 pub(crate) fn run_launch_chooser(
-    install_dir: PathBuf,
+    dir: PathBuf,
     monitor: Option<platform::LaunchMonitor>,
-    source: PayloadSource,
 ) -> Result<()> {
-    let fonts = load_shell_fonts(&source)?;
-    let language = i18n::Language::detect();
-    eframe::run_native(
-        "LunaLauncher",
-        launch_chooser_native_options(),
-        Box::new(move |cc| {
-            install_shell_fonts(&cc.egui_ctx, fonts);
-            Ok(Box::new(LaunchChooserApp::new(
-                install_dir,
-                monitor,
-                language,
-            )))
-        }),
+    cpui::run(
+        options("LunaLauncher").size(540, 360).min_size(460, 320),
+        Chooser {
+            data: None,
+            dir,
+            monitor,
+            language: Language::detect(),
+            status: String::new(),
+        },
     )
-    .map_err(|error| anyhow::anyhow!("run launcher chooser: {error}"))
+    .map_err(|e| anyhow::anyhow!("{e}"))
 }
-
-fn launch_chooser_native_options() -> eframe::NativeOptions {
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([480.0, 220.0])
-        .with_min_inner_size([380.0, 180.0])
-        .with_max_inner_size([640.0, 320.0])
-        .with_resizable(false)
-        .with_maximize_button(false);
-    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!(
-        "../../launcher/exresources/icons/lunalauncher.png"
-    )) {
-        viewport = viewport.with_icon(icon);
-    }
-    eframe::NativeOptions {
-        viewport,
-        persist_window: false,
-        ..Default::default()
-    }
-}
-
-fn load_shell_fonts(source: &PayloadSource) -> Result<Vec<(&'static str, Vec<u8>)>> {
-    const MAX_FONT_SIZE: u64 = 32 * 1024 * 1024;
-    let read = |name| archive::read_optional_entry(source, name, MAX_FONT_SIZE);
-    let primary = "resource/fonts/SourceHanSansSC-Regular.otf";
-    if let Some(font) = read(primary)? {
-        let mut fonts = vec![(primary, font)];
-        for name in ["resource/fonts/PlangothicP1-Regular.ttf", "resource/fonts/PlangothicP2-Regular.ttf"] {
-            fonts.push((name, read(name)?.with_context(|| format!("missing font {name}"))?));
-        }
-        return Ok(fonts);
-    }
-    let legacy = "resource/fonts/SarasaUiSC-Regular.ttf";
-    Ok(read(legacy)?.into_iter().map(|font| (legacy, font)).collect())
-}
-
-fn install_shell_fonts(context: &egui::Context, fonts: Vec<(&str, Vec<u8>)>) {
-    if fonts.is_empty() {
-        return;
-    }
-    let mut definitions = egui::FontDefinitions::default();
-    let mut names = Vec::with_capacity(fonts.len());
-    for (name, bytes) in fonts {
-        definitions.font_data.insert(name.to_owned(), Arc::new(egui::FontData::from_owned(bytes)));
-        names.push(name.to_owned());
-    }
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        if let Some(existing) = definitions.families.get_mut(&family) {
-            existing.splice(..0, names.iter().cloned());
-        }
-    }
-    context.set_fonts(definitions);
-}
-
-fn pick_folder(current: &str, title: &str) -> Option<PathBuf> {
-    let mut dialog = FileDialog::new().set_title(title);
-    let current = Path::new(current.trim());
-    let directory = if current.is_dir() {
-        Some(current)
-    } else {
-        current.parent().filter(|path| path.is_dir())
-    };
-    if let Some(directory) = directory {
-        dialog = dialog.set_directory(directory);
-    }
-    dialog.pick_folder()
+#[derive(Clone, Copy)]
+enum Field {
+    Program,
+    Data,
+    Store,
+    Archive,
+    #[cfg(windows)]
+    Update,
 }
 
 fn system_data_directory() -> String {
@@ -317,6 +168,7 @@ fn system_data_directory() -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InstallerScreen {
+    Home,
     WizardUi,
     WizardMethod,
     WizardLocation,
@@ -336,6 +188,12 @@ enum InstallMethod {
     ExtractOnly,
 }
 
+#[cfg(windows)]
+enum Maintenance {
+    Checking(std::thread::JoinHandle<Result<crate::upgrade_prompt::Offer>>),
+    Update(Box<update_window::Confirmation>),
+    Uninstall(uninstall_window::UninstallWindow),
+}
 struct InstallerApp {
     source: PayloadSource,
     entries: Vec<String>,
@@ -345,7 +203,7 @@ struct InstallerApp {
     destination: String,
     extract_destination: String,
     search: String,
-    selected_entry: Option<usize>,
+
     status: String,
     entry_point: config::EntryPoint,
     desktop_shortcuts: bool,
@@ -362,268 +220,89 @@ struct InstallerApp {
     instance_store_format: config::InstanceStoreFormat,
     install_receiver: Option<mpsc::Receiver<InstallMessage>>,
     launch_after: bool,
+    #[cfg(windows)]
+    update_installations: Option<Vec<crate::upgrade_prompt::Installation>>,
+    #[cfg(windows)]
+    maintenance: Option<Maintenance>,
     installing: bool,
     extracting_only: bool,
     install_progress: f32,
-    install_progress_text: String,
+    completed_files: Option<usize>,
     install_log: String,
     language: i18n::Language,
     launch_monitor: Option<platform::LaunchMonitor>,
-    classic_preview: egui::TextureHandle,
-    neo_preview: egui::TextureHandle,
+    picker: Option<(Field, folder::FolderPicker)>,
+    previews: [Bitmap; 2],
+    details: bool,
 }
-
-struct LaunchChooserApp {
-    install_dir: PathBuf,
-    launch_monitor: Option<platform::LaunchMonitor>,
-    language: i18n::Language,
-    status: String,
+use InstallerScreen::*;
+pub(crate) fn run_installer(
+    source: PayloadSource,
+    launch_after: bool,
+    destination: Option<PathBuf>,
+) -> Result<()> {
+    run(
+        i18n::text(Language::detect(), "setup.title"),
+        InstallerApp::new(source, launch_after, destination),
+    )
 }
-
-impl LaunchChooserApp {
-    fn new(
-        install_dir: PathBuf,
-        launch_monitor: Option<platform::LaunchMonitor>,
-        language: i18n::Language,
-    ) -> Self {
-        Self {
-            install_dir,
-            launch_monitor,
-            language,
-            status: String::new(),
-        }
-    }
-}
-
-impl eframe::App for LaunchChooserApp {
-    fn update(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
-        self.launch_monitor = frame
-            .window_handle()
-            .ok()
-            .and_then(|handle| platform::monitor_for_window_handle(handle.as_raw()));
-        egui::CentralPanel::default().show(context, |ui| {
-            ui.heading(match self.language {
-                i18n::Language::SimplifiedChinese => "选择启动界面",
-                i18n::Language::English => "Choose launcher UI",
-            });
-            ui.label(match self.language {
-                i18n::Language::SimplifiedChinese => "两个界面都已安装。请选择这次要打开的界面。",
-                i18n::Language::English => "Both UIs are installed. Choose which one to open now.",
-            });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(i18n::text(self.language, "ui.classic")).clicked() {
-                    self.launch(ui, config::EntryPoint::Classic);
-                }
-                if ui.button(i18n::text(self.language, "ui.neo")).clicked() {
-                    self.launch(ui, config::EntryPoint::Neo);
-                }
-            });
-            if !self.status.is_empty() {
-                ui.label(&self.status);
-            }
-        });
-    }
-}
-
-impl LaunchChooserApp {
-    fn launch(&mut self, ui: &egui::Ui, entry_point: config::EntryPoint) {
-        match platform::launch_with_monitor(&self.install_dir, entry_point, self.launch_monitor) {
-            Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-            Err(error) => self.status = format!("Launch failed: {error:#}"),
-        }
-    }
-}
-
 impl InstallerApp {
-    fn new(source: PayloadSource, context: &egui::Context, launch_after: bool) -> Self {
-        let existing = config::load().ok().flatten();
-        let destination = existing
-            .as_ref()
-            .and_then(|config| {
-                if config.instance_layout == config::InstanceLayoutMode::Vanilla {
-                    vanilla_install_directory()
-                } else {
-                    Some(config.install_dir.clone())
-                }
-            })
+    fn new(source: PayloadSource, launch_after: bool, destination: Option<PathBuf>) -> Self {
+        let destination = destination
             .map(|path| path.display().to_string())
             .unwrap_or_else(default_install_dir);
         let extract_destination = format!("{}-extracted", destination);
         let default_instance_store_path = destination.clone();
         let (entries, entries_error) = match archive::list(&source) {
             Ok(entries) => (entries, None),
-            Err(error) => (Vec::new(), Some(format!("Cannot read archive: {error:#}"))),
+            Err(error) => (Vec::new(), Some(format!("{error:#}"))),
         };
         Self {
             source,
             entries,
             entries_error,
-            screen: InstallerScreen::WizardUi,
-            install_method: match existing.as_ref().map(|config| config.instance_layout) {
-                Some(config::InstanceLayoutMode::Vanilla) => InstallMethod::Vanilla,
-                Some(config::InstanceLayoutMode::Custom) => InstallMethod::Custom,
-                _ => InstallMethod::Mmc,
-            },
+            screen: Home,
+            install_method: InstallMethod::Mmc,
             destination,
             extract_destination,
             search: String::new(),
-            selected_entry: None,
-            status: "Ready to install".to_owned(),
-            entry_point: existing
-                .as_ref()
-                .map(|config| config.entry_point)
-                .unwrap_or_default(),
-            desktop_shortcuts: existing
-                .as_ref()
-                .is_some_and(|config| config.desktop_shortcuts),
-            start_menu_shortcuts: existing
-                .as_ref()
-                .is_none_or(|config| config.start_menu_shortcuts),
-            add_to_path: existing.as_ref().is_some_and(|config| config.add_to_path),
-            instance_layout: existing
-                .as_ref()
-                .map(|config| config.instance_layout)
-                .unwrap_or_default(),
-            portable_mode: existing.as_ref().is_some_and(|config| config.portable_mode),
-            data_directory: existing
-                .as_ref()
-                .and_then(|config| config.data_dir.as_ref())
-                .map(|path| path.display().to_string())
-                .unwrap_or_else(system_data_directory),
-            register_instance_store: existing
-                .as_ref()
-                .is_some_and(|config| config.register_instance_store),
-            instance_store_path: existing
-                .as_ref()
-                .and_then(|config| config.instance_store_path.as_ref())
-                .map(|path| path.display().to_string())
-                .unwrap_or(default_instance_store_path),
-            instance_store_format: existing
-                .as_ref()
-                .map(|config| config.instance_store_format)
-                .unwrap_or_default(),
+
+            status: String::new(),
+            entry_point: config::EntryPoint::default(),
+            desktop_shortcuts: false,
+            start_menu_shortcuts: true,
+            add_to_path: false,
+            instance_layout: config::InstanceLayoutMode::default(),
+            portable_mode: false,
+            data_directory: system_data_directory(),
+            register_instance_store: false,
+            instance_store_path: default_instance_store_path,
+            instance_store_format: config::InstanceStoreFormat::default(),
             migration: None,
             migration_source: String::new(),
             migration_confirmed: false,
             install_receiver: None,
             launch_after,
+            #[cfg(windows)]
+            update_installations: Some(crate::upgrade_prompt::discover_installations()),
+            #[cfg(windows)]
+            maintenance: None,
             installing: false,
             extracting_only: false,
             install_progress: 0.0,
-            install_progress_text: String::new(),
+            completed_files: None,
             install_log: String::new(),
             language: i18n::Language::detect(),
             launch_monitor: None,
-            classic_preview: load_preview(
-                context,
-                "luna-installer-preview-classic",
-                include_bytes!("../resources/preview-classicui.png"),
-            ),
-            neo_preview: load_preview(
-                context,
-                "luna-installer-preview-neo",
-                include_bytes!("../resources/preview-neoui.png"),
-            ),
+            picker: None,
+            details: false,
+            previews: [
+                Bitmap::from_png(include_bytes!("../resources/preview-classicui.png")).unwrap(),
+                Bitmap::from_png(include_bytes!("../resources/preview-neoui.png")).unwrap(),
+            ],
         }
     }
-}
-
-fn load_preview(context: &egui::Context, name: &str, bytes: &[u8]) -> egui::TextureHandle {
-    let image = image::load_from_memory(bytes)
-        .expect("bundled installer preview must be a valid PNG")
-        .into_rgba8();
-    let size = [image.width() as usize, image.height() as usize];
-    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-    context.load_texture(name, color_image, egui::TextureOptions::LINEAR)
-}
-
-impl eframe::App for InstallerApp {
-    fn update(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
-        self.launch_monitor = frame
-            .window_handle()
-            .ok()
-            .and_then(|handle| platform::monitor_for_window_handle(handle.as_raw()));
-        self.poll_install(context);
-        if self.installing && context.input(|input| input.viewport().close_requested()) {
-            context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        }
-        egui::TopBottomPanel::bottom("installer-footer")
-            .resizable(false)
-            .show(context, |ui| self.show_footer(ui));
-        egui::TopBottomPanel::bottom("wizard-navigation")
-            .resizable(false)
-            .show(context, |ui| {
-                if !self.installing {
-                    self.show_wizard_navigation(ui);
-                }
-            });
-        egui::CentralPanel::default().show(context, |ui| {
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| match self.screen {
-                    InstallerScreen::WizardUi
-                    | InstallerScreen::WizardMethod
-                    | InstallerScreen::WizardLocation
-                    | InstallerScreen::WizardData
-                    | InstallerScreen::WizardShortcuts
-                    | InstallerScreen::WizardReview
-                    | InstallerScreen::Extracting => self.show_install(ui),
-                    InstallerScreen::ArchiveViewer => self.show_archive_viewer(ui),
-                    InstallerScreen::LaunchChoice => self.show_launch_choice(ui),
-                });
-        });
-    }
-}
-
-impl InstallerApp {
-    fn show_footer(&mut self, ui: &mut egui::Ui) {
-        if self.installing {
-            ui.disable();
-        }
-        ui.horizontal(|ui| {
-            if ui
-                .button(i18n::text(self.language, "footer.view"))
-                .clicked()
-            {
-                self.screen = InstallerScreen::ArchiveViewer;
-            }
-            if ui
-                .button(i18n::text(self.language, "footer.open_archive"))
-                .clicked()
-            {
-                match platform::open_with_archive_manager(&self.source.path) {
-                    Ok(()) => self.status = i18n::text(self.language, "footer.opened").to_owned(),
-                    Err(error) => {
-                        self.status = format!(
-                            "{}: {error:#}",
-                            i18n::text(self.language, "footer.open_failed")
-                        )
-                    }
-                }
-            }
-        });
-    }
-
-    fn show_language_picker(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                egui::ComboBox::from_id_salt("installer-language")
-                    .selected_text(self.language.name())
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut self.language,
-                            i18n::Language::SimplifiedChinese,
-                            "简体中文",
-                        );
-                        ui.selectable_value(&mut self.language, i18n::Language::English, "English");
-                    });
-                ui.label(i18n::text(self.language, "language"));
-            });
-        });
-    }
-
-    fn poll_install(&mut self, context: &egui::Context) {
+    fn poll_install(&mut self, context: &mut Ui) {
         let Some(receiver) = self.install_receiver.take() else {
             return;
         };
@@ -632,14 +311,13 @@ impl InstallerApp {
             let message = match receiver.try_recv() {
                 Ok(message) => message,
                 Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    InstallMessage::Finished(Err("Worker stopped before reporting completion".into()))
-                }
+                Err(mpsc::TryRecvError::Disconnected) => InstallMessage::Finished(Err(
+                    "Worker stopped before reporting completion".into(),
+                )),
             };
             match message {
                 InstallMessage::Progress { fraction, text } => {
                     self.install_progress = fraction.clamp(0.0, 1.0);
-                    self.install_progress_text = text.clone();
                     if !self.install_log.is_empty() {
                         self.install_log.push('\n');
                     }
@@ -650,37 +328,16 @@ impl InstallerApp {
                     keep_receiver = false;
                     match result {
                         Ok(count) => {
-                            if self.extracting_only {
-                                self.status = format!(
-                                    "Extracted {count} files successfully; no installation was registered"
-                                );
-                            } else if self.launch_after && self.entry_point == config::EntryPoint::Both {
-                                self.screen = InstallerScreen::LaunchChoice;
-                                self.status = format!(
-                                    "Installed {count} files successfully; choose a launcher UI"
-                                );
-                            } else {
-                                self.status = format!("Installed {count} files successfully");
-                            }
+                            self.completed_files = Some(count);
                             self.install_progress = 1.0;
-                            self.install_progress_text = if self.extracting_only {
-                                "Extraction complete"
-                            } else {
-                                "Installation complete"
-                            }.to_owned();
+                            if !self.extracting_only
+                                && self.launch_after
+                                && self.entry_point == config::EntryPoint::Both
+                            {
+                                self.screen = InstallerScreen::LaunchChoice;
+                            }
                         }
-                        Err(error) => {
-                            self.status = if self.extracting_only {
-                                format!("Extraction failed: {error}")
-                            } else {
-                                format!("Install failed: {error}")
-                            };
-                            self.install_progress_text = if self.extracting_only {
-                                "Extraction failed".to_owned()
-                            } else {
-                                "Installation failed".to_owned()
-                            };
-                        }
+                        Err(error) => self.status = error,
                     }
                 }
             }
@@ -690,488 +347,6 @@ impl InstallerApp {
             context.request_repaint_after(Duration::from_millis(50));
         }
     }
-
-    fn show_launch_choice(&mut self, ui: &mut egui::Ui) {
-        self.show_language_picker(ui);
-        ui.heading(match self.language {
-            i18n::Language::SimplifiedChinese => "选择启动界面",
-            i18n::Language::English => "Choose launcher UI",
-        });
-        ui.label(match self.language {
-            i18n::Language::SimplifiedChinese => "两个界面都已安装。请选择这次要打开的界面。",
-            i18n::Language::English => "Both UIs are installed. Choose which one to open now.",
-        });
-        ui.separator();
-        ui.horizontal(|ui| {
-            if ui.button(i18n::text(self.language, "ui.classic")).clicked() {
-                self.launch_selected_ui(ui, config::EntryPoint::Classic);
-            }
-            if ui.button(i18n::text(self.language, "ui.neo")).clicked() {
-                self.launch_selected_ui(ui, config::EntryPoint::Neo);
-            }
-        });
-        ui.label(&self.status);
-    }
-
-    fn launch_selected_ui(&mut self, ui: &egui::Ui, entry_point: config::EntryPoint) {
-        match platform::launch_with_monitor(
-            Path::new(&self.destination),
-            entry_point,
-            self.launch_monitor,
-        ) {
-            Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-            Err(error) => self.status = format!("Launch failed: {error:#}"),
-        }
-    }
-
-    fn show_install(&mut self, ui: &mut egui::Ui) {
-        self.show_language_picker(ui);
-        ui.heading(i18n::text(self.language, "install.title"));
-        ui.label(i18n::text(self.language, "install.subtitle"));
-        self.show_step_indicator(ui);
-        ui.separator();
-        if self.installing {
-            self.show_progress_panel(ui);
-            return;
-        }
-        match self.screen {
-            InstallerScreen::WizardUi => self.show_wizard_ui(ui),
-            InstallerScreen::WizardMethod => self.show_wizard_method(ui),
-            InstallerScreen::WizardLocation => self.show_wizard_location(ui),
-            InstallerScreen::WizardData => self.show_wizard_data(ui),
-            InstallerScreen::WizardShortcuts => self.show_wizard_shortcuts(ui),
-            InstallerScreen::WizardReview => self.show_wizard_review(ui),
-            InstallerScreen::Extracting => self.show_extracting(ui),
-            _ => {}
-        }
-    }
-
-    fn show_extracting(&mut self, ui: &mut egui::Ui) {
-        ui.heading(i18n::text(self.language, "extract.title"));
-        ui.label(i18n::text(self.language, "extract.help"));
-        self.show_progress_panel(ui);
-        if !self.installing {
-            ui.separator();
-            ui.label(&self.status);
-        }
-    }
-
-    fn show_progress_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(if self.extracting_only {
-            i18n::text(self.language, "progress.extracting")
-        } else {
-            i18n::text(self.language, "progress.installing")
-        });
-        ui.add(egui::ProgressBar::new(self.install_progress).show_percentage());
-        ui.label(&self.install_progress_text);
-        ui.label(i18n::text(self.language, "progress.details"));
-        egui::ScrollArea::vertical()
-            .max_height(180.0)
-            .stick_to_bottom(true)
-            .show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut self.install_log)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(8)
-                        .interactive(false),
-                );
-            });
-    }
-
-    fn show_step_indicator(&self, ui: &mut egui::Ui) {
-        let steps = if self.install_method == InstallMethod::ExtractOnly {
-            vec![
-                (
-                    InstallerScreen::WizardUi,
-                    i18n::text(self.language, "wizard.ui"),
-                ),
-                (
-                    InstallerScreen::WizardMethod,
-                    i18n::text(self.language, "wizard.method"),
-                ),
-                (
-                    InstallerScreen::WizardLocation,
-                    i18n::text(self.language, "wizard.location"),
-                ),
-                (
-                    InstallerScreen::Extracting,
-                    i18n::text(self.language, "wizard.extract"),
-                ),
-            ]
-        } else {
-            vec![
-                (
-                    InstallerScreen::WizardUi,
-                    i18n::text(self.language, "wizard.ui"),
-                ),
-                (
-                    InstallerScreen::WizardMethod,
-                    i18n::text(self.language, "wizard.method"),
-                ),
-                (
-                    InstallerScreen::WizardLocation,
-                    i18n::text(self.language, "wizard.location"),
-                ),
-                (
-                    InstallerScreen::WizardData,
-                    i18n::text(self.language, "wizard.data"),
-                ),
-                (
-                    InstallerScreen::WizardShortcuts,
-                    i18n::text(self.language, "wizard.shortcuts"),
-                ),
-                (
-                    InstallerScreen::WizardReview,
-                    i18n::text(self.language, "wizard.review"),
-                ),
-            ]
-        };
-        let step_count = steps.len();
-        ui.horizontal_wrapped(|ui| {
-            for (index, (screen, label)) in steps.into_iter().enumerate() {
-                let selected = self.screen == screen;
-                if ui
-                    .add(egui::Button::new(format!("{}  {}", index + 1, label)).selected(selected))
-                    .clicked()
-                {
-                    // The indicator is intentionally read-only. Navigation is
-                    // kept on the Back/Next buttons so a partially configured
-                    // page cannot be skipped accidentally.
-                }
-                if index + 1 < step_count {
-                    ui.label("›");
-                }
-            }
-        });
-    }
-
-    fn show_wizard_navigation(&mut self, ui: &mut egui::Ui) {
-        let (back, next) = match self.screen {
-            InstallerScreen::WizardUi => (None, Some(InstallerScreen::WizardMethod)),
-            InstallerScreen::WizardMethod => (
-                Some(InstallerScreen::WizardUi),
-                Some(InstallerScreen::WizardLocation),
-            ),
-            InstallerScreen::WizardLocation => (
-                Some(InstallerScreen::WizardMethod),
-                if self.install_method == InstallMethod::ExtractOnly {
-                    Some(InstallerScreen::Extracting)
-                } else {
-                    Some(InstallerScreen::WizardData)
-                },
-            ),
-            InstallerScreen::WizardData => (
-                Some(InstallerScreen::WizardLocation),
-                Some(InstallerScreen::WizardShortcuts),
-            ),
-            InstallerScreen::WizardShortcuts => (
-                Some(InstallerScreen::WizardData),
-                Some(InstallerScreen::WizardReview),
-            ),
-            InstallerScreen::WizardReview => (Some(InstallerScreen::WizardShortcuts), None),
-            InstallerScreen::Extracting
-            | InstallerScreen::ArchiveViewer
-            | InstallerScreen::LaunchChoice => (None, None),
-        };
-        if back.is_none() && next.is_none() {
-            return;
-        }
-        ui.separator();
-        ui.horizontal(|ui| {
-            if let Some(back) = back
-                && ui
-                    .button(i18n::text(self.language, "wizard.back"))
-                    .clicked()
-            {
-                self.screen = back;
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let next_label = if next == Some(InstallerScreen::Extracting) {
-                    i18n::text(self.language, "extract.button")
-                } else {
-                    i18n::text(self.language, "wizard.next")
-                };
-                if let Some(next) = next
-                    && ui.add_enabled(
-                        self.screen != InstallerScreen::WizardData || self.data_directory_error().is_none(),
-                        egui::Button::new(next_label),
-                    ).clicked()
-                {
-                    if next == InstallerScreen::Extracting {
-                        self.start_extract_only(PathBuf::from(self.destination.trim()));
-                    } else {
-                        self.screen = next;
-                    }
-                }
-            });
-        });
-    }
-
-    fn show_wizard_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading(i18n::text(self.language, "wizard.ui_title"));
-        ui.label(i18n::text(self.language, "wizard.ui_help"));
-        ui.horizontal_wrapped(|ui| {
-            ui.radio_value(
-                &mut self.entry_point,
-                config::EntryPoint::Classic,
-                i18n::text(self.language, "ui.classic"),
-            );
-            ui.radio_value(
-                &mut self.entry_point,
-                config::EntryPoint::Neo,
-                i18n::text(self.language, "ui.neo"),
-            );
-            ui.radio_value(
-                &mut self.entry_point,
-                config::EntryPoint::Both,
-                i18n::text(self.language, "ui.both"),
-            );
-        });
-        self.show_ui_preview(ui);
-        #[cfg(windows)]
-        if self.entries.iter().any(|entry| entry == luna_installer_shell::version::PACKAGE_ENTRY) {
-            let label = if self.language == i18n::Language::SimplifiedChinese {
-                "选择现有安装进行更新或修复…"
-            } else {
-                "Choose an existing installation to update or repair…"
-            };
-            if ui.button(label).clicked() && let Some(path) = pick_folder(&self.destination, label) {
-                let result = (|| -> Result<()> {
-                    let target = crate::upgrade_prompt::find_installation(Some(&path))?
-                        .ok_or_else(|| anyhow::anyhow!("no existing installation selected"))?;
-                    let executable = std::env::current_exe()?;
-                    let source = self.source.path.canonicalize()?;
-                    let mut command = std::process::Command::new(&executable);
-                    command.arg("--update").arg("--install-dir").arg(target);
-                    if executable.canonicalize()? != source {
-                        command.arg("--payload").arg(source);
-                    }
-                    command.spawn()?;
-                    Ok(())
-                })();
-                match result {
-                    Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-                    Err(error) => self.status = format!("{error:#}"),
-                }
-            }
-        }
-    }
-
-    fn show_wizard_method(&mut self, ui: &mut egui::Ui) {
-        ui.heading(i18n::text(self.language, "wizard.method_title"));
-        ui.label(i18n::text(self.language, "wizard.method_help"));
-        let previous = self.install_method;
-        ui.vertical(|ui| {
-            ui.radio_value(
-                &mut self.install_method,
-                InstallMethod::Mmc,
-                i18n::text(self.language, "mode.mmc"),
-            );
-            ui.radio_value(
-                &mut self.install_method,
-                InstallMethod::Vanilla,
-                i18n::text(self.language, "mode.vanilla"),
-            );
-            ui.radio_value(
-                &mut self.install_method,
-                InstallMethod::Custom,
-                i18n::text(self.language, "mode.custom"),
-            );
-            ui.radio_value(
-                &mut self.install_method,
-                InstallMethod::ExtractOnly,
-                i18n::text(self.language, "mode.extract"),
-            );
-        });
-        if previous != self.install_method {
-            self.instance_layout = match self.install_method {
-                InstallMethod::Mmc => config::InstanceLayoutMode::Mmc,
-                InstallMethod::Vanilla => config::InstanceLayoutMode::Vanilla,
-                InstallMethod::Custom => config::InstanceLayoutMode::Custom,
-                InstallMethod::ExtractOnly => config::InstanceLayoutMode::Mmc,
-            };
-            self.apply_instance_layout_defaults();
-            if self.install_method == InstallMethod::ExtractOnly {
-                self.destination = format!("{}-extracted", default_install_dir());
-                self.extract_destination = self.destination.clone();
-                self.portable_mode = false;
-                self.register_instance_store = false;
-            }
-        }
-        let help = match self.install_method {
-            InstallMethod::Mmc => "mode.mmc.help",
-            InstallMethod::Vanilla => "mode.vanilla.help",
-            InstallMethod::Custom => "mode.custom.help",
-            InstallMethod::ExtractOnly => "mode.extract.help",
-        };
-        ui.label(i18n::text(self.language, help));
-    }
-
-    fn show_wizard_location(&mut self, ui: &mut egui::Ui) {
-        ui.heading(i18n::text(self.language, "wizard.location_title"));
-        ui.label(i18n::text(self.language, "wizard.location_help"));
-        if self.install_method == InstallMethod::ExtractOnly {
-            ui.label(i18n::text(self.language, "extract.options"));
-        }
-        ui.horizontal(|ui| {
-            ui.label(i18n::text(self.language, "install.directory"));
-            if self.instance_layout == config::InstanceLayoutMode::Vanilla
-                && self.install_method != InstallMethod::ExtractOnly
-            {
-                ui.label(&self.destination);
-            } else {
-                ui.text_edit_singleline(&mut self.destination);
-                if ui.button(i18n::text(self.language, "browse")).clicked()
-                    && let Some(path) = pick_folder(
-                        &self.destination,
-                        i18n::text(self.language, "install.directory"),
-                    )
-                {
-                    self.destination = path.display().to_string();
-                    self.extract_destination = format!("{}-extracted", self.destination);
-                }
-            }
-        });
-        if self.instance_layout == config::InstanceLayoutMode::Vanilla {
-            ui.small(i18n::text(self.language, "install.shell_dir"));
-        }
-        if self.install_method == InstallMethod::ExtractOnly {
-            ui.checkbox(
-                &mut self.portable_mode,
-                i18n::text(self.language, "portable"),
-            );
-            ui.checkbox(
-                &mut self.desktop_shortcuts,
-                i18n::text(self.language, "shortcuts.desktop"),
-            );
-            ui.checkbox(
-                &mut self.start_menu_shortcuts,
-                i18n::text(self.language, "shortcuts.start"),
-            );
-        }
-    }
-
-    fn show_wizard_data(&mut self, ui: &mut egui::Ui) {
-        ui.heading(i18n::text(self.language, "wizard.data_title"));
-        ui.label(i18n::text(self.language, "data.help"));
-        match self.install_method {
-            InstallMethod::Mmc => {
-                ui.label(i18n::text(self.language, "mode.mmc.help"));
-                self.show_data_directory_editor(ui);
-                ui.checkbox(
-                    &mut self.register_instance_store,
-                    i18n::text(self.language, "data.extra_store"),
-                );
-                if self.register_instance_store {
-                    ui.horizontal(|ui| {
-                        ui.label(i18n::text(self.language, "custom.instance"));
-                        ui.text_edit_singleline(&mut self.instance_store_path);
-                        if ui.button(i18n::text(self.language, "browse")).clicked()
-                            && let Some(path) = pick_folder(
-                                &self.instance_store_path,
-                                i18n::text(self.language, "custom.instance"),
-                            )
-                        {
-                            self.instance_store_path = path.display().to_string();
-                        }
-                    });
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(i18n::text(self.language, "custom.format"));
-                        ui.radio_value(
-                            &mut self.instance_store_format,
-                            config::InstanceStoreFormat::Prism,
-                            i18n::text(self.language, "mode.mmc"),
-                        );
-                        ui.radio_value(
-                            &mut self.instance_store_format,
-                            config::InstanceStoreFormat::VanillaCompatible,
-                            i18n::text(self.language, "mode.vanilla"),
-                        );
-                    });
-                }
-            }
-            InstallMethod::Vanilla => {
-                ui.label(i18n::text(self.language, "mode.vanilla.help"));
-                ui.label("已有游戏目录 / Existing game directory");
-                ui.text_edit_singleline(&mut self.instance_store_path);
-                if ui.button("浏览游戏目录 / Browse game folder").clicked() {
-                    if let Some(path) = FileDialog::new().pick_folder() {self.instance_store_path = path.display().to_string();}
-                }
-                for path in luna_installer_shell::migration::candidates(Path::new(&self.destination).parent().unwrap_or(Path::new(&self.instance_store_path))) {
-                    if ui.button(format!("使用 / Use {}", path.display())).clicked() {self.instance_store_path = path.display().to_string();}
-                }
-                ui.horizontal(|ui| {
-                    ui.label(i18n::text(self.language, "data.portable_path"));
-                    ui.monospace(
-                        Path::new(&self.destination)
-                            .join("UserData")
-                            .display()
-                            .to_string(),
-                    );
-                });
-            }
-            InstallMethod::Custom => {
-                ui.horizontal(|ui| {
-                    ui.label(i18n::text(self.language, "custom.instance"));
-                    ui.text_edit_singleline(&mut self.instance_store_path);
-                    if ui.button(i18n::text(self.language, "browse")).clicked()
-                        && let Some(path) = pick_folder(
-                            &self.instance_store_path,
-                            i18n::text(self.language, "custom.instance"),
-                        )
-                    {
-                        self.instance_store_path = path.display().to_string();
-                    }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(i18n::text(self.language, "custom.format"));
-                    ui.radio_value(
-                        &mut self.instance_store_format,
-                        config::InstanceStoreFormat::Prism,
-                        i18n::text(self.language, "mode.mmc"),
-                    );
-                    ui.radio_value(
-                        &mut self.instance_store_format,
-                        config::InstanceStoreFormat::VanillaCompatible,
-                        i18n::text(self.language, "mode.vanilla"),
-                    );
-                });
-                ui.checkbox(
-                    &mut self.register_instance_store,
-                    i18n::text(self.language, "custom.register"),
-                );
-                ui.checkbox(
-                    &mut self.portable_mode,
-                    i18n::text(self.language, "portable"),
-                );
-                if !self.portable_mode {
-                    self.show_data_directory_editor(ui);
-                } else {
-                    ui.label(format!("{} {}", i18n::text(self.language, "data.portable_path"), self.effective_data_directory().display()));
-                }
-            }
-            InstallMethod::ExtractOnly => {
-                ui.label(i18n::text(self.language, "mode.extract.help"));
-            }
-        }
-    }
-
-    fn show_wizard_shortcuts(&mut self, ui: &mut egui::Ui) {
-        ui.heading(i18n::text(self.language, "wizard.shortcuts_title"));
-        ui.checkbox(
-            &mut self.desktop_shortcuts,
-            i18n::text(self.language, "shortcuts.desktop"),
-        );
-        ui.checkbox(
-            &mut self.start_menu_shortcuts,
-            i18n::text(self.language, "shortcuts.start"),
-        );
-        if cfg!(windows) && self.supports_user_path() {
-            ui.checkbox(&mut self.add_to_path, i18n::text(self.language, "shortcuts.path"));
-        }
-        ui.label(i18n::text(self.language, "wizard.shortcuts_help"));
-    }
-
     fn supports_user_path(&self) -> bool {
         self.install_method != InstallMethod::ExtractOnly
             && self.instance_layout != config::InstanceLayoutMode::Vanilla
@@ -1199,105 +374,14 @@ impl InstallerApp {
 
     fn data_directory_error(&self) -> Option<String> {
         self.custom_data_directory().and_then(|path| {
-            platform::validate_data_directory(&path, Path::new(self.destination.trim()))
-                .err().map(|error| error.to_string())
+            platform::validate_data_directory_in(
+                &path,
+                Path::new(self.destination.trim()),
+                self.language,
+            )
+            .err()
+            .map(|error| error.to_string())
         })
-    }
-
-    fn show_data_directory_editor(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(i18n::text(self.language, "data.path"));
-            ui.add(egui::TextEdit::singleline(&mut self.data_directory)
-                .desired_width((ui.available_width() - 180.0).max(100.0)));
-            if ui.button(i18n::text(self.language, "browse")).clicked()
-                && let Some(path) = pick_folder(&self.data_directory, i18n::text(self.language, "data.path"))
-            {
-                self.data_directory = path.display().to_string();
-            }
-            if ui.button(i18n::text(self.language, "data.reset")).clicked() {
-                self.data_directory = system_data_directory();
-            }
-        });
-        ui.small(i18n::text(self.language, "data.path_help"));
-        if let Some(error) = self.data_directory_error() {
-            ui.colored_label(egui::Color32::RED, error);
-        }
-    }
-
-    fn show_wizard_review(&mut self, ui: &mut egui::Ui) {
-        ui.heading(i18n::text(self.language, "wizard.review_title"));
-        ui.label(format!(
-            "{} {}",
-            i18n::text(self.language, "install.ui"),
-            self.entry_point_label()
-        ));
-        ui.label(format!(
-            "{} {}",
-            i18n::text(self.language, "install.directory"),
-            self.destination
-        ));
-        ui.label(format!(
-            "{} {}",
-            i18n::text(self.language, "data.title"),
-            self.install_method_label()
-        ));
-        ui.label(format!("{} {}", i18n::text(self.language, "data.path"), self.effective_data_directory().display()));
-        let data_error = self.data_directory_error();
-        if let Some(error) = &data_error {
-            ui.colored_label(egui::Color32::RED, error);
-        }
-        ui.label(format!(
-            "{} {}, {}",
-            i18n::text(self.language, "wizard.shortcut_summary"),
-            self.desktop_shortcuts,
-            self.start_menu_shortcuts
-        ));
-        if cfg!(windows) && self.supports_user_path() {
-            ui.label(format!("{} {}", i18n::text(self.language, "shortcuts.path"), self.add_to_path));
-        }
-        let migrating = self.instance_layout == config::InstanceLayoutMode::Vanilla;
-        if migrating {
-            if self.migration_source != self.instance_store_path || self.migration.is_none() {
-                self.migration = Some(luna_installer_shell::migration::scan_from(Path::new(self.instance_store_path.trim()), Path::new(&self.destination).parent().unwrap_or(Path::new(&self.destination))));
-                self.migration_source = self.instance_store_path.clone();
-                self.migration_confirmed = false;
-            }
-            ui.separator();
-            ui.label("迁移预览 / Migration preview — 新实例默认隔离 / New instances default to isolation");
-            if let Some(plan) = &mut self.migration {
-                ui.monospace(plan.root.display().to_string());
-                ui.label("仅保存确认后的 Luna 目录设置，不移动游戏文件，不删除原启动器。 / Save Luna directory choices only; keep existing files and launchers.");
-                egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                    for p in &mut plan.profiles {
-                        ui.label(format!("{} · {}", p.name, p.evidence));
-                        let old = p.mode.clone();
-                        egui::ComboBox::from_id_salt(&p.path).selected_text(&p.mode).show_ui(ui, |ui| {
-                            ui.selectable_value(&mut p.mode, "isolated".into(), "隔离 / Isolated");
-                            ui.selectable_value(&mut p.mode, "shared".into(), "非隔离 / Shared");
-
-                        });
-                        if old != p.mode {self.migration_confirmed = false;}
-                        let game = if p.mode == "shared" {&plan.root} else {&p.path};
-                        if p.mode != "auto" {ui.monospace(game.display().to_string());}
-                    }
-                    for warning in &plan.warnings {ui.colored_label(egui::Color32::YELLOW, warning);}
-                });
-                if plan.profiles.is_empty() {ui.label("未发现已有版本；新安装使用隔离模式。 / No existing profiles; new installs use isolation.");}
-            }
-            ui.checkbox(&mut self.migration_confirmed, "我已核对目录及隔离设置 / I confirm these directories and modes");
-            if ui.button("重新探测 / Scan again").clicked() {self.migration = None; self.migration_confirmed = false;}
-        }
-        if !self.status.is_empty() {
-            ui.label(&self.status);
-        }
-        if ui
-            .add_enabled(data_error.is_none() && (!migrating || (self.migration_confirmed && self.migration.as_ref().is_some_and(|p| p.profiles.iter().all(|i| i.mode != "auto")))), egui::Button::new(i18n::text(self.language, "install.button")))
-            .clicked()
-        {
-            let destination = PathBuf::from(self.destination.trim());
-            let setup = self.launcher_setup(&destination);
-            self.start_install(destination, setup);
-        }
     }
 
     fn entry_point_label(&self) -> &'static str {
@@ -1324,17 +408,17 @@ impl InstallerApp {
         let (sender, receiver) = mpsc::channel();
         let source = self.source.clone();
         let entry_point = self.entry_point;
-        let desktop_shortcuts = self.desktop_shortcuts;
-        let start_menu_shortcuts = self.start_menu_shortcuts;
+        let desktop_shortcuts = self.desktop_shortcuts && !self.portable_mode;
+        let start_menu_shortcuts = self.start_menu_shortcuts && !self.portable_mode;
         let launch_monitor = self.launch_monitor;
         let launch_after = self.launch_after && entry_point != config::EntryPoint::Both;
         self.install_receiver = Some(receiver);
+        self.completed_files = None;
         self.installing = true;
         self.extracting_only = false;
         self.install_progress = 0.0;
-        self.install_progress_text = "Preparing installation...".to_owned();
         self.install_log.clear();
-        self.status = "Installation in progress".to_owned();
+        self.status.clear();
         std::thread::spawn(move || {
             let result = {
                 let mut report = |fraction: f32, text: &str| {
@@ -1367,17 +451,17 @@ impl InstallerApp {
         let (sender, receiver) = mpsc::channel();
         let source = self.source.clone();
         let entry_point = self.entry_point;
-        let desktop_shortcuts = self.desktop_shortcuts;
-        let start_menu_shortcuts = self.start_menu_shortcuts;
+        let desktop_shortcuts = self.desktop_shortcuts && !self.portable_mode;
+        let start_menu_shortcuts = self.start_menu_shortcuts && !self.portable_mode;
         let portable_mode = self.portable_mode;
         self.screen = InstallerScreen::Extracting;
         self.install_receiver = Some(receiver);
+        self.completed_files = None;
         self.installing = true;
         self.extracting_only = true;
         self.install_progress = 0.0;
-        self.install_progress_text = "Preparing extraction...".to_owned();
         self.install_log.clear();
-        self.status = "Extraction in progress".to_owned();
+        self.status.clear();
         std::thread::spawn(move || {
             let result = {
                 let mut report = |fraction: f32, text: &str| {
@@ -1427,8 +511,12 @@ impl InstallerApp {
                     .parent()
                     .map(|path| path.display().to_string())
                     .unwrap_or_else(|| self.destination.clone());
-                let detected: Vec<_> = luna_installer_shell::migration::candidates(Path::new(&self.instance_store_path))
-                    .into_iter().filter(|p| p.join("versions").is_dir()).collect();
+                let detected: Vec<_> = luna_installer_shell::migration::candidates(Path::new(
+                    &self.instance_store_path,
+                ))
+                .into_iter()
+                .filter(|p| p.join("versions").is_dir())
+                .collect();
                 if detected.len() == 1 {
                     self.instance_store_path = detected[0].display().to_string();
                 }
@@ -1462,9 +550,7 @@ impl InstallerApp {
                 add_to_path: false,
                 data_dir: None,
                 register_instance_store: true,
-                instance_store_path: Some(
-                    PathBuf::from(self.instance_store_path.trim()),
-                ),
+                instance_store_path: Some(PathBuf::from(self.instance_store_path.trim())),
                 instance_store_format: config::InstanceStoreFormat::VanillaCompatible,
             },
             config::InstanceLayoutMode::Custom => LauncherSetup {
@@ -1483,109 +569,767 @@ impl InstallerApp {
             },
         }
     }
-
-    fn show_archive_viewer(&mut self, ui: &mut egui::Ui) {
-        self.show_language_picker(ui);
-        ui.heading(i18n::text(self.language, "archive.title"));
-        if let Some(error) = &self.entries_error {
-            ui.colored_label(egui::Color32::RED, error);
-        }
-        ui.label(format!("{} entries", self.entries.len()));
-        ui.horizontal(|ui| {
-            ui.label(i18n::text(self.language, "archive.filter"));
-            ui.text_edit_singleline(&mut self.search);
-        });
-        ui.separator();
-        let search = self.search.to_lowercase();
-        egui::ScrollArea::vertical()
-            .id_salt("archive-entries")
-            .max_height(320.0)
-            .show(ui, |ui| {
-                for (index, name) in self.entries.iter().enumerate() {
-                    if !search.is_empty() && !name.to_lowercase().contains(&search) {
-                        continue;
-                    }
-                    let label = if name.ends_with('/') {
-                        format!("📁 {name}")
-                    } else {
-                        format!("📄 {name}")
-                    };
-                    if ui
-                        .selectable_label(self.selected_entry == Some(index), label)
-                        .clicked()
-                    {
-                        self.selected_entry = Some(index);
-                    }
-                }
-            });
-        ui.separator();
-        ui.label(i18n::text(self.language, "archive.extract"));
-        ui.horizontal(|ui| {
-            ui.label(i18n::text(self.language, "archive.destination"));
-            ui.text_edit_singleline(&mut self.extract_destination);
-            if ui.button(i18n::text(self.language, "browse")).clicked()
-                && let Some(path) = pick_folder(
-                    &self.extract_destination,
-                    i18n::text(self.language, "archive.destination"),
-                )
-            {
-                self.extract_destination = path.display().to_string();
-            }
-            if ui
-                .button(i18n::text(self.language, "archive.extract_all"))
-                .clicked()
-            {
-                let destination = PathBuf::from(self.extract_destination.trim());
-                match archive::extract(&self.source, &destination) {
-                    Ok(count) => {
-                        self.status =
-                            format!("Extracted {count} files to {}", destination.display())
-                    }
-                    Err(error) => self.status = format!("Extraction failed: {error:#}"),
-                }
-            }
-        });
-        ui.label(&self.status);
-        ui.horizontal(|ui| {
-            if ui
-                .button(i18n::text(self.language, "archive.install"))
-                .clicked()
-            {
-                self.screen = InstallerScreen::WizardUi;
-            }
-            if ui
-                .button(i18n::text(self.language, "archive.back"))
-                .clicked()
-            {
-                self.screen = InstallerScreen::WizardUi;
+    fn path_field(&mut self, ui: &mut Ui, field: Field, key: &str) {
+        let lang = self.language;
+        let path = match field {
+            Field::Program => &mut self.destination,
+            Field::Store => &mut self.instance_store_path,
+            Field::Data => &mut self.data_directory,
+            Field::Archive => &mut self.extract_destination,
+            #[cfg(windows)]
+            Field::Update => unreachable!(),
+        };
+        ui.text(i18n::text(lang, key));
+        ui.row().w_fill().gap(8).children(|ui| {
+            ui.text_input(path).w_fill();
+            if ui.button(i18n::text(lang, "browse")).outline().clicked() {
+                self.picker = Some((field, folder::FolderPicker::new(path, lang)));
             }
         });
     }
-
-    fn show_ui_preview(&mut self, ui: &mut egui::Ui) {
-        ui.separator();
-        ui.label(i18n::text(self.language, "ui.preview"));
-        let available_width = ui.available_width().max(320.0);
-        match self.entry_point {
-            config::EntryPoint::Classic => {
-                show_preview_image(ui, &self.classic_preview, available_width.min(860.0));
-            }
-            config::EntryPoint::Neo => {
-                show_preview_image(ui, &self.neo_preview, available_width.min(860.0));
-            }
-            config::EntryPoint::Both => {
-                ui.horizontal_top(|ui| {
-                    let width = ((ui.available_width() - 12.0) / 2.0).max(220.0);
-                    show_preview_image(ui, &self.classic_preview, width);
-                    show_preview_image(ui, &self.neo_preview, width);
+    #[cfg(windows)]
+    fn update(&mut self, ui: &mut Ui, path: PathBuf) {
+        let source = self.source.clone();
+        let launch = self.launch_after;
+        self.status.clear();
+        self.maintenance = Some(Maintenance::Checking(std::thread::spawn(move || {
+            let target = crate::upgrade_prompt::validate_installation(&path)?;
+            crate::upgrade_prompt::check(&source, &target, false, launch, None)?
+                .context("missing package version")
+        })));
+        ui.request_repaint();
+    }
+    #[cfg(windows)]
+    fn draw_maintenance(&mut self, ui: &mut Ui) {
+        match self.maintenance.as_mut().unwrap() {
+            Maintenance::Checking(task) if !task.is_finished() => {
+                ui.column().fill().p(26).gap(16).children(|ui| {
+                    header(ui, &mut self.language);
+                    ui.heading(i18n::text(self.language, "update.checking"));
                 });
+                ui.request_repaint_after(Duration::from_millis(60));
+            }
+            Maintenance::Checking(_) => {
+                let Some(Maintenance::Checking(task)) = self.maintenance.take() else {
+                    unreachable!()
+                };
+                match task
+                    .join()
+                    .unwrap_or_else(|_| Err(anyhow::anyhow!("version check interrupted")))
+                {
+                    Ok(offer) => {
+                        self.maintenance = Some(Maintenance::Update(Box::new(
+                            update_window::Confirmation::new(offer, self.language, true),
+                        )))
+                    }
+                    Err(error) => self.status = format!("{error:#}"),
+                }
+                ui.request_repaint();
+            }
+            Maintenance::Update(page) => {
+                page.ui(ui);
+                if let Some(language) = page.cancelled() {
+                    self.language = language;
+                    self.maintenance = None;
+                    ui.request_repaint();
+                }
+            }
+            Maintenance::Uninstall(page) => {
+                page.ui(ui);
+                if let Some(language) = page.cancelled() {
+                    self.language = language;
+                    self.maintenance = None;
+                    ui.request_repaint();
+                }
+            }
+        }
+    }
+    fn home(&mut self, ui: &mut Ui) {
+        let lang = self.language;
+        ui.heading(i18n::text(lang, "home.title"));
+        #[cfg(windows)]
+        if self
+            .entries
+            .iter()
+            .any(|entry| entry == luna_installer_shell::version::PACKAGE_ENTRY)
+        {
+            let mut selected = None;
+            let mut uninstall = None;
+            ui.text(i18n::text(lang, "home.select")).muted();
+            for install in self.update_installations.iter().flatten() {
+                let mode = match install.layout {
+                    Some(Layout::Mmc) => "MMC / Prism",
+                    Some(Layout::Vanilla) => "PCL / HMCL",
+                    Some(Layout::Custom) => i18n::text(self.language, "mode.custom"),
+                    None => "LunaLauncher",
+                };
+                ui.card().w_fill().p(16).gap(8).children(|ui| {
+                    ui.row().w_fill().gap(12).children(|ui| {
+                        ui.heading(mode);
+                        if install.portable {
+                            ui.badge(i18n::text(lang, "home.portable"));
+                        }
+                    });
+                    ui.text(display_path(&install.path))
+                        .w_fill()
+                        .muted()
+                        .selectable();
+                    ui.row().w_fill().gap(8).children(|ui| {
+                        if ui
+                            .button(i18n::text(lang, "home.update"))
+                            .outline()
+                            .clicked()
+                        {
+                            selected = Some(install.path.clone());
+                        }
+                        if ui
+                            .button(i18n::text(lang, "uninstall.start"))
+                            .ghost()
+                            .clicked()
+                        {
+                            uninstall = Some(install.path.clone());
+                        }
+                    });
+                });
+            }
+            if let Some(path) = uninstall {
+                match crate::uninstall::relocate(&path, false, false) {
+                    Ok(true) => ui.quit(),
+                    Ok(false) => {
+                        self.maintenance = Some(Maintenance::Uninstall(
+                            uninstall_window::UninstallWindow::new(path, lang, false, true),
+                        ));
+                        ui.request_repaint();
+                    }
+                    Err(error) => self.status = error.to_string(),
+                }
+                return;
+            }
+            if let Some(path) = selected {
+                self.update(ui, path);
+            }
+            if ui.button(i18n::text(lang, "home.browse")).ghost().clicked() {
+                self.picker = Some((
+                    Field::Update,
+                    folder::FolderPicker::new(&self.destination, lang),
+                ));
+            }
+        }
+        ui.separator();
+        ui.text(i18n::text(lang, "home.new_hint")).muted();
+        if ui
+            .button(i18n::text(lang, "home.new"))
+            .primary()
+            .large()
+            .clicked()
+        {
+            self.screen = WizardUi;
+            self.status.clear();
+        }
+    }
+    fn choose_ui(&mut self, ui: &mut Ui) {
+        let t = |k| i18n::text(self.language, k);
+        ui.heading(t("wizard.ui_title"));
+        ui.text(t("wizard.ui_help")).muted();
+        let has_neo = self
+            .entries
+            .iter()
+            .any(|p| p.eq_ignore_ascii_case("luna-neo-ui.exe") || p == "luna-neo-ui");
+        ui.row().w_fill().gap(12).children(|ui| {
+            for (index, entry, key) in [
+                (0, EntryPoint::Classic, "ui.classic"),
+                (1, EntryPoint::Neo, "ui.neo"),
+            ] {
+                ui.card()
+                    .w_fill()
+                    .p(12)
+                    .gap(10)
+                    .disabled(index == 1 && !has_neo)
+                    .children(|ui| {
+                        ui.image(&self.previews[index]).size(238, 142);
+                        ui.radio(&mut self.entry_point, entry, t(key));
+                    });
+            }
+        });
+        ui.radio(&mut self.entry_point, EntryPoint::Both, t("ui.both"))
+            .disabled(!has_neo);
+    }
+    fn method(&mut self, ui: &mut Ui) {
+        let t = |k| i18n::text(self.language, k);
+        ui.heading(t("wizard.method_title"));
+        let previous = self.install_method;
+        for (method, key) in [
+            (InstallMethod::Mmc, "mode.mmc"),
+            (InstallMethod::Vanilla, "mode.vanilla"),
+            (InstallMethod::Custom, "mode.custom"),
+            (InstallMethod::ExtractOnly, "mode.extract"),
+        ] {
+            ui.card().w_fill().p(12).gap(6).children(|ui| {
+                ui.radio(&mut self.install_method, method, t(key));
+                ui.text(i18n::text(self.language, &format!("{key}.help")))
+                    .muted();
+            });
+        }
+        if previous != self.install_method {
+            self.instance_layout = match self.install_method {
+                InstallMethod::Mmc | InstallMethod::ExtractOnly => Layout::Mmc,
+                InstallMethod::Vanilla => Layout::Vanilla,
+                InstallMethod::Custom => Layout::Custom,
+            };
+            self.migration = None;
+            self.migration_confirmed = false;
+            self.apply_instance_layout_defaults();
+            if self.install_method == InstallMethod::ExtractOnly {
+                self.destination = format!("{}-extracted", default_install_dir());
+            }
+        }
+    }
+    fn data(&mut self, ui: &mut Ui) {
+        let lang = self.language;
+        let t = |k| i18n::text(lang, k);
+        ui.heading(t("wizard.data_title"));
+        if self.instance_layout == Layout::Custom {
+            ui.checkbox(&mut self.portable_mode, t("portable"));
+        }
+        if !self.portable_mode {
+            self.path_field(ui, Field::Data, "data.path");
+            ui.text(t("data.path_help")).muted();
+            if ui.button(t("data.reset")).ghost().clicked() {
+                self.data_directory = system_data_directory();
+            }
+        } else {
+            ui.text(format!(
+                "{} {}",
+                t("data.portable_path"),
+                self.effective_data_directory().display()
+            ));
+        }
+        if self.instance_layout != Layout::Vanilla {
+            ui.checkbox(&mut self.register_instance_store, t("data.extra_store"));
+        }
+        if self.register_instance_store {
+            self.path_field(ui, Field::Store, "custom.instance");
+            if self.instance_layout != Layout::Vanilla {
+                ui.radio(
+                    &mut self.instance_store_format,
+                    config::InstanceStoreFormat::Prism,
+                    t("mode.mmc"),
+                );
+                ui.radio(
+                    &mut self.instance_store_format,
+                    config::InstanceStoreFormat::VanillaCompatible,
+                    t("mode.vanilla"),
+                );
+            } else {
+                for path in luna_installer_shell::migration::candidates(
+                    Path::new(&self.destination)
+                        .parent()
+                        .unwrap_or(Path::new(&self.instance_store_path)),
+                ) {
+                    if ui.button(path.display()).outline().clicked() {
+                        self.instance_store_path = path.display().to_string();
+                    }
+                }
+            }
+        }
+    }
+    fn review(&mut self, ui: &mut Ui) -> bool {
+        let lang = self.language;
+        let t = |key| i18n::text(lang, key);
+        ui.heading(t("wizard.review_title"));
+        ui.card().w_fill().p(16).gap(10).children(|ui| {
+            ui.text(format!(
+                "{}   ·   {}",
+                self.entry_point_label(),
+                self.install_method_label()
+            ));
+            ui.text(format!("{} {}", t("install.directory"), self.destination));
+            if self.install_method != InstallMethod::ExtractOnly {
+                ui.text(format!(
+                    "{} {}",
+                    t("data.path"),
+                    self.effective_data_directory().display()
+                ));
+            }
+            if self.register_instance_store {
+                ui.text(format!(
+                    "{} {}",
+                    t("custom.instance"),
+                    self.instance_store_path
+                ));
+            }
+            if !self.portable_mode {
+                for (enabled, key) in [
+                    (self.desktop_shortcuts, "shortcuts.desktop"),
+                    (self.start_menu_shortcuts, "shortcuts.start"),
+                    (
+                        self.add_to_path && self.supports_user_path(),
+                        "shortcuts.path",
+                    ),
+                ] {
+                    if enabled {
+                        ui.text(t(key)).muted();
+                    }
+                }
+            }
+        });
+        if self.instance_layout != Layout::Vanilla {
+            return true;
+        }
+        if self.migration_source != self.instance_store_path || self.migration.is_none() {
+            self.migration = Some(luna_installer_shell::migration::scan_from(
+                Path::new(self.instance_store_path.trim()),
+                Path::new(&self.destination)
+                    .parent()
+                    .unwrap_or(Path::new(&self.destination)),
+            ));
+            self.migration_source = self.instance_store_path.clone();
+            self.migration_confirmed = false;
+        }
+        ui.heading(i18n::text(lang, "migration.title"));
+        ui.text(i18n::text(lang, "migration.hint")).muted();
+        let plan = self.migration.as_mut().unwrap();
+        ui.text(plan.root.display());
+        for profile in &mut plan.profiles {
+            ui.text(format!("{} · {}", profile.name, profile.evidence));
+            let old = profile.mode.clone();
+            ui.row().gap(16).children(|ui| {
+                ui.radio(
+                    &mut profile.mode,
+                    "isolated".into(),
+                    i18n::text(lang, "migration.isolated"),
+                );
+                ui.radio(
+                    &mut profile.mode,
+                    "shared".into(),
+                    i18n::text(lang, "migration.shared"),
+                );
+            });
+            if old != profile.mode {
+                self.migration_confirmed = false;
+            }
+            if profile.mode != "auto" {
+                ui.text(if profile.mode == "shared" {
+                    plan.root.display()
+                } else {
+                    profile.path.display()
+                })
+                .muted();
+            }
+        }
+        for warning in &plan.warnings {
+            ui.alert(warning);
+        }
+        ui.checkbox(
+            &mut self.migration_confirmed,
+            i18n::text(lang, "migration.confirm"),
+        );
+        if ui
+            .button(i18n::text(lang, "migration.scan"))
+            .outline()
+            .clicked()
+        {
+            self.migration = None;
+            self.migration_confirmed = false;
+            return false;
+        }
+        self.migration_confirmed && plan.profiles.iter().all(|p| p.mode != "auto")
+    }
+    fn archive_page(&mut self, ui: &mut Ui) {
+        let lang = self.language;
+        let t = |key| i18n::text(lang, key);
+        ui.heading(t("archive.title"));
+        ui.text_input(&mut self.search)
+            .w_fill()
+            .placeholder(t("archive.filter"));
+        let filter = self.search.to_lowercase();
+        ui.scroll().h(190).w_fill().children(|ui| {
+            ui.column().gap(5).children(|ui| {
+                for name in &self.entries {
+                    if name.to_lowercase().contains(&filter) {
+                        ui.text(name).selectable();
+                    }
+                }
+            });
+        });
+        self.path_field(ui, Field::Archive, "archive.destination");
+        if ui.button(t("footer.open_archive")).outline().clicked()
+            && let Err(e) = platform::open_with_archive_manager(&self.source.path)
+        {
+            self.status = e.to_string();
+        }
+        if ui
+            .button(t("archive.extract_all"))
+            .primary()
+            .disabled(self.extract_destination.trim().is_empty())
+            .clicked()
+        {
+            let dest = PathBuf::from(self.extract_destination.trim());
+            let src = self.source.clone();
+            let (tx, rx) = mpsc::channel();
+            self.install_receiver = Some(rx);
+            self.completed_files = None;
+            self.installing = true;
+            self.extracting_only = true;
+            self.screen = Extracting;
+            self.install_progress = 0.;
+            self.install_log.clear();
+            self.status.clear();
+            std::thread::spawn(move || {
+                let result = archive::extract_with_progress(&src, &dest, &mut |n, total| {
+                    let _ = tx.send(InstallMessage::Progress {
+                        fraction: n as f32 / total.max(1) as f32,
+                        text: format!("{n} / {total}"),
+                    });
+                })
+                .map_err(|e| format!("{e:#}"));
+                let _ = tx.send(InstallMessage::Finished(result));
+            });
+        }
+    }
+    fn progress(&mut self, ui: &mut Ui) {
+        let lang = self.language;
+        let done = !self.installing;
+        ui.heading(if !done {
+            if self.extracting_only {
+                i18n::text(lang, "progress.extract")
+            } else {
+                i18n::text(lang, "progress.install")
+            }
+        } else if self.completed_files.is_some() {
+            i18n::text(lang, "progress.done")
+        } else {
+            i18n::text(lang, "progress.failed")
+        });
+        ui.text(format!("{:.0}%", self.install_progress * 100.));
+        ui.progress(self.install_progress as f64).w_fill();
+        if let Some(count) = self.completed_files {
+            ui.text(
+                i18n::text(
+                    lang,
+                    if self.extracting_only {
+                        "progress.extracted"
+                    } else {
+                        "progress.installed"
+                    },
+                )
+                .replace("{count}", &count.to_string()),
+            );
+        } else if done {
+            ui.alert(&self.status);
+        }
+        ui.checkbox(
+            &mut self.details,
+            i18n::text(self.language, "progress.details"),
+        );
+        if self.details {
+            ui.text(&self.install_log).selectable();
+        }
+    }
+    fn page(&mut self, ui: &mut Ui) -> bool {
+        let lang = self.language;
+        let t = |k| i18n::text(lang, k);
+        let mut ready = true;
+        match self.screen {
+            Home => self.home(ui),
+            WizardUi => self.choose_ui(ui),
+            WizardMethod => self.method(ui),
+            WizardLocation => {
+                ui.heading(t("wizard.location_title"));
+                self.path_field(ui, Field::Program, "install.directory");
+                if self.install_method == InstallMethod::ExtractOnly {
+                    ui.checkbox(&mut self.portable_mode, t("portable"));
+                    ui.text(t("extract.options")).muted();
+                }
+            }
+            WizardData => self.data(ui),
+            WizardShortcuts => {
+                ui.heading(t("wizard.shortcuts_title"));
+                ui.checkbox(&mut self.desktop_shortcuts, t("shortcuts.desktop"));
+                ui.checkbox(&mut self.start_menu_shortcuts, t("shortcuts.start"));
+                if cfg!(windows) && self.supports_user_path() {
+                    ui.checkbox(&mut self.add_to_path, t("shortcuts.path"));
+                }
+                ui.text(t("wizard.shortcuts_help")).muted();
+            }
+            WizardReview => ready = self.review(ui),
+            ArchiveViewer => self.archive_page(ui),
+            Extracting => self.progress(ui),
+            LaunchChoice => launch_choices(
+                ui,
+                Path::new(&self.destination),
+                self.launch_monitor,
+                lang,
+                &mut self.status,
+                None,
+            ),
+        }
+        if matches!(self.screen, WizardLocation | WizardReview) {
+            if let Err(e) =
+                crate::app::validate_new_installation_in(Path::new(self.destination.trim()), lang)
+            {
+                ui.alert(e);
+                ready = false;
+            }
+        }
+        if matches!(self.screen, WizardData | WizardReview)
+            && self.install_method != InstallMethod::ExtractOnly
+        {
+            if let Some(error) = self.data_directory_error() {
+                ui.alert(error);
+                ready = false;
+            }
+            if self.register_instance_store && self.instance_store_path.trim().is_empty() {
+                ui.alert(i18n::text(lang, "data.required"));
+                ready = false;
+            }
+        }
+        if let Some(error) = &self.entries_error {
+            ui.alert(format!("{} {error}", t("archive.error")));
+            ready = false;
+        }
+        if !self.status.is_empty() && !matches!(self.screen, Extracting | LaunchChoice) {
+            ui.alert(&self.status);
+        }
+        ready
+    }
+    fn navigation(&mut self, ui: &mut Ui, ready: bool) {
+        let lang = self.language;
+        let t = |k| i18n::text(lang, k);
+        let mut pages = vec![Home, WizardUi, WizardMethod, WizardLocation];
+        if self.install_method != InstallMethod::ExtractOnly {
+            pages.push(WizardData);
+        }
+        if !self.portable_mode {
+            pages.push(WizardShortcuts);
+        }
+        pages.push(WizardReview);
+        let index = pages.iter().position(|p| *p == self.screen);
+        ui.row().w_fill().gap(10).children(|ui| {
+            if self.screen == Home {
+                if ui.button(t("footer.view")).ghost().clicked() {
+                    self.screen = ArchiveViewer;
+                    self.status.clear();
+                }
+                ui.spacer();
+            } else if !matches!(self.screen, Extracting | LaunchChoice) {
+                if ui.button(t("wizard.back")).outline().clicked() {
+                    self.screen = index.map(|i| pages[i - 1]).unwrap_or(Home);
+                    self.status.clear();
+                    self.migration = None;
+                    return;
+                }
+                if let Some(i) = index {
+                    ui.text(format!("{i} / {}", pages.len() - 1)).muted();
+                }
+                ui.spacer();
+                if self.screen == WizardReview {
+                    let label = if self.install_method == InstallMethod::ExtractOnly {
+                        t("extract.button")
+                    } else {
+                        t("install.button")
+                    };
+                    if ui.button(label).primary().disabled(!ready).clicked() {
+                        self.launch_monitor = platform::current_cursor_monitor();
+                        let dir = PathBuf::from(self.destination.trim());
+                        self.screen = Extracting;
+                        if self.install_method == InstallMethod::ExtractOnly {
+                            self.start_extract_only(dir);
+                        } else {
+                            let setup = self.launcher_setup(&dir);
+                            self.start_install(dir, setup);
+                        }
+                        ui.request_repaint();
+                    }
+                } else if let Some(i) = index
+                    && ui
+                        .button(t("wizard.next"))
+                        .primary()
+                        .disabled(!ready)
+                        .clicked()
+                {
+                    self.screen = pages[i + 1];
+                }
+                return;
+            }
+            if !self.installing
+                && ui
+                    .button(i18n::text(lang, "common.close"))
+                    .outline()
+                    .clicked()
+            {
+                ui.quit();
+            }
+        });
+    }
+}
+fn display_path(path: &Path) -> String {
+    let dir = path.to_string_lossy();
+    if let Some(unc) = dir.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else {
+        dir.strip_prefix(r"\\?\").unwrap_or(&dir).to_owned()
+    }
+}
+impl App for InstallerApp {
+    fn close_requested(&mut self, window: cpui::Window) -> bool {
+        #[cfg(windows)]
+        match &mut self.maintenance {
+            Some(Maintenance::Update(page)) => return page.close_requested(window),
+            Some(Maintenance::Uninstall(page)) => return page.close_requested(window),
+            _ => (),
+        }
+        !self.installing
+    }
+    fn ui(&mut self, ui: &mut Ui) {
+        #[cfg(windows)]
+        if self.maintenance.is_some() {
+            self.draw_maintenance(ui);
+            return;
+        }
+        self.poll_install(ui);
+        if let Some((field, picker)) = &mut self.picker {
+            if let Some(result) = picker.draw(ui) {
+                let field = *field;
+                self.picker = None;
+                if let Some(path) = result {
+                    let value = display_path(&path);
+                    match field {
+                        Field::Data => self.data_directory = value,
+                        Field::Store => self.instance_store_path = value,
+                        Field::Program => self.destination = value,
+                        Field::Archive => self.extract_destination = value,
+                        #[cfg(windows)]
+                        Field::Update => self.update(ui, path),
+                    }
+                }
+            }
+            return;
+        }
+        ui.column().fill().p(26).gap(16).children(|ui| {
+            header(ui, &mut self.language);
+            let mut ready = false;
+            ui.scroll().fill().children(|ui| {
+                ui.column().w_fill().gap(14).children(|ui| {
+                    ready = self.page(ui);
+                });
+            });
+            ui.separator();
+            self.navigation(ui, ready);
+        });
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn render_setup_locales() {
+    let root = tempfile::tempdir().unwrap();
+    let zip = root.path().join("setup.zip");
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    for name in [
+        luna_installer_shell::version::PACKAGE_ENTRY,
+        "luna-neo-ui.exe",
+        "lunalauncher.exe",
+    ] {
+        writer
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+    }
+    writer.finish().unwrap();
+    let mut app = InstallerApp::new(
+        PayloadSource::from_path(zip).unwrap(),
+        false,
+        Some(root.path().join("Luna")),
+    );
+    #[cfg(windows)]
+    {
+        app.update_installations = Some(vec![crate::upgrade_prompt::Installation {
+            path: PathBuf::from(r"D:\Games\LunaLauncher"),
+            layout: Some(Layout::Vanilla),
+            portable: true,
+        }]);
+    }
+    for (language, theme, scale) in [
+        (Language::English, Theme::dark(), 1.0),
+        (Language::SimplifiedChinese, Theme::light(), 1.5),
+        (Language::English, Theme::light(), 2.0),
+    ] {
+        app.language = language;
+        let mut target = cpui::Offscreen::new(760., 620., scale).unwrap();
+        let mut ctx = cpui::Context::new(theme);
+        for screen in [
+            Home,
+            WizardUi,
+            WizardMethod,
+            WizardLocation,
+            WizardData,
+            WizardShortcuts,
+            WizardReview,
+            ArchiveViewer,
+            Extracting,
+            LaunchChoice,
+        ] {
+            app.screen = screen;
+            ctx.frame(&mut target, &mut app);
+            let image = target.snapshot();
+            assert!(image.pixels.iter().any(|p| *p != image.pixels[0]));
+            if let Some(dir) = std::env::var_os("LUNA_SETUP_SNAPSHOTS") {
+                let path = PathBuf::from(dir).join(format!(
+                    "{}-{}-{screen:?}.raw",
+                    language.code(),
+                    image.width
+                ));
+                std::fs::write(
+                    path,
+                    image
+                        .pixels
+                        .iter()
+                        .flat_map(|p| p.to_le_bytes())
+                        .collect::<Vec<_>>(),
+                )
+                .unwrap();
             }
         }
     }
 }
 
-fn show_preview_image(ui: &mut egui::Ui, texture: &egui::TextureHandle, width: f32) {
-    let source_size = texture.size_vec2();
-    let size = egui::vec2(width, width * source_size.y / source_size.x.max(1.0));
-    ui.add(egui::Image::from_texture(texture).fit_to_exact_size(size));
+#[cfg(test)]
+#[test]
+fn chooser_fills_window_at_each_scale() {
+    let mut chooser = Chooser {
+        dir: PathBuf::from(r"C:\Users\Example\AppData\Local\Programs\LunaLauncher"),
+        data: None,
+        monitor: None,
+        language: Language::SimplifiedChinese,
+        status: String::new(),
+    };
+    for (width, height, scale) in [(460., 320., 1.), (540., 360., 1.5), (760., 620., 2.)] {
+        let mut surface = cpui::Offscreen::new(width, height, scale).unwrap();
+        let mut context = cpui::Context::new(Theme::dark());
+        context.frame(&mut surface, &mut chooser);
+        let snapshot = surface.snapshot();
+        let stride = snapshot.width as usize;
+        let rows = snapshot.pixels.chunks_exact(stride);
+        for band in [
+            rows.clone().take(rows.len() / 5).collect::<Vec<_>>(),
+            rows.clone().rev().take(rows.len() / 5).collect(),
+        ] {
+            assert!(
+                band.iter()
+                    .any(|r| r[stride * 4 / 5..].iter().any(|p| *p != snapshot.pixels[0]))
+            );
+        }
+        if let Some(dir) = std::env::var_os("LUNA_SETUP_SNAPSHOTS") {
+            let path = PathBuf::from(dir).join(format!("zh-{}-Chooser.raw", snapshot.width));
+            std::fs::write(
+                path,
+                snapshot
+                    .pixels
+                    .iter()
+                    .flat_map(|p| p.to_le_bytes())
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+        }
+    }
 }

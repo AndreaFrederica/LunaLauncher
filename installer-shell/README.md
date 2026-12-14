@@ -1,6 +1,6 @@
 # LunaLauncher Installer Shell
 
-This is a standalone Rust/egui installer and SFX reader for LunaLauncher.
+This is a standalone Rust/CPUI installer and SFX reader for LunaLauncher.
 It intentionally does not link to the Qt launcher or depend on the main
 repository's C++ build. The shell can be built, tested, and used with an
 external ZIP payload before it is assembled into a signed SFX executable.
@@ -24,17 +24,16 @@ UI tree or `pixi run package-sfx-webui release` for the tree that also includes
 NeoUI. Each task writes a ZIP, a self-extracting `-Setup.exe`, and matching
 SHA-256 files to `release-assets/`.
 
-When launched without an explicit command, the egui window first offers an
-install wizard, an extract-only action, and a read-only archive viewer. The
-viewer lists UTF-8 ZIP entries with a filter and can extract the complete
-archive to a directory. Viewing or extracting does not mark installation as
-complete; until the install wizard succeeds, the next launch returns to this
-choice screen.
+Interactive Setup uses CPU-rendered CPUI windows for discovery, installation,
+folder selection, archive browsing, extraction, update confirmation and errors.
+Windows owns the UAC consent prompt. Choosing a new installation requires an
+empty directory. Selecting an existing installation opens update or repair.
 
-The wizard detects the process locale, defaults to Simplified Chinese for
-unknown Windows locales, and provides an English/简体中文 switch in the window.
-The install page is organized as four beginner-friendly steps: location, UI,
-data/instance mode, and shortcuts.
+Setup detects the Windows UI language and offers English and Simplified Chinese.
+Set `LUNA_SETUP_LANGUAGE=en` or `LUNA_SETUP_LANGUAGE=zh` to override detection.
+The in-window selection follows the update through its child processes. Setup
+keeps its paired translations in `src/i18n.rs`, independent of launcher resources.
+Diagnostic details may contain original operating system or engine messages.
 
 The normal MMC/Prism installation location follows the existing Windows
 installer convention: `%LOCALAPPDATA%\\Programs\\LunaLauncher`. This launcher
@@ -47,8 +46,10 @@ On Windows, MMC/Prism mode also installs the per-user integration provided by
 the original NSIS package: uninstall metadata, `curseforge:` and
 `lunalauncher:` URL handlers, `.mrpack`/`.zip` open-with entries, and the
 registered application capabilities. The copied `luna-installer-shell.exe`
-is the uninstaller and removes those entries while preserving launcher user
-data unless `--purge` is requested.
+is the uninstaller. It removes only manifest-owned program files, keeps unknown
+files and data by default, and exposes an explicit second confirmation before
+purging a portable installation's `UserData`. It runs outside the installation
+when invoked from the copied shell. QuietUninstallString selects silent mode.
 
 The install wizard also configures the launcher's existing data conventions:
 MMC mode selects non-portable data and leaves the current directory
@@ -66,5 +67,7 @@ The SFX assembler places a fixed footer before the ZIP payload. This keeps the
 archive readable by standard tools without a trailing private-data warning,
 while the shell can still verify the payload hash before extraction.
 
-The shell copies itself into the installed directory so the generated
-uninstall shortcut remains usable after the downloaded SFX is removed.
+The install directory contains a small standalone shell stub, not a duplicate of
+the full Setup payload. Updates copy and hash-verify affected program files to a
+sibling backup before activating them individually; they do not rename the live
+installation tree. The sibling backup remains available for manual recovery.

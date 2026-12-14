@@ -9,6 +9,7 @@ use luna_installer_shell::{update::LocalUpdate, version::LauncherVersion};
 use update_job::UpdateJob;
 
 mod app;
+mod uninstall;
 mod ui;
 #[cfg(windows)]
 mod elevation;
@@ -17,7 +18,7 @@ mod update_job;
 #[cfg(windows)]
 mod upgrade_prompt;
 
-use app::{LauncherSetup, install, uninstall};
+use app::{LauncherSetup, install};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -77,14 +78,16 @@ struct Args {
     #[arg(long, value_name = "DIR")]
     uninstall: Option<PathBuf>,
     /// Remove the user data directory during uninstall.
-    #[arg(long)]
+    #[arg(long, requires = "uninstall")]
     purge: bool,
+    #[arg(long, requires = "uninstall")]
+    silent: bool,
 }
 
 fn main() -> Result<()> {
     let args = Args::parse();
     if args.update {
-        let headless = args.update_headless;
+        let headless = args.update_headless || args.elevated_retry;
         let result = run_requested_update(args);
         if !headless {
             show_unreported_update_error(&result);
@@ -96,8 +99,15 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if let Some(install_dir) = args.uninstall {
-        uninstall(&install_dir, args.purge)?;
-        return Ok(());
+        let target = uninstall::target(&install_dir)?;
+        if uninstall::relocate(&target, args.purge, args.silent)? {
+            return Ok(());
+        }
+        return if args.silent {
+            uninstall::run(&target, args.purge, &mut |_| {})
+        } else {
+            ui::run_uninstall(target, args.purge)
+        };
     }
     // The shell copied into the installation directory becomes the user's
     // launcher entry point after the first install. Opening that copy again
@@ -109,7 +119,7 @@ fn main() -> Result<()> {
         && args.install_dir.is_none()
         && !args.no_launch
         && let Some(saved) = shell_install_config()?
-            .filter(|saved| current_executable_is_shell_for_install_dir(&saved.install_dir))
+            .filter(current_executable_is_shell_for_install_dir)
     {
         #[cfg(windows)]
         {
@@ -124,7 +134,7 @@ fn main() -> Result<()> {
         }
         let monitor = platform::current_cursor_monitor();
         if saved.entry_point == config::EntryPoint::Both {
-            ui::run_launch_chooser(saved.install_dir, monitor, payload_source(None)?)?;
+            ui::run_launch_chooser(saved.install_dir, monitor)?;
         } else {
             platform::launch_with_monitor(&saved.install_dir, saved.entry_point, monitor)?;
         }
@@ -143,7 +153,11 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if args.install {
-        let mut existing = config::load()?.unwrap_or_else(|| config::InstallConfig {
+        let mut existing = if args.install_dir.is_none() {
+            config::load()?.filter(|saved| !saved.portable_mode)
+        } else {
+            None
+        }.unwrap_or_else(|| config::InstallConfig {
             install_dir: PathBuf::from(default_install_dir()),
             installed_entries: Vec::new(),
             adjacent_setup: None,
@@ -201,15 +215,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    #[cfg(windows)]
-    if let Some(target) = upgrade_prompt::find_installation(args.install_dir.as_deref())? {
-        let result = upgrade_prompt::offer(&source, &target, false, !args.no_launch, None);
-        show_unreported_update_error(&result);
-        if result? {
-            return Ok(());
-        }
-    }
-    ui::run_installer(source, !args.no_launch)
+    ui::run_installer(source, !args.no_launch, args.install_dir)
 }
 
 #[cfg(windows)]
@@ -223,13 +229,10 @@ fn run_requested_update(args: Args) -> Result<()> {
         && args.upgrade_to.is_none()
         && args.repair_version.is_none();
     let target = if standalone {
-        match upgrade_prompt::find_installation(args.install_dir.as_deref())? {
-            Some(target) => target,
+        match args.install_dir.as_deref() {
+            Some(target) => upgrade_prompt::validate_installation(target)?,
             None if args.update_headless => anyhow::bail!("no existing installation found; pass --install-dir"),
-            None => match upgrade_prompt::choose_installation()? {
-                Some(target) => target,
-                None => return Ok(()),
-            },
+            None => return ui::run_installer(source, !args.no_launch, None),
         }
     } else {
         std::path::absolute(args.install_dir.context("an update worker requires --install-dir")?)?
@@ -264,10 +267,10 @@ fn run_requested_update(args: Args) -> Result<()> {
         _ => config::EntryPoint::Classic,
     });
     let job = UpdateJob { source, target, data, entry, launch: !args.no_launch, action };
-    if args.update_headless {
-        job.prepare()?.execute(false, &mut |_, _| {})
+    if args.update_headless || args.elevated_retry {
+        job.prepare()?.execute(args.elevated_retry, &mut |_, _| {})
     } else {
-        ui::run_update(job, args.elevated_retry)
+        ui::run_update(job)
     }
 }
 
@@ -280,7 +283,7 @@ fn show_unreported_update_error<T>(result: &Result<T>) {
     if let Err(error) = result
         && error.downcast_ref::<ui::UpdateFailureShown>().is_none()
     {
-        platform::show_update_error(&format!("{error:#}"));
+        ui::show_error(&format!("{error:#}"));
     }
 }
 
@@ -290,10 +293,10 @@ fn shell_install_config() -> Result<Option<config::InstallConfig>> {
         if let Some(saved) = config::load_install(directory)? { return Ok(Some(saved)); }
         if let Some(saved) = config::load_install(&directory.join("LunaLauncher"))? { return Ok(Some(saved)); }
     }
-    config::load()
+    Ok(None)
 }
 
-fn current_executable_is_shell_for_install_dir(install_dir: &Path) -> bool {
+fn current_executable_is_shell_for_install_dir(saved: &config::InstallConfig) -> bool {
     let Ok(executable) = std::env::current_exe() else {
         return false;
     };
@@ -303,15 +306,21 @@ fn current_executable_is_shell_for_install_dir(install_dir: &Path) -> bool {
     else {
         return false;
     };
-    let Some(install_directory) = install_dir.canonicalize().ok() else {
+    let Some(install_directory) = saved.install_dir.canonicalize().ok() else {
         return false;
     };
     if executable_directory == install_directory {
-        return true;
+        return executable.file_stem().is_some_and(|name| name.eq_ignore_ascii_case("luna-installer-shell"))
+            && install_directory.join(if cfg!(windows) { "lunalauncher.exe" } else { "lunalauncher" }).is_file();
     }
     // In portable vanilla/HMCL/PCL mode the shell stays in the parent folder
     // while the launcher payload lives in the LunaLauncher subdirectory.
     if config::adjacent_setup_directory(&install_directory) != Some(executable_directory.as_path()) {
+        return false;
+    }
+    if !saved.portable_mode || !saved.adjacent_setup.as_ref().is_some_and(|name| {
+        name.as_os_str().eq_ignore_ascii_case(executable.file_name().unwrap_or_default())
+    }) {
         return false;
     }
     PayloadSource::from_path(executable)

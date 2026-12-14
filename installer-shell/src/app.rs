@@ -57,7 +57,7 @@ impl InstallBackend for LunaInstallBackend {
             }
         }
         if let Some(plan) = &self.setup.migration { plan.validate()?; }
-        platform::stop_running_launchers()
+        Ok(())
     }
 
     fn after_install(&self, destination: &Path, installed_entries: &[String]) -> Result<()> {
@@ -205,6 +205,9 @@ pub(crate) fn install_with_progress(
     launch_monitor: Option<platform::LaunchMonitor>,
     progress: &mut dyn FnMut(f32, &str),
 ) -> Result<usize> {
+    validate_new_installation(destination)?;
+    let desktop_shortcuts = desktop_shortcuts && !setup.portable_mode;
+    let start_menu_shortcuts = start_menu_shortcuts && !setup.portable_mode;
     let installed_entries = archive::list(source)?;
     for (_, target) in platform::entry_targets(destination, entry_point) {
         let expected_name = target
@@ -244,6 +247,43 @@ pub(crate) fn install_with_progress(
     )
 }
 
+pub(crate) fn validate_new_installation(destination: &Path) -> Result<()> {
+    validate_new_installation_in(destination, luna_installer_shell::i18n::Language::detect())
+}
+
+pub(crate) fn validate_new_installation_in(destination: &Path, language: luna_installer_shell::i18n::Language) -> Result<()> {
+    anyhow::ensure!(!destination.as_os_str().is_empty(), luna_installer_shell::i18n::text(language, "install.required"));
+    match std::fs::read_dir(destination) {
+        Ok(entries) => {
+            anyhow::ensure!(entries.count() == 0, luna_installer_shell::i18n::text(language, "install.empty"));
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).context("check installation directory"),
+    }
+}
+
+#[cfg(test)]
+mod install_destination_tests {
+    use super::*;
+
+    #[test]
+    fn new_install_accepts_an_empty_directory_but_not_an_existing_installation() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("first");
+        let second = root.path().join("second");
+        std::fs::create_dir(&first).unwrap();
+        let record = first.join(config::INSTALL_RECORD);
+        std::fs::write(&record, b"existing installation").unwrap();
+        assert!(validate_new_installation(&first).is_err());
+        assert!(validate_new_installation(Path::new("")).is_err());
+        assert!(validate_new_installation(&second).is_ok());
+        std::fs::create_dir(&second).unwrap();
+        assert!(validate_new_installation(&second).is_ok());
+        assert_eq!(std::fs::read(record).unwrap(), b"existing installation");
+    }
+}
+
 fn install_uninstaller_copy(destination: &Path) -> Result<()> {
     let source = std::env::current_exe().context("locate installer shell for uninstall copy")?;
     let target = destination.join(if cfg!(windows) {
@@ -254,38 +294,11 @@ fn install_uninstaller_copy(destination: &Path) -> Result<()> {
     if source.canonicalize().ok().as_deref() == target.canonicalize().ok().as_deref() {
         return Ok(());
     }
-    std::fs::copy(&source, &target).with_context(|| {
+    PayloadSource::from_path(&source)?.copy_stub_to(&target).with_context(|| {
         format!(
             "copy installer shell to uninstall path: {}",
             target.display()
         )
     })?;
-    Ok(())
-}
-
-pub(crate) fn uninstall(install_dir: &Path, purge: bool) -> Result<()> {
-    let install_dir = install_dir
-        .canonicalize()
-        .with_context(|| format!("resolve installation directory: {}", install_dir.display()))?;
-    if install_dir.parent().is_none() || install_dir == install_dir.parent().unwrap() {
-        anyhow::bail!("refusing to uninstall a filesystem root");
-    }
-    let legacy = config::load()?.filter(|config| {
-        config.install_dir.canonicalize().ok().as_deref() == Some(install_dir.as_path())
-    });
-    let saved = config::load_install(&install_dir)?
-        .or(legacy.clone())
-        .with_context(|| format!("no Luna installation record at {}", install_dir.display()))?;
-    platform::remove_shortcuts(
-        &install_dir,
-        saved.entry_point,
-        saved.desktop_shortcuts,
-        saved.start_menu_shortcuts,
-    )?;
-    platform::configure_user_path(&install_dir, false)?;
-    platform::remove_windows_installation(&install_dir)?;
-    if legacy.is_some() { config::reset()?; }
-    platform::schedule_remove_installation(&install_dir, !purge)?;
-    println!("Uninstall scheduled for {}", install_dir.display());
     Ok(())
 }

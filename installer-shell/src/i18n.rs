@@ -5,19 +5,55 @@ pub enum Language {
 }
 
 impl Language {
+    fn from_locale(value: &str) -> Option<Self> {
+        match value
+            .trim()
+            .split(['-', '_', '.', ':'])
+            .next()?
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "zh" => Some(Self::SimplifiedChinese),
+            "en" => Some(Self::English),
+            _ => None,
+        }
+    }
+
     pub fn detect() -> Self {
-        let locale = ["LANGUAGE", "LC_ALL", "LANG"]
+        if let Some(language) = std::env::var("LUNA_SETUP_LANGUAGE")
+            .ok()
+            .and_then(|s| Self::from_locale(&s))
+        {
+            return language;
+        }
+
+        #[cfg(windows)]
+        {
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn GetUserDefaultUILanguage() -> u16;
+            }
+            // SAFETY: This parameterless query has no caller preconditions.
+            let lang_id = unsafe { GetUserDefaultUILanguage() };
+            // The low ten bits identify the language across regional variants.
+            match lang_id & 0x03ff {
+                0x04 => return Self::SimplifiedChinese,
+                0x09 => return Self::English,
+                _ => {}
+            }
+        }
+
+        ["LANGUAGE", "LC_ALL", "LANG"]
             .into_iter()
-            .filter_map(|name| std::env::var(name).ok())
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if locale.contains("en") && !locale.contains("zh") {
-            Self::English
-        } else {
-            // LunaLauncher targets Chinese users by default, and the bundled
-            // font guarantees this fallback is usable on a clean Windows PC.
-            Self::SimplifiedChinese
+            .filter_map(|key| std::env::var(key).ok())
+            .find_map(|value| Self::from_locale(&value))
+            .unwrap_or(Self::SimplifiedChinese)
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::SimplifiedChinese => "zh",
+            Self::English => "en",
         }
     }
 
@@ -30,258 +66,335 @@ impl Language {
 }
 
 pub fn text(language: Language, key: &str) -> &'static str {
-    match (language, key) {
-        (Language::SimplifiedChinese, "first.title") => "打开 LunaLauncher 安装包",
-        (Language::SimplifiedChinese, "first.subtitle") => "请选择要如何处理这个安装包。",
-        (Language::SimplifiedChinese, "first.intro") => {
-            "推荐直接安装；也可以只解压文件，或先查看压缩包内容。"
+    let (zh, en) = match key {
+        "archive.back" => ("返回", "Back"),
+        "archive.destination" => ("目标文件夹：", "Destination:"),
+        "archive.error" => ("无法读取安装包", "Cannot read package"),
+        "archive.extract" => (
+            "将全部文件解压到普通文件夹：",
+            "Extract all files to a normal folder:",
+        ),
+        "archive.extract_all" => ("解压全部", "Extract all"),
+        "archive.filter" => ("筛选：", "Filter:"),
+        "archive.install" => ("返回安装", "Install..."),
+        "archive.title" => ("安装包查看器", "Package viewer"),
+        "browse" => ("浏览…", "Browse…"),
+        "common.close" => ("关闭", "Close"),
+        "custom.format" => ("目录格式：", "Folder format:"),
+        "custom.instance" => ("实例目录：", "Instance folder:"),
+        "custom.register" => (
+            "把这个目录注册给启动器",
+            "Register this folder with the launcher",
+        ),
+        "data.absolute" => (
+            "请选择绝对路径的数据文件夹（不能是磁盘根目录）。",
+            "Choose an absolute data folder, not a filesystem root.",
+        ),
+        "data.extra_store" => (
+            "额外注册一个实例目录",
+            "Register an additional instance folder",
+        ),
+        "data.help" => (
+            "这个选项决定游戏实例放在哪里，以及能否被 PCL/HMCL 识别。",
+            "This controls where game instances are stored and whether PCL/HMCL can discover them.",
+        ),
+        "data.invalid" => (
+            "数据目录包含无效字符。",
+            "The data folder contains invalid characters.",
+        ),
+        "data.outside" => (
+            "数据目录须位于程序安装目录之外；如需随程序保存，请选择便携模式。",
+            "Keep data outside the install folder, or use portable mode.",
+        ),
+        "data.parent" => ("数据目录不能包含 ..", "The data folder cannot contain .."),
+        "data.path" => ("启动器数据目录：", "Launcher data folder:"),
+        "data.path_help" => (
+            "保存设置、账号、缓存及默认实例。可选择已有数据目录；修改路径不会自动搬迁旧数据。",
+            "Stores settings, accounts, cache and default instances. Existing data can be used here; changing the path does not move old data automatically.",
+        ),
+        "data.portable_path" => ("便携数据目录：", "Portable data folder:"),
+        "data.required" => ("请选择实例目录", "Select a game directory"),
+        "data.reset" => ("恢复默认", "Reset to default"),
+        "data.system_path" => ("系统数据目录：", "System data folder:"),
+        "data.title" => ("启动器数据和实例目录", "Launcher data and instance folders"),
+        "extract.button" => ("开始解压", "Extract"),
+        "extract.help" => (
+            "正在将文件解压到你选择的目录，不会登记安装状态。",
+            "Files are being extracted to the selected folder without registering an installation.",
+        ),
+        "extract.options" => (
+            "自解压选项：便携模式和快捷方式将在解压后应用。",
+            "Self-extract options: portable mode and shortcuts are applied after extraction.",
+        ),
+        "extract.title" => ("正在解压安装包", "Extracting package"),
+        "first.complete" => (
+            "只有安装向导成功完成后，安装才会被记录。",
+            "The installation is recorded only after the wizard completes successfully.",
+        ),
+        "first.extract" => ("只解压文件", "Extract files only"),
+        "first.install" => ("安装 LunaLauncher", "Install LunaLauncher"),
+        "first.intro" => (
+            "推荐直接安装；也可以只解压文件，或先查看压缩包内容。",
+            "Install it directly, extract the files manually, or inspect the archive first.",
+        ),
+        "first.leave" => (
+            "如果中途关闭，下次打开仍会回到这个选择页面。",
+            "If you close this window, the choice page will be shown again next time.",
+        ),
+        "first.ready" => (
+            "个文件已经准备好查看。",
+            "archive entries are ready to inspect.",
+        ),
+        "first.subtitle" => (
+            "请选择要如何处理这个安装包。",
+            "Choose what to do with this installer package.",
+        ),
+        "first.title" => ("打开 LunaLauncher 安装包", "Open LunaLauncher package"),
+        "first.view" => ("查看安装包内容", "View package contents"),
+        "folder.back" => ("返回", "Back"),
+        "folder.cancel" => ("取消", "Cancel"),
+        "folder.drives" => ("驱动器", "Drives"),
+        "folder.empty" => ("没有子文件夹", "No subfolders"),
+        "folder.error" => ("无法打开此位置", "Cannot open this location"),
+        "folder.go" => ("前往", "Go"),
+        "folder.loading" => ("正在读取…", "Loading…"),
+        "folder.paste" => ("粘贴", "Paste"),
+        "folder.placeholder" => ("输入或粘贴文件夹路径", "Type or paste a folder path"),
+        "folder.refresh" => ("刷新", "Refresh"),
+        "folder.select" => ("选择此文件夹", "Select this folder"),
+        "folder.title" => ("选择文件夹", "Choose a folder"),
+        "folder.up" => ("上一级", "Up"),
+        "footer.open_archive" => (
+            "用压缩软件打开当前文件",
+            "Open current file with archive manager",
+        ),
+        "footer.open_failed" => ("无法打开压缩软件", "Could not open archive manager"),
+        "footer.opened" => ("已打开压缩软件。", "Archive manager opened."),
+        "footer.view" => ("查看安装包内容", "View package contents"),
+        "home.browse" => ("浏览其他安装目录…", "Browse for another installation…"),
+        "home.new" => ("新建安装", "New installation"),
+        "home.new_hint" => (
+            "新建安装使用空目录，不会覆盖已有安装。",
+            "A new installation requires an empty folder and leaves existing copies untouched.",
+        ),
+        "home.portable" => ("便携", "Portable"),
+        "home.select" => (
+            "选择要更新或修复的安装，或新建一份独立安装。",
+            "Select a copy to update or repair, or install a new copy.",
+        ),
+        "home.title" => ("安装 LunaLauncher", "Set up LunaLauncher"),
+        "home.update" => ("更新或修复", "Update or repair"),
+        "install.archive" => ("查看安装包", "View package"),
+        "install.back" => ("返回", "Back"),
+        "install.button" => ("开始安装", "Install"),
+        "install.directory" => ("安装到：", "Install to:"),
+        "install.empty" => (
+            "新建安装必须使用空目录。更新现有安装请返回首页选择更新或修复。",
+            "New installations require an empty directory. To update an existing copy, choose Update or Repair.",
+        ),
+        "install.required" => ("请选择安装目录", "Choose an installation directory"),
+        "install.shell_dir" => (
+            "原版/HMCL/PCL 模式会把文件放进当前 shell 目录下的 LunaLauncher 子目录。",
+            "Vanilla/HMCL/PCL mode puts the files in a LunaLauncher subfolder beside this shell.",
+        ),
+        "install.subtitle" => (
+            "跟随下面几个步骤完成安装，默认设置适合大多数用户。",
+            "Follow these steps. The recommended defaults work for most users.",
+        ),
+        "install.title" => ("安装 LunaLauncher", "Install LunaLauncher"),
+        "install.ui" => ("启动时打开：", "Open on launch:"),
+        "language" => ("语言", "Language"),
+        "language.switch" => ("English", "简体中文"),
+        "launch.choose" => ("选择启动界面", "Choose your launcher"),
+        "migration.confirm" => (
+            "我已核对目录和隔离设置",
+            "I have checked these directories and isolation settings",
+        ),
+        "migration.hint" => (
+            "仅保存目录选择，保留原游戏文件和启动器。新实例默认隔离。",
+            "Keep existing game files and launchers. New instances use isolation by default.",
+        ),
+        "migration.isolated" => ("隔离", "Isolated"),
+        "migration.scan" => ("重新探测", "Scan again"),
+        "migration.shared" => ("共享", "Shared"),
+        "migration.title" => ("迁移预览", "Migration preview"),
+        "mode.custom" => ("自定义", "Custom"),
+        "mode.custom.help" => (
+            "手动选择便携模式、实例目录和兼容格式。",
+            "Choose portable mode, the instance folder, and its compatibility format yourself.",
+        ),
+        "mode.extract" => ("自解压", "Self-extract"),
+        "mode.extract.help" => (
+            "只解压安装包，不登记为已安装程序；可以选择便携模式和快捷方式。",
+            "Extract the package without registering an installed application; portable mode and shortcuts are optional.",
+        ),
+        "mode.mmc" => ("MMC / Prism", "MMC / Prism"),
+        "mode.mmc.help" => (
+            "标准安装模式：程序与数据分开存放，数据目录可修改，不把程序目录注册为实例目录；同时提供卸载、协议和文件关联。",
+            "Standard installer mode: keep binaries and data separate, choose a data folder, and include the uninstaller, URL handlers, and file associations.",
+        ),
+        "mode.vanilla" => ("原版 / HMCL / PCL", "Vanilla / HMCL / PCL"),
+        "mode.vanilla.help" => (
+            "适合从 PCL/HMCL 迁移：探测已有游戏目录，核对各版本的隔离设置后再安装。",
+            "For PCL/HMCL migration: detect existing game folders and review each version’s directory mode before installing.",
+        ),
+        "portable" => (
+            "开启便携模式（UserData 放在启动器目录）",
+            "Enable portable mode (put UserData beside the launcher)",
+        ),
+        "progress.details" => ("详细日志：", "Detailed log:"),
+        "progress.done" => ("已完成", "Completed"),
+        "progress.extract" => ("正在解压", "Extracting files"),
+        "progress.extracted" => (
+            "已解压 {count} 个文件，未登记安装。",
+            "Extracted {count} files. No installation was registered.",
+        ),
+        "progress.extracting" => ("正在解压 LunaLauncher...", "Extracting LunaLauncher..."),
+        "progress.failed" => ("操作失败", "Operation failed"),
+        "progress.install" => ("正在安装", "Installing"),
+        "progress.installed" => ("已安装 {count} 个文件。", "Installed {count} files."),
+        "progress.installing" => ("正在安装 LunaLauncher...", "Installing LunaLauncher..."),
+        "setup.title" => ("LunaLauncher 安装程序", "LunaLauncher Setup"),
+        "shortcuts.desktop" => ("创建桌面快捷方式", "Create desktop shortcut"),
+        "shortcuts.path" => (
+            "将 LunaLauncher 添加到当前用户的 PATH",
+            "Add LunaLauncher to the current user's PATH",
+        ),
+        "shortcuts.start" => ("创建开始菜单快捷方式", "Create Start Menu shortcut"),
+        "status.ready" => ("准备安装", "Ready to install"),
+        "step.data" => ("3. 数据和实例目录", "3. Data and instance folders"),
+        "step.location" => ("1. 安装位置", "1. Install location"),
+        "step.shortcuts" => ("4. 快捷方式", "4. Shortcuts"),
+        "step.ui" => ("2. 启动界面", "2. Launcher UI"),
+        "ui.both" => ("每次启动时询问", "Ask every time"),
+        "ui.classic" => ("Classic UI（经典界面）", "Classic UI"),
+        "ui.help" => (
+            "两个启动程序都会安装；选择界面决定 shell 启动时的行为。",
+            "Both launchers are installed; this choice controls shell startup behavior.",
+        ),
+        "ui.neo" => ("NeoUI（新界面）", "NeoUI"),
+        "ui.preview" => ("界面预览：", "UI preview:"),
+        "uninstall.title" => ("卸载 LunaLauncher", "Uninstall LunaLauncher"),
+        "uninstall.confirm" => ("确定要卸载此安装吗？", "Uninstall this copy of LunaLauncher?"),
+        "uninstall.keep" => ("默认保留所有用户数据。", "All user data is kept by default."),
+        "uninstall.purge" => ("同时删除此安装的便携 UserData", "Also delete this installation’s portable UserData"),
+        "uninstall.scope" => ("系统和自定义数据目录将保留。", "System and custom data folders will be kept."),
+        "uninstall.warning" => ("永久删除便携 UserData？", "Permanently delete portable UserData?"),
+        "uninstall.loss" => ("以下文件夹中的所有内容（包括实例和存档）都将永久删除。请先备份。", "Everything in the folder below, including instances and saved worlds, will be permanently deleted. Back it up first."),
+        "uninstall.start" => ("卸载", "Uninstall"),
+        "uninstall.next" => ("继续", "Continue"),
+        "uninstall.delete" => ("卸载并永久删除数据", "Uninstall and permanently delete data"),
+        "uninstall.back" => ("返回", "Back"),
+        "uninstall.cancel" => ("取消", "Cancel"),
+        "uninstall.running" => ("正在卸载 LunaLauncher…", "Uninstalling LunaLauncher…"),
+        "uninstall.failed" => ("卸载未完成", "Uninstall incomplete"),
+        "uninstall.interrupted" => ("卸载任务意外中断。", "The uninstall task stopped unexpectedly."),
+        "uninstall.retry" => ("重试", "Retry"),
+        "uninstall.done" => ("LunaLauncher 已卸载", "LunaLauncher has been uninstalled"),
+        "uninstall.kept" => ("已保留用户数据。", "Your user data was kept."),
+        "uninstall.close" => ("关闭", "Close"),
+        "update.admin" => ("使用管理员权限重试", "Retry as administrator"),
+        "update.admin_failed" => ("管理员重试失败", "Administrator retry failed"),
+        "update.admin_start_failed" => {
+            ("无法启动管理员重试", "Could not start administrator retry")
         }
-        (Language::SimplifiedChinese, "first.install") => "安装 LunaLauncher",
-        (Language::SimplifiedChinese, "first.extract") => "只解压文件",
-        (Language::SimplifiedChinese, "first.view") => "查看安装包内容",
-        (Language::SimplifiedChinese, "first.ready") => "个文件已经准备好查看。",
-        (Language::SimplifiedChinese, "first.complete") => {
-            "只有安装向导成功完成后，安装才会被记录。"
-        }
-        (Language::SimplifiedChinese, "first.leave") => {
-            "如果中途关闭，下次打开仍会回到这个选择页面。"
-        }
-        (Language::SimplifiedChinese, "install.title") => "安装 LunaLauncher",
-        (Language::SimplifiedChinese, "install.subtitle") => {
-            "跟随下面几个步骤完成安装，默认设置适合大多数用户。"
-        }
-        (Language::SimplifiedChinese, "step.location") => "1. 安装位置",
-        (Language::SimplifiedChinese, "step.ui") => "2. 启动界面",
-        (Language::SimplifiedChinese, "step.data") => "3. 数据和实例目录",
-        (Language::SimplifiedChinese, "step.shortcuts") => "4. 快捷方式",
-        (Language::SimplifiedChinese, "install.directory") => "安装到：",
-        (Language::SimplifiedChinese, "browse") => "浏览…",
-        (Language::SimplifiedChinese, "install.shell_dir") => {
-            "原版/HMCL/PCL 模式会把文件放进当前 shell 目录下的 LunaLauncher 子目录。"
-        }
-        (Language::SimplifiedChinese, "wizard.ui") => "界面",
-        (Language::SimplifiedChinese, "wizard.method") => "安装方式",
-        (Language::SimplifiedChinese, "wizard.location") => "路径",
-        (Language::SimplifiedChinese, "wizard.data") => "数据",
-        (Language::SimplifiedChinese, "wizard.shortcuts") => "快捷方式",
-        (Language::SimplifiedChinese, "wizard.review") => "确认",
-        (Language::SimplifiedChinese, "wizard.extract") => "解压",
-        (Language::SimplifiedChinese, "wizard.ui_title") => "选择启动界面",
-        (Language::SimplifiedChinese, "wizard.ui_help") => {
-            "先选择安装后默认打开的界面；两个界面都会随安装包一起安装。"
-        }
-        (Language::SimplifiedChinese, "wizard.method_title") => "选择安装方式",
-        (Language::SimplifiedChinese, "wizard.method_help") => {
-            "选择启动器数据和实例目录的布局。之后仍可返回修改。"
-        }
-        (Language::SimplifiedChinese, "wizard.location_title") => "选择安装路径",
-        (Language::SimplifiedChinese, "wizard.location_help") => {
-            "程序文件会安装到下面的目录。用户数据和实例目录由下一步决定。"
-        }
-        (Language::SimplifiedChinese, "wizard.data_title") => "配置数据和实例目录",
-        (Language::SimplifiedChinese, "wizard.shortcuts_title") => "选择快捷方式",
-        (Language::SimplifiedChinese, "wizard.shortcuts_help") => {
-            "安装完成后可以从桌面或开始菜单启动 LunaLauncher。"
-        }
-        (Language::SimplifiedChinese, "wizard.review_title") => "确认安装选项",
-        (Language::SimplifiedChinese, "wizard.shortcut_summary") => "快捷方式（桌面 / 开始菜单）：",
-        (Language::SimplifiedChinese, "wizard.back") => "上一步",
-        (Language::SimplifiedChinese, "wizard.next") => "下一步",
-        (Language::SimplifiedChinese, "install.ui") => "启动时打开：",
-        (Language::SimplifiedChinese, "ui.classic") => "Classic UI（经典界面）",
-        (Language::SimplifiedChinese, "ui.neo") => "NeoUI（新界面）",
-        (Language::SimplifiedChinese, "ui.both") => "每次启动时询问",
-        (Language::SimplifiedChinese, "ui.help") => {
-            "两个启动程序都会安装；选择界面决定 shell 启动时的行为。"
-        }
-        (Language::SimplifiedChinese, "ui.preview") => "界面预览：",
-        (Language::SimplifiedChinese, "shortcuts.desktop") => "创建桌面快捷方式",
-        (Language::SimplifiedChinese, "shortcuts.start") => "创建开始菜单快捷方式",
-        (Language::SimplifiedChinese, "shortcuts.path") => "将 LunaLauncher 添加到当前用户的 PATH",
-        (Language::SimplifiedChinese, "data.title") => "启动器数据和实例目录",
-        (Language::SimplifiedChinese, "data.system_path") => "系统数据目录：",
-        (Language::SimplifiedChinese, "data.path") => "启动器数据目录：",
-        (Language::SimplifiedChinese, "data.reset") => "恢复默认",
-        (Language::SimplifiedChinese, "data.path_help") => "保存设置、账号、缓存及默认实例。可选择已有数据目录；修改路径不会自动搬迁旧数据。",
-        (Language::SimplifiedChinese, "data.portable_path") => "便携数据目录：",
-        (Language::SimplifiedChinese, "data.extra_store") => "额外注册一个实例目录",
-        (Language::SimplifiedChinese, "data.help") => {
-            "这个选项决定游戏实例放在哪里，以及能否被 PCL/HMCL 识别。"
-        }
-        (Language::SimplifiedChinese, "mode.mmc") => "MMC / Prism",
-        (Language::SimplifiedChinese, "mode.vanilla") => "原版 / HMCL / PCL",
-        (Language::SimplifiedChinese, "mode.custom") => "自定义",
-        (Language::SimplifiedChinese, "mode.extract") => "自解压",
-        (Language::SimplifiedChinese, "mode.mmc.help") => {
-            "标准安装模式：程序与数据分开存放，数据目录可修改，不把程序目录注册为实例目录；同时提供卸载、协议和文件关联。"
-        }
-        (Language::SimplifiedChinese, "mode.vanilla.help") => {
-            "适合从 PCL/HMCL 迁移：探测已有游戏目录，核对各版本的隔离设置后再安装。"
-        }
-        (Language::SimplifiedChinese, "mode.custom.help") => {
-            "手动选择便携模式、实例目录和兼容格式。"
-        }
-        (Language::SimplifiedChinese, "mode.extract.help") => {
-            "只解压安装包，不登记为已安装程序；可以选择便携模式和快捷方式。"
-        }
-        (Language::SimplifiedChinese, "custom.instance") => "实例目录：",
-        (Language::SimplifiedChinese, "custom.format") => "目录格式：",
-        (Language::SimplifiedChinese, "custom.register") => "把这个目录注册给启动器",
-        (Language::SimplifiedChinese, "portable") => "开启便携模式（UserData 放在启动器目录）",
-        (Language::SimplifiedChinese, "install.button") => "开始安装",
-        (Language::SimplifiedChinese, "install.archive") => "查看安装包",
-        (Language::SimplifiedChinese, "install.back") => "返回",
-        (Language::SimplifiedChinese, "status.ready") => "准备安装",
-        (Language::SimplifiedChinese, "archive.title") => "安装包查看器",
-        (Language::SimplifiedChinese, "archive.filter") => "筛选：",
-        (Language::SimplifiedChinese, "archive.extract") => "将全部文件解压到普通文件夹：",
-        (Language::SimplifiedChinese, "archive.destination") => "目标文件夹：",
-        (Language::SimplifiedChinese, "archive.extract_all") => "解压全部",
-        (Language::SimplifiedChinese, "archive.install") => "返回安装",
-        (Language::SimplifiedChinese, "archive.back") => "返回",
-        (Language::SimplifiedChinese, "progress.installing") => "正在安装 LunaLauncher...",
-        (Language::SimplifiedChinese, "progress.extracting") => "正在解压 LunaLauncher...",
-        (Language::SimplifiedChinese, "progress.details") => "详细日志：",
-        (Language::SimplifiedChinese, "extract.title") => "正在解压安装包",
-        (Language::SimplifiedChinese, "extract.help") => {
-            "正在将文件解压到你选择的目录，不会登记安装状态。"
-        }
-        (Language::SimplifiedChinese, "extract.options") => {
-            "自解压选项：便携模式和快捷方式将在解压后应用。"
-        }
-        (Language::SimplifiedChinese, "extract.button") => "开始解压",
-        (Language::SimplifiedChinese, "language") => "语言",
-        (Language::SimplifiedChinese, "footer.view") => "查看安装包内容",
-        (Language::SimplifiedChinese, "footer.open_archive") => "用压缩软件打开当前文件",
-        (Language::SimplifiedChinese, "footer.opened") => "已打开压缩软件。",
-        (Language::SimplifiedChinese, "footer.open_failed") => "无法打开压缩软件",
+        "update.apply" => ("更新", "Update"),
+        "update.busy" => (
+            "请先关闭占用程序。管理员权限无法解除文件占用。",
+            "Close programs using this installation. Elevation cannot release open files.",
+        ),
+        "update.declined" => (
+            "已取消管理员授权，可以再次重试。",
+            "Administrator approval was cancelled. You can retry.",
+        ),
+        "update.error" => ("无法继续更新", "Unable to continue the update"),
+        "update.exit" => (
+            "请先退出此安装的启动器及其游戏。",
+            "Close this launcher and its games first.",
+        ),
+        "update.failed" => ("更新失败", "Update failed"),
+        "update.keep" => (
+            "更新将保留实例和设置。",
+            "Your instances and settings will be kept.",
+        ),
+        "update.prepare" => ("准备更新…", "Preparing update…"),
+        "update.repair" => ("修复", "Repair"),
+        "update.repair_hint" => (
+            "修复将重新安装程序文件，保留实例和设置。",
+            "Repair reinstalls program files and keeps your instances and settings.",
+        ),
+        "update.repairing" => ("正在修复 LunaLauncher", "Repairing LunaLauncher"),
+        "update.retry" => ("已关闭占用程序，重试", "Retry after closing programs"),
+        "update.retry_hint" => (
+            "请先退出该启动器及其游戏。",
+            "Close this launcher and its games before retrying.",
+        ),
+        "update.running" => ("正在更新 LunaLauncher", "Updating LunaLauncher"),
+        "update.start" => ("正在启动更新程序…", "Starting the updater…"),
+        "update.checking" => ("正在检查安装版本…", "Checking installed version…"),
+        "update.title" => ("LunaLauncher 更新", "LunaLauncher Update"),
+        "update.wait" => (
+            "正在等待管理员更新完成…",
+            "Waiting for the administrator update…",
+        ),
+        "wizard.back" => ("上一步", "Back"),
+        "wizard.data" => ("数据", "Data"),
+        "wizard.data_title" => ("配置数据和实例目录", "Configure data and instance folders"),
+        "wizard.extract" => ("解压", "Extract"),
+        "wizard.location" => ("路径", "Location"),
+        "wizard.location_help" => (
+            "程序文件会安装到下面的目录。用户数据和实例目录由下一步决定。",
+            "Program files go in this folder. The next step controls user data and instances.",
+        ),
+        "wizard.location_title" => ("选择安装路径", "Choose an install location"),
+        "wizard.method" => ("安装方式", "Install mode"),
+        "wizard.method_help" => (
+            "选择启动器数据和实例目录的布局。之后仍可返回修改。",
+            "Choose how launcher data and instance folders are laid out. You can go back and change it later.",
+        ),
+        "wizard.method_title" => ("选择安装方式", "Choose an install mode"),
+        "wizard.next" => ("下一步", "Next"),
+        "wizard.review" => ("确认", "Confirm"),
+        "wizard.review_title" => ("确认安装选项", "Confirm installation options"),
+        "wizard.shortcut_summary" => (
+            "快捷方式（桌面 / 开始菜单）：",
+            "Shortcuts (desktop / Start menu):",
+        ),
+        "wizard.shortcuts" => ("快捷方式", "Shortcuts"),
+        "wizard.shortcuts_help" => (
+            "安装完成后可以从桌面或开始菜单启动 LunaLauncher。",
+            "After installation, launch LunaLauncher from the desktop or Start menu.",
+        ),
+        "wizard.shortcuts_title" => ("选择快捷方式", "Choose shortcuts"),
+        "wizard.ui" => ("界面", "UI"),
+        "wizard.ui_help" => (
+            "先选择安装后默认打开的界面；两个界面都会随安装包一起安装。",
+            "Choose which interface opens by default. Both interfaces are installed with the package.",
+        ),
+        "wizard.ui_title" => ("选择启动界面", "Choose the launcher UI"),
+        _ => return "?",
+    };
+    match language {
+        Language::SimplifiedChinese => zh,
+        Language::English => en,
+    }
+}
 
-        (Language::English, "first.title") => "Open LunaLauncher package",
-        (Language::English, "first.subtitle") => "Choose what to do with this installer package.",
-        (Language::English, "first.intro") => {
-            "Install it directly, extract the files manually, or inspect the archive first."
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn setup_language_round_trip() {
+        for lang in [Language::English, Language::SimplifiedChinese] {
+            assert_eq!(Language::from_locale(lang.code()), Some(lang));
+            assert!(text(lang, "progress.installed").contains("{count}"));
+            assert!(text(lang, "progress.extracted").contains("{count}"));
         }
-        (Language::English, "first.install") => "Install LunaLauncher",
-        (Language::English, "first.extract") => "Extract files only",
-        (Language::English, "first.view") => "View package contents",
-        (Language::English, "first.ready") => "archive entries are ready to inspect.",
-        (Language::English, "first.complete") => {
-            "The installation is recorded only after the wizard completes successfully."
-        }
-        (Language::English, "first.leave") => {
-            "If you close this window, the choice page will be shown again next time."
-        }
-        (Language::English, "install.title") => "Install LunaLauncher",
-        (Language::English, "install.subtitle") => {
-            "Follow these steps. The recommended defaults work for most users."
-        }
-        (Language::English, "step.location") => "1. Install location",
-        (Language::English, "step.ui") => "2. Launcher UI",
-        (Language::English, "step.data") => "3. Data and instance folders",
-        (Language::English, "step.shortcuts") => "4. Shortcuts",
-        (Language::English, "install.directory") => "Install to:",
-        (Language::English, "browse") => "Browse…",
-        (Language::English, "install.shell_dir") => {
-            "Vanilla/HMCL/PCL mode puts the files in a LunaLauncher subfolder beside this shell."
-        }
-        (Language::English, "wizard.ui") => "UI",
-        (Language::English, "wizard.method") => "Install mode",
-        (Language::English, "wizard.location") => "Location",
-        (Language::English, "wizard.data") => "Data",
-        (Language::English, "wizard.shortcuts") => "Shortcuts",
-        (Language::English, "wizard.review") => "Confirm",
-        (Language::English, "wizard.extract") => "Extract",
-        (Language::English, "wizard.ui_title") => "Choose the launcher UI",
-        (Language::English, "wizard.ui_help") => {
-            "Choose which interface opens by default. Both interfaces are installed with the package."
-        }
-        (Language::English, "wizard.method_title") => "Choose an install mode",
-        (Language::English, "wizard.method_help") => {
-            "Choose how launcher data and instance folders are laid out. You can go back and change it later."
-        }
-        (Language::English, "wizard.location_title") => "Choose an install location",
-        (Language::English, "wizard.location_help") => {
-            "Program files go in this folder. The next step controls user data and instances."
-        }
-        (Language::English, "wizard.data_title") => "Configure data and instance folders",
-        (Language::English, "wizard.shortcuts_title") => "Choose shortcuts",
-        (Language::English, "wizard.shortcuts_help") => {
-            "After installation, launch LunaLauncher from the desktop or Start menu."
-        }
-        (Language::English, "wizard.review_title") => "Confirm installation options",
-        (Language::English, "wizard.shortcut_summary") => "Shortcuts (desktop / Start menu):",
-        (Language::English, "wizard.back") => "Back",
-        (Language::English, "wizard.next") => "Next",
-        (Language::English, "install.ui") => "Open on launch:",
-        (Language::English, "ui.classic") => "Classic UI",
-        (Language::English, "ui.neo") => "NeoUI",
-        (Language::English, "ui.both") => "Ask every time",
-        (Language::English, "ui.help") => {
-            "Both launchers are installed; this choice controls shell startup behavior."
-        }
-        (Language::English, "ui.preview") => "UI preview:",
-        (Language::English, "shortcuts.desktop") => "Create desktop shortcut",
-        (Language::English, "shortcuts.start") => "Create Start Menu shortcut",
-        (Language::English, "shortcuts.path") => "Add LunaLauncher to the current user's PATH",
-        (Language::English, "data.title") => "Launcher data and instance folders",
-        (Language::English, "data.system_path") => "System data folder:",
-        (Language::English, "data.path") => "Launcher data folder:",
-        (Language::English, "data.reset") => "Reset to default",
-        (Language::English, "data.path_help") => "Stores settings, accounts, cache and default instances. Existing data can be used here; changing the path does not move old data automatically.",
-        (Language::English, "data.portable_path") => "Portable data folder:",
-        (Language::English, "data.extra_store") => "Register an additional instance folder",
-        (Language::English, "data.help") => {
-            "This controls where game instances are stored and whether PCL/HMCL can discover them."
-        }
-        (Language::English, "mode.mmc") => "MMC / Prism",
-        (Language::English, "mode.vanilla") => "Vanilla / HMCL / PCL",
-        (Language::English, "mode.custom") => "Custom",
-        (Language::English, "mode.extract") => "Self-extract",
-        (Language::English, "mode.mmc.help") => {
-            "Standard installer mode: keep binaries and data separate, choose a data folder, and include the uninstaller, URL handlers, and file associations."
-        }
-        (Language::English, "mode.vanilla.help") => {
-            "For PCL/HMCL migration: detect existing game folders and review each version’s directory mode before installing."
-        }
-        (Language::English, "mode.custom.help") => {
-            "Choose portable mode, the instance folder, and its compatibility format yourself."
-        }
-        (Language::English, "mode.extract.help") => {
-            "Extract the package without registering an installed application; portable mode and shortcuts are optional."
-        }
-        (Language::English, "custom.instance") => "Instance folder:",
-        (Language::English, "custom.format") => "Folder format:",
-        (Language::English, "custom.register") => "Register this folder with the launcher",
-        (Language::English, "portable") => {
-            "Enable portable mode (put UserData beside the launcher)"
-        }
-        (Language::English, "install.button") => "Install",
-        (Language::English, "install.archive") => "View package",
-        (Language::English, "install.back") => "Back",
-        (Language::English, "status.ready") => "Ready to install",
-        (Language::English, "archive.title") => "Package viewer",
-        (Language::English, "archive.filter") => "Filter:",
-        (Language::English, "archive.extract") => "Extract all files to a normal folder:",
-        (Language::English, "archive.destination") => "Destination:",
-        (Language::English, "archive.extract_all") => "Extract all",
-        (Language::English, "archive.install") => "Install...",
-        (Language::English, "archive.back") => "Back",
-        (Language::English, "progress.installing") => "Installing LunaLauncher...",
-        (Language::English, "progress.extracting") => "Extracting LunaLauncher...",
-        (Language::English, "progress.details") => "Detailed log:",
-        (Language::English, "extract.title") => "Extracting package",
-        (Language::English, "extract.help") => {
-            "Files are being extracted to the selected folder without registering an installation."
-        }
-        (Language::English, "extract.options") => {
-            "Self-extract options: portable mode and shortcuts are applied after extraction."
-        }
-        (Language::English, "extract.button") => "Extract",
-        (Language::English, "language") => "Language",
-        (Language::English, "footer.view") => "View package contents",
-        (Language::English, "footer.open_archive") => "Open current file with archive manager",
-        (Language::English, "footer.opened") => "Archive manager opened.",
-        (Language::English, "footer.open_failed") => "Could not open archive manager",
-        _ => "?",
+        assert_eq!(
+            Language::from_locale("zh_CN.UTF-8"),
+            Some(Language::SimplifiedChinese)
+        );
+        assert_eq!(Language::from_locale("EN-us"), Some(Language::English));
+        assert_eq!(Language::from_locale("fr-FR"), None);
     }
 }

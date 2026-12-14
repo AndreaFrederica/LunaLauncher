@@ -108,12 +108,17 @@ pub fn prepare(context: &mut tauri::Context<tauri::Wry>) -> Startup {
             config.build.dev_url = Some(url);
         }
     }
-    let webview_data_dir = dirs::data_local_dir().map(|root| root.join(&config.identifier));
+    // On Windows use Tauri's installation-scoped default for every window.
+    // The configured main window already uses it: Tauri 2.12 does not pass
+    // WindowConfig.data_directory through to the runtime.
+    let webview_data_dir = if cfg!(windows) {
+        None
+    } else {
+        dirs::data_local_dir().map(|root| root.join(&config.identifier))
+    };
     if let Ok(native) = &launcher {
         config.identifier = format!("{}.{}", config.identifier, native.instance_id);
     }
-    // Changing the IPC namespace must not reset existing Web UI localStorage,
-    // themes or login cookies. Keep Tauri's original WebView storage location.
     let developer_warning_pending = launcher.as_ref().is_ok_and(|native| native.developer_build);
     for window in &mut config.app.windows {
         if window.data_directory.is_none() {

@@ -6,70 +6,134 @@ use std::{
 
 use anyhow::{Context, Result};
 use luna_installer_shell::{
-    config,
+    config::{self, InstanceLayoutMode},
     i18n::Language,
     platform,
     sfx::PayloadSource,
     update::LocalUpdate,
     version::{package_version, probe_launcher},
 };
-use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 
 use crate::update_job::UpdateJob;
 
-pub(crate) fn find_installation(explicit: Option<&Path>) -> Result<Option<PathBuf>> {
-    if let Some(target) = explicit {
-        return Ok(Some(
-            installation_at(target).context("the selected directory has no lunalauncher.exe")?,
-        ));
+pub(crate) fn validate_installation(path: &Path) -> Result<PathBuf> {
+    let path = path
+        .canonicalize()
+        .context("locate the selected installation")?;
+    if path.parent().is_none() || !path.join("lunalauncher.exe").is_file() {
+        anyhow::bail!("the selected directory has no lunalauncher.exe");
     }
-    let executable = std::env::current_exe()?;
-    let folder = executable.parent().context("locate Setup directory")?;
-    let candidates = [
-        adjacent_installation(folder),
-        adjacent_installation(&folder.join("LunaLauncher")),
-        config::load().ok().flatten().map(|saved| saved.install_dir),
-        platform::registered_install_directory(),
-        Some(crate::default_install_directory()),
-    ];
-    Ok(candidates
-        .into_iter()
-        .flatten()
-        .find_map(|path| installation_at(&path)))
+    Ok(path)
 }
 
-fn adjacent_installation(path: &Path) -> Option<PathBuf> {
-    [
-        config::INSTALL_RECORD,
-        "portable.txt",
-        ".luna-data-dir",
-        ".luna-use-system-data",
-        "UserData",
-    ]
-    .iter()
-    .any(|marker| path.join(marker).exists())
-    .then(|| path.to_path_buf())
+pub(crate) struct Installation {
+    pub path: PathBuf,
+    pub layout: Option<InstanceLayoutMode>,
+    pub portable: bool,
 }
 
-fn installation_at(path: &Path) -> Option<PathBuf> {
-    let path = path.canonicalize().ok()?;
-    (path.parent().is_some() && path.join("lunalauncher.exe").is_file()).then_some(path)
+pub(crate) fn discover_installations() -> Vec<Installation> {
+    let registered = platform::registered_install_directory();
+    let saved = config::load().ok().flatten();
+    let executable = std::env::current_exe().ok();
+    let adjacent = executable.as_deref().and_then(Path::parent);
+    collect_installations(
+        registered
+            .into_iter()
+            .map(|path| (path, Some(InstanceLayoutMode::Mmc), false))
+            .chain(saved.into_iter().map(|record| {
+                (
+                    record.install_dir,
+                    Some(record.instance_layout),
+                    record.portable_mode,
+                )
+            }))
+            .chain(std::iter::once((
+                crate::default_install_directory(),
+                Some(InstanceLayoutMode::Mmc),
+                false,
+            )))
+            .chain(
+                adjacent
+                    .into_iter()
+                    .flat_map(|dir| [dir.to_path_buf(), dir.join("LunaLauncher")])
+                    .filter(|dir| {
+                        dir.join(config::INSTALL_RECORD).is_file()
+                            || dir.join("portable.txt").is_file()
+                    })
+                    .map(|path| (path, None, false)),
+            ),
+    )
 }
 
-pub(crate) fn choose_installation() -> Result<Option<PathBuf>> {
-    let title = if Language::detect() == Language::SimplifiedChinese {
-        "选择要更新的 LunaLauncher 安装目录"
-    } else {
-        "Choose the LunaLauncher installation to update"
-    };
-    match FileDialog::new().set_title(title).pick_folder() {
-        Some(path) => find_installation(Some(&path)),
-        None => Ok(None),
+fn collect_installations(
+    candidates: impl IntoIterator<Item = (PathBuf, Option<InstanceLayoutMode>, bool)>,
+) -> Vec<Installation> {
+    let mut installs: Vec<Installation> = Vec::new();
+    for (candidate, layout_hint, portable_hint) in candidates {
+        let Ok(path) = validate_installation(&candidate) else {
+            continue;
+        };
+        if installs.iter().any(|install| install.path == path) {
+            continue;
+        }
+        let record = config::load_install(&path).ok().flatten();
+        let layout = record
+            .as_ref()
+            .map(|record| record.instance_layout)
+            .or(layout_hint);
+        let portable = record.as_ref().is_some_and(|record| record.portable_mode)
+            || path.join("portable.txt").is_file()
+            || (record.is_none() && portable_hint);
+        installs.push(Installation {
+            path,
+            layout,
+            portable,
+        });
+    }
+    installs
+}
+
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+
+    #[test]
+    fn discovery_skips_stale_paths_and_deduplicates_without_losing_local_layout() {
+        let root = tempfile::tempdir().unwrap();
+        let mmc = root.path().join("MMC");
+        let portable = root.path().join("Portable");
+        for path in [&mmc, &portable] {
+            fs::create_dir(path).unwrap();
+            fs::write(path.join("lunalauncher.exe"), []).unwrap();
+        }
+        fs::write(
+            portable.join(config::INSTALL_RECORD),
+            r#"{"install_dir":"old location","instance_layout":"vanilla","portable_mode":true}"#,
+        )
+        .unwrap();
+        let installs = collect_installations([
+            (
+                root.path().join("stale"),
+                Some(InstanceLayoutMode::Mmc),
+                false,
+            ),
+            (mmc.clone(), Some(InstanceLayoutMode::Mmc), false),
+            (mmc.join("."), None, false),
+            (portable.clone(), Some(InstanceLayoutMode::Mmc), false),
+        ]);
+        assert_eq!(installs.len(), 2);
+        assert_eq!(installs[0].path, mmc.canonicalize().unwrap());
+        assert!(!installs[0].portable);
+        assert_eq!(installs[1].path, portable.canonicalize().unwrap());
+        assert_eq!(installs[1].layout, Some(InstanceLayoutMode::Vanilla));
+        assert!(installs[1].portable);
     }
 }
 
 pub(crate) fn standalone_action(source: &PayloadSource, target: &Path) -> Result<LocalUpdate> {
-    let available = package_version(source)?.context("Setup does not contain a launcher package version")?;
+    let available =
+        package_version(source)?.context("Setup does not contain a launcher package version")?;
     let installed = probe_launcher(&target.join("lunalauncher.exe"))?;
     LocalUpdate::for_versions(installed, available)
 }
@@ -83,108 +147,67 @@ pub(crate) fn offer(
     launch: bool,
     data: Option<PathBuf>,
 ) -> Result<bool> {
-    let Some(available) = package_version(source)? else {
+    let Some(offer) = check(source, target, installed_shell, launch, data)? else {
         return Ok(false);
     };
-    let chinese = Language::detect() == Language::SimplifiedChinese;
-    let dialog = || {
-        MessageDialog::new().set_title(if chinese {
-            "LunaLauncher 更新"
-        } else {
-            "LunaLauncher Update"
-        })
-    };
-    let installed = match probe_launcher(&target.join("lunalauncher.exe")) {
-        Ok(version) => version,
-        Err(error) if installed_shell => {
-            eprintln!("Could not check installed launcher version: {error:#}");
-            return Ok(false);
-        }
-        Err(error) => {
-            let description = if chinese {
-                format!(
-                    "无法识别这个安装的版本。\n{}\n\n{error:#}",
-                    target.display()
-                )
-            } else {
-                format!(
-                    "Could not read the installed version.\n{}\n\n{error:#}",
-                    target.display()
-                )
-            };
-            dialog()
-                .set_level(MessageLevel::Error)
-                .set_description(description)
-                .show();
-            return Ok(true);
-        }
-    };
-
-    if installed_shell && installed >= available {
-        return Ok(false);
-    }
-    let Ok(action) = LocalUpdate::for_versions(installed, available) else {
-        let description = if chinese {
-            format!(
-                "当前版本 {installed} 高于安装包版本 {available}。\n{}",
-                target.display()
-            )
-        } else {
-            format!(
-                "Installed version {installed} is newer than package version {available}.\n{}",
-                target.display()
-            )
-        };
-        dialog().set_description(description).show();
-        return Ok(true);
-    };
-
-    let repair = matches!(action, LocalUpdate::Repair(_));
-    let description = if repair && chinese {
-        format!(
-            "修复安装 LunaLauncher {available}？\n{}\n\n请先退出该启动器及其游戏。修复会重新安装程序文件，保留实例和设置。",
-            target.display()
-        )
-    } else if repair {
-        format!(
-            "Repair LunaLauncher {available}?\n{}\n\nClose this launcher and its games first. Repair reinstalls program files and keeps your instances and settings.",
-            target.display()
-        )
-    } else if chinese {
-        format!(
-            "将 LunaLauncher 从 {installed} 更新到 {available}？\n{}\n\n请先退出该启动器及其游戏。实例和设置会保留。",
-            target.display()
-        )
-    } else {
-        format!(
-            "Update LunaLauncher from {installed} to {available}?\n{}\n\nClose this launcher and its games first. Your instances and settings will be kept.",
-            target.display()
-        )
-    };
-    if dialog()
-        .set_description(description)
-        .set_buttons(MessageButtons::YesNo)
-        .show()
-        == MessageDialogResult::Yes
-    {
-        let target = target.canonicalize()?;
-        let data = data.or_else(|| luna_installer_shell::update::update_data_root(&target));
-        start_update(UpdateJob {
-            source: source.clone(), target, data, entry: None, launch, action: Some(action),
-        })?;
-    }
+    crate::ui::confirm_and_start(offer)?;
     Ok(true)
 }
 
-fn start_update(mut job: UpdateJob) -> Result<()> {
+pub(crate) struct Offer {
+    pub job: UpdateJob,
+    pub versions: String,
+    pub repair: bool,
+}
+
+pub(crate) fn check(
+    source: &PayloadSource,
+    target: &Path,
+    installed_shell: bool,
+    launch: bool,
+    data: Option<PathBuf>,
+) -> Result<Option<Offer>> {
+    let Some(available) = package_version(source)? else {
+        return Ok(None);
+    };
+    let installed = match probe_launcher(&target.join("lunalauncher.exe")) {
+        Ok(version) => version,
+        Err(_) if installed_shell => return Ok(None),
+        Err(error) => return Err(error.context("Could not read the installed version")),
+    };
+    if installed_shell && installed >= available {
+        return Ok(None);
+    }
+    let action = LocalUpdate::for_versions(installed, available)?;
+    let repair = matches!(action, LocalUpdate::Repair(_));
+    let target = target.canonicalize()?;
+    let data = data.or_else(|| luna_installer_shell::update::update_data_root(&target));
+    let job = UpdateJob {
+        source: source.clone(),
+        target: target.clone(),
+        data,
+        entry: None,
+        launch,
+        action: Some(action),
+    };
+    Ok(Some(Offer {
+        job,
+        repair,
+        versions: if repair {
+            available.to_string()
+        } else {
+            format!("{installed} → {available}")
+        },
+    }))
+}
+
+pub(crate) fn prepare_update(mut job: UpdateJob, language: Language) -> Result<Option<UpdateJob>> {
     let executable = std::env::current_exe()?.canonicalize()?;
     let source_path = job.source.path.canonicalize()?;
     if !executable.starts_with(&job.target) && !source_path.starts_with(&job.target) {
-        return crate::ui::run_update(job, false);
+        return Ok(Some(job.prepare()?));
     }
-
-    // A running Setup inside the tree would lock the very directory being
-    // replaced. Launch its copy outside the installation and let this process exit.
+    // Only a Setup inside the target must hand off before its own file is replaced.
     let work = tempfile::Builder::new()
         .prefix("luna-local-update-")
         .tempdir()?;
@@ -193,16 +216,21 @@ fn start_update(mut job: UpdateJob) -> Result<()> {
     let payload = if source_path == executable {
         worker.clone()
     } else {
-        let file = work.path().join(source_path.file_name().context("payload has no file name")?);
+        let file = work.path().join(
+            source_path
+                .file_name()
+                .context("payload has no file name")?,
+        );
         fs::copy(source_path, &file)?;
         file
     };
     job.source = PayloadSource::from_path(payload)?;
     Command::new(&worker)
         .current_dir(work.path())
+        .env("LUNA_SETUP_LANGUAGE", language.code())
         .args(job.worker_args(&worker)?)
         .spawn()
         .context("open update progress window")?;
     let _ = work.keep();
-    Ok(())
+    Ok(None)
 }

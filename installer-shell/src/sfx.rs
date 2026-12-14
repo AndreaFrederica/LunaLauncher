@@ -75,6 +75,27 @@ impl PayloadSource {
         }
     }
 
+    /// Copy the executable preceding the SFX footer, or a standalone shell as-is.
+    pub fn copy_stub_to(&self, target: &Path) -> Result<()> {
+        let file = File::open(&self.path)?;
+        let metadata = file.metadata()?;
+        let size = match self.footer {
+            Some(footer) => footer
+                .payload_offset
+                .checked_sub(FOOTER_SIZE as u64)
+                .context("invalid SFX stub offset")?,
+            None => metadata.len(),
+        };
+        let parent = target.parent().context("installer shell has no parent directory")?;
+        let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+        if size == 0 || io::copy(&mut file.take(size), &mut staged)? != size {
+            bail!("empty or truncated installer stub");
+        }
+        staged.as_file().set_permissions(metadata.permissions())?;
+        staged.persist(target)?;
+        Ok(())
+    }
+
     pub fn payload_range(&self) -> Result<(u64, u64)> {
         let length = std::fs::metadata(&self.path)?.len();
         match self.footer {
@@ -233,5 +254,13 @@ mod tests {
             .read_to_end(&mut bytes)
             .unwrap();
         assert_eq!(bytes, b"payload bytes");
+
+        let installed = directory.path().join("installed.bin");
+        source.copy_stub_to(&installed).unwrap();
+        assert_eq!(std::fs::read(&installed).unwrap(), b"stub");
+        let standalone = PayloadSource::from_path(&installed).unwrap();
+        assert!(standalone.footer.is_none());
+        standalone.copy_stub_to(&output).unwrap();
+        assert_eq!(std::fs::read(&output).unwrap(), b"stub");
     }
 }

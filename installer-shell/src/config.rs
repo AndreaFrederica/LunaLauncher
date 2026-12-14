@@ -85,15 +85,19 @@ pub fn load() -> Result<Option<InstallConfig>> {
 }
 
 pub fn save(config: &InstallConfig) -> Result<()> {
+    save_with_preference_path(config, config_path().as_deref())
+}
+
+fn save_with_preference_path(config: &InstallConfig, preference: Option<&Path>) -> Result<()> {
     save_install(config)?;
-    let Some(path) = config_path() else {
+    let Some(path) = preference.filter(|_| !config.portable_mode) else {
         return Ok(());
     };
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let contents = serde_json::to_string_pretty(config)?;
-    fs::write(&path, contents)
+    fs::write(path, contents)
         .with_context(|| format!("write installer config: {}", path.display()))?;
     Ok(())
 }
@@ -143,6 +147,26 @@ pub fn is_within_install_dir(path: &Path, install_dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_installs_do_not_change_shared_preferences() {
+        let root = tempfile::tempdir().unwrap();
+        let shared = root.path().join("installer.json");
+        let mut config: InstallConfig = serde_json::from_str(r#"{"install_dir":"unused"}"#).unwrap();
+        config.portable_mode = true;
+        for (index, name) in ["first", "second"].into_iter().enumerate() {
+            let directory = root.path().join(name);
+            fs::create_dir(&directory).unwrap();
+            config.install_dir = directory.clone();
+            save_with_preference_path(&config, Some(&shared)).unwrap();
+            assert_eq!(load_install(&directory).unwrap().unwrap().install_dir, directory);
+            if index == 0 {
+                assert!(!shared.exists());
+                fs::write(&shared, b"existing preferences").unwrap();
+            }
+        }
+        assert_eq!(fs::read(&shared).unwrap(), b"existing preferences");
+    }
 
     #[test]
     fn older_installer_config_defaults_to_system_data_and_custom_path_roundtrips() {

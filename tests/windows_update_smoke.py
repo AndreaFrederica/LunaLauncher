@@ -104,18 +104,20 @@ def main() -> None:
 
         # An external program holding a child file produces ERROR_ACCESS_DENIED
         # even when the updater has full rights to the installation directory.
-        with world.open('rb'):
+        with (target / 'lunalauncher.exe').open('rb'):
             update(setup, False)
             failure = (data / '.prism_launcher_update.fail').read_text(encoding='utf-8')
-            assert 'os error 5' in failure and '5 秒' in failure, failure
+            assert 'lunalauncher.exe' in failure and 'restored' in failure, failure
             assert (target / 'lunalauncher.exe').read_bytes() == b'old launcher'
             assert list(target.parent.glob('.luna-update-backup-*')) == [earlier]
             assert not list(target.parent.glob('.luna-update-stage-*'))
         # The worker itself inherited a directory inside the installation.
-        run([str(setup), '--update', '--update-headless', '--install-dir', str(target),
-             '--data-root', str(data), '--restart-entry', 'neo', '--no-launch'], cwd=data)
+        with world.open('rb') as save:
+            run([str(setup), '--update', '--update-headless', '--install-dir', str(target),
+                 '--data-root', str(data), '--restart-entry', 'neo', '--no-launch'], cwd=data)
+            assert save.read() == b'keep my world'
         assert not (data / '.prism_launcher_update.fail').exists()
-        print('PASS: locked child file left old installation intact, retry from UserData succeeded')
+        print('PASS: locked executable rolled back; update succeeded with open save and inherited UserData cwd')
         assert world.read_text() == "keep my world"
         assert (target / "custom.json5").read_text() == "{user: true}"
         assert not (target / "obsolete.dll").exists()
@@ -124,10 +126,11 @@ def main() -> None:
         state = json.loads((target / ".luna-update.json").read_text())
         assert state["restartEntry"] == "neo" and Path(state["backupDirectory"]).is_dir()
         assert (data / ".lunalauncher_update.success").exists()
-        assert digest(target / "luna-installer-shell.exe") == digest(outer) == digest(setup)
+        assert digest(target / "luna-installer-shell.exe") == digest(args.installer)
+        assert digest(outer) == digest(setup)
         assert record["adjacent_setup"] == outer.name
         assert digest(unrelated) == unrelated_digest
-        print("PASS: discovered a custom-named legacy Setup from the previous backup and updated both EXEs")
+        print("PASS: discovered a custom-named legacy Setup from the previous backup, refreshed full Setup and installed only its stub")
         old_digest = digest(target / "lunalauncher.exe")
         old_record = (target / ".luna-install.json").read_bytes()
 
@@ -139,7 +142,10 @@ def main() -> None:
             (target / "luna-neo-ui.exe").unlink()
             autodiscovery = target.parent / "独立更新.exe"
             shutil.copy2(numbered, autodiscovery)
-            run([str(autodiscovery), "--update", "--update-headless", "--no-launch"])
+            result = run([str(autodiscovery), "--update", "--update-headless", "--no-launch"], False)
+            assert b"--install-dir" in result.stderr
+            assert not (target / "luna-neo-ui.exe").exists()
+            run([str(autodiscovery), "--update", "--update-headless", "--install-dir", str(target), "--no-launch"])
             assert digest(target / "luna-neo-ui.exe") == digest(payload / "luna-neo-ui.exe")
             assert world.read_text() == "keep my world"
             assert not (data / ".prism_launcher_update.fail").exists()
@@ -156,6 +162,7 @@ def main() -> None:
             assert world.read_text() == "keep my world"
             run([str(numbered), "--update", "--update-headless", "--install-dir", str(target), "--no-launch"])
             assert digest(target / "lunalauncher.exe") == old_digest
+            assert digest(target / "luna-installer-shell.exe") == digest(args.installer)
             assert digest(outer) == digest(numbered)
             assert digest(unrelated) == unrelated_digest
             assert world.read_text() == "keep my world"
@@ -163,7 +170,7 @@ def main() -> None:
             downgrade = package("standalone-downgrade", "0.0.1")
             result = run([str(downgrade), "--update", "--update-headless", "--install-dir", str(target), "--no-launch"], False)
             assert b"newer than package version" in result.stderr
-            print("PASS: standalone auto-discovery and repair, explicit upgrade, downgrade rejection, and version validation")
+            print("PASS: missing target rejected, explicit repair and upgrade, downgrade rejection, and version validation")
 
         damaged = root / "damaged.exe"
         shutil.copy2(setup, damaged)
@@ -179,7 +186,8 @@ def main() -> None:
         (payload / "lunalauncher.exe").write_bytes(b"invalid executable")
         update(package("bad-program"), False)
         assert digest(target / "lunalauncher.exe") == old_digest
-        assert digest(target / "luna-installer-shell.exe") == digest(outer) == old_setup_digest
+        assert digest(target / "luna-installer-shell.exe") == digest(args.installer)
+        assert digest(outer) == old_setup_digest
         assert (target / ".luna-install.json").read_bytes() == old_record
         assert world.read_text() == "keep my world"
         assert (data / ".prism_launcher_update.fail").exists()
@@ -202,14 +210,16 @@ def main() -> None:
         try:
             update(pending, False)
             assert "replace Setup" in (data / ".prism_launcher_update.fail").read_text(encoding="utf-8")
-            assert digest(target / "luna-installer-shell.exe") == digest(outer) == old_setup_digest
+            assert digest(target / "luna-installer-shell.exe") == digest(args.installer)
+            assert digest(outer) == old_setup_digest
             assert (target / ".luna-install.json").read_bytes() == old_record
             assert not (target / "marker.txt").exists()
             assert world.read_text() == "keep my world"
         finally:
             kernel32.CloseHandle(handle)
         update(pending, True)
-        assert digest(target / "luna-installer-shell.exe") == digest(outer) == digest(pending)
+        assert digest(target / "luna-installer-shell.exe") == digest(args.installer)
+        assert digest(outer) == digest(pending)
         assert digest(unrelated) == unrelated_digest
         assert (target / "marker.txt").read_text() == "new program files"
         print("PASS: locked external Setup rolls back both entries and update succeeds after unlock")

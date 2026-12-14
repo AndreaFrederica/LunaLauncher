@@ -37,6 +37,7 @@
  */
 
 #include "LauncherPartLaunch.h"
+#include "minecraft/auth/AuthSession.h"
 
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -288,6 +289,16 @@ void LauncherPartLaunch::executeTask()
 
 void LauncherPartLaunch::on_state(LoggedProcess::State state)
 {
+    const auto failureReason = [this]() {
+        if (m_session && m_session->unifiedPass) {
+            switch (static_cast<quint32>(m_process.exitCode())) {
+                case 0x80000000u: return tr("The UnifiedPass client reported an unknown error.");
+                case 0x80000001u: return tr("UnifiedPass rejected the server ID. Check the account settings.");
+                case 0x80000002u: return tr("UnifiedPass could not connect. Check your network connection.");
+            }
+        }
+        return tr("Game crashed.");
+    };
     switch (state) {
         case LoggedProcess::FailedToStart: {
             const auto reason = tr("Could not launch Minecraft: %1").arg(m_process.errorString());
@@ -303,7 +314,7 @@ void LauncherPartLaunch::on_state(LoggedProcess::State state)
             if (m_parent->wasAbortedByUser())
                 emitAborted();
             else
-                emitFailed(tr("Game crashed."));
+                emitFailed(failureReason());
             return;
         }
         case LoggedProcess::Finished: {
@@ -321,7 +332,7 @@ void LauncherPartLaunch::on_state(LoggedProcess::State state)
                 return;
             }
             if (exitCode != 0) {
-                emitFailed(tr("Game crashed."));
+                emitFailed(failureReason());
                 return;
             }
             // FIXME: make this work again

@@ -10,12 +10,15 @@
       <q-btn v-if="offlineAccountAllowed" flat :label="t('xmcl.account.addOffline')" :disable="busy" @click="openLogin('offline')" />
       <q-btn v-if="thirdPartyAccountAllowed" flat :label="t('xmcl.account.addYggdrasil')" :disable="busy" @click="openLogin('yggdrasil')" />
       <q-btn v-if="thirdPartyAccountAllowed" flat :label="t('xmcl.account.addUnifiedPass')" :disable="busy" @click="openLogin('unified-pass')" />
+      <q-btn v-if="thirdPartyAccountAllowed" flat :label="t('xmcl.account.addLittleSkin')" :disable="busy" @click="openLogin('littleskin')" />
     </div>
   </div>
   <AccountPanel :accounts="props.accounts" :busy="busy" :execute="execute" @changed="onChanged" />
+<LittleSkinPanel :accounts="props.accounts" :execute="execute" @changed="onChanged" />
 </template>
 
 <script setup lang="ts">
+import LittleSkinPanel from "../../../components/LittleSkinPanel.vue";
 import { inject } from 'vue';
 import AccountPanel from '../../../components/AccountPanel.vue';
 import { XmclAccountContextKey } from './XmclAccountContext';

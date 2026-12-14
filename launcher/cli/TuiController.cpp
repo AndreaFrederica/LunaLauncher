@@ -149,14 +149,14 @@ bool TuiController::loginAccount(LauncherApi& service)
     const auto type = parameters.value("type").toString();
     if (type != "microsoft") {
         const auto username = m_interaction.input(tr("Username"), false);
-        if (!username || username->trimmed().isEmpty())
+        if (!username || (type == "unified-pass" ? username->isEmpty() : username->trimmed().isEmpty()))
             return false;
-        parameters.insert("username", username->trimmed());
+        parameters.insert("username", type == "unified-pass" ? *username : username->trimmed());
     }
     if (type == "yggdrasil") {
         const auto authUrl = m_interaction.input(tr("Authentication server URL"), false);
-        const auto sessionUrl = m_interaction.input(tr("Session server URL"), false);
-        if (!authUrl || !sessionUrl || authUrl->trimmed().isEmpty() || sessionUrl->trimmed().isEmpty())
+        const auto sessionUrl = m_interaction.input(tr("Session server URL (optional; defaults to auth URL)"), false);
+        if (!authUrl || !sessionUrl || authUrl->trimmed().isEmpty())
             return false;
         parameters.insert("authUrl", authUrl->trimmed());
         parameters.insert("sessionUrl", sessionUrl->trimmed());

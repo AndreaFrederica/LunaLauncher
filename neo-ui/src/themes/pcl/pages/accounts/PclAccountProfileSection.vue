@@ -17,8 +17,10 @@
           </div>
         </PclCard>
       </div>
+<LittleSkinPanel :accounts="accounts" :execute="execute" @changed="emit('changed')" />
 </template>
 <script setup lang="ts">
+import LittleSkinPanel from "../../../../components/LittleSkinPanel.vue";
 import { inject } from 'vue'; import { PclAccountContextKey } from './PclAccountContext';
 import PclAccountPanel from './PclAccountPanel.vue'; import PclCard from '../../components/PclCard.vue'; import PclButton from '../../components/PclButton.vue'; import PclCheckbox from '../../components/PclCheckbox.vue'; import PclHint from '../../components/PclHint.vue'; import PclIcon from '../../components/PclIcon.vue'; import PclIconButton from '../../components/PclIconButton.vue'; import PclInput from '../../components/PclInput.vue'; import PclListItem from '../../components/PclListItem.vue'; import PclLoading from '../../components/PclLoading.vue'; import PclSelect from '../../components/PclSelect.vue';
 const context = inject(PclAccountContextKey); if (!context) throw new Error('PclAccountContext is missing');

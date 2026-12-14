@@ -13,6 +13,8 @@
   </div>
 </template>
 <script setup lang="ts">
+import { unifiedPassLogin } from '../../../unifiedPass';
+import { littleSkinLogin, isLittleSkinPasswordLogin } from '../../../littleSkinLogin';
 import { computed, onMounted, provide, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import XmclAccountNav from './XmclAccountNav.vue';
@@ -28,16 +30,21 @@ const thirdPartyAccountAllowed = computed(() => runtimeInfo.value.thirdPartyAcco
 const restrictedOfflineName = computed(() => runtimeInfo.value.restrictedOfflineName || '');
 const busy = computed(() => props.busy);
 function skinFaceStyle(url:string){return {backgroundImage:`url(\"${String(url).replace(/\"/g,'%22')}\")`};}const sections=[{id:'profile',label:t('xmcl.account.profile'),icon:'person'},{id:'presets',label:t('xmcl.account.services'),icon:'dns'},{id:'tools',label:t('xmcl.account.tools'),icon:'build'}];
-const loginShown=ref(false),loginType=ref('microsoft'),loginForm=ref<any>({username:'',password:'',authUrl:'',sessionUrl:'',serverId:'',baseUrl:'',presetName:'',managedLocal:false,sourceName:'',tokenType:'Standard',authenticateEndpoint:'',refreshEndpoint:'',validateEndpoint:'',profileEndpoint:'',oauthTokenEndpoint:''});const presetShown=ref(false),presetEditing=ref<any>(null),presetForm=ref<any>({name:'',authUrl:'',sessionUrl:'',tokenType:'Standard'});const loginTitle=computed(()=>({microsoft:t('xmcl.account.loginMicrosoft'),offline:t('xmcl.account.addOffline'),yggdrasil:t('xmcl.account.loginYggdrasil'),'unified-pass':t('xmcl.account.loginUnifiedPass')} as any)[loginType.value]||t('xmcl.account.loginAccount'));
-function applyPreset(name:string){const preset=presets.value.find((p:any)=>p.name===name);if(!preset)return;Object.assign(loginForm.value,{authUrl:preset.authUrl||'',sessionUrl:preset.sessionUrl||'',sourceName:preset.sourceName||preset.name||'',tokenType:preset.tokenType||'Standard',managedLocal:Boolean(preset.managedLocal),authenticateEndpoint:preset.authenticateEndpoint||'',refreshEndpoint:preset.refreshEndpoint||'',validateEndpoint:preset.validateEndpoint||'',profileEndpoint:preset.profileEndpoint||'',oauthTokenEndpoint:preset.oauthTokenEndpoint||''});}
-function openLogin(type:string){if(type==='offline'&&!offlineAccountAllowed.value)type='microsoft';const preset=presets.value.find((p:any)=>!p.builtin)||presets.value[0];loginType.value=type;loginForm.value={username:'',password:'',authUrl:'',sessionUrl:'',serverId:'',baseUrl:'',presetName:preset?.name||'',managedLocal:false,sourceName:'',tokenType:'Standard',authenticateEndpoint:'',refreshEndpoint:'',validateEndpoint:'',profileEndpoint:'',oauthTokenEndpoint:''};if(type==='yggdrasil'&&preset)applyPreset(preset.name);loginShown.value=true;}
+const loginShown=ref(false),loginType=ref('microsoft'),loginForm=ref<any>({username:'',password:'',authUrl:'',sessionUrl:'',serverId:'',presetName:'',managedLocal:false,sourceName:'',tokenType:'Standard',authenticateEndpoint:'',refreshEndpoint:'',validateEndpoint:'',profileEndpoint:'',oauthTokenEndpoint:'',littleSkinMode:'password'});const presetShown=ref(false),presetEditing=ref<any>(null),presetForm=ref<any>({name:'',authUrl:'',sessionUrl:'',tokenType:'Standard'});const loginTitle=computed(()=>({microsoft:t('xmcl.account.loginMicrosoft'),offline:t('xmcl.account.addOffline'),yggdrasil:t('xmcl.account.loginYggdrasil'),'unified-pass':t('xmcl.account.loginUnifiedPass'),littleskin:t('xmcl.account.loginLittleSkin')} as any)[loginType.value]||t('xmcl.account.loginAccount'));
+function applyPreset(name:string){loginForm.value.password='';const preset=presets.value.find((p:any)=>p.name===name) || {};Object.assign(loginForm.value,{authUrl:preset.authUrl||'',sessionUrl:preset.sessionUrl===preset.authUrl?'':preset.sessionUrl||'',sourceName:preset.sourceName||preset.name||'',tokenType:preset.tokenType||'Standard',managedLocal:Boolean(preset.managedLocal),authenticateEndpoint:preset.authenticateEndpoint||'',refreshEndpoint:preset.refreshEndpoint||'',validateEndpoint:preset.validateEndpoint||'',profileEndpoint:preset.profileEndpoint||'',oauthTokenEndpoint:preset.oauthTokenEndpoint||''});}
+function openLogin(type:string){error.value='';if(type==='offline'&&!offlineAccountAllowed.value)type='microsoft';const preset=presets.value.find((p:any)=>!p.builtin && !p.official);loginType.value=type;loginForm.value={littleSkinMode:'password',username:'',password:'',authUrl:'',sessionUrl:'',serverId:'',presetName:preset?.name||'',managedLocal:false,sourceName:'',tokenType:'Standard',authenticateEndpoint:'',refreshEndpoint:'',validateEndpoint:'',profileEndpoint:'',oauthTokenEndpoint:''};if(type==='yggdrasil'&&preset)applyPreset(preset.name);loginShown.value=true;}
 async function submitLogin() {
+  error.value = '';
   try {
-    const parameters: Record<string, unknown> = { type: loginType.value };
+    const parameters: Record<string, unknown> = loginType.value === 'littleskin' ? littleSkinLogin(loginForm.value) : { type: loginType.value };
     if (loginType.value === 'offline') {
       parameters.username = restrictedOfflineName.value || loginForm.value.username;
-    } else if (loginType.value !== 'microsoft') {
-      const { presetName, ...form } = loginForm.value;
+    } else if (loginType.value === 'littleskin' && isLittleSkinPasswordLogin(loginForm.value)) {
+      if (!loginForm.value.username.trim() || !loginForm.value.password) return;
+    } else if (loginType.value === 'unified-pass') {
+      Object.assign(parameters, unifiedPassLogin(loginForm.value));
+    } else if (loginType.value === 'yggdrasil') {
+      const { presetName, serverId, littleSkinMode, ...form } = loginForm.value;
       Object.assign(parameters, form);
     }
     await props.execute('account.login', parameters);
@@ -51,7 +58,7 @@ function onChanged(){emit('changed');}
 function accountRef(account:any){return String(account?.internalId || account?.id || account?.profileName || '');}
 async function loadPresets(){try{const r=await props.execute('account.preset.list');presets.value=Array.isArray(r)?r:[];}catch(e){error.value=String(e);}}
 async function refreshAll(){for(const account of props.accounts)try{await props.execute('account.refresh',{account:accountRef(account)});}catch(e){error.value=String(e);}emit('changed');}
-function editPreset(p:any){presetEditing.value=p;presetForm.value={name:p.name||'',authUrl:p.authUrl||'',sessionUrl:p.sessionUrl||'',tokenType:p.tokenType||'Standard'};presetShown.value=true;}
+function editPreset(p:any){presetEditing.value=p;presetForm.value={name:p.name||'',authUrl:p.authUrl||'',sessionUrl:p.sessionUrl===p.authUrl?'':p.sessionUrl||'',tokenType:p.tokenType||'Standard'};presetShown.value=true;}
 function addPreset(){presetEditing.value=null;presetForm.value={name:'',authUrl:'',sessionUrl:'',tokenType:'Standard'};presetShown.value=true;}
 async function savePreset(){try{const p:any={...presetForm.value};if(presetEditing.value){await props.execute('account.preset.edit',{originalName:presetEditing.value.name,...p,authenticateEndpoint:presetEditing.value.authenticateEndpoint,refreshEndpoint:presetEditing.value.refreshEndpoint,validateEndpoint:presetEditing.value.validateEndpoint,profileEndpoint:presetEditing.value.profileEndpoint,oauthTokenEndpoint:presetEditing.value.oauthTokenEndpoint});}else await props.execute('account.preset.add',p);presetShown.value=false;await loadPresets();}catch(e){error.value=String(e);}}
 async function removePreset(p:any){try{await props.execute('account.preset.remove',{name:p.name,confirm:true});await loadPresets();}catch(e){error.value=String(e);}}

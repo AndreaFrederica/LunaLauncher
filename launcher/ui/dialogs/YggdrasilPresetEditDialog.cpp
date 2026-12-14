@@ -17,15 +17,16 @@
  */
 
 #include "YggdrasilPresetEditDialog.h"
+#include "minecraft/auth/YggdrasilAddress.h"
 #include "ui_YggdrasilPresetEditDialog.h"
 
+#include <QCheckBox>
+#include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
-#include <QCheckBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QVBoxLayout>
-#include <QDialogButtonBox>
 
 YggdrasilPresetEditDialog::YggdrasilPresetEditDialog(QWidget* parent) : QDialog(parent), ui(new Ui::YggdrasilPresetEditDialog)
 {
@@ -60,11 +61,11 @@ void YggdrasilPresetEditDialog::setupUi()
     basicLayout->addRow(tr("Name:"), m_nameEdit);
 
     m_authUrlEdit = new QLineEdit(this);
-    m_authUrlEdit->setPlaceholderText(tr("https://example.com/auth"));
+    m_authUrlEdit->setPlaceholderText(tr("littleskin.cn or a full API URL"));
     basicLayout->addRow(tr("Auth Server URL:"), m_authUrlEdit);
 
     m_sessionUrlEdit = new QLineEdit(this);
-    m_sessionUrlEdit->setPlaceholderText(tr("https://example.com/session"));
+    m_sessionUrlEdit->setPlaceholderText(tr("Optional, defaults to the authentication address"));
     basicLayout->addRow(tr("Session Server URL:"), m_sessionUrlEdit);
 
     mainLayout->addWidget(basicGroup);
@@ -110,7 +111,7 @@ void YggdrasilPresetEditDialog::loadPreset(const YggdrasilPreset& preset)
 {
     m_nameEdit->setText(preset.name);
     m_authUrlEdit->setText(preset.authUrl);
-    m_sessionUrlEdit->setText(preset.sessionUrl);
+    m_sessionUrlEdit->setText(preset.authUrl == preset.sessionUrl ? QString() : preset.sessionUrl);
     m_authenticateEndpointEdit->setText(preset.authenticateEndpoint);
     m_refreshEndpointEdit->setText(preset.refreshEndpoint);
     m_validateEndpointEdit->setText(preset.validateEndpoint);
@@ -133,7 +134,7 @@ void YggdrasilPresetEditDialog::onAccepted()
         return;
     }
 
-    if (sessionUrl.isEmpty()) {
+    if (!YggdrasilAddress::normalize(authUrl, sessionUrl)) {
         m_sessionUrlEdit->setFocus();
         return;
     }

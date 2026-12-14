@@ -17,6 +17,8 @@
  */
 
 #include "Nide8AuthDownloadTask.h"
+#include <QCryptographicHash>
+#include <QFile>
 
 #include <QDir>
 #include <QFileInfo>
@@ -25,8 +27,11 @@
 #include "Application.h"
 #include "FileSystem.h"
 #include "minecraft/auth/Nide8Auth.h"
+#include "launch/LaunchTask.h"
+#include "java/JavaVersion.h"
 
-Nide8AuthDownloadTask::Nide8AuthDownloadTask(LaunchTask* parent) : LaunchStep(parent)
+Nide8AuthDownloadTask::Nide8AuthDownloadTask(LaunchTask* parent, const QString& expectedHash)
+    : LaunchStep(parent), m_expectedHash(expectedHash.trimmed().toLatin1().toLower())
 {
     m_network.reset(new QNetworkAccessManager(this));
     m_jarPath = Nide8Auth::instance().getLocalPath();
@@ -49,12 +54,27 @@ void Nide8AuthDownloadTask::executeTask()
     m_abortRequested = false;
     setStatus(tr("Checking nide8auth.jar..."));
 
-    // Check if we already have a valid cached version
-    QFileInfo fileInfo(m_jarPath);
-    if (fileInfo.exists() && fileInfo.size() >= 50 * 1024) {
-        // File exists and is larger than 50KB, consider it valid
-        emitSucceeded();
+    const JavaVersion javaVersion(m_parent->instance()->settings()->get("JavaVersion").toString());
+    if (!javaVersion.major() || javaVersion.major() < 8 ||
+        (javaVersion.major() == 8 && javaVersion.security() < 101)) {
+        emitFailed(tr("UnifiedPass requires Java 8 update 101 or newer."));
         return;
+    }
+
+    if (!m_expectedHash.isEmpty() &&
+        (m_expectedHash.size() != 40 || QByteArray::fromHex(m_expectedHash).toHex() != m_expectedHash)) {
+        emitFailed(tr("UnifiedPass returned an invalid component SHA-1."));
+        return;
+    }
+    {
+        QFile cached(m_jarPath);
+        QCryptographicHash hash(QCryptographicHash::Sha1);
+        if (cached.open(QIODevice::ReadOnly) && cached.size() >= 50 * 1024) {
+            if (m_expectedHash.isEmpty() || (hash.addData(&cached) && hash.result().toHex() == m_expectedHash)) {
+                emitSucceeded();
+                return;
+            }
+        }
     }
 
     // Need to download
@@ -97,8 +117,9 @@ void Nide8AuthDownloadTask::downloadJarFinished()
     m_jarReply->deleteLater();
     m_jarReply = nullptr;
 
-    if (jarData.size() < 50 * 1024) {
-        emitFailed(tr("Downloaded nide8auth.jar is too small"));
+    if (jarData.size() < 50 * 1024 ||
+        (!m_expectedHash.isEmpty() && QCryptographicHash::hash(jarData, QCryptographicHash::Sha1).toHex() != m_expectedHash)) {
+        emitFailed(tr("The downloaded nide8auth.jar is invalid or does not match the server metadata."));
         return;
     }
 

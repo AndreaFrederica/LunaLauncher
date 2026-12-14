@@ -263,6 +263,10 @@ set(MINECRAFT_SOURCES
     ui/dialogs/EnhancedOfflineDialog.cpp
     ui/dialogs/EnhancedOfflineDialog.h
     minecraft/auth/MinecraftAccount.h
+    minecraft/auth/YggdrasilAddress.h
+    minecraft/auth/steps/YggdrasilResponse.h
+    minecraft/auth/steps/YggdrasilAddressProbe.h
+    api/LittleSkinApi.h
     minecraft/auth/Parsers.cpp
     minecraft/auth/Parsers.h
 
@@ -920,6 +924,10 @@ set(LUNA_FEATURE_SOURCES
     minecraft/auth/Nide8AuthDownload.h
     minecraft/auth/Nide8AuthDownloadTask.cpp
     minecraft/auth/Nide8AuthDownloadTask.h
+    minecraft/auth/steps/LittleSkinOAuthStep.cpp
+    minecraft/auth/steps/LittleSkinOAuthStep.h
+    minecraft/auth/steps/LittleSkinMinecraftTokenStep.cpp
+    minecraft/auth/steps/LittleSkinMinecraftTokenStep.h
     minecraft/auth/steps/YggdrasilAuthStep.cpp
     minecraft/auth/steps/YggdrasilAuthStep.h
     minecraft/auth/steps/YggdrasilProfileStep.cpp

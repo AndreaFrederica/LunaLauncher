@@ -19,16 +19,26 @@
 #include "YggdrasilLoginDialog.h"
 #include "ui_YggdrasilLoginDialog.h"
 
+#include <QDesktopServices>
+#include <QUrl>
+
 #include "minecraft/auth/AuthFlow.h"
 
 YggdrasilLoginDialog::YggdrasilLoginDialog(QWidget* parent) : QDialog(parent), ui(new Ui::YggdrasilLoginDialog)
 {
     ui->setupUi(this);
+    ui->authServerEdit->setPlaceholderText(tr("littleskin.cn or a full API URL"));
+    ui->sessionServerEdit->setPlaceholderText(tr("Optional, defaults to the authentication address"));
 
+    connect(this, &QDialog::rejected, this, [this] {
+        if (m_authflow_task && m_authflow_task->isRunning())
+            m_authflow_task->abort();
+    });
     loadPresets();
 
     // Connect button signals
     connect(ui->loginButton, &QPushButton::clicked, this, &YggdrasilLoginDialog::startLogin);
+    connect(ui->littleSkinButton, &QPushButton::clicked, this, &YggdrasilLoginDialog::startLittleSkinLogin);
     connect(ui->cancelButton, &QPushButton::clicked, this, &YggdrasilLoginDialog::reject);
 
     // Connect preset combo box
@@ -37,7 +47,7 @@ YggdrasilLoginDialog::YggdrasilLoginDialog(QWidget* parent) : QDialog(parent), u
             // index 0 is "Custom", actual presets start at index 1
             const auto& preset = m_presets[index - 1];
             ui->authServerEdit->setText(preset.authUrl);
-            ui->sessionServerEdit->setText(preset.sessionUrl);
+            ui->sessionServerEdit->setText(preset.authUrl == preset.sessionUrl ? QString() : preset.sessionUrl);
             // Set endpoint configuration from preset
             ui->refreshEndpointEdit->setText(preset.refreshEndpoint);
             ui->validateEndpointEdit->setText(preset.validateEndpoint);
@@ -47,7 +57,8 @@ YggdrasilLoginDialog::YggdrasilLoginDialog(QWidget* parent) : QDialog(parent), u
             // Store the current preset's endpoint configuration
             m_currentPreset = preset;
         } else {
-            // Clear endpoints when "Custom" is selected
+            ui->authServerEdit->clear();
+            ui->sessionServerEdit->clear();
             ui->refreshEndpointEdit->clear();
             ui->validateEndpointEdit->clear();
             ui->authenticateEndpointEdit->clear();
@@ -66,9 +77,9 @@ YggdrasilLoginDialog::YggdrasilLoginDialog(QWidget* parent) : QDialog(parent), u
 
     // Enable login button only when required fields are filled
     auto validateInput = [this]() {
-        bool valid = !ui->usernameEdit->text().isEmpty() && !ui->passwordEdit->text().isEmpty() &&
-                     !ui->authServerEdit->text().isEmpty() && !ui->sessionServerEdit->text().isEmpty();
-        ui->loginButton->setEnabled(valid);
+        bool valid =
+            !ui->usernameEdit->text().isEmpty() && !ui->passwordEdit->text().isEmpty() && !ui->authServerEdit->text().trimmed().isEmpty();
+        ui->loginButton->setEnabled(valid && (!m_authflow_task || !m_authflow_task->isRunning()));
     };
 
     connect(ui->usernameEdit, &QLineEdit::textChanged, validateInput);
@@ -129,9 +140,8 @@ void YggdrasilLoginDialog::startLogin()
     }
 
     // Create account
-    m_account = MinecraftAccount::createYggdrasil(username, password, authUrl, sessionUrl, sourceName,
-                                                   refreshEndpoint, validateEndpoint, authenticateEndpoint, profileEndpoint,
-                                                   oauthTokenEndpoint, tokenType);
+    m_account = MinecraftAccount::createYggdrasil(username, password, authUrl, sessionUrl, sourceName, refreshEndpoint, validateEndpoint,
+                                                  authenticateEndpoint, profileEndpoint, oauthTokenEndpoint, tokenType);
 
     // Start auth flow
     m_authflow_task = m_account->login(false);
@@ -141,11 +151,35 @@ void YggdrasilLoginDialog::startLogin()
     connect(m_authflow_task.get(), &Task::aborted, this, &YggdrasilLoginDialog::onAuthFlowAborted);
     connect(m_authflow_task.get(), &Task::status, this, &YggdrasilLoginDialog::onAuthFlowStatus);
 
+    ui->littleSkinButton->setEnabled(false);
     m_authflow_task->start();
 
     ui->loginButton->setEnabled(false);
     ui->loginButton->setText(tr("Logging in..."));
     ui->cancelButton->setText(tr("Cancel"));
+}
+
+void YggdrasilLoginDialog::startLittleSkinLogin()
+{
+    m_account = MinecraftAccount::createLittleSkinConnect();
+    m_authflow_task = m_account->login(false);
+    connect(m_authflow_task.get(), &Task::failed, this, &YggdrasilLoginDialog::onTaskFailed);
+    connect(m_authflow_task.get(), &Task::succeeded, this, &YggdrasilLoginDialog::accept);
+    connect(m_authflow_task.get(), &Task::aborted, this, &YggdrasilLoginDialog::reject);
+    connect(m_authflow_task.get(), &Task::status, this, &YggdrasilLoginDialog::onAuthFlowStatus);
+    connect(m_authflow_task.get(), &AuthFlow::authorizeWithBrowserWithExtra, this, &YggdrasilLoginDialog::onDeviceCode);
+    ui->littleSkinButton->setEnabled(false);
+    m_authflow_task->start();
+    ui->loginButton->setEnabled(false);
+    ui->littleSkinButton->setEnabled(false);
+    ui->cancelButton->setText(tr("Cancel"));
+}
+
+void YggdrasilLoginDialog::onDeviceCode(QString url, QString code, int expiresIn)
+{
+    QDesktopServices::openUrl(QUrl(url));
+    ui->statusLabel->setText(
+        tr("LittleSkin authorization code: %1\nComplete authorization in the browser. Expires in %2 seconds.").arg(code).arg(expiresIn));
 }
 
 MinecraftAccountPtr YggdrasilLoginDialog::newAccount(QWidget* parent)
@@ -168,6 +202,7 @@ void YggdrasilLoginDialog::onTaskFailed(QString reason)
     ui->statusLabel->setText(tr("Login failed: %1").arg(reason));
     ui->statusLabel->setStyleSheet("QLabel { color: red; }");
     ui->loginButton->setEnabled(true);
+    ui->littleSkinButton->setEnabled(true);
     ui->loginButton->setText(tr("Login"));
 }
 
@@ -189,5 +224,6 @@ void YggdrasilLoginDialog::onAuthFlowAborted()
     ui->statusLabel->setText(tr("Login aborted"));
     ui->statusLabel->setStyleSheet("QLabel { color: orange; }");
     ui->loginButton->setEnabled(true);
+    ui->littleSkinButton->setEnabled(true);
     ui->loginButton->setText(tr("Login"));
 }

@@ -676,10 +676,13 @@ void AccountList::setListFilePath(QString path, bool autosave)
 
 bool AccountList::anyAccountIsValid()
 {
-    for (auto account : m_accounts) {
-        if (account->ownsMinecraft() || isDeveloperAccountAllowed(*account)) {
+    for (const auto& account : m_accounts) {
+        if (account->ownsMinecraft() || isDeveloperAccountAllowed(*account))
             return true;
-        }
+        // Third-party sessions can launch through their own authentication
+        // provider and must not be hidden behind the Microsoft ownership gate.
+        if (canAddThirdPartyAccount() && account->isThirdParty() && account->hasProfile() && !account->accessToken().isEmpty())
+            return true;
     }
     return false;
 }

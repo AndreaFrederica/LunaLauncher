@@ -1,12 +1,12 @@
 <template>
-  <PclCard v-if="selectedAccount" :title="t('account.authConfig')" class="pcl-account-auth-config">
+  <PclCard v-if="selectedAccount && !selectedAccount.littleSkinConnect" :title="t('account.authConfig')" class="pcl-account-auth-config">
     <template #actions>
       <span class="pcl-auth-account">{{ selectedAccount.profileName || selectedAccount.displayName || t('account.unnamed') }}</span>
     </template>
-    <PclHint theme="blue">{{ t('account.authHint') }}</PclHint>
+    <PclHint theme="blue">{{ t(selectedAccount.type === 'unified-pass' ? 'ui.passConfig' : 'account.authHint') }}</PclHint>
     <div v-if="selectedAccount.type === 'yggdrasil'" class="pcl-config-grid">
       <label class="pcl-field"><span>{{ t('account.authUrl') }}</span><PclInput v-model="config.authUrl" placeholder="https://..." /></label>
-      <label class="pcl-field"><span>{{ t('account.sessionUrl') }}</span><PclInput v-model="config.sessionUrl" :placeholder="t('account.displayName')" /></label>
+      <label class="pcl-field"><span>{{ t('account.sessionUrl') }}</span><PclInput v-model="config.sessionUrl" :placeholder="config.authUrl" /></label>
       <label class="pcl-field"><span>{{ t('account.serviceName') }}</span><PclInput v-model="config.sourceName" :placeholder="t('account.displayName')" /></label>
       <label class="pcl-field"><span>{{ t('account.tokenType') }}</span><PclSelect v-model="config.tokenType" :options="tokenTypeOptions" /></label>
       <label class="pcl-field"><span>{{ t('ui.authenticateEndpoint') }}</span><PclInput v-model="config.authenticateEndpoint" /></label>
@@ -16,8 +16,7 @@
       <label class="pcl-field"><span>{{ t('ui.oauthTokenEndpoint') }}</span><PclInput v-model="config.oauthTokenEndpoint" /></label>
     </div>
     <div v-else-if="selectedAccount.type === 'unified-pass'" class="pcl-config-grid">
-      <label class="pcl-field"><span>{{ t('ui.unifiedPassServerId') }}</span><PclInput v-model="config.serverId" /></label>
-      <label class="pcl-field"><span>{{ t('ui.apiBaseUrl') }}</span><PclInput v-model="config.baseUrl" /></label>
+      <label class="pcl-field"><span>{{ t('ui.unifiedPassServerId') }}</span><PclInput v-model="config.serverId" :placeholder="t('ui.passId')" /></label>
     </div>
     <PclHint v-else theme="yellow">{{ t('account.authConfigUnavailable') }}</PclHint>
     <div v-if="canConfigure" class="pcl-actions">
@@ -48,7 +47,7 @@ const launcherSession = useLauncherSessionStore();
 const config = ref<any>({
   authUrl: '', sessionUrl: '', sourceName: '', tokenType: 'Standard',
   authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '',
-  serverId: '', baseUrl: '',
+  serverId: '',
 });
 const tokenTypeOptions = [{ label: 'Standard', value: 'Standard' }, { label: 'OAuth', value: 'OAuth' }];
 const selectedAccount = computed(() => {
@@ -63,12 +62,12 @@ const canConfigure = computed(() => selectedAccount.value?.type === 'yggdrasil' 
 function accountKey(account: any) { return String(account?.internalId || account?.id || account?.profileName || ''); }
 function loadConfig(account: any) {
   config.value = {
-    authUrl: account?.yggdrasil?.authUrl || '', sessionUrl: account?.yggdrasil?.sessionUrl || '',
+    authUrl: account?.yggdrasil?.authUrl || '', sessionUrl: account?.yggdrasil?.sessionUrl === account?.yggdrasil?.authUrl ? '' : account?.yggdrasil?.sessionUrl || '',
     sourceName: account?.yggdrasil?.sourceName || '', tokenType: account?.yggdrasil?.tokenType || 'Standard',
     authenticateEndpoint: account?.yggdrasil?.authenticateEndpoint || '', refreshEndpoint: account?.yggdrasil?.refreshEndpoint || '',
     validateEndpoint: account?.yggdrasil?.validateEndpoint || '', profileEndpoint: account?.yggdrasil?.profileEndpoint || '',
     oauthTokenEndpoint: account?.yggdrasil?.oauthTokenEndpoint || '',
-    serverId: account?.unifiedPass?.serverId || '', baseUrl: account?.unifiedPass?.baseUrl || '',
+    serverId: account?.unifiedPass?.serverId || '',
   };
 }
 watch(selectedAccount, account => loadConfig(account), { immediate: true });
@@ -85,7 +84,7 @@ async function saveConfig() {
       profileEndpoint: config.value.profileEndpoint, oauthTokenEndpoint: config.value.oauthTokenEndpoint,
     });
   } else {
-    Object.assign(payload, { serverId: config.value.serverId, baseUrl: config.value.baseUrl });
+    Object.assign(payload, { serverId: config.value.serverId });
   }
   try {
     await execute('account.configure', payload);

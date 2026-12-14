@@ -1,22 +1,25 @@
 #include <QDebug>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include "minecraft/auth/YggdrasilAddress.h"
 
 #include "minecraft/auth/AccountData.h"
 #include "minecraft/auth/LocalYggdrasil.h"
 #include "minecraft/auth/steps/EntitlementsStep.h"
 #include "minecraft/auth/steps/GetSkinStep.h"
 #include "minecraft/auth/steps/LauncherLoginStep.h"
+#include "minecraft/auth/steps/LittleSkinMinecraftTokenStep.h"
+#include "minecraft/auth/steps/LittleSkinOAuthStep.h"
 #include "minecraft/auth/steps/MSADeviceCodeStep.h"
 #include "minecraft/auth/steps/MSAStep.h"
 #include "minecraft/auth/steps/MinecraftProfileStep.h"
+#include "minecraft/auth/steps/UnifiedPassAuthStep.h"
+#include "minecraft/auth/steps/UnifiedPassMetaStep.h"
 #include "minecraft/auth/steps/XboxAuthorizationStep.h"
 #include "minecraft/auth/steps/XboxUserStep.h"
 #include "minecraft/auth/steps/YggdrasilAuthStep.h"
-#include "minecraft/auth/steps/YggdrasilProfileStep.h"
 #include "minecraft/auth/steps/YggdrasilProfileSelectStep.h"
-#include "minecraft/auth/steps/UnifiedPassAuthStep.h"
-#include "minecraft/auth/steps/UnifiedPassMetaStep.h"
+#include "minecraft/auth/steps/YggdrasilProfileStep.h"
 #include "tasks/Task.h"
 
 #include "AuthFlow.h"
@@ -43,29 +46,39 @@ AuthFlow::AuthFlow(AccountData* data, Action action, ProfileSelector selector) :
         m_steps.append(makeShared<MinecraftProfileStep>(m_data));
         m_steps.append(makeShared<GetSkinStep>(m_data));
     } else if (data->type == AccountType::Yggdrasil) {
-        // Yggdrasil authentication flow
-        if (action == Action::Refresh) {
-            m_steps.append(makeShared<YggdrasilAuthStep>(m_data, YggdrasilAuthStep::RequestType::Refresh));
+        // LittleSkin Connect uses OAuth for profile discovery, then exchanges the
+        // selected profile for a standard Yggdrasil Minecraft access token.
+        if (action == Action::LittleSkinOAuth || (action != Action::Refresh && m_data->yggdrasilConfig.littleSkinConnect)) {
+            auto oauth = makeShared<LittleSkinOAuthStep>(m_data);
+            connect(oauth.get(), &LittleSkinOAuthStep::authorizeWithBrowser, this, &AuthFlow::authorizeWithBrowserWithExtra);
+            m_steps.append(oauth);
+            auto selectorStep = makeShared<YggdrasilProfileSelectStep>(m_data);
+            selectorStep->setSelector(selector);
+            m_steps.append(selectorStep);
+            m_steps.append(makeShared<LittleSkinMinecraftTokenStep>(m_data));
+            m_steps.append(makeShared<YggdrasilProfileStep>(m_data));
+            m_steps.append(makeShared<GetSkinStep>(m_data));
         } else {
-            m_steps.append(makeShared<YggdrasilAuthStep>(m_data, YggdrasilAuthStep::RequestType::Authenticate));
+            if (!data->yggdrasilConfig.managedLocal && !data->yggdrasilConfig.littleSkinConnect && action != Action::Refresh)
+                m_steps.append(makeShared<YggdrasilAddress::Discover>(m_data));
+            // Yggdrasil authentication flow
+            if (action == Action::Refresh) {
+                m_steps.append(makeShared<YggdrasilAuthStep>(m_data, YggdrasilAuthStep::RequestType::Refresh));
+            } else {
+                m_steps.append(makeShared<YggdrasilAuthStep>(m_data, YggdrasilAuthStep::RequestType::Authenticate));
+            }
+            // Profile selection step - it will auto-select if only one profile, show dialog if multiple
+            auto profileSelectStep = makeShared<YggdrasilProfileSelectStep>(m_data);
+            profileSelectStep->setSelector(selector);
+            m_steps.append(profileSelectStep);
+            m_steps.append(makeShared<YggdrasilProfileStep>(m_data));
+            m_steps.append(makeShared<GetSkinStep>(m_data));
         }
-        // Profile selection step - it will auto-select if only one profile, show dialog if multiple
-        auto profileSelectStep = makeShared<YggdrasilProfileSelectStep>(m_data);
-        profileSelectStep->setSelector(selector);
-        m_steps.append(profileSelectStep);
-        m_steps.append(makeShared<YggdrasilProfileStep>(m_data));
-        m_steps.append(makeShared<GetSkinStep>(m_data));
     } else if (data->type == AccountType::UnifiedPass) {
-        // UnifiedPass authentication flow
-        // First, fetch server metadata to get the latest API root
         m_steps.append(makeShared<UnifiedPassMetaStep>(m_data));
-        // Authenticate or refresh token
-        if (action == Action::Refresh) {
-            m_steps.append(makeShared<UnifiedPassAuthStep>(m_data, UnifiedPassAuthStep::RequestType::Refresh));
-        } else {
-            m_steps.append(makeShared<UnifiedPassAuthStep>(m_data, UnifiedPassAuthStep::RequestType::Authenticate));
-        }
-        // Reuse Yggdrasil profile steps (API compatible)
+        const auto request = action == Action::Refresh ? UnifiedPassAuthStep::RequestType::Validate
+                                                       : UnifiedPassAuthStep::RequestType::Authenticate;
+        m_steps.append(makeShared<UnifiedPassAuthStep>(m_data, request));
         auto profileSelectStep = makeShared<YggdrasilProfileSelectStep>(m_data);
         profileSelectStep->setSelector(selector);
         m_steps.append(profileSelectStep);
@@ -85,6 +98,8 @@ void AuthFlow::succeed()
             m_data->officialVerifiedAt = QDateTime::currentDateTimeUtc();
         LocalYggdrasil::instance().saveAccountSnapshot(*m_data);
     }
+    if (m_data->type == AccountType::UnifiedPass)
+        m_data->unifiedPassConfig.verifiedAt = QDateTime::currentDateTimeUtc();
     m_data->validity_ = Validity::Certain;
     changeState(AccountTaskState::STATE_SUCCEEDED, tr("Finished all authentication steps"));
 }
@@ -117,7 +132,8 @@ TaskStepProgressList AuthFlow::getStepProgress() const
 {
     TaskStepProgressList result;
     auto add = [&result](const QUuid& id, const QString& label, TaskStepState state) {
-        if (label.isEmpty()) return;
+        if (label.isEmpty())
+            return;
         auto step = std::make_shared<TaskStepProgress>(id);
         step->label = label;
         step->state = state;
@@ -125,10 +141,14 @@ TaskStepProgressList AuthFlow::getStepProgress() const
         step->total = 1;
         result.append(step);
     };
-    for (const auto& step : m_finishedSteps) add(step.id, step.label, TaskStepState::Succeeded);
-    if (!m_failedStep.isEmpty()) add(m_failedStepId, m_failedStep, TaskStepState::Failed);
-    if (m_currentStep) add(m_currentStep->progressId(), m_currentStep->describe(), TaskStepState::Running);
-    for (const auto& step : m_steps) add(step->progressId(), step->describe(), TaskStepState::Waiting);
+    for (const auto& step : m_finishedSteps)
+        add(step.id, step.label, TaskStepState::Succeeded);
+    if (!m_failedStep.isEmpty())
+        add(m_failedStepId, m_failedStep, TaskStepState::Failed);
+    if (m_currentStep)
+        add(m_currentStep->progressId(), m_currentStep->describe(), TaskStepState::Running);
+    for (const auto& step : m_steps)
+        add(step->progressId(), step->describe(), TaskStepState::Waiting);
     return result;
 }
 

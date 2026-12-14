@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "AsyncTaskRuntime.h"
+#include "api/LittleSkinApi.h"
 
 #include <QDateTime>
 #include <QDebug>
@@ -212,6 +213,8 @@ class ApiOperationTask final : public Task {
         return true;
     }
 
+    QString deviceUrl, deviceCode;
+    int deviceExpiresIn = 0;
     QJsonObject pendingInteraction() const { return m_pendingInput; }
     QString resultReference() const { return m_resultReference; }
     QString resultId() const { return m_resultId; }
@@ -273,8 +276,10 @@ class ApiOperationTask final : public Task {
             void status(const QString& message) override { m_owner->setStatus(message); }
             void deviceCode(const QString& url, const QString& code, int expiresIn) override
             {
-                m_owner->setDetails(url.isEmpty() ? code : url + " " + code);
-                Q_UNUSED(expiresIn);
+                m_owner->deviceUrl = url;
+                m_owner->deviceCode = code;
+                m_owner->deviceExpiresIn = expiresIn;
+                m_owner->setStatus(QObject::tr("Waiting for browser authorization"));
             }
             std::optional<QString> input(const QString& prompt, bool secret) override
             {
@@ -393,6 +398,13 @@ const QStringList nativeOperations{
     "server.start", "instance.export", "account.login", "account.refresh", "resource.install"
 };
 
+bool nativeOperation(const QString& op, const QJsonObject& parameters)
+{
+    if (op != "account.login") return nativeOperations.contains(op);
+    const auto type = parameters.value("type").toString().trimmed().toLower();
+    return type == "microsoft" || type == "msa" || type == "microsoft-account" || type == "offline";
+}
+
 QString pathKey(const QString& path)
 {
     const QFileInfo file(path.trimmed());
@@ -407,7 +419,8 @@ QString pathKey(const QString& path)
 
 const QStringList& AsyncTaskRuntime::operations()
 {
-    static const QStringList supported = nativeOperations + QStringList{
+    static const QStringList supported = [] {
+        QStringList result = nativeOperations + QStringList{
         "instance.world.import", "instance.world.create", "instance.world.copy", "instance.world.copy-to",
         "instance.world.delete", "instance.world.rename", "instance.world.reset-icon",
         "instance.import", "instance.create", "instance.special-loader.install", "instance.launch", "modpack.install",
@@ -415,7 +428,12 @@ const QStringList& AsyncTaskRuntime::operations()
         "instance-store.remove", "instance.store-transfer", "startup.set-data-location", "startup.migrate", "startup.dismiss-migration",
         "startup.complete", "vanilla.loader.install", "sync.profile.save", "sync.profile.remove", "sync.profile.plan",
         "sync.profile.apply", "vanilla-instance.provenance", "external-launchers.list-recognizers", "external-launchers.icon"
-    };
+        };
+        result.append("account.preset.test");
+        for (const auto& route : LittleSkin::routes)
+            result.append("account.littleskin." + route.name);
+        return result;
+    }();
     return supported;
 }
 
@@ -434,11 +452,14 @@ void AsyncTaskRuntime::addResourceKeys(Record& record) const
     } else {
         record.reads.insert("data-root");
     }
-    if (!nativeOperations.contains(op))
+    if (!nativeOperation(op, p))
         record.writes.insert("interactive-install"); // ScopedUserInteraction spans nested Qt event loops.
 
     if (op == "account.login") {
         write("accounts");
+    } else if (op.startsWith("account.littleskin.") && op != "account.littleskin.announcements") {
+        record.reads.insert("accounts");
+        write("account:" + p.value("account").toString().toCaseFolded());
     } else if (op == "account.refresh") {
         record.reads.insert("accounts");
         const auto account = findAccount(p.value("account").toString());
@@ -662,7 +683,7 @@ void AsyncTaskRuntime::dispatch(const QString& id)
     }
     // A synchronous API request outside this scheduler may still be pumping
     // events. Never shadow its thread-local interaction with another adapter.
-    if (!nativeOperations.contains(record.operation) && activeUserInteraction) {
+    if (!nativeOperation(record.operation, record.parameters) && activeUserInteraction) {
         QTimer::singleShot(50, this, [this, id] { dispatch(id); });
         return;
     }
@@ -679,7 +700,7 @@ void AsyncTaskRuntime::dispatch(const QString& id)
         finish(id, false, "Instance not found.");
         return;
     }
-    if (nativeOperations.contains(record.operation)) {
+    if (nativeOperation(record.operation, record.parameters)) {
         QString token;
         const auto denied = InstanceCollaboration::instance().begin(record.owner, record.operation, record.parameters, token);
         if (!denied.isEmpty()) {
@@ -807,9 +828,9 @@ QJsonObject AsyncTaskRuntime::snapshot(const Record& record, const QString& sess
     result.insert("conflictKey", record.conflictKey);
     result.insert("reads", QJsonArray::fromStringList(QStringList(record.reads.begin(), record.reads.end())));
     result.insert("writes", QJsonArray::fromStringList(QStringList(record.writes.begin(), record.writes.end())));
-    result.insert("deviceCode", interactive ? record.deviceCode : QString());
-    result.insert("deviceUrl", interactive ? record.deviceUrl : QString());
-    result.insert("deviceExpiresIn", interactive ? record.deviceExpiresIn : 0);
+    result.insert("deviceCode", interactive ? (adapter ? adapter->deviceCode : record.deviceCode) : QString());
+    result.insert("deviceUrl", interactive ? (adapter ? adapter->deviceUrl : record.deviceUrl) : QString());
+    result.insert("deviceExpiresIn", interactive ? (adapter ? adapter->deviceExpiresIn : record.deviceExpiresIn) : 0);
     result.insert("idempotencyKey", record.idempotencyKey);
     return result;
 }
@@ -1114,7 +1135,7 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         return;
     }
 
-    if (!nativeOperations.contains(record.operation)) {
+    if (!nativeOperation(record.operation, record.parameters)) {
         QJsonObject parameters;
         if (record.operation == "modpack.install") {
             for (const auto key : { "provider", "projectId", "versionId", "name", "group", "icon", "optionalMods", "privateCode", "offline", "targetStoreId", "copyTemplateDir", "downloadGameFiles" })
@@ -1245,64 +1266,11 @@ void AsyncTaskRuntime::startRecord(const Record& record)
         bool useDeviceCode = parameters.value("useDeviceCode").toBool(true);
         if (type == "microsoft") {
             account = MinecraftAccount::createBlankMSA();
-        } else if (type == "yggdrasil" || type == "unified-pass") {
-            if (!accounts->canAddThirdPartyAccount()) {
-                finish(id, false, tr("Third-party account creation is unavailable in this developer configuration."));
-                return;
-            }
-            const auto password = parameters.value("password").toString();
-            if (password.isEmpty()) { finish(id, false, "A password is required."); return; }
-            if (type == "yggdrasil") {
-                const auto authUrl = parameters.value("authUrl").toString();
-                const auto sessionUrl = parameters.value("sessionUrl").toString();
-                const auto managedLocal = parameters.value("managedLocal").toBool(false);
-                const auto isHttpUrl = [](const QString& value) {
-                    const QUrl url(value, QUrl::TolerantMode);
-                    return url.isValid() && !url.host().isEmpty() && (url.scheme() == "http" || url.scheme() == "https");
-                };
-                if (!managedLocal && (authUrl.isEmpty() || sessionUrl.isEmpty())) { finish(id, false, "Yggdrasil login requires authUrl and sessionUrl."); return; }
-                if (!managedLocal && (!isHttpUrl(authUrl) || !isHttpUrl(sessionUrl))) { finish(id, false, "Yggdrasil authUrl and sessionUrl must be HTTP(S) URLs."); return; }
-                account = MinecraftAccount::createYggdrasil(username, password, authUrl, sessionUrl, parameters.value("sourceName").toString(),
-                    parameters.value("refreshEndpoint").toString(), parameters.value("validateEndpoint").toString(),
-                    parameters.value("authenticateEndpoint").toString(), parameters.value("profileEndpoint").toString(),
-                    parameters.value("oauthTokenEndpoint").toString(),
-                    parameters.value("tokenType").toString().compare("OAuth", Qt::CaseInsensitive) == 0 ? YggdrasilTokenType::OAuth : YggdrasilTokenType::Standard);
-                account->accountData()->yggdrasilConfig.managedLocal = managedLocal;
-                if (managedLocal) {
-                    QJsonObject profile;
-                    QString localError;
-                    if (!LocalYggdrasil::instance().ensureProfile(username, password, profile, localError)) {
-                        finish(id, false, localError.isEmpty() ? "Could not provision the local verification account." : localError);
-                        return;
-                    }
-                    account->accountData()->minecraftProfile.id = profile.value("id").toString();
-                    account->accountData()->minecraftProfile.name = profile.value("name").toString(username);
-                }
-            } else {
-                const auto serverId = parameters.value("serverId").toString();
-                if (serverId.isEmpty()) { finish(id, false, "UnifiedPass login requires serverId."); return; }
-                const auto baseUrl = parameters.value("baseUrl").toString().trimmed();
-                if (!baseUrl.isEmpty()) {
-                    const QUrl url(baseUrl, QUrl::TolerantMode);
-                    if (!url.isValid() || url.host().isEmpty() || (url.scheme() != "http" && url.scheme() != "https")) { finish(id, false, "UnifiedPass baseUrl must be an HTTP(S) URL."); return; }
-                }
-                account = MinecraftAccount::createUnifiedPass(username, password, serverId, baseUrl);
-            }
         } else {
             finish(id, false, "Unsupported account type: " + type);
             return;
         }
-        const auto requestedProfile = parameters.value("profileId").toString();
-        auto selector = [requestedProfile](const QJsonArray& profiles) -> std::optional<int> {
-            if (profiles.isEmpty()) return std::nullopt;
-            if (!requestedProfile.isEmpty()) {
-                for (int i = 0; i < profiles.size(); ++i)
-                    if (profiles.at(i).toObject().value("id").toString() == requestedProfile) return i;
-                return std::nullopt;
-            }
-            return 0;
-        };
-        auto task = account->login(useDeviceCode, selector);
+        auto task = account->login(useDeviceCode);
         if (!task) { finish(id, false, "Could not start the Microsoft login flow."); return; }
         watchTask(id, task, "正在等待 Microsoft 登录");
         connect(task.get(), &AuthFlow::authorizeWithBrowserWithExtra, this,

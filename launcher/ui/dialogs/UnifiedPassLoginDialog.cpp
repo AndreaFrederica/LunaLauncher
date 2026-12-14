@@ -17,6 +17,7 @@
  */
 
 #include "UnifiedPassLoginDialog.h"
+#include "minecraft/auth/AccountData.h"
 #include "ui_UnifiedPassLoginDialog.h"
 
 #include <QUrl>
@@ -39,7 +40,7 @@ UnifiedPassLoginDialog::UnifiedPassLoginDialog(QWidget* parent) : QDialog(parent
     // Enable login button only when required fields are filled
     auto validateInput = [this]() {
         bool valid = !ui->usernameEdit->text().isEmpty() && !ui->passwordEdit->text().isEmpty() &&
-                     !ui->serverIdEdit->text().isEmpty();
+                     UnifiedPassServerConfig::validId(ui->serverIdEdit->text().trimmed());
         ui->loginButton->setEnabled(valid);
     };
 
@@ -59,8 +60,8 @@ UnifiedPassLoginDialog::~UnifiedPassLoginDialog()
 void UnifiedPassLoginDialog::onRegisterButtonClicked()
 {
     QString serverId = ui->serverIdEdit->text().trimmed();
-    if (serverId.isEmpty()) {
-        ui->statusLabel->setText(tr("Please enter server ID first"));
+    if (!UnifiedPassServerConfig::validId(serverId)) {
+        ui->statusLabel->setText(tr("Enter a 32-character server ID using letters and digits"));
         ui->statusLabel->setStyleSheet("QLabel { color: orange; }");
         return;
     }
@@ -71,7 +72,7 @@ void UnifiedPassLoginDialog::onRegisterButtonClicked()
 
 void UnifiedPassLoginDialog::startLogin()
 {
-    QString username = ui->usernameEdit->text().trimmed();
+    QString username = ui->usernameEdit->text();
     QString password = ui->passwordEdit->text();
     QString serverId = ui->serverIdEdit->text().trimmed();
 

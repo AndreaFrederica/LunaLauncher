@@ -17,16 +17,17 @@
  */
 
 #include "YggdrasilPresets.h"
-#include "Application.h"
-#include <QSaveFile>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
+#include "Application.h"
+#include "minecraft/auth/YggdrasilAddress.h"
 
 static const QString CUSTOM_PRESETS_FILE = "yggdrasil-presets.json";
 
@@ -59,6 +60,22 @@ void YggdrasilPresets::initDefaults()
     littleSkin.profileEndpoint = "/sessionserver/session/minecraft/profile/{uuid}";
     s_defaults.append(littleSkin);
 
+    // HelloSkin publishes its Yggdrasil API at this root.
+    YggdrasilPreset helloSkin;
+    helloSkin.name = QCoreApplication::translate("YggdrasilPresets", "HelloSkin");
+    helloSkin.authUrl = "https://helloskin.cn/api/yggdrasil";
+    helloSkin.sessionUrl = helloSkin.authUrl;
+    helloSkin.sourceName = helloSkin.name;
+    s_defaults.append(helloSkin);
+
+    // Ely.by publishes an authlib-injector compatible API root.
+    YggdrasilPreset elyBy;
+    elyBy.name = QCoreApplication::translate("YggdrasilPresets", "Ely.by");
+    elyBy.authUrl = "https://account.ely.by/api/authlib-injector";
+    elyBy.sessionUrl = elyBy.authUrl;
+    elyBy.sourceName = elyBy.name;
+    s_defaults.append(elyBy);
+
     // Luna's bundled verification service. The service chooses an ephemeral
     // loopback port at login time, so the account does not need a fixed URL.
     YggdrasilPreset local;
@@ -66,11 +83,6 @@ void YggdrasilPresets::initDefaults()
     local.sourceName = QCoreApplication::translate("YggdrasilPresets", "Luna 本地验证服务器");
     local.managedLocal = true;
     s_defaults.append(local);
-
-    // authlib-injector 官方示例服务器
-    s_defaults.append({ QCoreApplication::translate("YggdrasilPresets", "authlib-injector Official Example"),
-                        "https://authserver.localhost:23345/authserver",
-                        "https://sessionserver.localhost:23345/sessionserver" });
 }
 
 const QVector<YggdrasilPreset>& YggdrasilPresets::getDefaults()
@@ -112,22 +124,20 @@ static QJsonArray loadCustomPresets()
     return doc.array();
 }
 
-static bool isUsablePreset(const YggdrasilPreset& preset)
+static bool normalizePreset(YggdrasilPreset& preset)
 {
     if (preset.name.trimmed().isEmpty())
         return false;
     if (preset.managedLocal || preset.official)
         return true;
-    const QUrl authUrl(preset.authUrl);
-    const QUrl sessionUrl(preset.sessionUrl);
-    return authUrl.isValid() && !authUrl.scheme().isEmpty() && !authUrl.host().isEmpty() && sessionUrl.isValid() &&
-           !sessionUrl.scheme().isEmpty() && !sessionUrl.host().isEmpty();
+    return YggdrasilAddress::normalize(preset.authUrl, preset.sessionUrl);
 }
 
 static bool saveCustomPresets(const QJsonArray& array)
 {
     const auto path = getPresetsFilePath();
-    if (!QDir().mkpath(QFileInfo(path).absolutePath())) return false;
+    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+        return false;
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         qWarning() << "Failed to open Yggdrasil presets file for writing:" << file.errorString();
@@ -139,16 +149,19 @@ static bool saveCustomPresets(const QJsonArray& array)
     return file.write(bytes) == bytes.size() && file.commit();
 }
 
-bool YggdrasilPresets::addCustomPreset(const YggdrasilPreset& preset, const QString& replaceName)
+bool YggdrasilPresets::addCustomPreset(const YggdrasilPreset& input, const QString& replaceName)
 {
-    if (!isUsablePreset(preset))
+    auto preset = input;
+    if (preset.name.trimmed().isEmpty() || !YggdrasilAddress::normalize(preset.authUrl, preset.sessionUrl))
         return false;
 
     auto array = loadCustomPresets();
     int replaceIndex = -1;
     for (int i = 0; i < array.size(); ++i)
-        if (!replaceName.isEmpty() && array[i].toObject().value("name").toString() == replaceName) replaceIndex = i;
-    if (!replaceName.isEmpty() && replaceIndex < 0) return false;
+        if (!replaceName.isEmpty() && array[i].toObject().value("name").toString() == replaceName)
+            replaceIndex = i;
+    if (!replaceName.isEmpty() && replaceIndex < 0)
+        return false;
 
     // Check if a preset with the same name already exists
     for (const auto& value : array) {
@@ -188,8 +201,10 @@ bool YggdrasilPresets::addCustomPreset(const YggdrasilPreset& preset, const QStr
     }
     obj["managedLocal"] = preset.managedLocal;
     obj["official"] = preset.official;
-    if (replaceIndex >= 0) array[replaceIndex] = obj;
-    else array.append(obj);
+    if (replaceIndex >= 0)
+        array[replaceIndex] = obj;
+    else
+        array.append(obj);
 
     return saveCustomPresets(array);
 }
@@ -239,7 +254,7 @@ QVector<YggdrasilPreset> YggdrasilPresets::getCustomPresets()
         }
         preset.managedLocal = obj.value("managedLocal").toBool(false);
         preset.official = obj.value("official").toBool(false);
-        if (!isUsablePreset(preset)) {
+        if (!normalizePreset(preset)) {
             qWarning() << "Ignoring invalid custom Yggdrasil preset:" << preset.name;
             continue;
         }

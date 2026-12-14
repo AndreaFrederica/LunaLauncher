@@ -27,7 +27,7 @@ class Nide8AuthDownloadTask : public LaunchStep {
     Q_OBJECT
 
    public:
-    explicit Nide8AuthDownloadTask(LaunchTask* parent);
+    explicit Nide8AuthDownloadTask(LaunchTask* parent, const QString& expectedHash);
     ~Nide8AuthDownloadTask() override = default;
 
     bool canAbort() const override { return true; }
@@ -44,6 +44,7 @@ class Nide8AuthDownloadTask : public LaunchStep {
     QNetworkReply* m_jarReply = nullptr;
 
     QString m_jarPath;
+    QByteArray m_expectedHash;
     bool m_abortRequested = false;
     qint64 m_totalSize = 0;
 };

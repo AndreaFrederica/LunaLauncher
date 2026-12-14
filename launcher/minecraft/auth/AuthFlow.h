@@ -17,7 +17,7 @@ class AuthFlow : public Task {
     Q_OBJECT
 
    public:
-    enum class Action { Refresh, Login, DeviceCode };
+    enum class Action { Refresh, Login, DeviceCode, LittleSkinOAuth };
 
     using ProfileSelector = std::function<std::optional<int>(const QJsonArray&)>;
 

@@ -56,6 +56,7 @@ struct AuthSession {
 
     // UnifiedPass / Nide8Auth specific fields
     bool unifiedPass = false;     // Whether this is a UnifiedPass account
+    QString unifiedPassJarHash;
     QString unifiedPassServerId;  // 32-character server ID
 
     // the actual launch mode for this session

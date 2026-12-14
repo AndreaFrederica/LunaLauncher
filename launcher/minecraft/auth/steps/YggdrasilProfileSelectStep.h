@@ -40,6 +40,15 @@ class YggdrasilProfileSelectStep : public AuthStep {
     virtual ~YggdrasilProfileSelectStep() noexcept = default;
 
     void perform() override;
+    void abort() override
+    {
+        if (m_bindTask) {
+            disconnect(m_bindTask.get(), nullptr, this, nullptr);
+            m_bindTask->abort();
+            auto& token = m_data->type == AccountType::UnifiedPass ? m_data->unifiedPassToken : m_data->yggdrasilToken;
+            token.extra.remove("pendingSelectedProfile");
+        }
+    }
     QString describe() override;
 
     void setSelectedProfile(const QString& profileId, const QString& profileName);
@@ -47,6 +56,6 @@ class YggdrasilProfileSelectStep : public AuthStep {
 
    private:
     QVector<QJsonObject> m_availableProfiles;
-    shared_qobject_ptr<YggdrasilAuthStep> m_bindTask;
+    AuthStep::Ptr m_bindTask;
     std::function<std::optional<int>(const QJsonArray&)> m_selector;
 };

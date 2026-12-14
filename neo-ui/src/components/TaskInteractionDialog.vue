@@ -56,7 +56,7 @@
       <q-card-actions align="right">
         <PclButton :variant="pcl ? 'ghost' : 'normal'" :disabled="submitting" @click="submit(confirming ? 0 : null)">{{ restricted ? t('neo.auto2.kaa385c0338') : choosingProfile && !hasValidProfile ? t('importProfiles.close') : t('neo.auto2.k4d0b4688c7') }}</PclButton>
         <PclButton v-if="!choosingProfile || hasValidProfile" variant="highlight"
-          :disabled="submitting || blocked || (restricted && !current?.request.complete) || (choosingProfile && !validProfileSelected)"
+          :disabled="submitting || blocked || (restricted && !current?.request.complete) || ((choosingProfile || selectingProfile) && !validProfileSelected)"
           @click="submit(restricted ? 'continue' : confirming ? 1 : answer)">{{ review ? t('untrustedPack.continue') : restricted ? t('neo.auto2.k4523bfbe2f') : choosingProfile ? t('importProfiles.confirm') : current?.request.choices ? t('neo.auto2.k1fc1afc5c5') : t('neo.auto2.kb56d9ac6c5') }}</PclButton>
       </q-card-actions>
     </q-card>
@@ -110,6 +110,7 @@ const { review, key: reviewKey, seconds, trusted, blocked, allows } = usePackRev
 );
 const confirming = computed(() => isContinueConfirmation(current.value?.request.choices));
 const choosingProfile = computed(() => current.value?.request.choices?.[0]?.kind === 'import-profile');
+const selectingProfile = computed(() => current.value?.request.context?.type === 'profile-selection');
 const promptOpen = computed(() => choosingProfile.value || confirming.value);
 watch(promptOpen, open => emit('prompt-open', open));
 const hasValidProfile = computed(() => current.value?.request.choices?.some(choice => !choice.disabled));
@@ -123,7 +124,7 @@ const submitting = computed(() => !!current.value && inFlight.value.has(current.
 let stopped = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(() => current.value?.request.interactionId, () => {
-  answer.value = current.value?.request.choices && !choosingProfile.value && !confirming.value ? 0 : '';
+  answer.value = current.value?.request.choices && !choosingProfile.value && !confirming.value && !selectingProfile.value ? 0 : '';
   error.value = '';
 });
 
@@ -139,7 +140,7 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); if (promptOpen.valu
 
 async function submit(value: string | number | null) {
   const pending = current.value;
-  if (!pending || submitting.value || !allows(value) || (choosingProfile.value && value !== null && !validProfileSelected.value)) return;
+  if (!pending || submitting.value || !allows(value) || ((choosingProfile.value || selectingProfile.value) && value !== null && !validProfileSelected.value)) return;
   const id = pending.request.interactionId;
   inFlight.value.add(id);
   error.value = '';

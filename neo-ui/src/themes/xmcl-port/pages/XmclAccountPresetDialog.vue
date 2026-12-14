@@ -13,7 +13,7 @@
       </q-card-section>
       <q-card-actions align="right">
         <q-btn flat :label="t('common.cancel')" @click="presetShown = false" />
-        <q-btn color="primary" :label="t('common.save')" :disable="!presetForm.name || !presetForm.authUrl || !presetForm.sessionUrl" @click="savePreset" />
+        <q-btn color="primary" :label="t('common.save')" :disable="!presetForm.name || !presetForm.authUrl" @click="savePreset" />
       </q-card-actions>
     </q-card>
   </q-dialog>

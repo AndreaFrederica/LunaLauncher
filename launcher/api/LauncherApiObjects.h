@@ -123,6 +123,7 @@ class AccountObject {
             case CacheState::NotCached: cacheStateName = "not-cached"; break;
         }
         QJsonObject result{ { "id", account->profileId() },
+                            { "littleSkinConnect", data->yggdrasilConfig.littleSkinConnect },
                             { "internalId", account->internalId() },
                             { "profileName", account->profileName() },
                             { "displayName", account->displayName() },
@@ -185,7 +186,6 @@ class AccountObject {
             if (displayName.isEmpty()) displayName = QObject::tr("UnifiedPass 服务器");
             result.insert("authServerName", displayName);
             result.insert("unifiedPass", QJsonObject{ { "displayName", displayName }, { "serverId", data->unifiedPassConfig.serverId },
-                                                        { "baseUrl", data->unifiedPassConfig.baseUrl },
                                                         { "serverName", data->unifiedPassConfig.serverName },
                                                         { "serverIP", data->unifiedPassConfig.serverIP },
                                                         { "jarHash", data->unifiedPassConfig.jarHash } });

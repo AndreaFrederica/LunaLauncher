@@ -35,13 +35,13 @@ class UnifiedPassMetaStep : public AuthStep {
     virtual ~UnifiedPassMetaStep() noexcept = default;
 
     void perform() override;
+    void abort() override;
     QString describe() override;
 
    private slots:
     void onRequestDone();
 
    private:
-    QUrl getBaseUrl() const;
     void processMetaResponse(QByteArray& data);
 
     std::shared_ptr<QByteArray> m_response;

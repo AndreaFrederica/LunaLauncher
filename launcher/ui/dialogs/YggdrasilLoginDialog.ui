@@ -250,6 +250,11 @@
       </widget>
      </item>
      <item>
+      <widget class="QPushButton" name="littleSkinButton">
+       <property name="text"><string>Sign in with LittleSkin</string></property>
+      </widget>
+     </item>
+     <item>
       <widget class="QPushButton" name="cancelButton">
        <property name="text">
         <string>Cancel</string>

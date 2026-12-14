@@ -17,12 +17,14 @@
  */
 
 #include "YggdrasilProfileSelectStep.h"
+#include "UnifiedPassAuthStep.h"
 #include "minecraft/auth/MinecraftUuid.h"
 
 #include "ui/dialogs/YggdrasilProfileSelectDialog.h"
 
 #include <QJsonArray>
 #include <QPointer>
+#include <QVariantMap>
 
 YggdrasilProfileSelectStep::YggdrasilProfileSelectStep(AccountData* data) : AuthStep(data) {}
 
@@ -40,13 +42,8 @@ void YggdrasilProfileSelectStep::perform()
         return;
     }
 
-    // Determine which token to use based on account type
-    QVariantMap* tokenExtra = nullptr;
-    if (m_data->type == AccountType::UnifiedPass) {
-        tokenExtra = &m_data->unifiedPassToken.extra;
-    } else {
-        tokenExtra = &m_data->yggdrasilToken.extra;
-    }
+    QVariantMap* tokenExtra = m_data->type == AccountType::UnifiedPass ? &m_data->unifiedPassToken.extra
+                                                                          : &m_data->yggdrasilToken.extra;
 
     // Extract available profiles from token extra data
     auto availableProfilesVar = tokenExtra->value("availableProfiles");
@@ -117,18 +114,22 @@ void YggdrasilProfileSelectStep::setSelectedProfile(const QString& profileId, co
     }
 
     // Selection must bind the server token too; only updating launcher fields
-    // leaves multi-profile tokens unusable for joinServer.
-    if (m_data->type == AccountType::Yggdrasil && m_data->yggdrasilConfig.tokenType == YggdrasilTokenType::Standard &&
-        m_data->minecraftProfile.id.isEmpty()) {
-        m_data->yggdrasilToken.extra["pendingSelectedProfile"] = QJsonObject{{"id", profileId}, {"name", profileName}};
-        m_bindTask = makeShared<YggdrasilAuthStep>(m_data, YggdrasilAuthStep::RequestType::Refresh);
-        connect(m_bindTask.get(), &AuthStep::finished, this, [this, profileId, profileName](AccountTaskState state, const QString& message) {
-            m_data->yggdrasilToken.extra.remove("pendingSelectedProfile");
+    // leaves a multi-profile access token unusable for session authentication.
+    const bool unified = m_data->type == AccountType::UnifiedPass;
+    if ((unified || m_data->yggdrasilConfig.tokenType == YggdrasilTokenType::Standard) && m_data->minecraftProfile.id.isEmpty()) {
+        auto& token = unified ? m_data->unifiedPassToken : m_data->yggdrasilToken;
+        token.extra["pendingSelectedProfile"] = QJsonObject{{"id", profileId}, {"name", profileName}};
+        if (unified)
+            m_bindTask = makeShared<UnifiedPassAuthStep>(m_data, UnifiedPassAuthStep::RequestType::Refresh);
+        else
+            m_bindTask = makeShared<YggdrasilAuthStep>(m_data, YggdrasilAuthStep::RequestType::Refresh);
+        connect(m_bindTask.get(), &AuthStep::finished, this, [this, profileId, unified](AccountTaskState state, const QString& message) {
+            (unified ? m_data->unifiedPassToken : m_data->yggdrasilToken).extra.remove("pendingSelectedProfile");
             if (state != AccountTaskState::STATE_WORKING || m_data->minecraftProfile.id != profileId) {
                 emit finished(AccountTaskState::STATE_FAILED_SOFT, message);
                 return;
             }
-            setSelectedProfile(profileId, profileName);
+            setSelectedProfile(profileId, m_data->minecraftProfile.name);
         });
         m_bindTask->perform();
         return;
@@ -137,22 +138,19 @@ void YggdrasilProfileSelectStep::setSelectedProfile(const QString& profileId, co
     m_data->minecraftProfile.name = profileName;
     m_data->minecraftProfile.validity = Validity::Certain;
 
-    // For UnifiedPass, clear credentials and available profiles
     if (m_data->type == AccountType::UnifiedPass) {
         m_data->unifiedPassToken.extra.remove("credentials");
+        m_data->unifiedPassToken.extra.remove("username");
         m_data->unifiedPassToken.extra.remove("availableProfiles");
     } else {
-        // For Yggdrasil
-        // For OAuth accounts without refresh_token, keep the credentials for re-authentication
-        // For standard Yggdrasil or OAuth with refresh_token, clear the credentials
-        bool hasRefreshToken = m_data->yggdrasilToken.extra.contains("refreshToken") &&
-                               !m_data->yggdrasilToken.extra["refreshToken"].toString().isEmpty();
-        bool isOAuthWithoutRefreshToken = m_data->yggdrasilConfig.tokenType == YggdrasilTokenType::OAuth && !hasRefreshToken;
-
-        if (!isOAuthWithoutRefreshToken) {
-            // Clear credentials from memory after profile selection
+        if (m_data->yggdrasilConfig.littleSkinConnect) {
             m_data->yggdrasilToken.extra.remove("credentials");
+            m_data->yggdrasilToken.extra.remove("username");
         }
+        const bool hasRefreshToken = !m_data->yggdrasilToken.extra.value("refreshToken").toString().isEmpty();
+        const bool isOAuthWithoutRefresh = m_data->yggdrasilConfig.tokenType == YggdrasilTokenType::OAuth && !hasRefreshToken;
+        if (!isOAuthWithoutRefresh)
+            m_data->yggdrasilToken.extra.remove("credentials");
         m_data->yggdrasilToken.extra.remove("availableProfiles");
     }
 

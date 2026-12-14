@@ -173,7 +173,9 @@ LaunchDecision LaunchController::decideLaunchMode()
     if (accounts->isDeveloperAccountAllowed(*m_accountToUse)) {
         accountToCheck = m_accountToUse;
     } else {
-        if (m_accountToUse->ownsMinecraft()) {
+        if (m_accountToUse->ownsMinecraft() || m_accountToUse->isThirdParty()) {
+            // Authenticate the account that will actually be passed to the game.
+            // A separate Microsoft account must not replace its session.
             accountToCheck = m_accountToUse;
         } else if (m_accountToUse->accountType() == AccountType::Yggdrasil &&
                    LocalYggdrasil::instance().hasAccountSnapshot(*m_accountToUse->accountData())) {
@@ -269,6 +271,12 @@ LaunchDecision LaunchController::decideLaunchMode()
             reauthReason = tr("'%1' no longer exists on the servers").arg(accountToCheck->profileName());
             break;
         case AccountState::Offline:
+            if (accountToCheck->isThirdParty()) {
+                setDetails(accountToCheck->accountData()->errorString);
+                if (!m_headless)
+                    QMessageBox::warning(m_parentWidget, tr("Third-party account unavailable"), accountToCheck->accountData()->errorString);
+                return LaunchDecision::Abort;
+            }
             // The ownership check can use a different account than the player.
             // Keep the cause on this launch, not on the selected account.
             m_session->offlineReason = accountToCheck->accountData()->offlineReason;

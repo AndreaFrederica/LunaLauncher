@@ -47,6 +47,8 @@ class YggdrasilLoginDialog : public QDialog {
 
     void loadPresets();
     void startLogin();
+    void startLittleSkinLogin();
+    void onDeviceCode(QString url, QString code, int expiresIn);
 
     Ui::YggdrasilLoginDialog* ui;
     MinecraftAccountPtr m_account;

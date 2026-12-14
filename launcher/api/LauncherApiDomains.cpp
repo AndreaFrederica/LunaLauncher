@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "LauncherApiDomains.h"
+#include "minecraft/auth/YggdrasilAddress.h"
+#include "minecraft/auth/steps/YggdrasilAddressProbe.h"
 
 #include "Application.h"
 #include "DesktopServices.h"
@@ -1434,52 +1436,22 @@ void registerLauncherApiDomains(LauncherApi& api)
             return count < 0 ? ApiResult::failure(error) : ApiResult::success(QJsonObject{ { "imported", count } });
         });
     api.registerOperation({ "account.preset.test",
-        "Probe an authentication service URL. ping measures reachability/latency; function additionally checks the HTTP response and JSON payload.",
-        objectSchema({ { "url", stringProperty("HTTP(S) URL to probe.") }, { "mode", QJsonObject{ { "type", "string" }, { "enum", QJsonArray{ "ping", "function" } }, { "default", "ping" } } } }, { "url" }), "accounts" },
-        [](const QJsonObject& p, UserInteraction&) {
-            const QUrl url(p.value("url").toString(), QUrl::TolerantMode);
-            if (!url.isValid() || url.host().isEmpty() || (url.scheme() != "http" && url.scheme() != "https"))
-                return ApiResult::failure("A valid HTTP(S) service URL is required.", 2);
-            QNetworkRequest request(url);
-            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-            request.setHeader(QNetworkRequest::UserAgentHeader, "LunaLauncher/NeoUI");
-            auto* manager = APPLICATION->network().get();
+        "Probe an authentication service URL. ping measures reachability/latency; function follows Authlib Injector API Location discovery.",
+        objectSchema({ { "url", stringProperty("HTTP(S) host, base path, or API URL to probe.") }, { "mode", QJsonObject{ { "type", "string" }, { "enum", QJsonArray{ "ping", "function" } }, { "default", "ping" } } } }, { "url" }), "accounts" },
+        [&api](const QJsonObject& p, UserInteraction& interaction) {
+            const auto mode = p.value("mode").toString("ping");
+            const auto url = YggdrasilAddress::parse(p.value("url").toString());
+            if (url.isEmpty())
+                return ApiResult::failure("A valid HTTP(S) address is required.", 2);
             QElapsedTimer timer;
             timer.start();
-            auto* reply = manager->get(request);
-            QEventLoop loop;
-            QTimer timeout;
-            timeout.setSingleShot(true);
-            QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-            QObject::connect(&timeout, &QTimer::timeout, &loop, [&]() {
-                reply->abort();
-                loop.quit();
-            });
-            timeout.start(8000);
-            loop.exec();
-            const auto elapsed = timer.elapsed();
-            const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const auto error = reply->error();
-            const auto body = reply->readAll();
-            const auto contentType = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-            const bool reachable = error == QNetworkReply::NoError || status > 0;
-            const bool timedOut = error == QNetworkReply::OperationCanceledError && !timeout.isActive();
-            QJsonParseError parseError;
-            const auto document = QJsonDocument::fromJson(body, &parseError);
-            const bool json = document.isObject() || document.isArray();
-            const auto mode = p.value("mode").toString("ping");
-            const bool passed = reachable && status >= 200 && status < 400 && (mode != "function" || json || !contentType.contains("json", Qt::CaseInsensitive));
-            QString message;
-            if (!reachable) message = error == QNetworkReply::HostNotFoundError ? "无法解析服务器地址" :
-                timedOut ? "连接超时" : reply->errorString();
-            else if (status <= 0) message = "未收到 HTTP 响应";
-            else if (status >= 400) message = QString("HTTP %1").arg(status);
-            else message = json ? "服务可达，返回 JSON" : QString("服务可达（HTTP %1）").arg(status);
-            const auto result = QJsonObject{ { "url", url.toString() }, { "mode", mode }, { "reachable", reachable }, { "passed", passed },
-                { "statusCode", status }, { "elapsedMs", static_cast<double>(elapsed) }, { "contentType", contentType },
-                { "json", json }, { "message", message } };
-            reply->deleteLater();
-            return ApiResult::success(result);
+            auto probe = makeShared<YggdrasilAddress::Probe>(url, mode == "function");
+            QString error;
+            const bool passed = ApiSupport::wait(api, probe.get(), interaction, error);
+            return ApiResult::success(QJsonObject{{"url", url.toString()}, {"resolvedUrl", probe->resolvedUrl.toString()},
+                {"mode", mode}, {"reachable", probe->status > 0}, {"passed", passed}, {"statusCode", probe->status},
+                {"contentType", probe->contentType}, {"json", probe->json}, {"elapsedMs", static_cast<double>(timer.elapsed())},
+                {"message", passed ? QObject::tr("Service reachable (HTTP %1)").arg(probe->status) : error}});
         });
     for (const QString action : { "list", "add", "edit", "remove" }) {
         QJsonObject properties{ { "name", stringProperty("Preset name.") }, { "authUrl", stringProperty("Authentication URL.") },
@@ -1510,13 +1482,13 @@ void registerLauncherApiDomains(LauncherApi& api)
                     if (!p.value("confirm").toBool()) return ApiResult::failure("Removal requires confirm=true.", 2);
                     return YggdrasilPresets::removeCustomPreset(name) ? ApiResult::success() : ApiResult::failure("Custom preset could not be removed.");
                 }
-                const auto auth = QUrl(p.value("authUrl").toString()), session = QUrl(p.value("sessionUrl").toString());
-                for (const auto& url : { auth, session }) if (!url.isValid() || url.host().isEmpty() || (url.scheme() != "http" && url.scheme() != "https"))
-                    return ApiResult::failure("Preset authentication and session URLs must be HTTP(S).", 2);
+                auto auth = p.value("authUrl").toString();
+                auto session = p.value("sessionUrl").toString();
+                if (!YggdrasilAddress::normalize(auth, session)) return ApiResult::failure("Invalid Yggdrasil address.", 2);
                 const auto tokenType = p.value("tokenType").toString("Standard");
                 if (tokenType != "Standard" && tokenType != "OAuth") return ApiResult::failure("tokenType must be Standard or OAuth.", 2);
                 YggdrasilPreset preset;
-                preset.name = name; preset.authUrl = auth.toString(); preset.sessionUrl = session.toString();
+                preset.name = name; preset.authUrl = auth; preset.sessionUrl = session;
                 preset.authenticateEndpoint = p.value("authenticateEndpoint").toString(); preset.refreshEndpoint = p.value("refreshEndpoint").toString();
                 preset.validateEndpoint = p.value("validateEndpoint").toString(); preset.profileEndpoint = p.value("profileEndpoint").toString();
                 preset.oauthTokenEndpoint = p.value("oauthTokenEndpoint").toString(); preset.tokenType = tokenType == "OAuth" ? YggdrasilTokenType::OAuth : YggdrasilTokenType::Standard;

@@ -27,33 +27,21 @@
 
 UnifiedPassMetaStep::UnifiedPassMetaStep(AccountData* data) : AuthStep(data) {}
 
+void UnifiedPassMetaStep::abort()
+{ if (m_task) { disconnect(m_task.get(), nullptr, this, nullptr); m_task->abort(); } }
+
 QString UnifiedPassMetaStep::describe()
 {
     return tr("Fetching UnifiedPass server metadata");
 }
 
-QUrl UnifiedPassMetaStep::getBaseUrl() const
-{
-    // If baseUrl is already set from a previous fetch, use it
-    if (!m_data->unifiedPassConfig.baseUrl.isEmpty()) {
-        QString baseUrl = m_data->unifiedPassConfig.baseUrl;
-        if (baseUrl.endsWith('/')) {
-            baseUrl.chop(1);
-        }
-        return QUrl(baseUrl);
-    }
-
-    // Construct default UnifiedPass API URL
-    QString serverId = m_data->unifiedPassConfig.serverId;
-    QString baseUrl = QString("https://auth.mc-user.com:233/%1/").arg(serverId);
-    return QUrl(baseUrl);
-}
-
 void UnifiedPassMetaStep::perform()
 {
-    QUrl url = getBaseUrl();
-
-    qDebug() << "UnifiedPass meta request to:" << url.toString();
+    const QUrl url(m_data->unifiedPassConfig.discoveryUrl(), QUrl::StrictMode);
+    if (url.isEmpty() || !url.isValid()) {
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Invalid UnifiedPass server ID or HTTPS metadata URL"));
+        return;
+    }
 
     auto headers = QList<Net::HeaderPair>{ { "Accept", "application/json" } };
 
@@ -74,8 +62,7 @@ void UnifiedPassMetaStep::onRequestDone()
 {
     if (m_request->error() != QNetworkReply::NoError) {
         qWarning() << "UnifiedPass meta request failed:" << m_request->errorString();
-        // Continue with default URL even if meta fetch fails
-        emit finished(AccountTaskState::STATE_WORKING, tr("Using default UnifiedPass configuration"));
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Could not read UnifiedPass server metadata: %1").arg(m_request->errorString()));
         return;
     }
 
@@ -89,46 +76,30 @@ void UnifiedPassMetaStep::processMetaResponse(QByteArray& data)
 
     if (jsonError.error != QJsonParseError::NoError) {
         qWarning() << "Failed to parse UnifiedPass meta response:" << jsonError.errorString();
-        // Continue with default URL
-        emit finished(AccountTaskState::STATE_WORKING, tr("Using default UnifiedPass configuration"));
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("UnifiedPass returned invalid server metadata"));
         return;
     }
 
     auto obj = doc.object();
 
-    qDebug() << "UnifiedPass meta response:" << QString::fromUtf8(data);
-
-    // Get meta object
-    auto metaObj = obj.value("meta").toObject();
-    if (!metaObj.isEmpty()) {
-        // Get server name
-        QString serverName = metaObj.value("serverName").toString();
-        if (!serverName.isEmpty()) {
-            m_data->unifiedPassConfig.serverName = serverName;
-            qDebug() << "UnifiedPass server name:" << serverName;
-        }
-
-        // Get server IP (optional)
-        QString serverIP = metaObj.value("serverIP").toString();
-        if (!serverIP.isEmpty()) {
-            m_data->unifiedPassConfig.serverIP = serverIP;
-            qDebug() << "UnifiedPass server IP:" << serverIP;
-        }
+    if (!doc.isObject() || obj.contains("error") || obj.isEmpty()) {
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Invalid UnifiedPass metadata"));
+        return;
     }
 
-    // apiRoot and jarHash are at the top level, not in meta
-    QString apiRoot = obj.value("apiRoot").toString();
-    if (!apiRoot.isEmpty()) {
-        m_data->unifiedPassConfig.baseUrl = apiRoot;
-        qDebug() << "Updated UnifiedPass baseUrl from meta:" << apiRoot;
+    const auto meta = obj.value("meta").toObject();
+    auto config = m_data->unifiedPassConfig;
+    const QUrl root(obj.value("apiRoot").toString(), QUrl::StrictMode);
+    const QUrl source(config.discoveryUrl());
+    if (!root.isValid() || !config.validRoot(root.toString()) || root.host() != source.host() ||
+        root.port(443) != source.port(443)) {
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Invalid UnifiedPass metadata or API root"));
+        return;
     }
-
-    // Get jarHash for update checking (optional)
-    QString jarHash = obj.value("jarHash").toString();
-    if (!jarHash.isEmpty()) {
-        m_data->unifiedPassConfig.jarHash = jarHash;
-        qDebug() << "UnifiedPass jar hash:" << jarHash;
-    }
-
+    config.apiRoot = root.toString();
+    config.serverName = meta.value("serverName").toString();
+    config.serverIP = meta.value("serverIP").toString();
+    config.jarHash = obj.value("jarHash").toString();
+    m_data->unifiedPassConfig = config;
     emit finished(AccountTaskState::STATE_WORKING, tr("Server metadata fetched"));
 }

@@ -98,7 +98,11 @@ enum class CacheState { Unknown, Cached, NotCached };
 
 struct UnifiedPassServerConfig {
     QString serverId;    // 32-character server ID
-    QString baseUrl;     // API base URL (updated from meta)
+    QString apiRoot;     // Resolved for this flow only
+    QDateTime verifiedAt; // Runtime only. Validation does not change token issue time.
+    static bool validId(const QString& id);
+    static bool validRoot(const QString& url);
+    QString discoveryUrl() const;
     QString serverName;  // Server name (from meta)
     QString serverIP;    // Server IP (from meta, optional)
     QString jarHash;     // Client component SHA1 (from meta, optional)
@@ -106,6 +110,7 @@ struct UnifiedPassServerConfig {
 
 struct YggdrasilServerConfig {
     bool managedLocal = false;  // Launcher-owned Rust service, restarted before authentication.
+    bool littleSkinConnect = false;
     QString authServerUrl;
     QString sessionServerUrl;
     QString sourceName;  // e.g., "LittleSkin", "Custom Server", etc.
@@ -116,6 +121,7 @@ struct YggdrasilServerConfig {
     QString profileEndpoint;       // default: "/sessionserver/session/minecraft/profile/{uuid}"
     // OAuth 2.0 endpoints (for Yggdrasil Connect / OAuth-based authentication)
     QString oauthTokenEndpoint;    // default: "/oauth2/token"
+    QString oauthClientId;         // Public OAuth client identifier
     // The token type (Standard Yggdrasil or OAuth JWT)
     YggdrasilTokenType tokenType = YggdrasilTokenType::Standard;
 };
@@ -151,6 +157,7 @@ struct AccountData {
     Token xboxApiToken;
     Token mojangservicesToken;
 
+    Token littleSkinOAuth;
     Token yggdrasilToken;
 
     // UnifiedPass token

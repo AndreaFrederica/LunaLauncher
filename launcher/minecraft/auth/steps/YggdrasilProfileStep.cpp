@@ -17,6 +17,8 @@
  */
 
 #include "YggdrasilProfileStep.h"
+#include "minecraft/auth/YggdrasilAddress.h"
+#include "YggdrasilResponse.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -27,6 +29,9 @@
 
 YggdrasilProfileStep::YggdrasilProfileStep(AccountData* data) : AuthStep(data) {}
 
+void YggdrasilProfileStep::abort()
+{ if (m_task) { disconnect(m_task.get(), nullptr, this, nullptr); m_task->abort(); } }
+
 QString YggdrasilProfileStep::describe()
 {
     return tr("Fetching Yggdrasil profile");
@@ -34,33 +39,9 @@ QString YggdrasilProfileStep::describe()
 
 QUrl YggdrasilProfileStep::getSessionServerEndpoint(const QString& endpoint) const
 {
-    QString baseUrl;
-
-    // For UnifiedPass, use the UnifiedPass baseUrl
-    if (m_data->type == AccountType::UnifiedPass) {
-        baseUrl = m_data->unifiedPassConfig.baseUrl;
-    } else {
-        baseUrl = m_data->yggdrasilConfig.sessionServerUrl;
-    }
-
-    if (baseUrl.endsWith('/')) {
-        baseUrl.chop(1);
-    }
-    // Handle different API URL formats
-    // If baseUrl already contains /sessionserver, don't add it again
-    QString fullUrl = baseUrl;
-    if (!baseUrl.endsWith("/sessionserver") && endpoint.startsWith("/sessionserver")) {
-        // Standard Yggdrasil API format (like Mojang)
-        fullUrl = baseUrl + endpoint;
-    } else if (baseUrl.endsWith("/sessionserver") && !endpoint.startsWith("/sessionserver")) {
-        // authlib-injector format with /sessionserver at the end
-        fullUrl = baseUrl + endpoint;
-    } else {
-        // Direct format (like LittleSkin: https://littleskin.cn/api/yggdrasil)
-        // endpoint should be like "/sessionserver/session/minecraft/profile/{uuid}"
-        fullUrl = baseUrl + endpoint;
-    }
-    return QUrl(fullUrl);
+    const auto& baseUrl = m_data->type == AccountType::UnifiedPass ? m_data->unifiedPassConfig.apiRoot
+                                                                   : m_data->yggdrasilConfig.sessionServerUrl;
+    return YggdrasilAddress::endpoint(baseUrl, endpoint);
 }
 
 void YggdrasilProfileStep::perform()
@@ -135,7 +116,11 @@ void YggdrasilProfileStep::onRequestDone()
         return;
     }
 
-    // Update profile ID and name (in case they changed)
+    if (!YggdrasilResponse::validProfile(obj) ||
+        parseMinecraftUuid(obj.value("id").toString()) != parseMinecraftUuid(m_data->minecraftProfile.id)) {
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Invalid or mismatched Minecraft profile"));
+        return;
+    }
     m_data->minecraftProfile.id = obj.value("id").toString();
     m_data->minecraftProfile.name = obj.value("name").toString();
 

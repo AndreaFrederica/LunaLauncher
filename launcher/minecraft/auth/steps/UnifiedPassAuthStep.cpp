@@ -23,9 +23,19 @@
 #include <QNetworkReply>
 
 #include "Application.h"
-#include "minecraft/auth/Parsers.h"
+#include "minecraft/auth/YggdrasilAddress.h"
+#include "YggdrasilResponse.h"
 
 UnifiedPassAuthStep::UnifiedPassAuthStep(AccountData* data, RequestType type) : AuthStep(data), m_requestType(type) {}
+
+void UnifiedPassAuthStep::abort()
+{
+    m_aborted = true;
+    if (m_task) {
+        disconnect(m_task.get(), nullptr, this, nullptr);
+        m_task->abort();
+    }
+}
 
 QString UnifiedPassAuthStep::describe()
 {
@@ -41,90 +51,42 @@ QString UnifiedPassAuthStep::describe()
     }
 }
 
-QUrl UnifiedPassAuthStep::getEndpoint(const QString& endpoint) const
-{
-    QString baseUrl = m_data->unifiedPassConfig.baseUrl;
-    if (baseUrl.isEmpty()) {
-        // Fallback to default UnifiedPass API URL format
-        baseUrl = QString("https://auth.mc-user.com:233/%1/").arg(m_data->unifiedPassConfig.serverId);
-    }
-    // Remove trailing slash from baseUrl if present
-    if (baseUrl.endsWith('/')) {
-        baseUrl.chop(1);
-    }
-    // Ensure endpoint starts with /
-    QString ep = endpoint;
-    if (!ep.startsWith('/')) {
-        ep = '/' + ep;
-    }
-    return QUrl(baseUrl + ep);
-}
-
 void UnifiedPassAuthStep::perform()
 {
-    QUrl url;
-    QByteArray requestBody;
-
-    switch (m_requestType) {
-        case RequestType::Authenticate: {
-            url = getEndpoint("authserver/authenticate");
-            QString username = m_data->unifiedPassToken.extra["username"].toString();
-            QString password = m_data->unifiedPassToken.extra["credentials"].toString();
-            QString clientToken = m_data->unifiedPassToken.extra["clientToken"].toString();
-
-            QJsonObject reqObj;
-            QJsonObject agentObj;
-            agentObj["name"] = "Luna Launcher";
-            agentObj["version"] = 1;
-            reqObj["agent"] = agentObj;
-            reqObj["username"] = username;
-            reqObj["password"] = password;
-            if (!clientToken.isEmpty()) {
-                reqObj["clientToken"] = clientToken;
-            }
-            reqObj["requestUser"] = true;
-
-            requestBody = QJsonDocument(reqObj).toJson(QJsonDocument::Compact);
-
-            qDebug() << "UnifiedPass authenticate request to:" << url.toString();
-            qDebug() << "Username:" << username;
-            break;
-        }
-        case RequestType::Refresh: {
-            url = getEndpoint("authserver/refresh");
-            QString accessToken = m_data->unifiedPassToken.token;
-            QString clientToken = m_data->unifiedPassToken.extra["clientToken"].toString();
-
-            QJsonObject reqObj;
-            reqObj["accessToken"] = accessToken;
-            if (!clientToken.isEmpty()) {
-                reqObj["clientToken"] = clientToken;
-            }
-            reqObj["requestUser"] = true;
-
-            requestBody = QJsonDocument(reqObj).toJson(QJsonDocument::Compact);
-
-            qDebug() << "UnifiedPass refresh request to:" << url.toString();
-            break;
-        }
-        case RequestType::Validate: {
-            url = getEndpoint("authserver/validate");
-            QString accessToken = m_data->unifiedPassToken.token;
-            QString clientToken = m_data->unifiedPassToken.extra["clientToken"].toString();
-
-            QJsonObject reqObj;
-            reqObj["accessToken"] = accessToken;
-            if (!clientToken.isEmpty()) {
-                reqObj["clientToken"] = clientToken;
-            }
-
-            requestBody = QJsonDocument(reqObj).toJson(QJsonDocument::Compact);
-
-            qDebug() << "UnifiedPass validate request to:" << url.toString();
-            break;
-        }
+    if (m_aborted)
+        return;
+    auto& token = m_data->unifiedPassToken;
+    const auto client = token.extra.value("clientToken").toString();
+    const bool pendingSelection = token.extra.contains("pendingSelectedProfile");
+    if (m_requestType != RequestType::Authenticate &&
+        (token.token.isEmpty() || client.isEmpty() ||
+         (parseMinecraftUuid(m_data->minecraftProfile.id).isNull() && !pendingSelection))) {
+        emit finished(AccountTaskState::STATE_FAILED_HARD, tr("Please sign in to UnifiedPass again."));
+        return;
     }
-
+    const auto& root = m_data->unifiedPassConfig.apiRoot;
+    if (!UnifiedPassServerConfig::validRoot(root)) {
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Missing UnifiedPass API root"));
+        return;
+    }
+    QJsonObject payload;
+    if (!client.isEmpty())
+        payload["clientToken"] = client;
+    QString path;
+    if (m_requestType == RequestType::Authenticate) {
+        path = "authserver/authenticate";
+        payload["username"] = token.extra.take("username").toString();
+        payload["password"] = token.extra.take("credentials").toString();
+    } else {
+        path = m_requestType == RequestType::Validate ? "authserver/validate" : "authserver/refresh";
+        payload["accessToken"] = token.token;
+    }
+    if (m_requestType != RequestType::Validate)
+        payload["requestUser"] = true;
+    if (m_requestType == RequestType::Refresh && token.extra.contains("pendingSelectedProfile"))
+        payload["selectedProfile"] = token.extra.value("pendingSelectedProfile").toJsonObject();
+    const auto url = YggdrasilAddress::endpoint(root, path);
+    const auto requestBody = QJsonDocument(payload).toJson(QJsonDocument::Compact);
     auto headers = QList<Net::HeaderPair>{ { "Content-Type", "application/json" }, { "Accept", "application/json" } };
 
     auto [request, response] = Net::Request::makeByteArray(url, requestBody);
@@ -142,164 +104,37 @@ void UnifiedPassAuthStep::perform()
 
 void UnifiedPassAuthStep::onRequestDone()
 {
-    m_networkError = AuthNetworkError::classify(m_request->error(), m_request->replyStatusCode());
-    if (m_networkError.offline()) {
-        // UnifiedPass does not opt into cached local authentication.
-        emit finished(AccountTaskState::STATE_FAILED_SOFT, m_networkError.description());
-        return;
-    }
-    if (m_networkError.kind == AuthNetworkError::Kind::Application) {
-        if (m_request->error() == QNetworkReply::ContentNotFoundError) {
-            // Validate request returns 204 No Content on success
-            if (m_requestType == RequestType::Validate) {
-                emit finished(AccountTaskState::STATE_WORKING, tr("Token is valid"));
-                return;
-            }
+    const int status = m_request->replyStatusCode();
+    const auto obj = QJsonDocument::fromJson(*m_response).object();
+    const bool validating = m_requestType == RequestType::Validate;
+    if (status == 403) {
+        if (validating) {
+            // Leave the finished NetJob callback before replacing its request.
+            m_requestType = RequestType::Refresh;
+            QMetaObject::invokeMethod(this, &UnifiedPassAuthStep::perform, Qt::QueuedConnection);
+            return;
         }
-        qWarning() << "UnifiedPass API request failed:" << m_request->errorString();
-        emit finished(AccountTaskState::STATE_FAILED_SOFT,
-                     tr("UnifiedPass authentication failed: %1").arg(m_request->errorString()));
+        emit finished(AccountTaskState::STATE_FAILED_HARD, m_requestType == RequestType::Refresh
+            ? tr("UnifiedPass could not renew this session. Please sign in again.")
+            : tr("UnifiedPass login failed: %1").arg(obj.value("errorMessage").toString().left(256)));
         return;
     }
-
-    // For validate, 204 No Content means success
-    if (m_requestType == RequestType::Validate && m_request->replyStatusCode() == 204) {
+    m_networkError = AuthNetworkError::classify(m_request->error(), status);
+    if (m_networkError.kind != AuthNetworkError::Kind::None || status != (validating ? 204 : 200)) {
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, m_networkError.offline() ? m_networkError.description()
+            : tr("UnifiedPass request failed (HTTP %1).").arg(status));
+        return;
+    }
+    auto& token = m_data->unifiedPassToken;
+    if (validating) {
+        token.validity = Validity::Certain;
         emit finished(AccountTaskState::STATE_WORKING, tr("Token is valid"));
         return;
     }
-
-    QJsonParseError jsonError;
-    QJsonDocument doc = QJsonDocument::fromJson(*m_response, &jsonError);
-
-    if (jsonError.error != QJsonParseError::NoError) {
-        qWarning() << "Failed to parse UnifiedPass response:" << jsonError.errorString();
-        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Failed to parse response"));
+    if (obj.contains("error") ||
+        !YggdrasilResponse::apply(obj, token, m_data->minecraftProfile, m_requestType == RequestType::Refresh)) {
+        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Invalid UnifiedPass token or mismatched Minecraft profile."));
         return;
     }
-
-    if (m_requestType == RequestType::Authenticate) {
-        processAuthenticateResponse(*m_response);
-    } else if (m_requestType == RequestType::Refresh) {
-        processRefreshResponse(*m_response);
-    }
-}
-
-void UnifiedPassAuthStep::processAuthenticateResponse(QByteArray& data)
-{
-    QJsonParseError jsonError;
-    QJsonDocument doc = QJsonDocument::fromJson(data, &jsonError);
-
-    if (jsonError.error != QJsonParseError::NoError) {
-        qWarning() << "Failed to parse authenticate response:" << jsonError.errorString();
-        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Failed to parse authenticate response"));
-        return;
-    }
-
-    auto obj = doc.object();
-
-    // Check for error
-    if (obj.contains("error")) {
-        QString errorMessage = obj.value("errorMessage").toString();
-        if (errorMessage.isEmpty()) {
-            errorMessage = obj.value("error").toString();
-        }
-        qWarning() << "UnifiedPass authenticate error:" << errorMessage;
-        emit finished(AccountTaskState::STATE_FAILED_HARD, tr("Authentication failed: %1").arg(errorMessage));
-        return;
-    }
-
-    // Save access token and client token
-    QString accessToken = obj.value("accessToken").toString();
-    m_data->unifiedPassToken.token = accessToken;
-    m_data->unifiedPassToken.extra["clientToken"] = obj.value("clientToken").toString();
-
-    // Get user info
-    auto userObj = obj.value("user").toObject();
-    if (!userObj.isEmpty()) {
-        m_data->unifiedPassToken.extra["userId"] = userObj.value("id").toString();
-        m_data->unifiedPassToken.extra["userName"] = userObj.value("username").toString();
-    }
-
-    // Clear credentials from memory after successful auth (security best practice)
-    m_data->unifiedPassToken.extra.remove("credentials");
-
-    // Check available profiles
-    auto availableProfiles = obj.value("availableProfiles").toArray();
-    auto selectedProfile = obj.value("selectedProfile");
-
-    if (!selectedProfile.isUndefined() && !selectedProfile.toObject().isEmpty()) {
-        // Server selected a profile for us
-        auto profileObj = selectedProfile.toObject();
-        m_data->minecraftProfile.id = profileObj.value("id").toString();
-        m_data->minecraftProfile.name = profileObj.value("name").toString();
-        m_data->minecraftProfile.validity = Validity::Certain;
-
-        emit finished(AccountTaskState::STATE_WORKING, tr("Authentication succeeded"));
-    } else if (availableProfiles.size() > 0) {
-        // Multiple profiles available, need to select one
-        // Store available profiles for selection step
-        QJsonArray profilesArray;
-        for (const auto& profileValue : availableProfiles) {
-            profilesArray.append(profileValue);
-        }
-        m_data->unifiedPassToken.extra["availableProfiles"] = profilesArray;
-
-        emit finished(AccountTaskState::STATE_WORKING, tr("Profile selection required"));
-    } else {
-        // No profiles available
-        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("No profiles available for this account"));
-    }
-}
-
-void UnifiedPassAuthStep::processRefreshResponse(QByteArray& data)
-{
-    QJsonParseError jsonError;
-    QJsonDocument doc = QJsonDocument::fromJson(data, &jsonError);
-
-    if (jsonError.error != QJsonParseError::NoError) {
-        qWarning() << "Failed to parse refresh response:" << jsonError.errorString();
-        emit finished(AccountTaskState::STATE_FAILED_SOFT, tr("Failed to parse refresh response"));
-        return;
-    }
-
-    auto obj = doc.object();
-
-    // Check for error
-    if (obj.contains("error")) {
-        QString errorMessage = obj.value("errorMessage").toString();
-        if (errorMessage.isEmpty()) {
-            errorMessage = obj.value("error").toString();
-        }
-        qWarning() << "UnifiedPass refresh error:" << errorMessage;
-        emit finished(AccountTaskState::STATE_FAILED_HARD, tr("Token refresh failed: %1").arg(errorMessage));
-        return;
-    }
-
-    // Save new access token
-    QString newAccessToken = obj.value("accessToken").toString();
-    m_data->unifiedPassToken.token = newAccessToken;
-
-    // Update clientToken if present
-    if (obj.contains("clientToken")) {
-        m_data->unifiedPassToken.extra["clientToken"] = obj.value("clientToken").toString();
-    }
-
-    // Get selected profile
-    auto selectedProfile = obj.value("selectedProfile");
-    if (!selectedProfile.isUndefined() && !selectedProfile.toObject().isEmpty()) {
-        auto profileObj = selectedProfile.toObject();
-        m_data->minecraftProfile.id = profileObj.value("id").toString();
-        m_data->minecraftProfile.name = profileObj.value("name").toString();
-        m_data->minecraftProfile.validity = Validity::Certain;
-    }
-
-    // Update user info if present
-    auto userObj = obj.value("user").toObject();
-    if (!userObj.isEmpty()) {
-        m_data->unifiedPassToken.extra["userId"] = userObj.value("id").toString();
-        m_data->unifiedPassToken.extra["userName"] = userObj.value("username").toString();
-    }
-
-    m_data->unifiedPassToken.validity = Validity::Certain;
-    emit finished(AccountTaskState::STATE_WORKING, tr("Token refreshed"));
+    emit finished(AccountTaskState::STATE_WORKING, tr("UnifiedPass authentication succeeded"));
 }

@@ -34,6 +34,8 @@
  */
 
 #include "AccountData.h"
+#include <QRegularExpression>
+#include <QUrl>
 #include "MinecraftUuid.h"
 #include <QDebug>
 #include <QJsonArray>
@@ -384,6 +386,7 @@ bool AccountData::resumeStateFromV3(QJsonObject data)
             auto configObj = configV.toObject();
             yggdrasilConfig.authServerUrl = configObj.value("authServerUrl").toString();
             yggdrasilConfig.managedLocal = configObj.value("managedLocal").toBool(false);
+            yggdrasilConfig.littleSkinConnect = configObj.value("littleSkinConnect").toBool(false);
             yggdrasilConfig.sessionServerUrl = configObj.value("sessionServerUrl").toString();
             yggdrasilConfig.sourceName = configObj.value("sourceName").toString();
             yggdrasilConfig.authenticateEndpoint = configObj.value("authenticateEndpoint").toString();
@@ -391,6 +394,7 @@ bool AccountData::resumeStateFromV3(QJsonObject data)
             yggdrasilConfig.validateEndpoint = configObj.value("validateEndpoint").toString();
             yggdrasilConfig.profileEndpoint = configObj.value("profileEndpoint").toString();
             yggdrasilConfig.oauthTokenEndpoint = configObj.value("oauthTokenEndpoint").toString();
+            yggdrasilConfig.oauthClientId = configObj.value("oauthClientId").toString();
             // Parse token type
             QString tokenTypeStr = configObj.value("tokenType").toString();
             if (tokenTypeStr == "OAuth") {
@@ -404,7 +408,6 @@ bool AccountData::resumeStateFromV3(QJsonObject data)
         if (configV.isObject()) {
             auto configObj = configV.toObject();
             unifiedPassConfig.serverId = configObj.value("serverId").toString();
-            unifiedPassConfig.baseUrl = configObj.value("baseUrl").toString();
             unifiedPassConfig.serverName = configObj.value("serverName").toString();
             unifiedPassConfig.serverIP = configObj.value("serverIP").toString();
             unifiedPassConfig.jarHash = configObj.value("jarHash").toString();
@@ -414,7 +417,10 @@ bool AccountData::resumeStateFromV3(QJsonObject data)
     // Load the appropriate token based on account type
     if (type == AccountType::UnifiedPass) {
         unifiedPassToken = tokenFromJSONV3(data, "upass");
+        unifiedPassToken.extra.remove("credentials");
+        unifiedPassToken.extra.remove("pendingSelectedProfile");
     } else {
+        if (type == AccountType::Yggdrasil && yggdrasilConfig.littleSkinConnect) littleSkinOAuth = tokenFromJSONV3(data, "littleSkinOAuth");
         yggdrasilToken = tokenFromJSONV3(data, "ygg");
         // versions before 7.2 used "offline" as the offline token
         if (yggdrasilToken.token == "offline")
@@ -453,6 +459,7 @@ QJsonObject AccountData::saveState() const
         QJsonObject configObj;
         configObj["authServerUrl"] = yggdrasilConfig.authServerUrl;
         configObj["managedLocal"] = yggdrasilConfig.managedLocal;
+        if (yggdrasilConfig.littleSkinConnect) configObj["littleSkinConnect"] = true;
         configObj["sessionServerUrl"] = yggdrasilConfig.sessionServerUrl;
         if (!yggdrasilConfig.sourceName.isEmpty()) {
             configObj["sourceName"] = yggdrasilConfig.sourceName;
@@ -472,6 +479,7 @@ QJsonObject AccountData::saveState() const
         if (!yggdrasilConfig.oauthTokenEndpoint.isEmpty()) {
             configObj["oauthTokenEndpoint"] = yggdrasilConfig.oauthTokenEndpoint;
         }
+        if (!yggdrasilConfig.oauthClientId.isEmpty()) configObj["oauthClientId"] = yggdrasilConfig.oauthClientId;
         // Save token type as string
         if (yggdrasilConfig.tokenType == YggdrasilTokenType::OAuth) {
             configObj["tokenType"] = "OAuth";
@@ -483,9 +491,6 @@ QJsonObject AccountData::saveState() const
         output["type"] = "UnifiedPass";
         QJsonObject configObj;
         configObj["serverId"] = unifiedPassConfig.serverId;
-        if (!unifiedPassConfig.baseUrl.isEmpty()) {
-            configObj["baseUrl"] = unifiedPassConfig.baseUrl;
-        }
         if (!unifiedPassConfig.serverName.isEmpty()) {
             configObj["serverName"] = unifiedPassConfig.serverName;
         }
@@ -500,8 +505,16 @@ QJsonObject AccountData::saveState() const
 
     // Save the appropriate token based on account type
     if (type == AccountType::UnifiedPass) {
-        tokenToJSONV3(output, unifiedPassToken, "upass");
+        auto persistedToken = unifiedPassToken;
+        // UnifiedPass explicitly prohibits saving account passwords. Username is
+        // requested again on reauthentication; only the returned userName is display metadata.
+        persistedToken.extra.remove("credentials");
+        persistedToken.extra.remove("username");
+        persistedToken.extra.remove("pendingSelectedProfile");
+        persistedToken.extra.remove("availableProfiles");
+        tokenToJSONV3(output, persistedToken, "upass");
     } else {
+        if (type == AccountType::Yggdrasil && yggdrasilConfig.littleSkinConnect) tokenToJSONV3(output, littleSkinOAuth, "littleSkinOAuth");
         tokenToJSONV3(output, yggdrasilToken, "ygg");
     }
     profileToJSONV3(output, minecraftProfile, "profile");
@@ -615,7 +628,7 @@ QString AccountData::accountDisplayString() const
         }
         case AccountType::UnifiedPass: {
             QString displayName;
-            if (unifiedPassToken.extra.contains("userName")) {
+            if (!unifiedPassToken.extra.value("userName").toString().isEmpty()) {
                 displayName = unifiedPassToken.extra["userName"].toString();
             } else if (!minecraftProfile.name.isEmpty()) {
                 displayName = minecraftProfile.name;
@@ -638,4 +651,24 @@ QString AccountData::accountDisplayString() const
 QString AccountData::lastError() const
 {
     return errorString;
+}
+
+bool UnifiedPassServerConfig::validId(const QString& id)
+{
+    static const QRegularExpression pattern(QStringLiteral(R"(\A[A-Za-z0-9]{32}\z)"));
+    return pattern.match(id).hasMatch();
+}
+
+bool UnifiedPassServerConfig::validRoot(const QString& url)
+{
+    const QUrl root(url, QUrl::StrictMode);
+    return root.isValid() && root.scheme() == "https" && !root.host().isEmpty() && root.userInfo().isEmpty() &&
+           !root.hasQuery() && !root.hasFragment();
+}
+
+QString UnifiedPassServerConfig::discoveryUrl() const
+{
+    if (!validId(serverId))
+        return {};
+    return QStringLiteral("https://auth.mc-user.com:233/%1/").arg(serverId);
 }

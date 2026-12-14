@@ -1344,7 +1344,7 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
         process->appendStep(makeShared<AuthlibInjectorDownloadTask>(pptr));
     }
     if (session->unifiedPass) {
-        process->appendStep(makeShared<Nide8AuthDownloadTask>(pptr));
+        process->appendStep(makeShared<Nide8AuthDownloadTask>(pptr, session->unifiedPassJarHash));
     }
 
     // run pre-launch command if that's needed

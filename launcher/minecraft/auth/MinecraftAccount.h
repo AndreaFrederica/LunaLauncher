@@ -87,6 +87,8 @@ class MinecraftAccount : public QObject, public Usable {
 
     static MinecraftAccountPtr createOffline(const QString& username);
 
+    static MinecraftAccountPtr createLittleSkinConnect();
+
     static MinecraftAccountPtr createYggdrasil(const QString& username,
                                                   const QString& password,
                                                   const QString& authServerUrl,
@@ -101,8 +103,7 @@ class MinecraftAccount : public QObject, public Usable {
 
     static MinecraftAccountPtr createUnifiedPass(const QString& username,
                                                    const QString& password,
-                                                   const QString& serverId,
-                                                   const QString& baseUrl = QString());
+                                                   const QString& serverId);
 
     static MinecraftAccountPtr loadFromJsonV3(const QJsonObject& json);
 
@@ -132,6 +133,8 @@ class MinecraftAccount : public QObject, public Usable {
     bool isActive() const;
 
     AccountType accountType() const noexcept { return data.type; }
+
+    bool isThirdParty() const { return data.type == AccountType::Yggdrasil || data.type == AccountType::UnifiedPass; }
 
     bool ownsMinecraft() const
     {

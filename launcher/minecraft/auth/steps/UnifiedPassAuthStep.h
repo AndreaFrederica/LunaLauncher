@@ -37,16 +37,14 @@ class UnifiedPassAuthStep : public AuthStep {
     virtual ~UnifiedPassAuthStep() noexcept = default;
 
     void perform() override;
+    void abort() override;
     QString describe() override;
 
    private slots:
     void onRequestDone();
 
    private:
-    QUrl getEndpoint(const QString& endpoint) const;
-    void processAuthenticateResponse(QByteArray& data);
-    void processRefreshResponse(QByteArray& data);
-
+    bool m_aborted = false;
     RequestType m_requestType;
     std::shared_ptr<QByteArray> m_response;
     Net::Request::Ptr m_request;

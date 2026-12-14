@@ -27,6 +27,8 @@
   </section>
 </template>
 <script setup lang="ts">
+import { unifiedPassLogin } from '../../../../unifiedPass';
+import { littleSkinLogin, isLittleSkinPasswordLogin } from '../../../../littleSkinLogin';
 import { computed, onMounted, provide, reactive, ref, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclAccountPanel from './PclAccountPanel.vue';
@@ -71,12 +73,13 @@ const loginTypes = computed(() => [
   { label: t('account.microsoftLogin'), value: 'microsoft' },
   ...(runtimeInfo.value?.thirdPartyAccountAllowed === false ? [] : [
     { label: 'Yggdrasil / Authlib Injector', value: 'yggdrasil' },
-    { label: 'UnifiedPass', value: 'unified-pass' },
+    { label: t('ui.littleSkin'), value: 'littleskin' },
+    { label: t('neo.extra.unifiedPass'), value: 'unified-pass' },
   ]),
 ]);
 const offlineUuidModes = computed(() => [{label:t('account.offlineDefault'),value:'default'},{label:t('account.offlineRandom'),value:'random'},{label:t('account.offlineCustom'),value:'custom'}]);
 const loginPreset = ref('custom');
-const loginForm = reactive<any>({ username: '', password: '', authUrl: '', sessionUrl: '', sourceName: '', authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '', tokenType: 'Standard', managedLocal: false, serverId: '', baseUrl: '', minecraftProfileName: '', microsoftMode: 'oauth', offlineUuidMode: 'default', offlineUuid: '' });
+const loginForm = reactive<any>({ username: '', password: '', authUrl: '', sessionUrl: '', sourceName: '', authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '', tokenType: 'Standard', managedLocal: false, serverId: '', minecraftProfileName: '', microsoftMode: 'oauth', offlineUuidMode: 'default', offlineUuid: '', littleSkinMode: 'password' });
 const loginPresetOptions = computed(() => [
   { label: t('account.customServer'), value: 'custom' },
   ...presets.value.filter((preset: any) => !preset.official && !preset.managedLocal).map((preset: any) => ({ label: preset.name, value: preset.name })),
@@ -93,11 +96,12 @@ async function openLogin(type: string, managedLocal = false) {
   loginPreset.value = managedLocal ? '__local__' : 'custom';
   Object.assign(loginForm, { username: '', password: '', authUrl: '', sessionUrl: '', sourceName: '',
     authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '',
-    tokenType: 'Standard', managedLocal, serverId: '', baseUrl: '', minecraftProfileName: '', microsoftMode: 'oauth',
-    offlineUuidMode: 'default', offlineUuid: '' });
+    tokenType: 'Standard', managedLocal, serverId: '', minecraftProfileName: '', microsoftMode: 'oauth',
+    offlineUuidMode: 'default', offlineUuid: '', littleSkinMode: 'password' });
   loginShown.value = true;
 }
 function applyLoginPreset(name: string) {
+  loginForm.password = '';
   if (name === '__local__') {
     loginForm.managedLocal = true;
     Object.assign(loginForm, { authUrl: '', sessionUrl: '', sourceName: t('account.localServer'),
@@ -105,11 +109,15 @@ function applyLoginPreset(name: string) {
     return;
   }
   loginForm.managedLocal = false;
-  if (name === 'custom') return;
+  if (name === 'custom') {
+    Object.assign(loginForm, { authUrl: '', sessionUrl: '', sourceName: '', tokenType: 'Standard',
+      authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '' });
+    return;
+  }
   const preset = presets.value.find((item: any) => item.name === name);
   if (!preset) return;
   Object.assign(loginForm, {
-    authUrl: preset.authUrl || '', sessionUrl: preset.sessionUrl || '',
+    authUrl: preset.authUrl || '', sessionUrl: preset.sessionUrl === preset.authUrl ? '' : preset.sessionUrl || '',
     sourceName: preset.sourceName || preset.name || '',
     authenticateEndpoint: preset.authenticateEndpoint || '', refreshEndpoint: preset.refreshEndpoint || '',
     validateEndpoint: preset.validateEndpoint || '', profileEndpoint: preset.profileEndpoint || '',
@@ -232,7 +240,9 @@ async function copyDeviceCode() {
 let loginGeneration = 0;
 async function submitLogin() {
   const generation = ++loginGeneration;
-  const payload: any = { type: loginType.value, ...loginForm };
+  const payload: any = loginType.value === 'unified-pass' ? unifiedPassLogin(loginForm)
+    : loginType.value === 'littleskin' ? littleSkinLogin(loginForm) : { type: loginType.value, ...loginForm };
+  delete payload.littleSkinMode;
   if (loginType.value === 'microsoft') payload.useDeviceCode = loginForm.microsoftMode !== 'oauth';
   if (loginType.value === 'offline' && runtimeInfo.value?.restrictedOfflineName) {
     payload.username = runtimeInfo.value.restrictedOfflineName;
@@ -240,7 +250,8 @@ async function submitLogin() {
     delete payload.offlineUuid;
   }
   if (loginType.value !== 'offline') { delete payload.offlineUuidMode; delete payload.offlineUuid; }
-  if (!payload.username && loginType.value !== 'microsoft') return;
+  if (!payload.username && !(loginType.value === 'littleskin' && !isLittleSkinPasswordLogin(loginForm)) && loginType.value !== 'microsoft') return;
+  if (loginType.value === 'littleskin' && isLittleSkinPasswordLogin(loginForm) && !loginForm.password) return;
   loginBusy.value = true;
   loginError.value = '';
   loginDeviceUrl.value = '';
@@ -305,7 +316,7 @@ async function testPreset(preset: any, mode: 'ping' | 'function') {
     testingPreset.value = '';
   }
 }
-function openPreset(preset?: any) { editingPreset.value = preset || null; Object.assign(presetForm, preset ? { name: preset.name, authUrl: preset.authUrl || '', sessionUrl: preset.sessionUrl || '' } : { name: '', authUrl: '', sessionUrl: '', tokenType: 'Standard' }); presetShown.value = true; }
+function openPreset(preset?: any) { editingPreset.value = preset || null; Object.assign(presetForm, preset ? { name: preset.name, authUrl: preset.authUrl || '', sessionUrl: preset.sessionUrl === preset.authUrl ? '' : preset.sessionUrl || '' } : { name: '', authUrl: '', sessionUrl: '', tokenType: 'Standard' }); presetShown.value = true; }
 async function savePreset() {
   try {
     const payload: any = { ...presetForm };

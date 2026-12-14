@@ -33,6 +33,7 @@ class YggdrasilProfileStep : public AuthStep {
     virtual ~YggdrasilProfileStep() noexcept = default;
 
     void perform() override;
+    void abort() override;
     QString describe() override;
 
    private slots:

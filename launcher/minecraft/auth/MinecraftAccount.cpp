@@ -39,13 +39,13 @@
 #include "DeveloperMode.h"
 
 #include <QColor>
-#include "MinecraftUuid.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QStringList>
 #include <QUuid>
+#include "MinecraftUuid.h"
 
 #include <QDebug>
 
@@ -97,17 +97,27 @@ MinecraftAccountPtr MinecraftAccount::createOffline(const QString& username)
     return account;
 }
 
+MinecraftAccountPtr MinecraftAccount::createLittleSkinConnect()
+{
+    auto account = createYggdrasil("", "", "https://littleskin.cn/api/yggdrasil", "https://littleskin.cn/api/yggdrasil",
+                                   "LittleSkin Connect", "/authserver/refresh", "/authserver/validate", "/authserver/authenticate",
+                                   "/sessionserver/session/minecraft/profile/{uuid}");
+    account->data.yggdrasilConfig.littleSkinConnect = true;
+    account->data.yggdrasilConfig.oauthClientId = qEnvironmentVariable("LUNA_LITTLESKIN_CLIENT_ID", QStringLiteral("1805")).trimmed();
+    return account;
+}
+
 MinecraftAccountPtr MinecraftAccount::createYggdrasil(const QString& username,
-                                                        const QString& password,
-                                                        const QString& authServerUrl,
-                                                        const QString& sessionServerUrl,
-                                                        const QString& sourceName,
-                                                        const QString& refreshEndpoint,
-                                                        const QString& validateEndpoint,
-                                                        const QString& authenticateEndpoint,
-                                                        const QString& profileEndpoint,
-                                                        const QString& oauthTokenEndpoint,
-                                                        YggdrasilTokenType tokenType)
+                                                      const QString& password,
+                                                      const QString& authServerUrl,
+                                                      const QString& sessionServerUrl,
+                                                      const QString& sourceName,
+                                                      const QString& refreshEndpoint,
+                                                      const QString& validateEndpoint,
+                                                      const QString& authenticateEndpoint,
+                                                      const QString& profileEndpoint,
+                                                      const QString& oauthTokenEndpoint,
+                                                      YggdrasilTokenType tokenType)
 {
     static const QRegularExpression s_removeChars("[{}-]");
     auto account = makeShared<MinecraftAccount>();
@@ -139,9 +149,8 @@ MinecraftAccountPtr MinecraftAccount::createYggdrasil(const QString& username,
 }
 
 MinecraftAccountPtr MinecraftAccount::createUnifiedPass(const QString& username,
-                                                         const QString& password,
-                                                         const QString& serverId,
-                                                         const QString& baseUrl)
+                                                        const QString& password,
+                                                        const QString& serverId)
 {
     static const QRegularExpression s_removeChars("[{}-]");
     auto account = makeShared<MinecraftAccount>();
@@ -149,7 +158,6 @@ MinecraftAccountPtr MinecraftAccount::createUnifiedPass(const QString& username,
 
     // Store UnifiedPass service configuration
     account->data.unifiedPassConfig.serverId = serverId;
-    account->data.unifiedPassConfig.baseUrl = baseUrl;
 
     // Store temporary credentials (will be cleared after successful auth)
     account->data.unifiedPassToken.extra["username"] = username;
@@ -193,7 +201,10 @@ shared_qobject_ptr<AuthFlow> MinecraftAccount::login(bool useDeviceCode, AuthFlo
 {
     Q_ASSERT(m_currentTask.get() == nullptr);
 
-    m_currentTask.reset(new AuthFlow(&data, useDeviceCode ? AuthFlow::Action::DeviceCode : AuthFlow::Action::Login, std::move(selector)));
+    const auto action = data.type == AccountType::Yggdrasil && data.yggdrasilConfig.littleSkinConnect
+                            ? AuthFlow::Action::LittleSkinOAuth
+                            : (useDeviceCode ? AuthFlow::Action::DeviceCode : AuthFlow::Action::Login);
+    m_currentTask.reset(new AuthFlow(&data, action, std::move(selector)));
     connect(m_currentTask.get(), &Task::succeeded, this, &MinecraftAccount::authSucceeded);
     connect(m_currentTask.get(), &Task::failed, this, &MinecraftAccount::authFailed);
     connect(m_currentTask.get(), &Task::aborted, this, [this] { authFailed(tr("Aborted")); });
@@ -245,8 +256,10 @@ void MinecraftAccount::authFailed(QString reason)
                 data.msaToken.validity = Validity::None;
                 data.validity_ = Validity::None;
             } else {
-                data.yggdrasilToken.token = QString();
-                data.yggdrasilToken.validity = Validity::None;
+                auto& token = data.type == AccountType::UnifiedPass ? data.unifiedPassToken : data.yggdrasilToken;
+                token.token.clear();
+                token.refresh_token.clear();
+                token.validity = Validity::None;
                 data.validity_ = Validity::None;
             }
             emit changed();
@@ -269,7 +282,8 @@ void MinecraftAccount::authFailed(QString reason)
 
 QString MinecraftAccount::displayName() const
 {
-    if (const QList validStates{ AccountState::Unchecked, AccountState::Working, AccountState::Offline, AccountState::Online }; !validStates.contains(accountState())) {
+    if (const QList validStates{ AccountState::Unchecked, AccountState::Working, AccountState::Offline, AccountState::Online };
+        !validStates.contains(accountState())) {
         return QString("⚠ %1").arg(profileName());
     }
     return profileName();
@@ -302,23 +316,16 @@ bool MinecraftAccount::shouldRefresh() const
             return true;
         }
     }
-    // Resolve the launcher-owned service endpoint before reusing a local
-    // session, while preserving the in-use and broken-account guards above.
+    // Resolve the launcher-owned service endpoint before reusing a local session.
     if (data.type == AccountType::Yggdrasil && data.yggdrasilConfig.managedLocal)
         return true;
     auto now = QDateTime::currentDateTimeUtc();
-    QDateTime issuedTimestamp;
-    QDateTime expiresTimestamp;
-
-    // Use the appropriate token based on account type
     if (data.type == AccountType::UnifiedPass) {
-        issuedTimestamp = data.unifiedPassToken.issueInstant;
-        expiresTimestamp = data.unifiedPassToken.notAfter;
-    } else {
-        issuedTimestamp = data.yggdrasilToken.issueInstant;
-        expiresTimestamp = data.yggdrasilToken.notAfter;
+        const auto checked = data.unifiedPassConfig.verifiedAt;
+        return !checked.isValid() || checked > now || checked.secsTo(now) >= 12 * 3600;
     }
-
+    const auto issuedTimestamp = data.yggdrasilToken.issueInstant;
+    auto expiresTimestamp = data.yggdrasilToken.notAfter;
     if (!expiresTimestamp.isValid()) {
         expiresTimestamp = issuedTimestamp.addSecs(24 * 3600);
     }
@@ -363,10 +370,12 @@ void MinecraftAccount::fillSession(AuthSessionPtr session)
     // UnifiedPass / Nide8Auth specific fields
     if (data.type == AccountType::UnifiedPass) {
         session->unifiedPass = true;
+        session->unifiedPassJarHash = data.unifiedPassConfig.jarHash;
         session->unifiedPassServerId = data.unifiedPassConfig.serverId;
     } else {
         session->unifiedPass = false;
         session->unifiedPassServerId.clear();
+        session->unifiedPassJarHash.clear();
     }
 }
 

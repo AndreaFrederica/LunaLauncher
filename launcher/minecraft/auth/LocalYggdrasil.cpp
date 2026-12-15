@@ -19,6 +19,7 @@
 #include <QUrl>
 #include <QUuid>
 #include "AccountData.h"
+#include "AccountList.h"
 #include "Application.h"
 #include "AuthlibInjector.h"
 #include "AuthlibInjectorDownloadTask.h"
@@ -35,6 +36,20 @@ QString normalizedProfileId(const QString& value)
     if (parsed.isNull())
         return value.trimmed().toLower();
     return parsed.toString(QUuid::WithoutBraces).remove('-').toLower();
+}
+
+// The bundled service still keys texture snapshots by Minecraft UUID. Never
+// read or overwrite a shared slot when another provider owns the same UUID.
+bool hasSnapshotCollision(const AccountData& data)
+{
+    const auto accounts = APPLICATION->accounts();
+    if (!accounts) return false;
+    for (int i = 0; i < accounts->count(); ++i) {
+        const auto other = accounts->at(i);
+        if (other->internalId() != data.internalId && normalizedProfileId(other->profileId()) == normalizedProfileId(data.profileId()))
+            return true;
+    }
+    return false;
 }
 }
 
@@ -366,51 +381,12 @@ bool LocalYggdrasil::ensureProfile(const QString& name, const QString& password,
         }
     }
 
-    // A launcher-managed account snapshot owns the profile identity, but its
-    // synthetic user id is not a usable login name.  Rebind that synthetic
-    // user to the credentials entered in the local-login dialog instead of
-    // trying to create a second profile with the same Minecraft name.  This
-    // preserves the UUID and cached textures while making the local service
-    // usable after an account was previously cached or a login was retried.
-    QJsonObject sameName;
+    // A name collision does not establish ownership of an existing local profile.
     for (const auto& value : profiles.value("items").toArray()) {
-        const auto candidate = value.toObject();
-        if (candidate.value("name").toString().compare(name.trimmed(), Qt::CaseInsensitive) == 0) {
-            sameName = candidate;
-            break;
-        }
-    }
-    if (!sameName.isEmpty()) {
-        const auto ownerId = sameName.value("user_id").toString();
-        if (!ownerId.startsWith("snapshot-")) {
-            error = tr("A local profile named '%1' is already owned by another user.").arg(name.trimmed());
+        if (value.toObject().value("name").toString().compare(name.trimmed(), Qt::CaseInsensitive) == 0) {
+            error = tr("A local profile named '%1' already exists. Select its existing account or choose another name.").arg(name.trimmed());
             return false;
         }
-
-        // A previous failed attempt can leave an empty user with the same
-        // username. It has no profile (verified above), so removing it is
-        // safe and allows the snapshot user to take over the credentials.
-        if (!userId.isEmpty() && userId != ownerId) {
-            QJsonObject ignored;
-            QString removeError;
-            if (!request("DELETE", "users/" + QUrl::toPercentEncoding(userId), {}, ignored, removeError)) {
-                error = tr("Could not repair the previous local account: %1").arg(removeError);
-                return false;
-            }
-        }
-
-        QJsonObject ignored;
-        QString updateError;
-        const auto encodedOwner = QUrl::toPercentEncoding(ownerId);
-        if (!request("PATCH", "users/" + encodedOwner,
-                     QJsonDocument(QJsonObject{ { "username", name.trimmed() } }).toJson(), ignored, updateError) ||
-            !request("POST", "users/" + encodedOwner + "/password",
-                     QJsonDocument(QJsonObject{ { "password", password } }).toJson(), ignored, updateError)) {
-            error = tr("Could not repair the cached local profile: %1").arg(updateError);
-            return false;
-        }
-        profile = sameName;
-        return true;
     }
 
     if (userId.isEmpty())
@@ -544,7 +520,7 @@ bool LocalYggdrasil::isCacheUrl(const QUrl& url) const
 void LocalYggdrasil::saveAccountSnapshot(AccountData& data)
 {
     const auto snapshot = data.cachedSnapshot();
-    if (snapshot.isEmpty() || !ensureAccountCacheService())
+    if (snapshot.isEmpty() || hasSnapshotCollision(data) || !ensureAccountCacheService())
         return;
     QJsonObject result;
     QString error;
@@ -565,11 +541,12 @@ void LocalYggdrasil::saveAccountSnapshot(AccountData& data)
 
 void LocalYggdrasil::restoreAccountSnapshot(AccountData& data)
 {
-    if ((data.type != AccountType::MSA && data.type != AccountType::Yggdrasil) || data.profileId().isEmpty() || !ensureAccountCacheService())
+    if ((data.type != AccountType::MSA && data.type != AccountType::Yggdrasil) || data.profileId().isEmpty() || hasSnapshotCollision(data) || !ensureAccountCacheService())
         return;
     QJsonObject result;
     QString error;
-    if (request("GET", "account-snapshots/" + data.profileId(), {}, result, error))
+    if (request("GET", "account-snapshots/" + data.profileId(), {}, result, error) &&
+        result.value("local_auth").toBool() == (data.type == AccountType::Yggdrasil))
         data.restoreCachedSnapshot(result);
 }
 
@@ -578,7 +555,8 @@ void LocalYggdrasil::removeAccountSnapshot(const QString& uuid)
     // Deletion also works when caching has since been disabled.
     QString error;
     QJsonObject result;
-    if (!uuid.isEmpty() && ensureRunning(error))
+    if (!uuid.isEmpty() && ensureRunning(error) && request("GET", "account-snapshots/" + uuid, {}, result, error) &&
+        !result.value("local_auth").toBool())
         request("DELETE", "account-snapshots/" + uuid, {}, result, error);
 }
 
@@ -586,7 +564,7 @@ bool LocalYggdrasil::hasAccountSnapshot(AccountData& data)
 {
     data.cacheState = CacheState::NotCached;
     if ((data.type != AccountType::MSA && data.type != AccountType::Yggdrasil) ||
-        data.profileId().isEmpty() ||
+        data.profileId().isEmpty() || hasSnapshotCollision(data) ||
         (data.type == AccountType::MSA && (!APPLICATION->settings()->get("LocalServiceCache").toBool() ||
                                            !data.officialVerifiedAt.isValid() || !data.minecraftEntitlement.ownsMinecraft)) ||
         (data.type == AccountType::Yggdrasil && !APPLICATION->settings()->get("YggdrasilAccountCache").toBool()) || !ensureAccountCacheService())
@@ -595,7 +573,7 @@ bool LocalYggdrasil::hasAccountSnapshot(AccountData& data)
     QString error;
     const bool cached = request("GET", "account-snapshots/" + data.profileId(), {}, snapshot, error) &&
         snapshot.value("profile").toObject().value("name").toString() == data.profileName() &&
-        (data.type != AccountType::Yggdrasil || snapshot.value("local_auth").toBool(false));
+        (snapshot.value("local_auth").toBool(false) == (data.type == AccountType::Yggdrasil));
     data.cacheState = cached ? CacheState::Cached : CacheState::NotCached;
     return cached;
 }
@@ -604,39 +582,6 @@ void LocalYggdrasil::refreshAccountSnapshotStatus(AccountData& data)
 {
     if (data.type == AccountType::MSA || data.type == AccountType::Yggdrasil)
         hasAccountSnapshot(data);
-}
-
-bool LocalYggdrasil::repairProfileConflict(const QString& profileId, const QString& profileName)
-{
-    QJsonObject profiles;
-    QString error;
-    if (!request("GET", "profiles?limit=200", {}, profiles, error))
-        return false;
-    const auto expectedUser = "snapshot-" + profileId;
-    for (const auto& value : profiles.value("items").toArray()) {
-        const auto profile = value.toObject();
-        const auto id = profile.value("id").toString();
-        if (id.isEmpty()) continue;
-        QJsonObject snapshot;
-        QString snapshotError;
-        if (!request("GET", "account-snapshots/" + id, {}, snapshot, snapshotError) || !snapshot.value("local_auth").toBool())
-            continue;
-        if (id == profileId) {
-            if (profile.value("user_id").toString() == expectedUser) continue;
-            QJsonObject ignored;
-            QString deleteError;
-            return request("DELETE", "profiles/" + id, {}, ignored, deleteError);
-        }
-        if (profile.value("name").toString().compare(profileName, Qt::CaseInsensitive) != 0)
-            continue;
-        QJsonObject ignored;
-        QString deleteError;
-        if (!request("DELETE", "profiles/" + id, {}, ignored, deleteError))
-            return false;
-        request("DELETE", "account-snapshots/" + id, {}, ignored, deleteError);
-        return true;
-    }
-    return false;
 }
 
 bool LocalYggdrasil::createAccountSession(AccountData& data, AuthSessionPtr session, QString& error)
@@ -650,13 +595,7 @@ bool LocalYggdrasil::createAccountSession(AccountData& data, AuthSessionPtr sess
         return false;
     }
     QJsonObject result;
-    bool sessionCreated = request("POST", "account-snapshots/" + data.profileId() + "/session", "{}", result, error);
-    if (!sessionCreated && error.contains("Identity or configuration conflict", Qt::CaseInsensitive) &&
-        repairProfileConflict(data.profileId(), data.profileName())) {
-        error.clear();
-        sessionCreated = request("POST", "account-snapshots/" + data.profileId() + "/session", "{}", result, error);
-    }
-    if (!sessionCreated)
+    if (!request("POST", "account-snapshots/" + data.profileId() + "/session", "{}", result, error))
         return false;
     if (!session->useLocalYggdrasil(result, data.profileId(), apiUrl())) {
         error = tr("The local authentication service returned an invalid session.");

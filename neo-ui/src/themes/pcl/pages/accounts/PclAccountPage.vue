@@ -52,6 +52,8 @@ import PclAccountServicesSection from './PclAccountServicesSection.vue';
 import PclAccountToolsSection from './PclAccountToolsSection.vue';
 import { isTaskItemFinished, taskRowsEqual } from '../../composables/useTaskProgress';
 
+import { useLauncherSessionStore } from '../../../../common/launcher-session';
+const launcherSession = useLauncherSessionStore();
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
 const props = defineProps<{ accounts: any[]; busy: boolean; execute: Execute; embedded?: boolean }>();
 const emit = defineEmits<{ changed: []; 'cancel-login': [] }>();
@@ -63,6 +65,7 @@ const loginBusy = ref(false), loginError = ref(''), accountError = ref('');
 const loginTaskId = ref(''), loginDeviceUrl = ref(''), loginDeviceCode = ref('');
 const loginStatus = ref(''), loginSteps = ref<any[]>([]);
 const localSettings = ref<Record<string, any>>({}), localDataRoot = ref(''), helperChecked = ref(false);
+const localServiceError = ref('');
 const localExternal = ref(false), localPort = ref('25585'), localPublicUrl = ref(''), localUsers = ref<any[]>([]);
 const localUserShown = ref(false), localUserForm = reactive({ username: '', password: '' });
 const refreshing = ref(false);
@@ -134,9 +137,11 @@ async function loadLocalServiceStatus() {
     localExternal.value = Boolean(status?.external);
     localPort.value = String(status?.port || 25585);
     localPublicUrl.value = String(status?.publicUrl || '');
+    localServiceError.value = status?.error || (status?.running ? '' : t('ui.localServiceUnavailable'));
     localUsers.value = (Array.isArray(status?.users) ? status.users : []).filter((user: any) => !String(user.username || '').startsWith('snapshot-'));
     if (status?.dataDirectory) localDataRoot.value = String(status.dataDirectory);
-  } catch {
+  } catch (exception) {
+    localServiceError.value = exception instanceof Error ? exception.message : String(exception);
     localUsers.value = [];
   }
 }
@@ -278,6 +283,9 @@ async function submitLogin() {
       }
       if (generation !== loginGeneration) return;
       if (!task || task.state !== 'succeeded') throw new Error(task?.error || t('pcl.accountPage.loginFailed'));
+      if (task.loginAccountId) {
+        await launcherSession.selectLoggedInAccount(task.loginAccountId, () => generation === loginGeneration);
+      }
     }
     loginShown.value = false;
     loginDeviceUrl.value = '';
@@ -389,7 +397,7 @@ async function loadServiceData() {
 }
 
 
-provide(PclAccountContextKey, { t, props, emit, accounts: toRef(props, 'accounts'), busy: toRef(props, 'busy'), execute: props.execute, embedded: props.embedded, items, section, presets, helper, runtimeInfo, loginShown, presetShown, editingPreset, loginType, presetTest, testingPreset, loginBusy, loginError, accountError, loginTaskId, loginDeviceUrl, loginDeviceCode, loginStatus, loginSteps, localSettings, localDataRoot, helperChecked, localExternal, localPort, localPublicUrl, localUsers, localUserShown, localUserForm, refreshing, microsoftModes, offlineAccountAllowed, loginTypes, offlineUuidModes, loginPreset, loginForm, loginPresetOptions, presetForm, presetInfo, openLogin, openPreset, removePreset, testPreset, refreshAll, checkAuthlib, installAuthlib, localBool, setLocalSetting, openLocalDir, loadLocalServiceStatus, applyLocalService, openLocalUser, removeLocalUser, createLocalUser, applyLoginPreset, toggleManagedLocal, cancelLogin, openDeviceUrl, copyDeviceCode, submitLogin, savePreset, openSection });
+provide(PclAccountContextKey, { t, props, emit, accounts: toRef(props, 'accounts'), busy: toRef(props, 'busy'), execute: props.execute, embedded: props.embedded, items, section, presets, helper, runtimeInfo, loginShown, presetShown, editingPreset, loginType, presetTest, testingPreset, loginBusy, loginError, accountError, loginTaskId, loginDeviceUrl, loginDeviceCode, loginStatus, loginSteps, localSettings, localDataRoot, helperChecked, localExternal, localPort, localPublicUrl, localServiceError, localUsers, localUserShown, localUserForm, refreshing, microsoftModes, offlineAccountAllowed, loginTypes, offlineUuidModes, loginPreset, loginForm, loginPresetOptions, presetForm, presetInfo, openLogin, openPreset, removePreset, testPreset, refreshAll, checkAuthlib, installAuthlib, localBool, setLocalSetting, openLocalDir, loadLocalServiceStatus, applyLocalService, openLocalUser, removeLocalUser, createLocalUser, applyLoginPreset, toggleManagedLocal, cancelLogin, openDeviceUrl, copyDeviceCode, submitLogin, savePreset, openSection });
 </script>
 <style>
 .pcl-account-section {

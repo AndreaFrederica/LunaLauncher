@@ -283,14 +283,15 @@ void registerLauncherApiIntegrationOperations(LauncherApi& api)
             QString error;
             const bool running = service.ensureRunning(error);
             QJsonArray users;
-            if (running) service.listUsers(users, error);
+            if (running && !service.listUsers(users, error) && error.isEmpty())
+                error = QObject::tr("Could not read the local user list.");
             const auto settings = APPLICATION->settings();
             return ApiResult::success(QJsonObject{
                 { "running", running }, { "url", service.apiUrl() }, { "dataDirectory", service.dataDirectory() },
                 { "external", settings->get("LocalYggdrasilExternal").toBool() },
                 { "port", settings->get("LocalYggdrasilPort").toInt() },
                 { "publicUrl", settings->get("LocalYggdrasilPublicUrl").toString() },
-                { "users", users }, { "error", running ? QString() : error },
+                { "users", users }, { "error", error },
             });
         });
     api.registerOperation({ "local.yggdrasil.configure", "Apply the local Yggdrasil listen mode and restart the managed service.",

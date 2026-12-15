@@ -8,7 +8,7 @@
       </q-card-section>
       <q-card-section>
         <template v-if="loginType === 'littleskin'">
-          <q-select v-model="loginForm.littleSkinMode" @update:model-value="loginForm.password = ''" :disable="busy" dark outlined emit-value map-options :options="[{ label: t('ui.littleSkinTraditional'), value: 'password' }, { label: t('ui.littleSkinOAuth'), value: 'oauth' }]" :label="t('ui.littleSkinLoginMode')" class="q-mb-md" />
+          <q-select v-model="loginForm.littleSkinMode" @update:model-value="loginForm.password = ''; error = ''" :disable="busy" dark outlined emit-value map-options :options="[{ label: t('ui.littleSkinTraditional'), value: 'password' }, { label: t('ui.littleSkinOAuth'), value: 'oauth' }]" :label="t('ui.littleSkinLoginMode')" class="q-mb-md" />
           <q-banner class="bg-blue-grey-9 q-mb-md">{{ t(loginForm.littleSkinMode === 'oauth' ? 'ui.littleSkinOAuthHint' : 'ui.littleSkinTraditionalHint') }}</q-banner>
           <q-input v-if="isLittleSkinPasswordLogin(loginForm)" v-model="loginForm.password" dark outlined type="password" :label="t('xmcl.account.password')" />
         </template>
@@ -28,7 +28,7 @@
         </template>
         <q-banner v-if="loginType === 'microsoft'" class="bg-blue-grey-9">{{ t('xmcl.account.microsoftHint') }}</q-banner>
       </q-card-section>
-      <q-banner v-if="error" class="bg-red-9">{{ error }}</q-banner>
+      <q-banner v-if="error" class="bg-red-9">{{ isLittleSkinEmailVerificationError(loginType, loginForm, error) ? t('ui.littleSkinEmailVerification') : error }}</q-banner>
       <q-card-actions align="right">
         <q-btn flat :label="t('common.cancel')" @click="loginShown = false" />
         <q-btn color="primary" :label="t('xmcl.account.continue')" :disable="(loginType === 'unified-pass' && !canLogin(loginForm)) || (loginType === 'littleskin' && isLittleSkinPasswordLogin(loginForm) && (!loginForm.username.trim() || !loginForm.password))" :loading="busy" @click="submitLogin" />
@@ -39,7 +39,7 @@
 
 <script setup lang="ts">
 import { canLogin, validServerId, registrationUrl } from '../../../unifiedPass';
-import { isLittleSkinPasswordLogin } from '../../../littleSkinLogin';
+import { isLittleSkinPasswordLogin, isLittleSkinEmailVerificationError } from '../../../littleSkinLogin';
 import { inject } from 'vue';
 import { XmclAccountContextKey } from './XmclAccountContext';
 

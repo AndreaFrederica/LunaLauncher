@@ -13,6 +13,8 @@
   </div>
 </template>
 <script setup lang="ts">
+import { useLauncherSessionStore } from '../../../common/launcher-session';
+const launcherSession = useLauncherSessionStore();
 import { unifiedPassLogin } from '../../../unifiedPass';
 import { littleSkinLogin, isLittleSkinPasswordLogin } from '../../../littleSkinLogin';
 import { computed, onMounted, provide, ref } from 'vue';
@@ -24,7 +26,7 @@ import XmclAccountToolsSection from './XmclAccountToolsSection.vue';
 import XmclAccountLoginDialog from './XmclAccountLoginDialog.vue';
 import XmclAccountPresetDialog from './XmclAccountPresetDialog.vue';
 import { XmclAccountContextKey } from './XmclAccountContext';
-const props=defineProps<{accounts:any[];busy:boolean;execute:(op:string,p?:Record<string,unknown>)=>Promise<any>;pcl?:boolean}>();const { t } = useI18n();const emit=defineEmits<{changed:[]}>();const section=ref('profile'),presets=ref<any[]>([]),helper=ref<any>(null),runtimeInfo=ref<any>({}),error=ref('');const activeAccount=computed(()=>props.accounts.find((account:any)=>account.default)||props.accounts[0]);
+const props=defineProps<{accounts:any[];busy:boolean;execute:(op:string,p?:Record<string,unknown>)=>Promise<any>;pcl?:boolean}>();const { t } = useI18n();const emit=defineEmits<{changed:[]}>();const section=ref('profile'),presets=ref<any[]>([]),helper=ref<any>(null),runtimeInfo=ref<any>({}),error=ref('');const activeAccount=computed(()=>launcherSession.selectedAccount||props.accounts.find((account:any)=>account.default)||props.accounts[0]);
 const offlineAccountAllowed = computed(() => runtimeInfo.value.offlineAccountAllowed ?? props.accounts.some((account: any) => account?.ownsMinecraft));
 const thirdPartyAccountAllowed = computed(() => runtimeInfo.value.thirdPartyAccountAllowed !== false);
 const restrictedOfflineName = computed(() => runtimeInfo.value.restrictedOfflineName || '');
@@ -47,7 +49,8 @@ async function submitLogin() {
       const { presetName, serverId, littleSkinMode, ...form } = loginForm.value;
       Object.assign(parameters, form);
     }
-    await props.execute('account.login', parameters);
+    const account = await props.execute('account.login', parameters);
+    if (account?.internalId) await launcherSession.selectLoggedInAccount(account.internalId);
     loginShown.value = false;
     emit('changed');
   } catch (exception) {

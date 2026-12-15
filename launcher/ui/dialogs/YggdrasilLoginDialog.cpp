@@ -112,7 +112,8 @@ void YggdrasilLoginDialog::loadPresets()
 
 void YggdrasilLoginDialog::startLogin()
 {
-    QString username = ui->usernameEdit->text();
+    if (m_original && m_original->accountData()->yggdrasilConfig.littleSkinConnect) return;
+    QString username = ui->usernameEdit->text().trimmed();
     QString password = ui->passwordEdit->text();
     QString authUrl = ui->authServerEdit->text();
     QString sessionUrl = ui->sessionServerEdit->text();
@@ -143,6 +144,8 @@ void YggdrasilLoginDialog::startLogin()
     m_account = MinecraftAccount::createYggdrasil(username, password, authUrl, sessionUrl, sourceName, refreshEndpoint, validateEndpoint,
                                                   authenticateEndpoint, profileEndpoint, oauthTokenEndpoint, tokenType);
 
+    if (m_original) m_account->accountData()->yggdrasilConfig = m_original->accountData()->yggdrasilConfig;
+
     // Start auth flow
     m_authflow_task = m_account->login(false);
 
@@ -162,6 +165,7 @@ void YggdrasilLoginDialog::startLogin()
 void YggdrasilLoginDialog::startLittleSkinLogin()
 {
     m_account = MinecraftAccount::createLittleSkinConnect();
+    if (m_original) m_account->accountData()->yggdrasilConfig.oauthClientId = m_original->accountData()->yggdrasilConfig.oauthClientId;
     m_authflow_task = m_account->login(false);
     connect(m_authflow_task.get(), &Task::failed, this, &YggdrasilLoginDialog::onTaskFailed);
     connect(m_authflow_task.get(), &Task::succeeded, this, &YggdrasilLoginDialog::accept);
@@ -182,9 +186,31 @@ void YggdrasilLoginDialog::onDeviceCode(QString url, QString code, int expiresIn
         tr("LittleSkin authorization code: %1\nComplete authorization in the browser. Expires in %2 seconds.").arg(code).arg(expiresIn));
 }
 
-MinecraftAccountPtr YggdrasilLoginDialog::newAccount(QWidget* parent)
+MinecraftAccountPtr YggdrasilLoginDialog::newAccount(QWidget* parent, MinecraftAccountPtr original)
 {
     YggdrasilLoginDialog dlg(parent);
+    if (original) {
+        dlg.m_original = original;
+        const auto& config = original->accountData()->yggdrasilConfig;
+        dlg.setWindowTitle(tr("Sign in again — %1").arg(original->profileName()));
+        dlg.ui->presetCombo->setEnabled(false);
+        dlg.ui->presetsButton->setEnabled(false);
+        dlg.ui->littleSkinButton->setVisible(config.littleSkinConnect);
+        dlg.ui->loginButton->setVisible(!config.littleSkinConnect);
+        dlg.ui->usernameEdit->setText(original->profileName());
+        dlg.ui->usernameEdit->setEnabled(!config.littleSkinConnect);
+        dlg.ui->passwordEdit->setEnabled(!config.littleSkinConnect);
+        dlg.ui->authServerEdit->setText(config.managedLocal ? tr("Luna Local Verification") : config.authServerUrl);
+        dlg.ui->sessionServerEdit->setText(config.sessionServerUrl);
+        dlg.ui->authenticateEndpointEdit->setText(config.authenticateEndpoint);
+        dlg.ui->refreshEndpointEdit->setText(config.refreshEndpoint);
+        dlg.ui->validateEndpointEdit->setText(config.validateEndpoint);
+        dlg.ui->profileEndpointEdit->setText(config.profileEndpoint);
+        dlg.ui->oauthTokenEndpointEdit->setText(config.oauthTokenEndpoint);
+        for (auto* input : dlg.findChildren<QLineEdit*>()) {
+            if (input != dlg.ui->usernameEdit && input != dlg.ui->passwordEdit) input->setReadOnly(true);
+        }
+    }
     if (dlg.exec() == QDialog::Accepted) {
         return dlg.m_account;
     }

@@ -8,10 +8,10 @@
         <q-card-section class="pcl-login-body">
           <label class="pcl-login-field">
             <span>{{ t('account.loginMethod') }}</span>
-            <PclSelect v-model="loginType" :disabled="loginBusy" @update:model-value="loginForm.password = ''" :options="loginTypes" />
+            <PclSelect v-model="loginType" :disabled="loginBusy" @update:model-value="loginForm.password = ''; loginError = ''" :options="loginTypes" />
           </label>
           <template v-if="loginType === 'littleskin'">
-            <label class="pcl-login-field"><span>{{ t('ui.littleSkinLoginMode') }}</span><PclSelect v-model="loginForm.littleSkinMode" @update:model-value="loginForm.password = ''" :disabled="loginBusy" :options="[{ label: t('ui.littleSkinTraditional'), value: 'password' }, { label: t('ui.littleSkinOAuth'), value: 'oauth' }]" /></label>
+            <label class="pcl-login-field"><span>{{ t('ui.littleSkinLoginMode') }}</span><PclSelect v-model="loginForm.littleSkinMode" @update:model-value="loginForm.password = ''; loginError = ''" :disabled="loginBusy" :options="[{ label: t('ui.littleSkinTraditional'), value: 'password' }, { label: t('ui.littleSkinOAuth'), value: 'oauth' }]" /></label>
             <PclHint theme="blue">{{ t(loginForm.littleSkinMode === 'oauth' ? 'ui.littleSkinOAuthHint' : 'ui.littleSkinTraditionalHint') }}</PclHint>
           </template>
           <label v-if="loginType !== 'littleskin' || isLittleSkinPasswordLogin(loginForm)" class="pcl-login-field">
@@ -87,7 +87,7 @@
             <PclButton v-if="loginDeviceCode" size="sm" icon="copy" @click="copyDeviceCode">{{ t('account.copyCode') }}</PclButton>
           </div>
         </div>
-        <PclHint v-if="loginError" theme="red" closable @close="loginError = ''">{{ loginError }}</PclHint>
+        <PclHint v-if="loginError" theme="red" closable @close="loginError = ''">{{ isLittleSkinEmailVerificationError(loginType, loginForm, loginError) ? t('ui.littleSkinEmailVerification') : loginError }}</PclHint>
         <q-card-actions align="right">
           <PclButton variant="ghost" @click="cancelLogin">{{ t('account.cancel') }}</PclButton>
           <PclButton variant="highlight" :disabled="busy || loginBusy || (loginType === 'littleskin' && isLittleSkinPasswordLogin(loginForm) && (!loginForm.username.trim() || !loginForm.password)) || (loginType === 'unified-pass' && !canLogin(loginForm)) || (!loginForm.username && !['microsoft', 'littleskin'].includes(loginType) && !(loginType === 'offline' && runtimeInfo.restrictedOfflineName))" @click="submitLogin">
@@ -99,7 +99,7 @@
 </template>
 <script setup lang="ts">
 import { canLogin, validServerId, registrationUrl } from '../../../../unifiedPass';
-import { isLittleSkinPasswordLogin } from '../../../../littleSkinLogin';
+import { isLittleSkinPasswordLogin, isLittleSkinEmailVerificationError } from '../../../../littleSkinLogin';
 import { inject } from 'vue'; import { PclAccountContextKey } from './PclAccountContext';
 import PclButton from '../../components/PclButton.vue'; import PclCheckbox from '../../components/PclCheckbox.vue'; import PclHint from '../../components/PclHint.vue'; import PclInput from '../../components/PclInput.vue'; import PclLoading from '../../components/PclLoading.vue'; import PclSelect from '../../components/PclSelect.vue';
 const context = inject(PclAccountContextKey); if (!context) throw new Error('PclAccountContext is missing');

@@ -243,7 +243,7 @@ async function launchGame(parent: string) {
     // Melody keeps the account chosen by the user. `refresh()` already
     // reconciles the selection with the backend account list.
     await session.refresh();
-    const account = selectedAccount.value || session.accounts.find(item => item.default) || session.accounts[0];
+    const account = selectedAccountId.value ? selectedAccount.value : session.accounts.find(item => item.default) || session.accounts[0];
     if (!account) { await openWindow('preferences', parent); throw new Error('请在启动器设置的“账户”分类中添加账户。'); }
     let status = await call('neo.task.start', { operation: 'instance.launch', priority: 'high', parameters: { instance: selected.value, account: String(account.internalId || account.id || account.profileName) } });
     taskId = status.taskId;

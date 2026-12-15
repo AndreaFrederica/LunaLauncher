@@ -59,7 +59,13 @@ AuthFlow::AuthFlow(AccountData* data, Action action, ProfileSelector selector) :
             m_steps.append(makeShared<YggdrasilProfileStep>(m_data));
             m_steps.append(makeShared<GetSkinStep>(m_data));
         } else {
-            if (!data->yggdrasilConfig.managedLocal && !data->yggdrasilConfig.littleSkinConnect && action != Action::Refresh)
+            // The official preset already specifies the complete API root. Bare
+            // domains and custom servers still need ALI discovery.
+            const auto& config = data->yggdrasilConfig;
+            const QUrl littleSkinRoot(QStringLiteral("https://littleskin.cn/api/yggdrasil"));
+            const bool littleSkinPreset = QUrl(config.authServerUrl).matches(littleSkinRoot, QUrl::StripTrailingSlash) &&
+                                          QUrl(config.sessionServerUrl).matches(littleSkinRoot, QUrl::StripTrailingSlash);
+            if (!config.managedLocal && !config.littleSkinConnect && !littleSkinPreset && action != Action::Refresh)
                 m_steps.append(makeShared<YggdrasilAddress::Discover>(m_data));
             // Yggdrasil authentication flow
             if (action == Action::Refresh) {

@@ -177,8 +177,8 @@ function updateLaunchProgress(value:any){
  if(value.failReason || String(value.state || value.status || '').toLowerCase()==='failed'){launchError.value=value.failReason || value.details || t('app.launchTaskFailed');setLaunchState('failed');}
  else if(!isTaskFinished(value) && (launchInFlight || preparingLaunch))setLaunchState('launching');
 }
-async function launch(i:any, accountId?:string, serverAddress?:string, restoreSelectionId?:string){
- if(busy.value){if(i.id!==launchingId&&!launchQueue.value.some(x=>x.id===i.id))launchQueue.value.push(i);return;}
+async function launch(i:any, accountId:string = launchAccountId.value, serverAddress?:string, restoreSelectionId?:string){
+ if(busy.value){if(i.id!==launchingId&&!launchQueue.value.some(x=>x.id===i.id))launchQueue.value.push({id:i.id,name:i.name,instance:i,accountId,serverAddress,restoreSelectionId});return;}
  if(launchUiResetTimer)clearTimeout(launchUiResetTimer);
   launchProgress.value=0;launchTargetProgress.value=0;launchStage.value=t('app.initializing');launchSpeed.value=0;launchError.value='';launchDetails.value='';launchChildren.value=[];setLaunchState('launching');
  busy.value=true;launchingId=i.id;preparingLaunch=true;
@@ -187,10 +187,8 @@ async function launch(i:any, accountId?:string, serverAddress?:string, restoreSe
  busy.value=true;launchInFlight=true;error.value='';notice.value='';
  try{
   const parameters:any={instance:i.id};
-  const validAccount=accountId && accounts.value.some((account:any)=>String(account.internalId || account.id || account.profileName || '')===accountId);
-  const fallbackAccount=accounts.value.find((account:any)=>account.default) || accounts.value[0];
-  const launchAccount=validAccount ? accountId : String(fallbackAccount?.internalId || fallbackAccount?.id || fallbackAccount?.profileName || '');
-  if(launchAccount)parameters.account=launchAccount;
+  // Preserve the clicked identity across refreshes. The backend rejects missing IDs.
+  if(accountId) parameters.account=accountId;
   if(serverAddress)parameters.server=serverAddress;
   let task:any=await call('neo.task.start',{operation:'instance.launch',priority:'high',parameters});
   launchTaskId.value=task?.taskId || '';
@@ -244,11 +242,12 @@ function quickConnect(address:string){
  void launch(selected.value, launchAccountId.value, address);
 }
 function launchMany(items:any[]){
- const queue=items.filter((item:any)=>!item.running && item.id);
+ const queue=items.filter((item:any)=>!item.running && item.id)
+   .map(instance=>({id:instance.id,name:instance.name,instance,accountId:launchAccountId.value}));
  if(!queue.length)return;
  if(busy.value){for(const item of queue)if(item.id!==launchingId&&!launchQueue.value.some(x=>x.id===item.id))launchQueue.value.push(item);return;}
  launchQueue.value=queue.slice(1);
- void launch(queue[0]);
+ void launch(queue[0].instance,queue[0].accountId);
 }
 async function readLogFile(){try{const r=await call('instance.log.read',{instance:selected.value.id,file:logFile.value,maxBytes:1048576});fileLog.value=r.content+(r.truncated?'\n'+t('app.logTruncated'):'');}catch(e){error.value=message(e);}}
 const resources=ref<any[]>([]),resourceKind=ref('mods'),resourceSource=ref('');
@@ -269,7 +268,7 @@ watch(page,(next,previous)=>{
 let lastErrorNotification='';
 watch(error,(value)=>{if(value && value!==lastErrorNotification){lastErrorNotification=value;if(isPclShell.value){showPclToast({type:'error',title:t('app.operationFailed'),message:value,timeout:6000});}else{quasar.notify({type:'negative',message:value,timeout:6000,position:'top',progress:true,actions:[{icon:'close',color:'white'}]});}}});
 watch(notice,(value)=>{if(!value)return;if(isPclShell.value){showPclToast({type:'success',title:t('app.operationDone'),message:value,timeout:3500});}else{quasar.notify({type:'positive',message:value,timeout:3500,position:'top',progress:true});}});
-watch(busy,async value=>{if(!value && launchQueue.value.length){await nextTick();if(!busy.value){const next=launchQueue.value.shift();if(next)void launch(next);}}});
+watch(busy,async value=>{if(!value && launchQueue.value.length){await nextTick();if(!busy.value){const next=launchQueue.value.shift();if(next)void launch(next.instance,next.accountId,next.serverAddress,next.restoreSelectionId);}}});
 watch(isPclShell,(value)=>{scope.value='launcher';if(value && page.value==='settings')page.value='pcl-settings';else if(!value && page.value==='pcl-settings')page.value='settings';void refresh();});
 const settings=ref<any[]>([]),device=ref<any>(null),deviceShown=ref(false);
 function rememberedInstanceId(){

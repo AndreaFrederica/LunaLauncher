@@ -38,6 +38,10 @@
 #include "DeveloperMode.h"
 #include "LocalYggdrasil.h"
 #include "AccountData.h"
+#include "MinecraftUuid.h"
+#include "YggdrasilPresets.h"
+#include <QUrl>
+#include <QSet>
 #include "tasks/Task.h"
 
 #include <QDir>
@@ -71,26 +75,95 @@ AccountList::AccountList(QObject* parent) : QAbstractListModel(parent)
 
 AccountList::~AccountList() noexcept {}
 
-int AccountList::findAccountByProfileId(const QString& profileId) const
+namespace {
+bool samePlayer(const MinecraftAccountPtr& left, const MinecraftAccountPtr& right)
 {
-    for (int i = 0; i < count(); i++) {
-        MinecraftAccountPtr account = at(i);
-        if (account->profileId() == profileId) {
-            return i;
+    if (left->accountType() != right->accountType() || left->profileId().isEmpty() || left->profileId() != right->profileId())
+        return false;
+    const auto& a = *left->accountData();
+    const auto& b = *right->accountData();
+    if (a.type == AccountType::UnifiedPass)
+        return a.unifiedPassConfig.serverId == b.unifiedPassConfig.serverId;
+    if (a.type != AccountType::Yggdrasil)
+        return true;
+    if (a.yggdrasilConfig.managedLocal || b.yggdrasilConfig.managedLocal)
+        return a.yggdrasilConfig.managedLocal && b.yggdrasilConfig.managedLocal;
+    return !a.yggdrasilConfig.authServerUrl.isEmpty() && a.yggdrasilConfig.authServerUrl == b.yggdrasilConfig.authServerUrl;
+}
+}
+
+QString AccountList::providerName(const MinecraftAccountPtr& account)
+{
+    const auto& data = *account->accountData();
+    switch (data.type) {
+        case AccountType::MSA:
+            return tr("Microsoft");
+        case AccountType::Offline:
+            return tr("Offline", "Account type");
+        case AccountType::UnifiedPass: {
+            const auto& config = data.unifiedPassConfig;
+            const auto server = config.serverName.isEmpty() ? config.serverId.trimmed() : config.serverName.simplified();
+            return server.isEmpty() ? tr("UnifiedPass", "Account type") : QStringLiteral("UnifiedPass / ") + server;
+        }
+        case AccountType::Yggdrasil: {
+            const auto& config = data.yggdrasilConfig;
+            if (config.managedLocal)
+                return QCoreApplication::translate("YggdrasilPresets", "Luna 本地验证服务器");
+            const auto source = config.sourceName.simplified();
+            if (!source.isEmpty() && source.compare("Custom", Qt::CaseInsensitive) != 0 && source != "自定义" &&
+                source != QCoreApplication::translate("YggdrasilLoginDialog", "Custom") && !source.contains("://"))
+                return source;
+            const QUrl auth(config.authServerUrl);
+            const QUrl session(config.sessionServerUrl);
+            for (const auto& preset : YggdrasilPresets::getAllPresets()) {
+                if ((!preset.authUrl.isEmpty() && QUrl(preset.authUrl).matches(auth, QUrl::StripTrailingSlash)) ||
+                    (auth.isEmpty() && !preset.sessionUrl.isEmpty() && QUrl(preset.sessionUrl).matches(session, QUrl::StripTrailingSlash)))
+                    return preset.name;
+            }
+            const auto host = auth.host().isEmpty() ? session.host() : auth.host();
+            return host.isEmpty() ? tr("Yggdrasil", "Account type") : host;
         }
     }
-    return -1;
+    return tr("Unknown", "Account type");
+}
+
+QString AccountList::selectionLabel(const MinecraftAccountPtr& account)
+{
+    return QStringLiteral("%1 · %2").arg(account->displayName(), providerName(account));
+}
+
+MinecraftAccountPtr AccountList::resolveAccount(const QString& reference, int* row) const
+{
+    if (row) *row = -1;
+    if (reference.isEmpty()) return nullptr;
+    int match = -1;
+    for (int i = 0; i < count(); ++i) {
+        const auto account = at(i);
+        if (account->internalId() == reference) {
+            if (row) *row = i;
+            return account;
+        }
+        if (account->profileId() == reference || account->profileName().compare(reference, Qt::CaseInsensitive) == 0)
+            match = match == -1 ? i : -2;
+    }
+    if (row) *row = match;
+    return match >= 0 ? at(match) : nullptr;
+}
+
+int AccountList::findAccountByProfileId(const QString& profileId) const
+{
+    int row = -1;
+    for (int i = 0; i < count(); ++i) {
+        if (at(i)->profileId() != profileId) continue;
+        if (row >= 0) return -1;
+        row = i;
+    }
+    return row;
 }
 
 MinecraftAccountPtr AccountList::getAccountByProfileName(const QString& profileName) const
 {
-    for (int i = 0; i < count(); i++) {
-        MinecraftAccountPtr account = at(i);
-        if (account->profileName() == profileName) {
-            return account;
-        }
-    }
-    return nullptr;
+    return resolveAccount(profileName);
 }
 
 const MinecraftAccountPtr AccountList::at(int i) const
@@ -124,14 +197,11 @@ void AccountList::addAccount(const MinecraftAccountPtr account)
     connect(account.get(), &MinecraftAccount::changed, this, &AccountList::accountChanged);
     connect(account.get(), &MinecraftAccount::activityChanged, this, &AccountList::accountActivityChanged);
 
-    // override/replace existing account with the same profileId
-    auto profileId = account->profileId();
-    if (profileId.size()) {
-        auto existingAccount = findAccountByProfileId(profileId);
-        if (existingAccount != -1) {
-            qDebug() << "Replacing old account with a new one with the same profile ID!";
-
-            MinecraftAccountPtr existingAccountPtr = m_accounts[existingAccount];
+    // Profile UUIDs are scoped to the authentication provider.
+    for (int existingAccount = 0; existingAccount < count(); ++existingAccount) {
+        const auto existingAccountPtr = at(existingAccount);
+        if (samePlayer(existingAccountPtr, account)) {
+            account->accountData()->internalId = existingAccountPtr->internalId();
             m_accounts[existingAccount] = account;
             if (m_defaultAccount == existingAccountPtr) {
                 m_defaultAccount = account;
@@ -162,7 +232,7 @@ bool AccountList::replaceAuthenticatedAccount(MinecraftAccountPtr previous, Mine
     if (previous == replacement)
         return true;
     // A different login must not evict the original account or its offline snapshot.
-    if (replacement->profileId().isEmpty() || previous->profileId() != replacement->profileId())
+    if (!samePlayer(previous, replacement))
         return false;
     const bool wasDefault = previous == m_defaultAccount;
     addAccount(replacement);
@@ -378,23 +448,8 @@ QVariant AccountList::data(const QModelIndex& index, int role) const
                     }
                     return tr("Unknown", "Account type");
                 }
-                case SourceColumn: {
-                    switch (account->accountType()) {
-                        case AccountType::MSA: {
-                            return tr("Microsoft");
-                        }
-                        case AccountType::Offline: {
-                            return QString();
-                        }
-                        case AccountType::Yggdrasil: {
-                            return account->accountData()->yggdrasilConfig.sourceName;
-                        }
-                        case AccountType::UnifiedPass: {
-                            return account->accountData()->unifiedPassConfig.serverName;
-                        }
-                    }
-                    return QString();
-                }
+                case SourceColumn:
+                    return providerName(account);
                 case StatusColumn:
                     return getAccountStatus(account->accountState());
                 case CacheColumn:
@@ -577,17 +632,23 @@ bool AccountList::reloadList()
 bool AccountList::loadV3(QJsonObject& root)
 {
     beginResetModel();
+    QSet<QUuid> ids;
+    bool migrate = false;
     QJsonArray accounts = root.value("accounts").toArray();
-    for (QJsonValue accountVal : accounts) {
-        QJsonObject accountObj = accountVal.toObject();
+    for (int i = 0; i < accounts.size(); ++i) {
+        auto accountObj = accounts.at(i).toObject();
         MinecraftAccountPtr account = MinecraftAccount::loadFromJsonV3(accountObj);
         if (account.get() != nullptr) {
-            auto profileId = account->profileId();
-            if (profileId.size()) {
-                if (findAccountByProfileId(profileId) != -1) {
-                    continue;
-                }
+            const auto id = accountObj.value("lunaAccountId").toString();
+            const auto uuid = parseMinecraftUuid(id);
+            if (!uuid.isNull() && !ids.contains(uuid))
+                account->accountData()->internalId = uuid.toString(QUuid::Id128);
+            else {
+                accountObj["lunaAccountId"] = account->internalId();
+                accounts[i] = accountObj;
+                migrate = true;
             }
+            ids.insert(parseMinecraftUuid(account->internalId()));
             connect(account.get(), &MinecraftAccount::changed, this, &AccountList::accountChanged);
             connect(account.get(), &MinecraftAccount::activityChanged, this, &AccountList::accountActivityChanged);
             m_accounts.append(account);
@@ -599,6 +660,14 @@ bool AccountList::loadV3(QJsonObject& root)
         }
     }
     endResetModel();
+    if (migrate) {
+        // Preserve unknown provider fields and unreadable entries during migration.
+        root["accounts"] = accounts;
+        QSaveFile file(m_listFilePath);
+        const auto bytes = QJsonDocument(root).toJson();
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+            qWarning() << "Could not persist Luna account IDs";
+    }
     return true;
 }
 
@@ -633,6 +702,7 @@ bool AccountList::saveList()
     QJsonArray accounts;
     for (MinecraftAccountPtr account : m_accounts) {
         QJsonObject accountObj = account->saveToJson();
+        accountObj["lunaAccountId"] = account->internalId();
         if (m_defaultAccount == account) {
             accountObj["active"] = true;
         }
@@ -678,10 +748,6 @@ bool AccountList::anyAccountIsValid()
 {
     for (const auto& account : m_accounts) {
         if (account->ownsMinecraft() || isDeveloperAccountAllowed(*account))
-            return true;
-        // Third-party sessions can launch through their own authentication
-        // provider and must not be hidden behind the Microsoft ownership gate.
-        if (canAddThirdPartyAccount() && account->isThirdParty() && account->hasProfile() && !account->accessToken().isEmpty())
             return true;
     }
     return false;
@@ -747,7 +813,7 @@ MinecraftAccountPtr AccountList::createOfflineAccount(const QString& username, c
     if (uuidMode == "random") {
         account->accountData()->minecraftProfile.id = QUuid::createUuid().toString(QUuid::Id128);
     } else if (uuidMode == "custom") {
-        const auto custom = QUuid::fromString(uuid);
+        const auto custom = parseMinecraftUuid(uuid);
         if (custom.isNull()) {
             error = tr("A valid custom offline UUID is required.");
             return nullptr;

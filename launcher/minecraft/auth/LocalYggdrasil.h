@@ -61,7 +61,6 @@ class LocalYggdrasil : public QObject {
     bool configureCache();
     bool ensureCacheService();
     bool ensureAccountCacheService();
-    bool repairProfileConflict(const QString& profileId, const QString& profileName);
     QProcess m_process;
     QString m_url;
     QByteArray m_managementToken;

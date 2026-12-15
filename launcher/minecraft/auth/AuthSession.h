@@ -32,6 +32,7 @@ struct AuthSession {
     // volatile auth token
     QString access_token;
     // profile name
+    QString launcherAccountId;
     QString player_name;
     // profile ID
     QString uuid;

@@ -97,7 +97,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { useLauncherSessionStore } from '../../../common/launcher-session';
+const launcherSession = useLauncherSessionStore();
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useSkinInstall } from '../../../common/useSkinInstall';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
@@ -197,6 +199,7 @@ async function submitLogin() {
       task = await props.execute('neo.task.status', { taskId: task.taskId });
     }
     if (task?.state !== 'succeeded') throw new Error(task?.error || '登录失败');
+    if (task.loginAccountId) await launcherSession.selectLoggedInAccount(task.loginAccountId);
     loginStatus.value = '登录完成';
     loginOpen.value = false;
     emit('toast', 'success', '账户已添加');
@@ -214,18 +217,28 @@ async function openDeviceUrl() {
   try { await props.execute('desktop.open-url', { url: deviceUrl.value }); } catch { /* ignore */ }
 }
 
-async function select(account: any) {
-  active.value = accountRef(account);
-  emit('select', active.value);
-  try {
-    activeProfile.value = await props.execute('account.profile', { account: active.value });
-    const list: any = await props.execute('account.skin.list', { account: active.value });
-    skins.value = Array.isArray(list) ? list : [];
-  } catch {
-    activeProfile.value = null;
-    skins.value = [];
-  }
+function select(account: any) {
+  const id = accountRef(account);
+  if (id === props.selectedAccount) void loadProfile(id);
+  else emit('select', id);
 }
+
+let profileGeneration = 0;
+async function loadProfile(id: string) {
+  const generation = ++profileGeneration;
+  active.value = id;
+  activeProfile.value = null;
+  skins.value = [];
+  if (!id) return;
+  try {
+    const profile = await props.execute('account.profile', { account: id });
+    if (generation !== profileGeneration) return;
+    activeProfile.value = profile;
+    const list = await props.execute('account.skin.list', { account: id });
+    if (generation === profileGeneration) skins.value = Array.isArray(list) ? list : [];
+  } catch { /* shell toast */ }
+}
+watch(() => props.selectedAccount, id => void loadProfile(id || ''), { immediate: true });
 
 async function move(account: any, delta: number) {
   try {
@@ -247,6 +260,7 @@ async function remove(account: any) {
     await props.execute('account.remove', { account: accountRef(account), confirm: true });
     emit('toast', 'success', '账户已删除');
     if (active.value === accountRef(account)) {
+      launcherSession.selectAccount('');
       active.value = '';
       activeProfile.value = null;
       skins.value = [];

@@ -89,6 +89,7 @@ class LaunchController : public Task {
     void launchInstance();
     void decideAccount();
     LaunchDecision decideLaunchMode();
+    LaunchDecision checkLaunchAccount(MinecraftAccountPtr accountToCheck);
     bool askPlayDemo() const;
     QString askOfflineName(const QString& playerName, bool* ok = nullptr) const;
     bool reauthenticateAccount(const MinecraftAccountPtr& account, const QString& reason);
@@ -117,6 +118,7 @@ class LaunchController : public Task {
     LaunchTask* m_launcher = nullptr;
     MinecraftTarget::Ptr m_targetToJoin = nullptr;
     bool m_headless = false;
+    bool m_invalidAccountBinding = false;
     bool m_forceLocalYggdrasil = false;
     Task* m_authTask = nullptr; // Owned by the account and the local refresh task handle.
     bool m_authCancelled = false;

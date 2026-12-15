@@ -49,6 +49,8 @@
 #include "ui/InstanceWindow.h"
 #include "ui/dialogs/CustomMessageBox.h"
 #include "ui/dialogs/MSALoginDialog.h"
+#include "ui/dialogs/UnifiedPassLoginDialog.h"
+#include "ui/dialogs/YggdrasilLoginDialog.h"
 #include "ui/dialogs/ProfileSelectDialog.h"
 #include "ui/dialogs/ProfileSetupDialog.h"
 #include "ui/dialogs/ProgressDialog.h"
@@ -110,11 +112,14 @@ void LaunchController::decideAccount()
     // Select the account to use. If the instance has a specific account set, that will be used. Otherwise, the default account will be used
     auto* accounts = APPLICATION->accounts();
     const auto instanceAccountId = m_instance->settings()->get("InstanceAccountId").toString();
-    const auto instanceAccountIndex = accounts->findAccountByProfileId(instanceAccountId);
-    if (instanceAccountIndex == -1 || instanceAccountId.isEmpty()) {
-        m_accountToUse = accounts->defaultAccount();
+    if (m_instance->settings()->get("UseAccountForInstance").toBool()) {
+        m_accountToUse = accounts->resolveAccount(instanceAccountId);
+        if (!m_accountToUse) {
+            m_invalidAccountBinding = true;
+            return;
+        }
     } else {
-        m_accountToUse = accounts->at(instanceAccountIndex);
+        m_accountToUse = accounts->defaultAccount();
     }
 
     if (!m_forceLocalYggdrasil && !accounts->anyAccountIsValid()) {
@@ -158,10 +163,6 @@ void LaunchController::decideAccount()
 
 LaunchDecision LaunchController::decideLaunchMode()
 {
-    if (m_wantedLaunchMode == LaunchMode::Offline && m_accountToUse) {
-        m_actualLaunchMode = LaunchMode::Offline;
-        return LaunchDecision::Continue;
-    }
     if (!m_accountToUse || m_wantedLaunchMode == LaunchMode::Demo) {
         m_actualLaunchMode = LaunchMode::Demo;
         return LaunchDecision::Continue;
@@ -169,34 +170,50 @@ LaunchDecision LaunchController::decideLaunchMode()
 
     const auto* accounts = APPLICATION->accounts();
 
-    MinecraftAccountPtr accountToCheck;
-    if (accounts->isDeveloperAccountAllowed(*m_accountToUse)) {
-        accountToCheck = m_accountToUse;
-    } else {
-        if (m_accountToUse->ownsMinecraft() || m_accountToUse->isThirdParty()) {
-            // Authenticate the account that will actually be passed to the game.
-            // A separate Microsoft account must not replace its session.
-            accountToCheck = m_accountToUse;
-        } else if (m_accountToUse->accountType() == AccountType::Yggdrasil &&
-                   LocalYggdrasil::instance().hasAccountSnapshot(*m_accountToUse->accountData())) {
-            accountToCheck = m_accountToUse;
-        } else if (const auto defaultAccount = accounts->defaultAccount(); defaultAccount && defaultAccount->ownsMinecraft()) {
-            accountToCheck = defaultAccount;
-        } else {
-            for (int i = 0; i < accounts->count(); i++) {
-                if (const auto account = accounts->at(i); account->ownsMinecraft()) {
-                    accountToCheck = account;
-                    break;
+    const bool developer = accounts->isDeveloperAccountAllowed(*m_accountToUse);
+    if (!developer && m_accountToUse->accountType() != AccountType::MSA) {
+        // Ownership and the player identity have independent refresh lifecycles.
+        auto owner = accounts->defaultAccount();
+        if (!owner || !owner->ownsMinecraft()) {
+            owner = nullptr;
+            for (int i = 0; i < accounts->count(); ++i) {
+                auto candidate = accounts->at(i);
+                if (candidate->ownsMinecraft()) {
+                    owner = candidate;
+                    if (candidate->accountState() == AccountState::Online)
+                        break;
                 }
             }
         }
+        if (!owner) {
+            m_actualLaunchMode = LaunchMode::Demo;
+            return LaunchDecision::Continue;
+        }
+        const auto decision = checkLaunchAccount(owner);
+        if (decision != LaunchDecision::Continue)
+            return decision;
+        if (!owner->ownsMinecraft() || owner->accountState() != AccountState::Online) {
+            setDetails(tr("Sign in with a Microsoft account that owns Minecraft before using another account."));
+            return LaunchDecision::Abort;
+        }
     }
-
-    if (!accountToCheck) {
+    if (m_forceLocalYggdrasil || m_wantedLaunchMode == LaunchMode::Offline) {
+        m_actualLaunchMode = m_forceLocalYggdrasil ? LaunchMode::Normal : LaunchMode::Offline;
+        return LaunchDecision::Continue;
+    }
+    if (!developer && m_accountToUse->accountType() == AccountType::MSA && !m_accountToUse->ownsMinecraft()) {
         m_actualLaunchMode = LaunchMode::Demo;
         return LaunchDecision::Continue;
     }
+    if (m_accountToUse->accountType() == AccountType::Offline) {
+        m_actualLaunchMode = LaunchMode::Normal;
+        return LaunchDecision::Continue;
+    }
+    return checkLaunchAccount(m_accountToUse);
+}
 
+LaunchDecision LaunchController::checkLaunchAccount(MinecraftAccountPtr accountToCheck)
+{
     auto state = accountToCheck->accountState();
     const bool needsRefresh = m_wantedLaunchMode == LaunchMode::Normal &&
                               (state == AccountState::Offline || accountToCheck->shouldRefresh());
@@ -271,6 +288,10 @@ LaunchDecision LaunchController::decideLaunchMode()
             reauthReason = tr("'%1' no longer exists on the servers").arg(accountToCheck->profileName());
             break;
         case AccountState::Offline:
+            if (accountToCheck != m_accountToUse) {
+                setDetails(tr("Microsoft ownership verification failed. Please sign in again."));
+                return LaunchDecision::Abort;
+            }
             if (accountToCheck->isThirdParty()) {
                 setDetails(accountToCheck->accountData()->errorString);
                 if (!m_headless)
@@ -383,13 +404,14 @@ QString LaunchController::askOfflineName(const QString& playerName, bool* ok) co
 void LaunchController::login()
 {
     decideAccount();
+    if (m_invalidAccountBinding) {
+        emitFailed(tr("Instance account missing or ambiguous. Select it again."));
+        return;
+    }
 
-    if (m_forceLocalYggdrasil) {
-        if (!m_accountToUse) {
-            emitFailed(tr("Select an account with a cached profile before using Enhanced Offline Mode."));
-            return;
-        }
-        m_actualLaunchMode = LaunchMode::Normal;
+    if (m_forceLocalYggdrasil && !m_accountToUse) {
+        emitFailed(tr("Select an account with a cached profile before using Enhanced Offline Mode."));
+        return;
     }
 
     if (!m_forceLocalYggdrasil && m_headless && !m_accountToUse && m_wantedLaunchMode != LaunchMode::Offline && m_wantedLaunchMode != LaunchMode::Demo) {
@@ -399,13 +421,16 @@ void LaunchController::login()
     }
 
     m_session = std::make_shared<AuthSession>();
-    if (!m_forceLocalYggdrasil) {
+    {
         LaunchDecision decision = decideLaunchMode();
         while (decision == LaunchDecision::Undecided) {
             decision = decideLaunchMode();
         }
         if (decision == LaunchDecision::Abort) {
-            emitAborted();
+            if (m_headless && !getDetails().isEmpty() && !m_authCancelled)
+                emitFailed(getDetails());
+            else
+                emitAborted();
             return;
         }
     }
@@ -534,9 +559,15 @@ bool LaunchController::reauthenticateAccount(const MinecraftAccountPtr& account,
     auto button = QMessageBox::warning(
         m_parentWidget, tr("Account refresh failed"), tr("%1. Do you want to reauthenticate this account?").arg(reason),
         QMessageBox::StandardButton::Yes | QMessageBox::StandardButton::No, QMessageBox::StandardButton::Yes);
-    if (button != QMessageBox::StandardButton::Yes || account->accountType() != AccountType::MSA)
+    if (button != QMessageBox::StandardButton::Yes)
         return false;
-    auto newAccount = MSALoginDialog::newAccount(m_parentWidget);
+    MinecraftAccountPtr newAccount;
+    switch (account->accountType()) {
+        case AccountType::MSA: newAccount = MSALoginDialog::newAccount(m_parentWidget); break;
+        case AccountType::Yggdrasil: newAccount = YggdrasilLoginDialog::newAccount(m_parentWidget, account); break;
+        case AccountType::UnifiedPass: newAccount = UnifiedPassLoginDialog::newAccount(m_parentWidget, account); break;
+        case AccountType::Offline: return false;
+    }
     if (!newAccount)
         return false;
     if (!APPLICATION->accounts()->replaceAuthenticatedAccount(account, newAccount)) {

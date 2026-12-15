@@ -103,18 +103,7 @@ std::shared_ptr<ResourceFolderModel> findResourceModel(BaseInstance* instance, Q
 
 MinecraftAccountPtr findAccount(const QString& reference)
 {
-    if (reference.isEmpty()) return nullptr;
-    const auto accounts = APPLICATION->accounts();
-    for (int i = 0; i < accounts->count(); ++i) {
-        const auto account = accounts->at(i);
-        if (account->internalId() == reference) return account;
-    }
-    for (int i = 0; i < accounts->count(); ++i) {
-        const auto account = accounts->at(i);
-        if (account->profileId() == reference || account->profileName().compare(reference, Qt::CaseInsensitive) == 0)
-            return account;
-    }
-    return nullptr;
+    return APPLICATION->accounts()->resolveAccount(reference);
 }
 
 using LauncherApiModel::InstanceObject;
@@ -289,8 +278,6 @@ class ApiOperationTask final : public Task {
             std::optional<QString> inputWithContext(const QString& prompt, const QJsonObject& context) override
             {
                 auto request = context;
-                // The structured list is already included in every task poll.
-                if (context.value("type") == "untrusted-pack") request.insert("prompt", prompt.section('\n', 0, 0));
                 request.insert("prompt", prompt);
                 const auto answer = m_owner->ask(request);
                 return answer.isString() ? std::optional<QString>(answer.toString()) : std::nullopt;
@@ -302,6 +289,8 @@ class ApiOperationTask final : public Task {
             std::optional<int> selectWithContext(const QString& prompt, const QJsonArray& choices, const QJsonObject& context) override
             {
                 QJsonObject request{ { "type", "select" }, { "prompt", prompt }, { "choices", choices } };
+                // The structured list is already included in every task poll.
+                if (context.value("type") == "untrusted-pack") request.insert("prompt", prompt.section('\n', 0, 0));
                 if (!context.isEmpty()) request.insert("context", context);
                 const auto answer = m_owner->ask(request);
                 return answer.isDouble() ? std::optional<int>(answer.toInt()) : std::nullopt;
@@ -342,7 +331,8 @@ class ApiOperationTask final : public Task {
             const auto data = result.value("data").toObject();
             m_resultReference = data.value("reference").toString();
             if (m_resultReference.isEmpty()) m_resultReference = data.value("instanceReference").toString();
-            m_resultId = data.value("id").toString(data.value("instance").toString());
+            m_resultId = m_operation == "account.login" ? data.value("internalId").toString()
+                                                        : data.value("id").toString(data.value("instance").toString());
             m_resultRoot = data.value("root").toString(data.value("destination").toString());
             setProgress(1, 1);
             emitSucceeded();
@@ -814,6 +804,7 @@ QJsonObject AsyncTaskRuntime::snapshot(const Record& record, const QString& sess
         { "pid", static_cast<double>(record.pid) }
     };
     if (sessionId.isEmpty() || sessionId != record.owner) return result;
+    if (!record.loginAccountId.isEmpty()) result.insert("loginAccountId", record.loginAccountId);
     const auto progress = record.task ? TaskProgressSnapshot::snapshot(record.task.get()) : QJsonObject{};
     const auto* adapter = dynamic_cast<ApiOperationTask*>(record.task.get());
     const bool interactive = !record.finished && record.stopReason == StopReason::NotRequested;
@@ -1174,6 +1165,7 @@ void AsyncTaskRuntime::startRecord(const Record& record)
             if (!m_records.contains(id) || m_records[id].finished) return;
             const bool success = task->wasSuccessful();
             if (!success) m_records[id].errorCode = task->resultErrorCode();
+            if (success && m_records[id].operation == "account.login") m_records[id].loginAccountId = task->resultId();
             if (success && producesInstance) {
                 auto* list = APPLICATION->instances();
                 list->saveNow();
@@ -1261,6 +1253,7 @@ void AsyncTaskRuntime::startRecord(const Record& record)
             accounts->addAccount(account);
             if (!accounts->defaultAccount()) accounts->setDefaultAccount(account);
             accounts->saveList();
+            m_records[id].loginAccountId = account->internalId();
             finish(id, true);
             return;
         }
@@ -1305,6 +1298,7 @@ void AsyncTaskRuntime::startRecord(const Record& record)
             accounts->addAccount(account);
             if (!accounts->defaultAccount()) accounts->setDefaultAccount(account);
             accounts->saveList();
+            m_records[id].loginAccountId = account->internalId();
             finish(id, true);
         });
         task->start();

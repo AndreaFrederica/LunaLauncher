@@ -1726,11 +1726,10 @@ bool CustomUiRuntime::trigger(const QJsonObject& control, const QJsonValue& valu
     if (type == "accountselect" || type == "account-select") {
         if (!value.isString()) return false;
         const auto profile = value.toString();
-        bool found = profile.isEmpty();
-        for (int i = 0; i < APPLICATION->accounts()->count(); ++i) found |= APPLICATION->accounts()->at(i)->profileId() == profile;
-        if (!found) return false;
+        const auto account = APPLICATION->accounts()->resolveAccount(profile);
+        if (!profile.isEmpty() && !account) return false;
         m_instance->settings()->set("UseAccountForInstance", !profile.isEmpty());
-        m_instance->settings()->set("InstanceAccountId", profile);
+        m_instance->settings()->set("InstanceAccountId", account ? account->internalId() : QString());
         return true;
     }
     if ((type == "toggle" || type == "checkbox" || type == "button") && !value.isBool()) return false;

@@ -108,12 +108,12 @@ CreateShortcutDialog::CreateShortcutDialog(BaseInstance* instance, QWidget* pare
     } else {
         for (int i = 0; i < accounts->count(); i++) {
             MinecraftAccountPtr account = accounts->at(i);
-            auto profileLabel = account->profileName();
+            auto profileLabel = AccountList::selectionLabel(account);
             if (account->isInUse())
                 profileLabel = tr("%1 (in use)").arg(profileLabel);
             auto face = account->getFace();
             QIcon icon = face.isNull() ? QIcon::fromTheme("noaccount") : face;
-            ui->accountSelectionBox->addItem(profileLabel, account->profileName());
+            ui->accountSelectionBox->addItem(profileLabel, account->internalId());
             ui->accountSelectionBox->setItemIcon(i, icon);
             if (defaultAccount == account)
                 ui->accountSelectionBox->setCurrentIndex(i);

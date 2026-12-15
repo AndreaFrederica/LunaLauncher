@@ -135,3 +135,22 @@ test('read-only requests are cached between calls', async () => {
   await luna.execute('instance.list');
   assert.equal(count(calls, 'instance.list'), before);
 });
+
+test('account selection survives same-name UUID collisions and delayed lists', async () => {
+  const { outputFiles } = await build({
+    entryPoints: [resolve(root, 'src/client/session.ts')], bundle: true,
+    write: false, format: 'iife', globalName: 'sessions', platform: 'browser',
+  });
+  const { createLunaSession } = vm.runInNewContext(`${outputFiles[0].text}\nsessions`, { console });
+  const session = createLunaSession({});
+  const owner = { internalId: 'owner', id: 'shared', profileName: 'Same', default: true };
+  const local = { ...owner, internalId: 'local', default: false };
+  session.replaceAccounts([owner, local]);
+  session.selectAccount(local);
+  assert.equal(session.getSnapshot().selectedAccount.internalId, 'local');
+  session.replaceAccounts([owner]);
+  assert.equal(session.getSnapshot().selectedAccount, null);
+  assert.equal(session.getSnapshot().selectedAccountId, 'local');
+  session.replaceAccounts([local, owner]);
+  assert.equal(session.getSnapshot().selectedAccount.internalId, 'local');
+});

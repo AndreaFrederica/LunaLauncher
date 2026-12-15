@@ -33,7 +33,7 @@ class YggdrasilLoginDialog : public QDialog {
    public:
     ~YggdrasilLoginDialog();
 
-    static MinecraftAccountPtr newAccount(QWidget* parent = nullptr);
+    static MinecraftAccountPtr newAccount(QWidget* parent = nullptr, MinecraftAccountPtr original = nullptr);
     int exec() override;
 
    protected slots:
@@ -51,6 +51,7 @@ class YggdrasilLoginDialog : public QDialog {
     void onDeviceCode(QString url, QString code, int expiresIn);
 
     Ui::YggdrasilLoginDialog* ui;
+    MinecraftAccountPtr m_original;
     MinecraftAccountPtr m_account;
     shared_qobject_ptr<AuthFlow> m_authflow_task;
     QVector<YggdrasilPreset> m_presets;

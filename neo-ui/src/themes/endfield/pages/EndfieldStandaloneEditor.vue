@@ -66,7 +66,7 @@ async function refresh() {
 }
 async function launch() {
   if (!instance.value) return;
-  const account = session.selectedAccount || session.accounts.find((item: any) => item.default) || session.accounts[0];
+  const account = session.selectedAccountId ? session.selectedAccount : session.accounts.find((item: any) => item.default) || session.accounts[0];
   if (!account) { showToast('error', '没有可用账户'); return; }
   try {
     await call('neo.task.start', {

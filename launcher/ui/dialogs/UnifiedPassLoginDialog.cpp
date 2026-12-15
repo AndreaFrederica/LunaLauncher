@@ -94,9 +94,14 @@ void UnifiedPassLoginDialog::startLogin()
     ui->cancelButton->setText(tr("Cancel"));
 }
 
-MinecraftAccountPtr UnifiedPassLoginDialog::newAccount(QWidget* parent)
+MinecraftAccountPtr UnifiedPassLoginDialog::newAccount(QWidget* parent, MinecraftAccountPtr original)
 {
     UnifiedPassLoginDialog dlg(parent);
+    if (original) {
+        dlg.setWindowTitle(tr("Sign in again — %1").arg(original->profileName()));
+        dlg.ui->serverIdEdit->setText(original->accountData()->unifiedPassConfig.serverId);
+        dlg.ui->serverIdEdit->setReadOnly(true);
+    }
     if (dlg.exec() == QDialog::Accepted) {
         return dlg.m_account;
     }

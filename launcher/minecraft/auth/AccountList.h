@@ -82,6 +82,9 @@ class AccountList : public QAbstractListModel {
     bool replaceAuthenticatedAccount(MinecraftAccountPtr previous, MinecraftAccountPtr replacement);
     void removeAccount(QModelIndex index);
     void moveAccount(QModelIndex index, int delta);
+    static QString providerName(const MinecraftAccountPtr& account);
+    static QString selectionLabel(const MinecraftAccountPtr& account);
+    MinecraftAccountPtr resolveAccount(const QString& reference, int* row = nullptr) const;
     int findAccountByProfileId(const QString& profileId) const;
     MinecraftAccountPtr getAccountByProfileName(const QString& profileName) const;
     QStringList profileNames() const;

@@ -340,6 +340,7 @@ void MinecraftAccount::fillSession(AuthSessionPtr session)
     // volatile auth token
     session->access_token = data.accessToken();
     // profile name
+    session->launcherAccountId = internalId();
     session->player_name = data.profileName();
     // profile ID
     session->uuid = data.profileId();

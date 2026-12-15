@@ -99,17 +99,7 @@ BaseInstance* findInstance(const QString& reference)
 
 MinecraftAccountPtr findAccount(const QString& reference, int* row = nullptr)
 {
-    const auto accounts = APPLICATION->accounts();
-    for (int i = 0; i < accounts->count(); ++i) {
-        const auto account = accounts->at(i);
-        if (account->profileId() == reference || account->internalId() == reference ||
-            account->profileName().compare(reference, Qt::CaseInsensitive) == 0) {
-            if (row)
-                *row = i;
-            return account;
-        }
-    }
-    return nullptr;
+    return APPLICATION->accounts()->resolveAccount(reference, row);
 }
 
 QJsonObject worldJson(const World& world)

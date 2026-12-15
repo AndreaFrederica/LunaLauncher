@@ -250,10 +250,10 @@
       <div class="hmcl3-popup__head">{{ t('nav.accounts') }}</div>
       <button
         v-for="account in accounts"
-        :key="account.id"
+        :key="account.internalId || account.id"
         type="button"
         class="hmcl3-quick-row"
-        :class="{ active: String(account.id) === String(activeAccount?.id) }"
+        :class="{ active: String(account.internalId || account.id) === String(activeAccount?.internalId || activeAccount?.id) }"
         @click="selectAccountFromMenu(account)"
       >
         <span class="hmcl3-drawer__avatar" style="width: 26px; height: 26px;">
@@ -263,7 +263,7 @@
           <span>{{ account.profileName || account.displayName || account.username }}</span>
           <small>{{ formatAccountType(account) }}</small>
         </div>
-        <PclIcon v-if="String(account.id) === String(activeAccount?.id)" name="check" :size="15" />
+        <PclIcon v-if="String(account.internalId || account.id) === String(activeAccount?.internalId || activeAccount?.id)" name="check" :size="15" />
       </button>
       <div class="hmcl3-popup__foot">
         <button type="button" class="hmcl3-quick-row" @click="openAccountsFromMenu">
@@ -462,8 +462,8 @@ const activeAccount = computed(() => {
   const list = props.accounts || [];
   if (!list.length) return null;
   if (props.accountId) {
-    const matched = list.find((item: any) => String(item.id) === String(props.accountId));
-    if (matched) return matched;
+    const matched = list.find((item: any) => String(item.internalId || item.id) === String(props.accountId));
+    return matched || null;
   }
   return list.find((item: any) => item.active || item.default) || list[0];
 });
@@ -605,7 +605,7 @@ function openDownloadFromMenu() {
 
 function selectAccountFromMenu(account: any) {
   accountMenuOpen.value = false;
-  if (account?.id) emit('account-change', String(account.id));
+  if (account?.internalId || account?.id) emit('account-change', String(account.internalId || account.id));
 }
 
 function openInstanceList() {

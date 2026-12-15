@@ -41,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import { useLauncherSessionStore } from '../../../../common/launcher-session';
 import { computed, nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclButton from '../../components/PclButton.vue';
@@ -56,6 +57,7 @@ import { flattenTaskItems, taskActiveItems, taskProgressStats } from '../../comp
 import { useThemeResource } from '../../../../common/runtime/theme-runtime';
 
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
+const launchSession = useLauncherSessionStore();
 const props = defineProps<{ instance: any; execute: Execute }>();
 const { t } = useI18n();
 
@@ -152,7 +154,7 @@ async function launch() {
     let task = await props.execute('neo.task.start', {
       operation: 'instance.launch',
       priority: 'high',
-      parameters: { instance: props.instance.id },
+      parameters: { instance: props.instance.id, account: launchSession.selectedAccountId },
     });
     currentTaskId = String(task?.taskId || '');
     const finished = await waitForTask(currentTaskId, snapshot => {

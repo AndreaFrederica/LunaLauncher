@@ -32,7 +32,7 @@ class UnifiedPassLoginDialog : public QDialog {
    public:
     ~UnifiedPassLoginDialog();
 
-    static MinecraftAccountPtr newAccount(QWidget* parent = nullptr);
+    static MinecraftAccountPtr newAccount(QWidget* parent = nullptr, MinecraftAccountPtr original = nullptr);
     int exec() override;
 
    protected slots:

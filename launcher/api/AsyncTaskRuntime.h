@@ -76,6 +76,7 @@ class AsyncTaskRuntime final : public QObject {
         QString instanceReference;
         QString sourceInstanceId;
         QString sourceInstanceReference;
+        QString loginAccountId;
         QString createdInstanceId;
         QString createdInstanceReference;
         QStringList profileBindings;

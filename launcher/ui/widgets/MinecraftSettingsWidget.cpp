@@ -581,13 +581,9 @@ void MinecraftSettingsWidget::saveSettings()
             bool useAccountForInstance = m_ui->instanceAccountGroupBox->isChecked();
             settings->set("UseAccountForInstance", useAccountForInstance);
             if (useAccountForInstance) {
-                int accountIndex = m_ui->instanceAccountSelector->currentIndex();
-
-                if (accountIndex != -1) {
-                    const MinecraftAccountPtr account = APPLICATION->accounts()->at(accountIndex);
-                    if (account != nullptr)
-                        settings->set("InstanceAccountId", account->profileId());
-                }
+                const auto id = m_ui->instanceAccountSelector->currentData().toString();
+                if (!id.isEmpty())
+                    settings->set("InstanceAccountId", id);
             } else {
                 settings->reset("InstanceAccountId");
             }
@@ -637,7 +633,8 @@ void MinecraftSettingsWidget::updateAccountsMenu(SettingsObject& settings)
 {
     m_ui->instanceAccountSelector->clear();
     auto accounts = APPLICATION->accounts();
-    int accountIndex = accounts->findAccountByProfileId(settings.get("InstanceAccountId").toString());
+    int accountIndex = -1;
+    accounts->resolveAccount(settings.get("InstanceAccountId").toString(), &accountIndex);
 
     for (int i = 0; i < accounts->count(); i++) {
         MinecraftAccountPtr account = accounts->at(i);
@@ -647,10 +644,9 @@ void MinecraftSettingsWidget::updateAccountsMenu(SettingsObject& settings)
         if (face.isNull())
             face = QIcon::fromTheme("noaccount");
 
-        m_ui->instanceAccountSelector->addItem(face, account->profileName(), i);
-        if (i == accountIndex)
-            m_ui->instanceAccountSelector->setCurrentIndex(i);
+        m_ui->instanceAccountSelector->addItem(face, AccountList::selectionLabel(account), account->internalId());
     }
+    m_ui->instanceAccountSelector->setCurrentIndex(accountIndex >= 0 ? accountIndex : -1);
 }
 
 bool MinecraftSettingsWidget::isQuickPlaySupported()

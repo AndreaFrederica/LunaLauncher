@@ -6,7 +6,7 @@
         :key="accountRef(account)"
         class="pcl-account-row"
         :class="{ active: selected === accountRef(account) }"
-        @click="select(account)"
+        @click="launcherSession.selectAccount(accountRef(account))"
       >
         <div class="pcl-account-avatar">
           <PclAccountAvatar v-if="account.profile?.skin?.url" :src="account.profile.skin.url" :name="account.profileName || account.displayName" />
@@ -208,7 +208,6 @@ async function select(account: any) {
   const generation = ++selectionGeneration;
   selectedSnapshotKey = accountSnapshotKey(resolved || account);
   selected.value = reference;
-  launcherSession.selectAccount(reference);
   profile.value = profileFallback(resolved || account);
   skins.value = [];
   skinNames.value = [];
@@ -234,13 +233,15 @@ async function select(account: any) {
 // to the shared runtime. Rehydrate the panel from Pinia after a theme switch
 // or an account list refresh instead of falling back to the first row.
 watch(() => {
-  const preferred = props.accounts.find(account => accountRef(account) === launcherSession.selectedAccountId)
-    || props.accounts.find(account => account.default)
+  const preferred = launcherSession.selectedAccountId
+    ? props.accounts.find(account => accountRef(account) === launcherSession.selectedAccountId)
+    : props.accounts.find(account => account.default)
     || props.accounts[0];
   return `${launcherSession.selectedAccountId}|${accountSnapshotKey(preferred)}`;
 }, () => {
-  const preferred = props.accounts.find(account => accountRef(account) === launcherSession.selectedAccountId)
-    || props.accounts.find(account => account.default)
+  const preferred = launcherSession.selectedAccountId
+    ? props.accounts.find(account => accountRef(account) === launcherSession.selectedAccountId)
+    : props.accounts.find(account => account.default)
     || props.accounts[0];
   const preferredRef = accountRef(preferred);
   const preferredSnapshotKey = accountSnapshotKey(preferred);

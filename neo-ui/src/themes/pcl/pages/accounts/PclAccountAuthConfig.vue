@@ -52,8 +52,8 @@ const config = ref<any>({
 const tokenTypeOptions = [{ label: 'Standard', value: 'Standard' }, { label: 'OAuth', value: 'OAuth' }];
 const selectedAccount = computed(() => {
   const current = String(launcherSession.selectedAccountId || '');
-  return (accounts.value || []).find((account: any) => String(account.internalId || account.id || account.profileName || '') === current)
-    || (accounts.value || []).find((account: any) => account.default)
+  if (current) return (accounts.value || []).find((account: any) => String(account.internalId || account.id || account.profileName || '') === current) || null;
+  return (accounts.value || []).find((account: any) => account.default)
     || (accounts.value || [])[0]
     || null;
 });

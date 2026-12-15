@@ -161,13 +161,10 @@
 #include "MMCTime.h"
 
 namespace {
-QString profileInUseFilter(const QString& profile, bool used)
+QString accountActionLabel(const MinecraftAccountPtr& account)
 {
-    if (used) {
-        return QObject::tr("%1 (in use)").arg(profile);
-    } else {
-        return profile;
-    }
+    auto label = AccountList::selectionLabel(account).replace('&', "&&");
+    return account->isInUse() ? QObject::tr("%1 (in use)").arg(label) : label;
 }
 }  // namespace
 
@@ -485,7 +482,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     // Use undocumented property... https://stackoverflow.com/questions/7121718/create-a-scrollbar-in-a-submenu-qt
     ui->accountsMenu->setStyleSheet("QMenu { menu-scrollable: 1; }");
 
-    repopulateAccountsMenu();
+    connect(ui->actionNoDefaultAccount, &QAction::triggered, this, &MainWindow::changeActiveAccount);
 
     // Update the menu when the active account changes.
     // Shouldn't have to use lambdas here like this, but if I don't, the compiler throws a fit.
@@ -553,19 +550,7 @@ void MainWindow::retranslateUi()
     ui->retranslateUi(this);
     if (m_instanceLock) updateInstanceLock();
 
-    MinecraftAccountPtr defaultAccount = APPLICATION->accounts()->defaultAccount();
-    if (defaultAccount) {
-        auto profileLabel = profileInUseFilter(defaultAccount->profileName(), defaultAccount->isInUse());
-        ui->actionAccountsButton->setText(profileLabel);
-    }
-    if (m_userHeaderWidget) {
-        MinecraftAccountPtr account = APPLICATION->accounts()->defaultAccount();
-        QIcon icon = account && !account->getFace().isNull() ? account->getFace() : QIcon::fromTheme("noaccount");
-        auto profileLabel = account ? profileInUseFilter(account->profileName(), account->isInUse()) : tr("Accounts");
-        m_userHeaderWidget->setAvatar(icon);
-        m_userHeaderWidget->setName(profileLabel);
-        m_userHeaderWidget->setMenu(ui->accountsMenu);
-    }
+    defaultAccountChanged();
 
     changeIconButton->setToolTip(ui->actionChangeInstIcon->toolTip());
     if (!m_selectedInstance)
@@ -914,6 +899,13 @@ void MainWindow::updateThemeMenu()
 
 void MainWindow::repopulateAccountsMenu()
 {
+    // Both menus share the actions. Retire them together after any trigger in progress.
+    if (auto group = ui->actionNoDefaultAccount->actionGroup()) {
+        group->setEnabled(false);
+        group->removeAction(ui->actionNoDefaultAccount);
+        ui->actionNoDefaultAccount->setEnabled(true);
+        group->deleteLater();
+    }
     ui->accountsMenu->clear();
 
     // NOTE: this is done so the accounts button text is not set to the accounts menu title
@@ -928,15 +920,6 @@ void MainWindow::repopulateAccountsMenu()
     auto accounts = APPLICATION->accounts();
     MinecraftAccountPtr defaultAccount = accounts->defaultAccount();
 
-    QString active_profileId = "";
-    if (defaultAccount) {
-        // this can be called before accountMenuButton exists
-        if (ui->actionAccountsButton) {
-            auto profileLabel = profileInUseFilter(defaultAccount->profileName(), defaultAccount->isInUse());
-            ui->actionAccountsButton->setText(profileLabel);
-        }
-    }
-
     QActionGroup* accountsGroup = new QActionGroup(this);
 
     if (accounts->count() <= 0) {
@@ -946,9 +929,9 @@ void MainWindow::repopulateAccountsMenu()
         // TODO: Nicer way to iterate?
         for (int i = 0; i < accounts->count(); i++) {
             MinecraftAccountPtr account = accounts->at(i);
-            auto profileLabel = profileInUseFilter(account->profileName(), account->isInUse());
-            QAction* action = new QAction(profileLabel, this);
-            action->setData(i);
+            auto profileLabel = accountActionLabel(account);
+            QAction* action = new QAction(profileLabel, accountsGroup);
+            action->setData(account->internalId());
             action->setCheckable(true);
             action->setActionGroup(accountsGroup);
             if (defaultAccount == account) {
@@ -974,13 +957,10 @@ void MainWindow::repopulateAccountsMenu()
 
     ui->accountsMenu->addSeparator();
 
-    ui->actionNoDefaultAccount->setData(-1);
     ui->actionNoDefaultAccount->setChecked(!defaultAccount);
     ui->actionNoDefaultAccount->setActionGroup(accountsGroup);
 
     ui->accountsMenu->addAction(ui->actionNoDefaultAccount);
-
-    connect(ui->actionNoDefaultAccount, &QAction::triggered, this, &MainWindow::changeActiveAccount);
 
     ui->accountsMenu->addSeparator();
     ui->accountsMenu->addAction(ui->actionManageAccounts);
@@ -1001,21 +981,17 @@ void MainWindow::updatesAllowedChanged(bool allowed)
  */
 void MainWindow::changeActiveAccount()
 {
-    QAction* sAction = (QAction*)sender();
-
-    // Profile's associated Mojang username
-    if (sAction->data().typeId() != QMetaType::Int)
-        return;
-
-    QVariant action_data = sAction->data();
-    bool valid = false;
-    int index = action_data.toInt(&valid);
-    if (!valid) {
-        index = -1;
-    }
+    const auto action = qobject_cast<QAction*>(sender());
+    if (!action) return;
     auto accounts = APPLICATION->accounts();
-    accounts->setDefaultAccount(index == -1 ? nullptr : accounts->at(index));
-    defaultAccountChanged();
+    if (action == ui->actionNoDefaultAccount) {
+        accounts->setDefaultAccount(nullptr);
+        return;
+    }
+    const auto id = action->data().toString();
+    const auto account = accounts->resolveAccount(id);
+    if (account && account->internalId() == id)
+        accounts->setDefaultAccount(account);
 }
 
 void MainWindow::defaultAccountChanged()
@@ -1024,9 +1000,8 @@ void MainWindow::defaultAccountChanged()
 
     MinecraftAccountPtr account = APPLICATION->accounts()->defaultAccount();
 
-    // FIXME: this needs adjustment for MSA
-    if (account && account->profileName() != "") {
-        auto profileLabel = profileInUseFilter(account->profileName(), account->isInUse());
+    if (account && !account->profileName().isEmpty()) {
+        auto profileLabel = accountActionLabel(account);
         ui->actionAccountsButton->setText(profileLabel);
         auto face = account->getFace();
         if (face.isNull()) {

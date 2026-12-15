@@ -168,8 +168,10 @@ struct AccountData {
     QDateTime officialVerifiedAt;
     Validity validity_ = Validity::None;
 
-    // runtime only information (not saved with the account)
+    // Persistent launcher identity (lunaAccountId), independent of the game profile UUID.
     QString internalId;
+
+    // Runtime only information (not saved with the account)
     QString errorString;
     AuthNetworkError offlineReason;
     AccountState accountState = AccountState::Unchecked;

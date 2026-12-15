@@ -147,7 +147,7 @@ async function launch() {
   launchProgress.value = 0;
   launchStage.value = '准备启动';
   try {
-    const account = session.selectedAccount || session.accounts.find((a: any) => a.default) || session.accounts[0];
+    const account = session.selectedAccountId ? session.selectedAccount : session.accounts.find((a: any) => a.default) || session.accounts[0];
     if (!account) { page.value = 'accounts'; launchDialogShown.value = false; return; }
     let status: any = await execute('neo.task.start', { operation: 'instance.launch', priority: 'high', parameters: { instance: selected.value.id, account: String(account.internalId || account.id || account.profileName) } });
     const taskId = status.taskId;

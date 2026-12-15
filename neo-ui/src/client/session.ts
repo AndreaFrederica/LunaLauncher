@@ -170,7 +170,6 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
   function replaceAccounts(next: LauncherAccount[]): void {
     const incoming = Array.isArray(next) ? next : [];
     const oldById = new Map(state.accounts.map(item => [accountKey(item), item]));
-    const incomingIds = new Set(incoming.map(accountKey));
     const changedEntities: Array<{ id: string; fields: string[] }> = [];
     const ordered = incoming.map(item => {
       const existing = oldById.get(accountKey(item));
@@ -184,7 +183,8 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
     const orderChanged = ordered.length !== state.accounts.length || ordered.some((item, index) => item !== state.accounts[index]);
     if (orderChanged) state.accounts.splice(0, state.accounts.length, ...ordered);
     let selectionChanged = false;
-    if (!state.selectedAccountId || !incomingIds.has(state.selectedAccountId)) {
+    // An event from another window may arrive before the account list update.
+    if (!state.selectedAccountId) {
       const preferred = incoming.find(item => item.default) || incoming[0];
       const next = accountKey(preferred);
       if (state.selectedAccountId !== next) selectionChanged = true;

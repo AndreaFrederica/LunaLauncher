@@ -733,8 +733,8 @@ void CustomUIPanelPage::addControl(QWidget* parent, QVBoxLayout* layout, const Q
         const auto accounts = APPLICATION->accounts();
         for (int i = 0; i < accounts->count(); i++) {
             const auto account = accounts->at(i);
-            combo->addItem(account->getFace(), account->profileName(), account->profileId());
-            if (account->profileId() == selectedId)
+            combo->addItem(account->getFace(), AccountList::selectionLabel(account), account->internalId());
+            if (account == accounts->resolveAccount(selectedId))
                 combo->setCurrentIndex(combo->count() - 1);
         }
 

@@ -50,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import { useLauncherSessionStore } from '../../../../common/launcher-session';
 import { useInstanceEditorChanges } from '../../../../common/launcher-session';
 import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
@@ -64,6 +65,7 @@ import { applyNeoUiPreferences } from '../../../../neo-ui-preferences';
 import { pickPclFile } from '../../composables/usePclFileDialog';
 import { isTaskItemFinished } from '../../composables/useTaskProgress';
 
+const launchSession = useLauncherSessionStore();
 const props = defineProps<{ instanceId: string }>();
 
 const loading = ref(true);
@@ -276,7 +278,7 @@ async function refresh() {
 
 async function launch() {
   try {
-    await execute('neo.task.start', { operation: 'instance.launch', priority: 'high', parameters: { instance: props.instanceId } });
+    await execute('neo.task.start', { operation: 'instance.launch', priority: 'high', parameters: { instance: props.instanceId, account: launchSession.selectedAccountId } });
   } catch (exception) {
     error.value = exception instanceof Error ? exception.message : String(exception);
   }

@@ -56,6 +56,7 @@
   </MelodyModernWindow>
 </template>
 <script setup lang="ts">
+import { useLauncherSessionStore } from '../../../../common/launcher-session';
 import { useInstanceEditorChanges, useInstanceDraft } from '../../../../common/launcher-session';
 import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
@@ -72,6 +73,7 @@ import { launcher } from '../../../../boot/launcher-api';
 import { pickPclFile } from '../../../pcl/composables/usePclFileDialog';
 import { useThemeResource } from '../../../../common/runtime/theme-runtime';
 
+const launchSession = useLauncherSessionStore();
 const props = defineProps<{ instanceId: string }>();
 const emit = defineEmits<{ close: []; browse: [uid: string] }>();
 provide(resourceWindowHostKey, (_instance, kind) => emit('browse', `resource:${kind}`));
@@ -207,7 +209,7 @@ async function refresh() {
 
 async function launch() {
   await connectConsole();
-  await runTask('instance.launch', { instance: props.instanceId });
+  await runTask('instance.launch', { instance: props.instanceId, account: launchSession.selectedAccountId });
 }
 async function exportInstance(payload: any) {
   await runTask('instance.export', { ...payload, instance: props.instanceId });

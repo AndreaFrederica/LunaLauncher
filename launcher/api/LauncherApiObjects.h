@@ -86,14 +86,8 @@ class AccountObject {
 
     static AccountObject resolve(const QString& reference)
     {
-        auto* list = APPLICATION->accounts();
-        for (int i = 0; i < list->count(); ++i) {
-            const auto account = list->at(i);
-            if (account->profileId() == reference || account->internalId() == reference ||
-                account->profileName().compare(reference, Qt::CaseInsensitive) == 0)
-                return AccountObject(account.get());
-        }
-        return {};
+        const auto account = APPLICATION->accounts()->resolveAccount(reference);
+        return account ? AccountObject(account.get()) : AccountObject{};
     }
 
     MinecraftAccount* get() const { return m_account.data(); }
@@ -152,7 +146,8 @@ class AccountObject {
         profile.insert("capes", capes);
         result.insert("profile", profile);
         if (data->type == AccountType::Yggdrasil) {
-            QString displayName = data->yggdrasilConfig.sourceName.trimmed();
+            QString displayName = data->yggdrasilConfig.managedLocal ? QCoreApplication::translate("AccountList", "Luna Local Verification")
+                                                                   : data->yggdrasilConfig.sourceName.trimmed();
             if (displayName.isEmpty()) {
                 const auto authUrl = QUrl(data->yggdrasilConfig.authServerUrl);
                 const auto sessionUrl = QUrl(data->yggdrasilConfig.sessionServerUrl);

@@ -130,7 +130,7 @@ const selectionOpen = ref(false), accountMenu = ref(false), hintDialog = ref(fal
 const accounts = computed(() => props.accounts || []);
 const accountId = computed(() => props.accountId || '');
 const launchState = computed<LaunchState>(() => props.launchState || (props.busy ? 'loading' : props.instances.length ? (props.selected ? 'launch' : 'disabled') : 'download'));
-const activeAccount = computed(() => accounts.value.find(account => accountKey(account) === props.accountId) || accounts.value.find(account => account.default) || accounts.value[0]);
+const activeAccount = computed(() => props.accountId ? accounts.value.find(account => accountKey(account) === props.accountId) : accounts.value.find(account => account.default) || accounts.value[0]);
 const launchDialogOpen = ref(false);
 watch(launchState, value => {
   if (['launching', 'launched', 'failed', 'cancelled'].includes(value)) launchDialogOpen.value = true;

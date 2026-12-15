@@ -318,7 +318,7 @@ function isFinished(task: any) {
 
 async function launch() {
   if (!selected.value || busy.value) return;
-  const account = session.selectedAccount || accounts.value.find((item: any) => item.default) || accounts.value[0];
+  const account = session.selectedAccountId ? session.selectedAccount : accounts.value.find((item: any) => item.default) || accounts.value[0];
   if (!account) {
     showToast('error', '没有可用账户', '请先到账户页登录。');
     page.value = 'accounts';

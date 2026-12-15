@@ -8,6 +8,7 @@ import { recordRuntimeDebug } from './runtime-debug';
 import {
   accountKey,
   createLunaSession,
+  type LauncherAccount,
   type LauncherSessionState,
 } from '../../client/session';
 import { instanceKey } from '../../client/index';
@@ -60,6 +61,14 @@ export const useLauncherSessionStore = defineStore('launcher-session', () => {
     neoUiPreferences.pclHomeInstanceOrder = migrated;
     persistNeoUiPreferences();
   });
+
+  async function selectLoggedInAccount(id: string, current: () => boolean = () => true) {
+    launcher.invalidate('account.list');
+    const result = await launcher.execute<LauncherAccount[]>('account.list');
+    if (!current() || !result.ok || !Array.isArray(result.data)) return;
+    session.replaceAccounts(result.data);
+    if (result.data.some(account => accountKey(account) === id)) session.selectAccount(id);
+  }
 
   async function refreshCreatedInstance(id: string) {
     launcher.invalidate('instance.list');
@@ -122,6 +131,7 @@ export const useLauncherSessionStore = defineStore('launcher-session', () => {
     resolveInstanceId,
     findInstance,
     refreshCreatedInstance,
+    selectLoggedInAccount,
     selectInstance: session.selectInstance,
     selectAccount: session.selectAccount,
     replaceInstances: session.replaceInstances,

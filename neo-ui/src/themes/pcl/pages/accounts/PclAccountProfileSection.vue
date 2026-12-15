@@ -16,8 +16,8 @@
             </div>
           </div>
         </PclCard>
+        <LittleSkinPanel :accounts="accounts" :execute="execute" @changed="emit('changed')" />
       </div>
-<LittleSkinPanel :accounts="accounts" :execute="execute" @changed="emit('changed')" />
 </template>
 <script setup lang="ts">
 import LittleSkinPanel from "../../../../components/LittleSkinPanel.vue";

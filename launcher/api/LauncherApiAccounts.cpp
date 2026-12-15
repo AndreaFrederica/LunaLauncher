@@ -83,17 +83,7 @@ BaseInstance* findInstance(const QString& reference)
 
 MinecraftAccountPtr findAccount(const QString& reference, int* row = nullptr)
 {
-    const auto accounts = APPLICATION->accounts();
-    for (int i = 0; i < accounts->count(); ++i) {
-        const auto account = accounts->at(i);
-        if (account->profileId() == reference || account->internalId() == reference ||
-            account->profileName().compare(reference, Qt::CaseInsensitive) == 0) {
-            if (row)
-                *row = i;
-            return account;
-        }
-    }
-    return nullptr;
+    return APPLICATION->accounts()->resolveAccount(reference, row);
 }
 
 QJsonObject listAccounts()
@@ -353,7 +343,7 @@ QJsonObject loginAccount(LauncherApi& api, const QJsonObject& parameters, UserIn
         return ApiResult::failure(
             QCoreApplication::translate("OperationService", "Third-party account creation is unavailable in this developer configuration."),
             2);
-    auto username = parameters.value("username").toString();
+    auto username = parameters.value("username").toString().trimmed();
     const bool restrictedOffline = type == "offline" && !accounts->restrictedOfflineName().isEmpty();
     if (username.isEmpty() && type != "microsoft" && type != "littleskin" && !restrictedOffline) {
         const auto value = interaction.input(QCoreApplication::translate("OperationService", "Username"), false);
@@ -471,11 +461,12 @@ QJsonObject launchInstance(LauncherApi& api, const QJsonObject& parameters, User
     if (!accountId.isEmpty() || !profile.isEmpty()) {
         account = findAccount(accountId.isEmpty() ? profile : accountId);
         if (!account)
-            return ApiResult::failure("Selected account not found.", 2);
+            return ApiResult::failure("Selected account missing or ambiguous. Select it again.", 2);
     } else {
-        if (instance->settings()->get("UseAccountForInstance").toBool())
+        if (instance->settings()->get("UseAccountForInstance").toBool()) {
             account = findAccount(instance->settings()->get("InstanceAccountId").toString());
-        if (!account)
+            if (!account) return ApiResult::failure("Instance account missing or ambiguous. Select it again.", 2);
+        } else
             account = APPLICATION->accounts()->defaultAccount();
     }
 

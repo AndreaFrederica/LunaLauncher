@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
     io::{BufRead, BufReader, Write},
-    process::{Child, ChildStdin, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{mpsc, Arc, Mutex},
     thread,
 };
@@ -38,11 +38,16 @@ struct ApiError {
     message: String,
 }
 
-fn start_sidecar(app: &tauri::AppHandle) -> Result<Sidecar, String> {
-    let startup = app.state::<startup::Startup>();
-    let context = startup.launcher.as_ref().map_err(Clone::clone)?;
-    let mut command = startup::command()?;
-    command.arg("--dir").arg(&context.data_root);
+// Both the initial handshake and reconnects drain stderr from process start.
+struct BackendPipes {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    diagnostics: Arc<Mutex<VecDeque<String>>>,
+    stderr_closed: mpsc::Receiver<()>,
+}
+
+fn spawn_backend(mut command: Command) -> Result<BackendPipes, String> {
     command
         .arg("--mcp")
         .stdin(Stdio::piped())
@@ -77,12 +82,33 @@ fn start_sidecar(app: &tauri::AppHandle) -> Result<Sidecar, String> {
         }
         let _ = stderr_done.send(());
     });
+    Ok(BackendPipes {
+        child, input, output: BufReader::new(output), diagnostics, stderr_closed,
+    })
+}
+
+fn start_sidecar(app: &tauri::AppHandle) -> Result<Sidecar, String> {
+    let startup = app.state::<startup::Startup>();
+    if startup.requires_developer_warning() {
+        return Err("webui.error.switching".into());
+    }
+    let context = startup.launcher.as_ref().map_err(Clone::clone)?;
+    let BackendPipes { child, input, output, diagnostics, stderr_closed } =
+        if let Some(mut pending) = startup.take_pending()? {
+            pending.input.write_all(b"+").map_err(|e| e.to_string())?;
+            pending
+        } else {
+            // Reconnect after an unexpected backend exit using the same data root.
+            let mut command = startup::command()?;
+            command.arg("--dir").arg(&context.data_root);
+            spawn_backend(command)?
+        };
     let connection = Arc::new(Mutex::new(Connection::default()));
     let reader_connection = Arc::clone(&connection);
     let reader_app = app.clone();
     let pid = child.id();
     thread::spawn(move || {
-        for line in BufReader::new(output).lines().map_while(Result::ok) {
+        for line in output.lines().map_while(Result::ok) {
             let Ok(message) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
@@ -346,6 +372,7 @@ async fn open_instance_editor(app: tauri::AppHandle, id: String, name: String) -
 fn main() {
     let mut context = tauri::generate_context!();
     let startup = startup::prepare(&mut context);
+    let registry = webui::prepare(&mut context, &startup);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             startup::activate(app)
@@ -354,11 +381,20 @@ fn main() {
         .manage(AppState(Mutex::new(None)))
         .manage(melody::HostState::default())
         .manage(standalone_pool::StandalonePoolState::default())
-        .manage(webui::WebUiState(Mutex::new(webui::Registry::default())))
+        .manage(webui::WebUiState(Mutex::new(registry)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri::plugin::Builder::<_, ()>::new("webui")
+                // Plugin initialization follows single-instance arbitration and
+                // precedes creation of the configured WebView2 windows.
+                .setup(|app, _| {
+                    if !app.state::<startup::Startup>().requires_developer_warning() {
+                        // Release the lock immediately. Bootstrap retries and reports errors.
+                        drop(ensure_sidecar(app, &app.state()));
+                    }
+                    Ok(())
+                })
                 .js_init_script(include_str!("../generated/webui-bridge.js").to_string())
                 .build(),
         )

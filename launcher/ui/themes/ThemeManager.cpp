@@ -18,6 +18,7 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "StartupDiagnostics.h"
 #include "ThemeManager.h"
 #include "AppearanceService.h"
 #include "LauncherResources.h"
@@ -27,6 +28,7 @@
 #include <QDirIterator>
 #include <QIcon>
 #include <QImageReader>
+#include <QElapsedTimer>
 #include <QSet>
 #include <QStyle>
 #include <QStyleFactory>
@@ -44,6 +46,8 @@
 
 ThemeManager::ThemeManager()
 {
+    QElapsedTimer startupTimer;
+    startupTimer.start();
     QIcon::setFallbackThemeName(QIcon::themeName());
     QIcon::setThemeSearchPaths(QIcon::themeSearchPaths() << m_iconThemeFolder.path());
 
@@ -55,7 +59,14 @@ ThemeManager::ThemeManager()
     m_defaultPalette = QApplication::palette();
 
     initializeThemes();
+    const auto themesAndIconsMs = startupTimer.restart();
     initializeCatPacks();
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Theme] ThemeManager constructed ms" << startupTimer.elapsed()
+                << "themes/icons ms" << themesAndIconsMs
+                << "widget themes" << m_themes.size() << "icon themes" << m_icons.size()
+                << "background packs" << m_catPacks.size();
+    }
 }
 
 ThemeManager::~ThemeManager()
@@ -97,11 +108,16 @@ QString ThemeManager::addIconTheme(IconTheme theme)
 
 void ThemeManager::initializeThemes()
 {
-    // Icon themes
+    QElapsedTimer timer;
+    timer.start();
     initializeIcons();
-
-    // Initialize widget themes
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Theme] Icon theme scan ms" << timer.restart() << "loaded" << m_icons.size();
+    }
     initializeWidgets();
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Theme] Widget theme scan ms" << timer.elapsed() << "loaded" << m_themes.size();
+    }
 }
 
 void ThemeManager::initializeIcons()
@@ -391,6 +407,10 @@ QString ThemeManager::addCatPack(std::unique_ptr<CatPack> catPack)
 
 void ThemeManager::initializeCatPacks()
 {
+    QElapsedTimer timer;
+    timer.start();
+    qsizetype imageFiles = 0;
+    qint64 imageBytes = 0;
     QList<std::pair<QString, QString>> defaultCats{ { "kitteh", QObject::tr("Background Cat (from MultiMC)") },
                                                     { "rory", QObject::tr("Rory ID 11 (drawn by Ashtaka)") },
                                                     { "rory-flat", QObject::tr("Rory ID 11 (flat edition, drawn by Ashtaka)") },
@@ -418,12 +438,14 @@ void ThemeManager::initializeCatPacks()
             catPackFolders.append(installCatDir);
     }
 
-    auto loadFiles = [this, supportedImageFormats](QDir dir) {
+    auto loadFiles = [this, supportedImageFormats, &imageFiles, &imageBytes](QDir dir) {
         // Load image files directly
         QDirIterator ImageFileIterator(dir.absoluteFilePath(""), supportedImageFormats, QDir::Files);
         while (ImageFileIterator.hasNext()) {
             QFile customCatFile(ImageFileIterator.next());
             QFileInfo customCatFileInfo(customCatFile);
+            ++imageFiles;
+            imageBytes += customCatFileInfo.size();
             themeDebugLog() << "Loading CatPack from:" << customCatFileInfo.absoluteFilePath();
             addCatPack(std::unique_ptr<CatPack>(new FileCatPack(customCatFileInfo)));
         }
@@ -459,6 +481,10 @@ void ThemeManager::initializeCatPacks()
                 loadedCatIds.insert(catId);
             }
         }
+    }
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Theme] Background scan ms" << timer.elapsed() << "loaded" << m_catPacks.size()
+                << "image files" << imageFiles << "image bytes" << imageBytes;
     }
 }
 

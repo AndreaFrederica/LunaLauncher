@@ -133,7 +133,7 @@ class Application : public QApplication {
 
     QIcon logo();
 
-    ThemeManager* themeManager() { return m_themeManager.get(); }
+    ThemeManager* themeManager() const;
 
     ExternalUpdater* updater() { return m_updater.get(); }
 
@@ -307,7 +307,8 @@ class Application : public QApplication {
     std::unique_ptr<GenericPageProvider> m_globalSettingsProvider;
     std::unique_ptr<MCEditTool> m_mcedit;
     QSet<QString> m_features;
-    std::unique_ptr<ThemeManager> m_themeManager;
+    mutable std::unique_ptr<ThemeManager> m_themeManager;
+    void loadBundledFonts();
 
     QMap<QString, std::shared_ptr<BaseProfilerFactory>> m_profilers;
 

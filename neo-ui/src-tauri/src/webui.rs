@@ -183,6 +183,82 @@ pub struct Registry {
 
 pub struct WebUiState(pub Mutex<Registry>);
 
+impl Registry {
+    fn load_startup(&mut self, data_root: &Path) -> String {
+        let path = data_root.join("webui");
+        if !self.base_roots.iter().any(|r| r.source == "data") {
+            self.base_roots.push(Root {
+                source: "data".into(),
+                path: path.clone(),
+            });
+        }
+        self.preference = path.join("selection.json");
+        let saved = match fs::read(&self.preference) {
+            Ok(bytes) => match serde_json::from_slice::<Preference>(&bytes) {
+                Ok(saved) if validate_settings(&saved.settings).is_ok() => saved,
+                _ => {
+                    self.warning = Some("webui.error.saved_invalid".into());
+                    Preference::default()
+                }
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Preference::default(),
+            Err(error) => {
+                self.warning = Some(format!("webui.error.read_settings|{error}"));
+                Preference::default()
+            }
+        };
+        self.settings = saved.settings;
+        self.selected = saved.selected;
+        self.roots = roots_for(&self.base_roots, &self.settings);
+        if dev_server_url().is_some() {
+            "builtin".into()
+        } else {
+            std::env::var("LUNA_WEB_UI")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| {
+                    if self.settings.remember_last_ui {
+                        self.selected.clone()
+                    } else {
+                        self.settings.startup_ui.clone()
+                    }
+                })
+        }
+    }
+}
+
+// Prepare state before WebView creation so even the first script sees the
+// correct preference path, roots and active entry. No writes before arbitration.
+pub fn prepare(context: &mut tauri::Context<tauri::Wry>, startup: &crate::startup::Startup) -> Registry {
+    let install = std::env::current_exe().expect("Missing executable path").with_file_name("webui");
+    let roots = vec![Root { source: "install".into(), path: install }];
+    let mut registry = Registry {
+        roots: roots.clone(),
+        base_roots: roots,
+        selected: "builtin".into(),
+        ..Registry::default()
+    };
+    let Ok(native) = &startup.launcher else { return registry };
+    registry.preference = native.data_root.join("webui/selection.json");
+    // Keep bootstrap for warnings, explicit overrides and dev-server URLs.
+    if startup.requires_developer_warning() || tauri::is_dev() || dev_server_url().is_some()
+        || std::env::var("LUNA_WEB_UI").is_ok_and(|v| !v.is_empty())
+        || std::env::var("LUNA_NEO_THEME").ok().as_deref() == Some("melody")
+    {
+        return registry;
+    }
+    let selected = registry.load_startup(&native.data_root);
+    if selected == "builtin" && registry.selected == "builtin" && registry.warning.is_none()
+        && !registry.settings.show_manager_on_start
+    {
+        if let Some(main) = context.config_mut().app.windows.iter_mut().find(|w| w.label == "main") {
+            main.url = tauri::WebviewUrl::App("index.html".into());
+            registry.active = Some(builtin());
+        }
+    }
+    registry
+}
+
 fn builtin() -> Entry {
     Entry {
         id: "builtin".into(),
@@ -447,6 +523,10 @@ pub fn webui_select(
     state: State<'_, WebUiState>,
     id: String,
 ) -> Result<(), String> {
+    select_ui(&app, &state, id, false)
+}
+
+fn select_ui(app: &tauri::AppHandle, state: &WebUiState, id: String, startup: bool) -> Result<(), String> {
     if app.state::<crate::startup::Startup>().requires_developer_warning() {
         return Err("webui.error.busy".into());
     }
@@ -454,13 +534,20 @@ pub fn webui_select(
     if s.requests != 0 || s.switching {
         return Err("webui.error.busy".into());
     }
-    let entry = scan(&s.roots)
-        .into_iter()
-        .find(|e| e.id == id)
-        .ok_or("webui.error.not_found")?;
-    if let Some(error) = &entry.error {
-        return Err(error.clone());
-    }
+    let entry = if id == "builtin" {
+        builtin()
+    } else {
+        match scan(&s.roots).into_iter().find(|e| e.id == id) {
+            Some(entry) if entry.error.is_none() => entry,
+            _ if startup => {
+                s.warning = Some(format!("webui.error.selected_unavailable|{id}"));
+                builtin()
+            }
+            Some(entry) => return Err(entry.error.unwrap_or_else(|| "webui.error.not_found".into())),
+            None => return Err("webui.error.not_found".into()),
+        }
+    };
+    let id = entry.id.clone();
     let window = app.get_webview_window("main").ok_or("webui.error.main_window")?;
     let url = if entry.path.is_none() {
         // The test launcher can request a deterministic shell without
@@ -515,77 +602,17 @@ pub async fn webui_initialize(app: tauri::AppHandle) -> Result<(), String> {
     if app.state::<crate::startup::Startup>().requires_developer_warning() {
         return Ok(());
     }
-    // Ask the same backend used for all operations, so portable profiles and
-    // LUNA_LAUNCHER_DATA resolve exactly as they do in the Qt launcher.
-    let runtime = crate::launcher_request(
-        app.clone(),
-        app.state(),
-        "launcher/execute".into(),
-        serde_json::json!({"operation":"runtime.info","parameters":{}}),
-    )
-    .await
-    .map_err(|error| error.message)?;
-    let data_root = runtime
-        .pointer("/data/dataRoot")
-        .and_then(|v| v.as_str())
-        .map(PathBuf::from);
+    // The native context came from this very MCP process. Selecting a UI
+    // need not wait for the account and instance databases to be ready.
+    let startup = app.state::<crate::startup::Startup>();
+    let context = startup.launcher.as_ref().map_err(Clone::clone)?;
+    drop(crate::ensure_sidecar(&app, &app.state())?);
     let selected = {
         let state = app.state::<WebUiState>();
         let mut s = state.0.lock().map_err(|e| e.to_string())?;
-        if let Some(root) = data_root {
-            let path = root.join("webui");
-            if !s.base_roots.iter().any(|r| r.source == "data") {
-                s.base_roots.push(Root {
-                    source: "data".into(),
-                    path: path.clone(),
-                });
-            }
-            s.preference = path.join("selection.json");
-        } else {
-            s.warning = Some("webui.error.data_root".into());
-        }
-        let saved = match fs::read(&s.preference) {
-            Ok(bytes) => match serde_json::from_slice::<Preference>(&bytes) {
-                Ok(saved) if validate_settings(&saved.settings).is_ok() => saved,
-                _ => {
-                    s.warning = Some("webui.error.saved_invalid".into());
-                    Preference::default()
-                }
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Preference::default(),
-            Err(error) => {
-                s.warning = Some(format!("webui.error.read_settings|{error}"));
-                Preference::default()
-            }
-        };
-        s.settings = saved.settings;
-        s.selected = saved.selected;
-        s.roots = roots_for(&s.base_roots, &s.settings);
-        let selected = if dev_server_url().is_some() {
-            "builtin".into()
-        } else {
-            std::env::var("LUNA_WEB_UI")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| {
-                    if s.settings.remember_last_ui {
-                        s.selected.clone()
-                    } else {
-                        s.settings.startup_ui.clone()
-                    }
-                })
-        };
-        if scan(&s.roots)
-            .iter()
-            .any(|e| e.id == selected && e.error.is_none())
-        {
-            selected
-        } else {
-            s.warning = Some(format!("webui.error.selected_unavailable|{selected}"));
-            "builtin".into()
-        }
+        s.load_startup(&context.data_root)
     };
-    webui_select(app.clone(), app.state(), selected)?;
+    select_ui(&app, &app.state::<WebUiState>(), selected, true)?;
     let show_manager = app
         .state::<WebUiState>()
         .0
@@ -636,21 +663,6 @@ pub fn webui_open_folder(state: State<'_, WebUiState>, source: String) -> Result
 }
 
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let install = std::env::current_exe()?
-        .parent()
-        .ok_or("Missing executable directory")?
-        .join("webui");
-    let roots = vec![Root {
-        source: "install".into(),
-        path: install,
-    }];
-    *app.state::<WebUiState>().0.lock().unwrap() = Registry {
-        roots: roots.clone(),
-        base_roots: roots,
-        selected: "builtin".into(),
-        preference: app.path().app_config_dir()?.join("webui-selection.json"),
-        ..Registry::default()
-    };
     let manage = tauri::menu::MenuItem::with_id(
         app,
         "webui-manager",

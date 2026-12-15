@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 use serde::Deserialize;
 use std::{
+    io::{BufRead, Read},
     path::PathBuf,
+    sync::Mutex,
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -23,9 +25,14 @@ pub struct Startup {
     pub launcher: Result<LauncherContext, String>,
     pub webview_data_dir: Option<PathBuf>,
     developer_warning_pending: AtomicBool,
+    pending: Mutex<Option<crate::BackendPipes>>,
 }
 
 impl Startup {
+    pub(super) fn take_pending(&self) -> Result<Option<crate::BackendPipes>, String> {
+        Ok(self.pending.lock().map_err(|e| e.to_string())?.take())
+    }
+
     pub fn requires_developer_warning(&self) -> bool {
         self.developer_warning_pending.load(Ordering::Relaxed)
     }
@@ -51,40 +58,21 @@ pub fn command() -> Result<Command, String> {
     Ok(command)
 }
 
-fn launcher_context() -> Result<LauncherContext, String> {
+fn launcher_context() -> Result<(LauncherContext, crate::BackendPipes), String> {
     let mut command = command()?;
     if let Some(path) = std::env::var_os("LUNA_LAUNCHER_DATA").filter(|p| !p.is_empty()) {
         command.arg("--dir").arg(path);
     }
-    let output = command
-        .args(["--cli", "--print-startup-context"])
-        .output()
-        .map_err(|e| format!("webui.error.launch_backend|{e}"))?;
-    if !output.status.success() {
-        // Keep the Web UI usable with an older installed CLI. The context
-        // query was added after some packaged launchers were built; those
-        // binaries reject the new option before doing any useful work.
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("Unknown option") || stderr.contains("unknown option") {
-            let data_root = std::env::var_os("LUNA_LAUNCHER_DATA")
-                .map(PathBuf::from)
-                .or_else(|| dirs::data_dir().map(|path| path.join("LunaLauncher")))
-                .ok_or_else(|| "webui.error.data_directory".to_string())?;
-            return Ok(LauncherContext {
-                data_root,
-                instance_id: "luna-launcher".into(),
-                developer_build: false,
-                system_locale: String::new(),
-            });
-        }
-        return Err(format!(
-            "webui.error.startup_context|{}|{}",
-            output.status,
-            stderr.trim()
-        ));
+    command.arg("--print-startup-context");
+    let mut backend = crate::spawn_backend(command)?;
+    let mut line = Vec::new();
+    backend.output.by_ref().take(256 * 1024).read_until(b'\n', &mut line)
+        .map_err(|e| format!("webui.error.invalid_context|{e}"))?;
+    if !line.ends_with(b"\n") {
+        return Err("webui.error.invalid_context_data".into());
     }
-    let context: LauncherContext =
-        serde_json::from_slice(&output.stdout).map_err(|e| format!("webui.error.invalid_context|{e}"))?;
+    let context: LauncherContext = serde_json::from_slice(&line)
+        .map_err(|e| format!("webui.error.invalid_context|{e}"))?;
     if !context.data_root.is_absolute()
         || context.instance_id.is_empty()
         || !context
@@ -94,13 +82,16 @@ fn launcher_context() -> Result<LauncherContext, String> {
     {
         return Err("webui.error.invalid_context_data".into());
     }
-    Ok(context)
+    Ok((context, backend))
 }
 
 pub fn prepare(context: &mut tauri::Context<tauri::Wry>) -> Startup {
     // Scope the official single-instance plugin to the native data directory and
     // version. Resolve that ID before Tauri creates a window or starts MCP.
-    let launcher = launcher_context();
+    let (launcher, pending) = match launcher_context() {
+        Ok((context, backend)) => (Ok(context), Some(backend)),
+        Err(error) => (Err(error), None),
+    };
     let config = context.config_mut();
     // Match IPC origin validation to the loopback URL selected by the dev launcher.
     if tauri::is_dev() {
@@ -130,6 +121,7 @@ pub fn prepare(context: &mut tauri::Context<tauri::Wry>) -> Startup {
     }
     Startup {
         launcher,
+        pending: Mutex::new(pending),
         webview_data_dir,
         developer_warning_pending: AtomicBool::new(developer_warning_pending),
     }

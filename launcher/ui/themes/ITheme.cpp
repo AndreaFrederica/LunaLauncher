@@ -33,20 +33,72 @@
  *      See the License for the specific language governing permissions and
  *      limitations under the License.
  */
+#include "StartupDiagnostics.h"
 #include "ITheme.h"
 #include <QDir>
+#include <QElapsedTimer>
+#ifdef Q_OS_WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <psapi.h>
+#pragma comment(lib, "Psapi.lib")
+#endif
 #include "Application.h"
 #include "HintOverrideProxyStyle.h"
 #include "ThemeStyle.h"
 #include "rainbow.h"
 
+namespace {
+void logThemeMemory(const char* phase)
+{
+#ifdef Q_OS_WIN32
+    if (!StartupDiagnostics::enabled())
+        return;
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    memory.cb = sizeof(memory);
+    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory))) {
+        qInfo() << "[Startup][Memory]" << phase
+                << "private MiB" << (memory.PrivateUsage / (1024 * 1024))
+                << "working set MiB" << (memory.WorkingSetSize / (1024 * 1024))
+                << "peak working set MiB" << (memory.PeakWorkingSetSize / (1024 * 1024));
+    }
+#endif
+}
+}
+
 void ITheme::apply(bool)
 {
+    QElapsedTimer timer;
+    timer.start();
+    logThemeMemory("before widget theme style creation");
     APPLICATION->setStyleSheet(QString());
     QDir::setSearchPaths("theme", searchPaths());
-    QApplication::setStyle(new HintOverrideProxyStyle(ThemeStyle::create(qtTheme(), widgetThemeFile())));
+    const auto styleName = qtTheme();
+    const auto widgetFile = widgetThemeFile();
+    auto* style = ThemeStyle::create(styleName, widgetFile);
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Theme] Qt style creation ms" << timer.restart() << "engine" << styleName
+                << "custom style file" << !widgetFile.isEmpty();
+    }
+    logThemeMemory("after widget theme style creation");
+    QApplication::setStyle(new HintOverrideProxyStyle(style));
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Theme] Qt style install ms" << timer.restart();
+    }
+    logThemeMemory("after widget theme style install");
     QApplication::setPalette(colorScheme());
-    APPLICATION->setStyleSheet(appStyleSheet());
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Theme] Palette apply ms" << timer.restart();
+    }
+    const auto stylesheet = appStyleSheet();
+    APPLICATION->setStyleSheet(stylesheet);
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Theme] Stylesheet apply ms" << timer.restart() << "bytes" << stylesheet.toUtf8().size()
+                << "total ms" << timer.elapsed();
+    }
+    logThemeMemory("after widget theme stylesheet apply");
 }
 
 QPalette ITheme::fadeInactive(QPalette in, qreal bias, QColor color)

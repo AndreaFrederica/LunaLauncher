@@ -27,6 +27,9 @@
 JSAPIManager& JSAPIManager::instance()
 {
     static JSAPIManager instance;
+    // Initialize on first use, including mirror rewrites and configuration reads.
+    static const bool initialized = (instance.initialize(), true);
+    Q_UNUSED(initialized);
     return instance;
 }
 

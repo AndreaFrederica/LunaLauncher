@@ -42,6 +42,10 @@
  *      limitations under the License.
  */
 
+#include "StartupDiagnostics.h"
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 #include "Application.h"
 #include "DeveloperMode.h"
 #include "FileOperationPool.h"
@@ -106,7 +110,7 @@ unsigned char qResourceFeatureZstd()
 #include "ui/setupwizard/AutoJavaWizardPage.h"
 #include "ui/setupwizard/JavaWizardPage.h"
 
-#include "modplatform/jsapi/JSAPIManager.h"
+#include <QElapsedTimer>
 #include "modplatform/jsapi/JSExternalLauncherRecognizer.h"
 #include "ui/setupwizard/LanguageWizardPage.h"
 #include "ui/setupwizard/LoginWizardPage.h"
@@ -211,6 +215,8 @@ unsigned char qResourceFeatureZstd()
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <psapi.h>
+#pragma comment(lib, "Psapi.lib")
 #include <QStyleHints>
 #include "console/WindowsConsole.h"
 #endif
@@ -226,6 +232,22 @@ unsigned char qResourceFeatureZstd()
 #define TOSTRING(x) STRINGIFY(x)
 
 static const QLatin1String liveCheckFile("live.check");
+
+static void logStartupMemory(const char* phase)
+{
+#ifdef Q_OS_WIN32
+    if (!StartupDiagnostics::enabled())
+        return;
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    memory.cb = sizeof(memory);
+    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory))) {
+        qInfo() << "[Startup][Memory]" << phase
+                << "private MiB" << (memory.PrivateUsage / (1024 * 1024))
+                << "working set MiB" << (memory.WorkingSetSize / (1024 * 1024))
+                << "peak working set MiB" << (memory.PeakWorkingSetSize / (1024 * 1024));
+    }
+#endif
+}
 
 PixmapCache* PixmapCache::s_instance = nullptr;
 
@@ -396,7 +418,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
           { { "I", "import" }, "Import instance or resource from specified local path or URL", "url" },
           { "show", "Opens the window for the specified instance (by instance ID)", "show" },
           { "cli", "Run one command without displaying the GUI" },
-          { "print-startup-context", "Print resolved data directory and single-instance ID without starting a backend (requires --cli)" },
+          { "print-startup-context", "Print resolved data directory and single-instance ID and exit (--cli), or wait for NeoUI to resume (--mcp)" },
           { "mcp", "Run an MCP server over standard input/output" },
           { "tui", "Run the interactive terminal interface" },
           { "json", "Print CLI results as JSON" },
@@ -456,8 +478,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_status = Application::Failed;
         return;
     }
-    if (parser.isSet("print-startup-context") && !m_cliOptions.cli) {
-        std::cerr << "--print-startup-context requires --cli\n";
+    if (parser.isSet("print-startup-context") && !m_cliOptions.cli && !m_cliOptions.mcp) {
+        std::cerr << "--print-startup-context requires --cli or --mcp\n";
         m_status = Application::Failed;
         return;
     }
@@ -511,47 +533,6 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         // on macOS, touch the root to force Finder to reload the .app metadata (and fix any icon change issues)
         FS::updateTimestamp(m_rootPath);
 #endif
-    }
-
-    // Load custom fonts from the unified runtime resource search path.
-    {
-        for (const QString& path : LauncherResources::searchPaths(QStringLiteral("fonts"))) {
-            QDir fontDir(path);
-            if (fontDir.exists()) {
-                qInfo() << "Loading fonts from" << path;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-                const QStringList cjkFiles{ "SourceHanSansSC-Regular.otf", "PlangothicP1-Regular.ttf", "PlangothicP2-Regular.ttf" };
-                QStringList cjkFamilies(cjkFiles.size());
-#endif
-                QDirIterator it(path, QStringList() << "*.ttf" << "*.otf", QDir::Files);
-                while (it.hasNext()) {
-                    QString fontPath = it.next();
-                    int fontId = QFontDatabase::addApplicationFont(fontPath);
-                    if (fontId != -1) {
-                        qDebug() << "Loaded font:" << fontPath;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-                        const auto index = cjkFiles.indexOf(it.fileName());
-                        if (index >= 0) cjkFamilies[index] = QFontDatabase::applicationFontFamilies(fontId).value(0);
-#endif
-                    } else {
-                        qWarning() << "Failed to load font:" << fontPath;
-                    }
-                }
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-                cjkFamilies.removeAll(QString());
-                if (!cjkFamilies.isEmpty()) {
-                    for (const auto script : { QChar::Script_Han, QChar::Script_Hiragana, QChar::Script_Katakana,
-                                               QChar::Script_Hangul, QChar::Script_Bopomofo }) {
-                        auto families = QFontDatabase::applicationFallbackFontFamilies(script);
-                        families.append(cjkFamilies);
-                        families.removeDuplicates();
-                        QFontDatabase::setApplicationFallbackFontFamilies(script, families);
-                    }
-                }
-#endif
-                break;
-            }
-        }
     }
 
     QString adjustedBy;
@@ -652,8 +633,23 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
                                    { "developerBuild", DeveloperMode::isEnabled() },
                                    { "systemLocale", QLocale::system().uiLanguages().value(0) } };
         std::cout << QJsonDocument(context).toJson(QJsonDocument::Compact).constData() << std::endl;
-        m_status = Application::Succeeded;
-        return;
+        if (!m_cliOptions.mcp) {
+            m_status = Application::Succeeded;
+            return;
+        }
+        // The single-instance winner writes one byte before JSON-RPC. Read
+        // exactly that byte: stdio buffering could swallow the first request.
+        char resume = 0;
+#ifdef Q_OS_WIN
+        DWORD bytes = 0;
+        const bool received = ReadFile(GetStdHandle(STD_INPUT_HANDLE), &resume, 1, &bytes, nullptr) && bytes == 1;
+#else
+        const bool received = ::read(STDIN_FILENO, &resume, 1) == 1;
+#endif
+        if (!received || resume != '+') {
+            m_status = received ? Application::Failed : Application::Succeeded;
+            return;
+        }
     }
     {
         // FIXME: you can run the same binaries with multiple data dirs and they won't clash. This could cause issues for updates.
@@ -789,7 +785,17 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
                 qInfo() << "    " << rule;
             }
             auto rules_str = rules.join("\n");
+            if (StartupDiagnostics::enabled()) {
+                rules.append("qt.qpa.fonts.debug=true");
+                rules.append("qt.gui.fonts.debug=true");
+                rules_str = rules.join("\n");
+                qInfo() << "[Startup][Diagnostics] Qt font logging enabled";
+            }
             QLoggingCategory::setFilterRules(rules_str);
+        }
+        if (!foundLoggingRules && StartupDiagnostics::enabled()) {
+            QLoggingCategory::setFilterRules(QStringLiteral("qt.qpa.fonts.debug=true\nqt.gui.fonts.debug=true"));
+            qInfo() << "[Startup][Diagnostics] Qt font logging enabled";
         }
 
         qInfo() << "<> Log initialized.";
@@ -978,8 +984,13 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         consoleFont.setFamily(defaultMonospace);
         consoleFont.setStyleHint(QFont::Monospace);
         consoleFont.setFixedPitch(true);
+        QElapsedTimer fontResolveTimer;
+        fontResolveTimer.start();
         QFontInfo consoleFontInfo(consoleFont);
         QString resolvedDefaultMonospace = consoleFontInfo.family();
+        if (StartupDiagnostics::enabled()) {
+            qInfo() << "[Startup][Fonts] Console font resolution ms" << fontResolveTimer.elapsed();
+        }
         QFont resolvedFont(resolvedDefaultMonospace);
         qDebug() << "Detected default console font:" << resolvedDefaultMonospace
                  << ", substitutions:" << resolvedFont.substitutions().join(',');
@@ -1360,8 +1371,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         qInfo() << "<> Instance icons initialized.";
     }
 
-    // Themes
-    m_themeManager = std::make_unique<ThemeManager>();
+    // A NeoUI backend may later open Classic in the same process.
+    if (!isHeadless()) themeManager();
 
 #ifdef Q_OS_MACOS
     // for macOS: getting directory settings will generate URL security-scoped bookmarks if needed and not present
@@ -1484,7 +1495,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_metacache->addBase("meta", QDir("meta").absolutePath());
         m_metacache->addBase("java", QDir("cache/java").absolutePath());
         m_metacache->addBase("feed", QDir("cache/feed").absolutePath());
-        JSAPIManager::instance().initialize();
+
         m_metacache->setCacheDownloadArtifacts(m_settings->get("CacheDownloadArtifacts").toBool());
         connect(m_settings.get(), &SettingsObject::SettingChanged, m_metacache.get(), [this](const Setting& setting, QVariant value) {
             if (setting.id() == "CacheDownloadArtifacts") m_metacache->setCacheDownloadArtifacts(value.toBool());
@@ -1711,12 +1722,110 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         installEventFilter(new ToolTipFilter);
     }
 
+    QElapsedTimer setupTimer;
+    setupTimer.start();
+    QTimer::singleShot(0, this, &Application::loadBundledFonts);
     if (createSetupWizard()) {
         return;
     }
 
-    m_themeManager->applyCurrentlySelectedTheme(true);
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup] Setup checks ms" << setupTimer.restart();
+    }
+    themeManager()->applyCurrentlySelectedTheme(true);
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup] Theme application ms" << setupTimer.elapsed();
+    }
+    logStartupMemory("after initial theme application");
     performMainStartupAction();
+}
+
+ThemeManager* Application::themeManager() const
+{
+    if (!m_themeManager) {
+#ifdef Q_OS_WIN32
+        // Resolve Linux font names used by bundled SVGs before Qt paints them.
+        const auto family = QApplication::font().family();
+        for (const auto& alias : { QStringLiteral("sans"), QStringLiteral("Nimbus Sans L"), QStringLiteral("Liberation Sans") })
+            QFont::insertSubstitution(alias, family.isEmpty() ? QStringLiteral("Segoe UI") : family);
+#endif
+        m_themeManager = std::make_unique<ThemeManager>();
+    }
+    return m_themeManager.get();
+}
+
+void Application::loadBundledFonts()
+{
+    QElapsedTimer elapsed;
+    elapsed.start();
+    qsizetype candidates = 0;
+    qsizetype loaded = 0;
+    qsizetype failed = 0;
+    qint64 candidateBytes = 0;
+    qint64 loadedBytes = 0;
+    // Load custom fonts from the unified runtime resource search path.
+    {
+        for (const QString& path : LauncherResources::searchPaths(QStringLiteral("fonts"))) {
+            QDir fontDir(path);
+            if (fontDir.exists()) {
+                qInfo() << "Loading fonts from" << path;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                const QStringList cjkFiles{ "SourceHanSansSC-Regular.otf", "PlangothicP1-Regular.ttf", "PlangothicP2-Regular.ttf" };
+                QStringList cjkFamilies(cjkFiles.size());
+#endif
+                QDirIterator it(path, QStringList() << "*.ttf" << "*.otf", QDir::Files);
+                while (it.hasNext()) {
+                    QString fontPath = it.next();
+                    const QFileInfo fontInfo(fontPath);
+                    const auto fontBytes = fontInfo.size();
+                    ++candidates;
+                    candidateBytes += fontBytes;
+                    QElapsedTimer fontTimer;
+                    fontTimer.start();
+                    int fontId = QFontDatabase::addApplicationFont(fontPath);
+                    const auto fontLoadMs = fontTimer.elapsed();
+                    if (fontId != -1) {
+                        ++loaded;
+                        loadedBytes += fontBytes;
+                        if (StartupDiagnostics::enabled()) {
+                            qInfo() << "[Startup][Fonts] Bundled font registered" << fontInfo.fileName()
+                                    << "bytes" << fontBytes << "ms" << fontLoadMs;
+                        }
+                        if (StartupDiagnostics::enabled()) {
+                            qDebug() << "Loaded font:" << fontPath;
+                        }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                        const auto index = cjkFiles.indexOf(it.fileName());
+                        if (index >= 0) cjkFamilies[index] = QFontDatabase::applicationFontFamilies(fontId).value(0);
+#endif
+                    } else {
+                        ++failed;
+                        qWarning() << "[Startup][Fonts] Bundled font registration failed" << fontInfo.fileName()
+                                   << "bytes" << fontBytes << "ms" << fontLoadMs;
+                    }
+                }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                cjkFamilies.removeAll(QString());
+                if (!cjkFamilies.isEmpty()) {
+                    for (const auto script : { QChar::Script_Han, QChar::Script_Hiragana, QChar::Script_Katakana,
+                                               QChar::Script_Hangul, QChar::Script_Bopomofo }) {
+                        auto families = QFontDatabase::applicationFallbackFontFamilies(script);
+                        families.append(cjkFamilies);
+                        families.removeDuplicates();
+                        QFontDatabase::setApplicationFallbackFontFamilies(script, families);
+                    }
+                }
+#endif
+                break;
+            }
+        }
+    }
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Fonts] Bundled font scan total ms" << elapsed.elapsed()
+                << "candidates" << candidates << "loaded" << loaded << "failed" << failed
+                << "candidate bytes" << candidateBytes << "loaded bytes" << loadedBytes;
+    }
+    logStartupMemory("after bundled font registration");
 }
 
 bool Application::createSetupWizard()
@@ -1753,9 +1862,9 @@ bool Application::createSetupWizard()
     // does not apply or mutate the selected appearance.  The existing
     // validity checks below can then correctly recognize installed package
     // themes while retaining the first-run behavior for empty settings.
-    m_themeManager->appearance();
-    bool validWidgets = m_themeManager->isValidApplicationTheme(settings()->get("ApplicationTheme").toString());
-    bool validIcons = m_themeManager->isValidIconTheme(settings()->get("IconTheme").toString());
+    themeManager()->appearance();
+    bool validWidgets = themeManager()->isValidApplicationTheme(settings()->get("ApplicationTheme").toString());
+    bool validIcons = themeManager()->isValidIconTheme(settings()->get("IconTheme").toString());
     bool login = !m_accounts->anyAccountIsValid() && capabilities() & Application::SupportsMSA;
     bool themeInterventionRequired = !validWidgets || !validIcons;
     bool wizardRequired = javaRequired || languageRequired || pasteInterventionRequired || themeInterventionRequired || askjava || login;
@@ -1774,7 +1883,7 @@ bool Application::createSetupWizard()
             settings()->set("ApplicationTheme", style);
         }
 
-        m_themeManager->applyCurrentlySelectedTheme(true);
+        themeManager()->applyCurrentlySelectedTheme(true);
 
         m_setupWizard = new SetupWizard(nullptr);
         if (languageRequired) {
@@ -2293,10 +2402,17 @@ MainWindow* Application::showMainWindow(bool minimized)
         }
         m_openingMainWindow = true;
         if (m_cliOptions.mcp) {
-            m_themeManager->applyCurrentlySelectedTheme(true);
+            themeManager()->applyCurrentlySelectedTheme(true);
             m_accounts->fillQueue();
         }
+        QElapsedTimer windowTimer;
+        windowTimer.start();
         m_mainWindow = new MainWindow();
+        if (StartupDiagnostics::enabled()) {
+            qInfo() << "[Startup] Main window construction ms" << windowTimer.elapsed();
+        }
+        logStartupMemory("after main window construction");
+        if (m_cliOptions.mcp) QTimer::singleShot(0, this, &Application::loadBundledFonts);
         m_openingMainWindow = false;
         replayClassicMessages();
         if (APPLICATION->settings()->get("UseNewUI").toBool()) {
@@ -2310,6 +2426,7 @@ MainWindow* Application::showMainWindow(bool minimized)
             m_mainWindow->show();
         }
 
+        logStartupMemory("after main window shown");
         m_mainWindow->checkInstancePathForProblems();
         connect(this, &Application::updateAllowedChanged, m_mainWindow, &MainWindow::updatesAllowedChanged);
         connect(m_mainWindow, &MainWindow::isClosing, this, &Application::on_windowClose);
@@ -3017,9 +3134,9 @@ QJsonObject Application::startupStatus() const
     const bool javaRequired = m_settings && !(BuildConfig.JAVA_DOWNLOADER_ENABLED && m_settings->get("AutomaticJavaDownload").toBool()) &&
                               !m_settings->get("IgnoreJavaWizard").toBool() &&
                               FS::ResolveExecutable(m_settings->get("JavaPath").toString()).isNull();
-    const bool appearanceRequired = m_settings && m_themeManager &&
-        (!m_themeManager->isValidApplicationTheme(m_settings->get("ApplicationTheme").toString()) ||
-         !m_themeManager->isValidIconTheme(m_settings->get("IconTheme").toString()));
+    const bool appearanceRequired = m_settings &&
+        (!themeManager()->isValidApplicationTheme(m_settings->get("ApplicationTheme").toString()) ||
+         !themeManager()->isValidIconTheme(m_settings->get("IconTheme").toString()));
     const bool javaQuestionRequired = m_settings && BuildConfig.JAVA_DOWNLOADER_ENABLED && !javaRequired &&
         !m_settings->get("AutomaticJavaDownload").toBool() && !m_settings->get("AutomaticJavaSwitch").toBool() &&
         !m_settings->get("UserAskedAboutAutomaticJavaDownload").toBool();
@@ -3188,8 +3305,8 @@ std::unique_ptr<DataMigrationTask> Application::createDataMigrationTask(const QS
         m_instances->loadList();
         m_accounts->reloadList();
         m_translations->selectLanguage(m_settings->get("Language").toString());
-        m_themeManager->refresh();
-        m_themeManager->applyCurrentlySelectedTheme(true);
+        themeManager()->refresh();
+        themeManager()->applyCurrentlySelectedTheme(true);
         updateCapabilities();
 
         QString error;

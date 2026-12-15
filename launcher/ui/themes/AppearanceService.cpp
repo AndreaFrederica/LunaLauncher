@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "StartupDiagnostics.h"
 #include "AppearanceService.h"
 
 #include <QApplication>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QEvent>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonDocument>
 #include <QLockFile>
@@ -118,7 +120,12 @@ class ManagedBackground final : public CatPack {
 
 AppearanceService::AppearanceService(ThemeManager* manager) : m_manager(manager), m_chrome(std::make_unique<WindowChromeController>())
 {
+    QElapsedTimer timer;
+    timer.start();
     reloadCatalog();
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Appearance] Service construction ms" << timer.elapsed();
+    }
 }
 AppearanceService::~AppearanceService() = default;
 
@@ -174,6 +181,12 @@ QJsonObject AppearanceService::component(const QString& id) const
 
 void AppearanceService::reloadCatalog()
 {
+    QElapsedTimer timer;
+    timer.start();
+    qsizetype packageDirectories = 0;
+    qsizetype manifestsRead = 0;
+    qsizetype fallbackInspections = 0;
+    qint64 manifestBytes = 0;
     m_components = {};
     m_packages = {};
     for (auto theme : m_manager->getValidApplicationThemes()) {
@@ -233,18 +246,25 @@ void AppearanceService::reloadCatalog()
         { "aliases", QJsonArray{ "BreezeDark", "Breeze Dark", "Breeze-dark" } },
     });
     QDir packages(packageDirectory());
-    for (const auto& directory : packages.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    const auto packageEntries = packages.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    packageDirectories = packageEntries.size();
+    for (const auto& directory : packageEntries) {
         if (!QRegularExpression("^[a-f0-9]{64}$").match(directory).hasMatch())
             continue;
         QDir root(packages.filePath(directory));
         QFile file(root.filePath(".luna-package.json"));
         if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024)
             continue;
-        auto record = QJsonDocument::fromJson(file.readAll()).object();
+        const auto manifestData = file.readAll();
+        manifestBytes += manifestData.size();
+        ++manifestsRead;
+        auto record = QJsonDocument::fromJson(manifestData).object();
         QString error;
         auto entries = record.value("catalog").toArray();
-        if (entries.isEmpty())
+        if (entries.isEmpty()) {
+            ++fallbackInspections;
             entries = ThemePackage::inspect(root, error);
+        }
         // Older installers stored an empty dependency list for KDE's
         // metadata.desktop packages because that format uses commas while the
         // original parser only accepted semicolons. Re-read the global
@@ -364,6 +384,19 @@ void AppearanceService::reloadCatalog()
         m_components[i] = data;
     }
     emit catalogChanged();
+    if (!StartupDiagnostics::enabled())
+        return;
+    if (!m_initialized) {
+        qInfo() << "[Startup][Appearance] Initial catalog reload ms" << timer.elapsed()
+                << "package directories" << packageDirectories << "manifests read" << manifestsRead
+                << "manifest bytes" << manifestBytes << "fallback inspections" << fallbackInspections
+                << "components" << m_components.size() << "packages" << m_packages.size();
+    } else {
+        qDebug() << "[Appearance] Catalog reload ms" << timer.elapsed()
+                << "package directories" << packageDirectories << "manifests read" << manifestsRead
+                << "manifest bytes" << manifestBytes << "fallback inspections" << fallbackInspections
+                << "components" << m_components.size() << "packages" << m_packages.size();
+    }
 }
 
 QJsonObject AppearanceService::packageConfiguration(const QString& id, QString& error) const
@@ -777,6 +810,9 @@ void AppearanceService::queueWindowLayoutRefresh()
 
 bool AppearanceService::render(const QJsonObject& requested, bool initial, QString& error)
 {
+    QElapsedTimer timer;
+    timer.start();
+    QElapsedTimer stage;
     QScopedValueRollback<bool> rendering(m_rendering, true);
     auto config = resolvedConfiguration(requested);
     const bool system = config.value("mode") == "system";
@@ -790,8 +826,12 @@ bool AppearanceService::render(const QJsonObject& requested, bool initial, QStri
     const auto path = component(paletteId).value("path").toString();
     if (!system && !paletteId.isEmpty() && !ThemePackage::readColors(path, palette, error))
         return false;
+    stage.start();
     if (initial || m_effective.value("theme") != config.value("theme") || m_effective.value("mode") != config.value("mode"))
         theme->apply(initial);
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Appearance] Widget theme apply ms" << stage.restart();
+    }
     m_manager->setIconTheme(config.value("icons").toString());
     if (!system && !paletteId.isEmpty()) {
         // plasma-integration forwards this property to the window manager.
@@ -820,10 +860,16 @@ bool AppearanceService::render(const QJsonObject& requested, bool initial, QStri
     // this in render() also makes theme-center and legacy settings use the
     // same live-apply path.
     m_chrome->initialize(config.value("decoration") == "luna", decoration);
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Appearance] Chrome setup ms" << stage.restart();
+    }
     // Style sheets, palettes and native window attributes can each enqueue a
     // layout request. Run once now and once after those deferred requests so
     // switching back to a theme never needs a manual resize to recover.
     queueWindowLayoutRefresh();
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Appearance] Render total ms" << timer.elapsed();
+    }
     return true;
 }
 
@@ -831,7 +877,11 @@ void AppearanceService::initialize()
 {
     if (m_initialized)
         return;
+    QElapsedTimer total;
+    total.start();
+    QElapsedTimer stage;
     m_initialized = true;
+    stage.start();
     auto fallback = defaults();
     QFile file("classic-appearance.json");
     QJsonObject saved;
@@ -839,6 +889,9 @@ void AppearanceService::initialize()
         saved = QJsonDocument::fromJson(file.readAll()).object();
     // Windows cannot atomically replace the file while this read handle is open.
     file.close();
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Appearance] Read saved config ms" << stage.restart() << "bytes" << file.size();
+    }
     m_revision = saved.value("revision").toInteger();
     auto mergeDefaults = [&fallback](QJsonObject value) {
         for (auto it = fallback.begin(); it != fallback.end(); ++it)
@@ -868,12 +921,29 @@ void AppearanceService::initialize()
         m_error = tr("The previous theme initialization did not finish. Restored the last usable appearance.");
     }
     QString error;
-    if (!validate(m_requested, error)) {
+    stage.start();
+    const bool requestedValid = validate(m_requested, error);
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Appearance] Requested config validation ms" << stage.restart() << "valid" << requestedValid;
+    }
+    if (!requestedValid) {
         m_error = error;
-        if (!m_lastGood.isEmpty() && validate(m_lastGood, error))
-            m_requested = m_lastGood;
-        else
+        if (!m_lastGood.isEmpty()) {
+            stage.start();
+            const bool lastGoodValid = validate(m_lastGood, error);
+            if (StartupDiagnostics::enabled()) {
+                qInfo() << "[Startup][Appearance] Last-known-good validation ms" << stage.restart() << "valid" << lastGoodValid;
+            }
+            if (lastGoodValid)
+                m_requested = m_lastGood;
+            else
+                m_requested = fallback;
+        } else {
             m_requested = fallback;
+        }
+    }
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Appearance] Configuration resolution ms" << stage.restart();
     }
     m_pending = {};
     if (!persist(error, true))
@@ -882,6 +952,9 @@ void AppearanceService::initialize()
         m_error = error;
         m_requested = fallback;
         render(m_requested, true, error);
+    }
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Appearance] Initial persist and render ms" << stage.elapsed();
     }
     m_effective = m_requested;
     m_lastGood = m_effective;
@@ -893,6 +966,9 @@ void AppearanceService::initialize()
     settings->set("IconTheme", m_requested.value("icons").toString());
     settings->set("BackgroundCat", m_requested.value("background").toString());
     installSystemWatchers();
+    if (StartupDiagnostics::enabled()) {
+        qInfo() << "[Startup][Appearance] Initialization total ms" << total.elapsed();
+    }
 }
 
 QJsonObject AppearanceService::apply(const QJsonObject& input, qint64 baseRevision, QString& error)

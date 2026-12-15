@@ -4,6 +4,7 @@
 #include "minecraft/MinecraftInstance.h"
 #include "VanillaCompatibleProvider.h"
 #include <QTemporaryDir>
+#include <memory>
 
 /** Minecraft instance adapter for a vanilla/PCL/HMCL directory.
  *
@@ -18,6 +19,7 @@ class VanillaInstance final : public MinecraftInstance {
                     const VanillaInstanceDescriptor& descriptor);
     ~VanillaInstance() override;
     QString id() const override { return m_descriptor.stableId; }
+    QString gameDirectoryMode() const;
     QString gameRoot() const override;
     QString componentRoot() const override;
     std::shared_ptr<VersionFile> loadForeignComponent(const QString& uid, const QString& version) const override;
@@ -65,6 +67,6 @@ class VanillaInstance final : public MinecraftInstance {
     QString foreignLoaderManifestFingerprint() const;
     VanillaInstanceDescriptor m_descriptor;
     mutable bool m_runtimeReady = false;
-    QTemporaryDir m_runtimeDirectory{ QDir::tempPath() + QStringLiteral("/luna-vanilla-XXXXXX") };
+    mutable std::unique_ptr<QTemporaryDir> m_runtimeDirectory;
 };
 

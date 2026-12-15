@@ -475,7 +475,8 @@ void InstanceView::paintEvent([[maybe_unused]] QPaintEvent* event)
 
         // calculate the rect for the overlay
         painter.setRenderHint(QPainter::Antialiasing, true);
-        QFont font("sans", 20);
+        QFont font = QApplication::font();
+        font.setPointSize(20);
         font.setBold(true);
 
         QRect bounds = viewport()->geometry();

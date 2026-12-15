@@ -149,7 +149,9 @@ void VersionListView::paintInfoLabel(QPaintEvent* event) const
     // Use QTextDocument for HTML/rich text support
     QTextDocument doc;
     doc.setHtml(emptyString);
-    doc.setDefaultFont(QFont("sans", 20));
+    QFont emptyFont = font();
+    emptyFont.setPointSize(20);
+    doc.setDefaultFont(emptyFont);
     doc.setTextWidth(innerBounds.width());
 
     // Calculate text size using the document

@@ -240,6 +240,13 @@ QJsonObject loadVanillaVersionJson(const QString& sourceRoot, const QString& ver
     return resolveVersion(QDir(sourceRoot).absolutePath(), versionId, visiting, error);
 }
 
+QString resolveVanillaGameRoot(const VanillaInstanceLayout& layout)
+{
+    auto current = layout;
+    resolveGameDirectory(current, QDir(layout.versionsRoot).absoluteFilePath(".."), QFileInfo(layout.versionJson).absolutePath());
+    return current.gameRoot;
+}
+
 VanillaInstanceLayout detectVanillaInstanceLayout(const QString& sourceRoot, const QString& requestedVersion)
 {
     VanillaInstanceLayout result;

@@ -74,11 +74,8 @@ QJsonObject listInstances()
     for (int i = 0; i < list->count(); ++i) {
         const auto instance = list->at(i);
         const auto* vanilla = dynamic_cast<const VanillaInstance*>(instance);
-        // Match the Classic UI's read path. Resolving a vanilla-compatible
-        // instance's profile materializes its MMC-compatible component graph
-        // before the instance is exposed to Neo UI.
-        if (vanilla)
-            vanilla->componentRoot();
+        // Listing needs only metadata. PackProfile requests the private MMC
+        // files through componentRoot() when a component is actually needed.
         QJsonObject object{ { "name", instance->name() },
                             { "type", instance->typeName() },
                             { "group", list->getInstanceGroup(instance->id()) },
@@ -99,9 +96,10 @@ QJsonObject listInstances()
             object.insert("loaderVersion", descriptor.loaderVersion);
             object.insert("minecraftVersion", descriptor.minecraftVersion);
             object.insert("vanillaCompatible", true);
-            object.insert("gameDirectoryMode", instance->settings()->get("VanillaGameDirectoryMode").toString());
-            object.insert("gameRoot", vanilla->gameRoot());
-            object.insert("isolated", vanilla->gameRoot() != QDir::cleanPath(QDir(descriptor.layout.versionsRoot).absoluteFilePath("..")));
+            object.insert("gameDirectoryMode", vanilla->gameDirectoryMode());
+            const auto gameRoot = vanilla->gameRoot();
+            object.insert("gameRoot", gameRoot);
+            object.insert("isolated", gameRoot != QDir::cleanPath(QDir(descriptor.layout.versionsRoot).absoluteFilePath("..")));
         } else {
             object.insert("vanillaCompatible", false);
             if (const auto* minecraft = dynamic_cast<const MinecraftInstance*>(instance)) {

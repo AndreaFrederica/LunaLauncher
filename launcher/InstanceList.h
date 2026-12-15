@@ -224,7 +224,7 @@ class InstanceList : public QAbstractListModel {
     QString m_instDir;
     QStringList m_instDirs;
     QMap<InstanceId, QString> m_instanceRoots;
-    QMap<InstanceId, QString> m_instancePaths;
+    QMap<InstanceId, VanillaInstanceDescriptor> m_vanillaDescriptors;
     QMap<InstanceId, QString> m_prismAliasPaths;
     QSet<QString> m_prismAliases;
     QList<QPair<QString, QString>> m_vanillaStores;

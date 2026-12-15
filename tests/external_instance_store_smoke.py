@@ -2,6 +2,8 @@
 """Acceptance test against an installed launcher copied outside the build tree."""
 import argparse
 import json
+import os
+from unittest.mock import patch
 import tempfile
 import time
 import unittest
@@ -84,6 +86,45 @@ class ExternalInstanceStoreSmoke(unittest.TestCase):
         self.assertEqual(len(instances), 1)
         self.assertEqual(instances[0]["dialect"], "pcl")
         self.assertFalse(instances[0]["isolated"])
+
+    def test_vanilla_listing_is_lazy_and_tracks_directory_changes(self):
+        base = self.root / "lazy-vanilla"
+        profile = base / "profile"
+        profile.mkdir(parents=True)
+        store = base / "store"
+        shared = store / ".minecraft"
+        version = shared / "versions" / "1.20.1"
+        (version / "PCL").mkdir(parents=True)
+        (version / "1.20.1.json").write_text(json.dumps({
+            "id": "1.20.1", "type": "release", "mainClass": "net.minecraft.client.main.Main", "libraries": []
+        }), encoding="utf-8")
+        (profile / "instance-stores.json").write_text(json.dumps({
+            "formatVersion": 1, "InstanceStores": [{"id": "lazy", "name": "lazy", "path": str(store),
+                "format": "vanilla-compatible", "origin": "user", "enabled": True, "writable": True}]
+        }), encoding="utf-8")
+        sidecar = version / "luna.settings.json"
+        pcl = version / "PCL" / "Setup.ini"
+        hmcl = version / "hmclversion.cfg"
+        with patch.dict(os.environ, {key: str(base) for key in ("TEMP", "TMP", "TMPDIR")}):
+            with closing(Sidecar(ARGS.exe, profile)) as s:
+                item, = s.ok("instance.list")
+                self.assertTrue(item["isolated"])
+                pcl.write_text("VersionArgumentIndieV2:False", encoding="utf-8")
+                self.assertEqual(Path(s.ok("instance.list")[0]["gameRoot"]), shared)
+                hmcl.write_text('{"gameDirType":1}', encoding="utf-8")
+                self.assertEqual(Path(s.ok("instance.list")[0]["gameRoot"]), version)
+                self.assertFalse(list(base.glob("luna-vanilla-*")))
+                s.ok("instance.info", instance=item["id"])
+                self.assertEqual(len(list(base.glob("luna-vanilla-*/mmc-pack.json"))), 1)
+            settings = json.loads(sidecar.read_text(encoding="utf-8"))["settings"]
+            self.assertEqual(settings["InstanceType"], "Vanilla")
+            self.assertTrue(settings["uuid"])
+            modified = sidecar.stat().st_mtime_ns
+            with closing(Sidecar(ARGS.exe, profile)) as restarted:
+                self.assertEqual(restarted.ok("instance.list")[0]["id"], item["id"])
+                self.assertFalse(list(base.glob("luna-vanilla-*")))
+            self.assertEqual(sidecar.stat().st_mtime_ns, modified)
+            self.assertFalse(list(store.rglob("mmc-pack.json")))
 
     def test_prism_data_root_watch_and_readonly(self):
         base = self.root / "root-watch"

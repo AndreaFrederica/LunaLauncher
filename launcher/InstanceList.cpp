@@ -595,7 +595,7 @@ QList<InstanceId> InstanceList::discoverInstances()
     bool aliasesChanged = false;
     m_prismAliasPaths.clear();
     m_instanceRoots.clear();
-    m_instancePaths.clear();
+    m_vanillaDescriptors.clear();
     m_foreignGroupIndex.clear();
     instanceSet.clear();
     for (const auto& root : m_instDirs) {
@@ -644,7 +644,7 @@ QList<InstanceId> InstanceList::discoverInstances()
             }
             out.append(descriptor.stableId);
             m_instanceRoots.insert(descriptor.stableId, storeRoot);
-            m_instancePaths.insert(descriptor.stableId, descriptor.root);
+            m_vanillaDescriptors.insert(descriptor.stableId, descriptor);
             if (!descriptor.group.isEmpty())
                 m_foreignGroupIndex.insert(descriptor.stableId, descriptor.group);
             instanceSet.insert(descriptor.stableId);
@@ -668,8 +668,8 @@ InstanceList::InstListError InstanceList::loadList()
     for (auto& id : discoverInstances()) {
         if (existingIds.contains(id)) {
             auto* existing = existingIds.value(id).first;
-            const auto expectedRoot = m_instancePaths.contains(id)
-                ? m_instancePaths.value(id)
+            const auto expectedRoot = m_vanillaDescriptors.contains(id)
+                ? m_vanillaDescriptors.value(id).root
                 : m_prismAliasPaths.value(id, FS::PathCombine(m_instanceRoots.value(id), id));
             const auto canonicalExisting = QFileInfo(existing->instanceRoot()).canonicalFilePath();
             const auto canonicalExpected = QFileInfo(expectedRoot).canonicalFilePath();
@@ -959,17 +959,14 @@ void InstanceList::propertiesChanged(BaseInstance* inst)
 std::unique_ptr<BaseInstance> InstanceList::loadInstance(const InstanceId& id, const QString& instanceRoot)
 {
     const auto root = instanceRoot.isEmpty() ? m_instanceRoots.value(id, m_instDir) : instanceRoot;
-    auto instancePath = m_instancePaths.value(id, m_prismAliasPaths.value(id, FS::PathCombine(root, id)));
-    if (m_instancePaths.contains(id)) {
-        for (const auto& [storeId, storeRoot] : m_vanillaStores) {
-            for (const auto& descriptor : VanillaCompatibleProvider::scan(storeId, storeRoot)) {
-                if (descriptor.stableId != id) continue;
-                const auto settingsPath = QDir(instancePath).filePath(QStringLiteral("luna.settings.json"));
-                auto settings = std::make_unique<JSONSettingsObject>(settingsPath);
-                return std::make_unique<VanillaInstance>(m_globalSettings, std::move(settings), descriptor);
-            }
-        }
+    // Reuse this scan's descriptor instead of rescanning all stores per instance.
+    const auto descriptor = m_vanillaDescriptors.constFind(id);
+    if (descriptor != m_vanillaDescriptors.cend()) {
+        const auto settingsPath = QDir(descriptor->root).filePath(QStringLiteral("luna.settings.json"));
+        auto settings = std::make_unique<JSONSettingsObject>(settingsPath);
+        return std::make_unique<VanillaInstance>(m_globalSettings, std::move(settings), descriptor.value());
     }
+    auto instancePath = m_prismAliasPaths.value(id, FS::PathCombine(root, id));
     auto instanceSettings = std::make_unique<INISettingsObject>(FS::PathCombine(instancePath, "instance.cfg"));
     std::unique_ptr<BaseInstance> inst;
 
@@ -1034,13 +1031,13 @@ bool InstanceList::writableRoot(const QString& root) const
 
 bool InstanceList::isInstanceWritable(const QString& id) const
 {
-    return m_instancePaths.contains(id) || writableRoot(m_instanceRoots.value(id));
+    return m_vanillaDescriptors.contains(id) || writableRoot(m_instanceRoots.value(id));
 }
 
 QString InstanceList::groupRoot(const QString& id) const
 {
     // Vanilla providers have no Prism group file; their overrides belong to Luna.
-    return m_instancePaths.contains(id) ? m_instDir : m_instanceRoots.value(id);
+    return m_vanillaDescriptors.contains(id) ? m_instDir : m_instanceRoots.value(id);
 }
 
 QString InstanceList::groupMember(const QString& id) const
@@ -1574,7 +1571,7 @@ bool InstanceList::commitStagedInstance(const QString& path,
     if (should_override) {
         instID = committing.originalInstanceID();
         auto* original = getInstanceById(instID);
-        if (!original || original != committing.updateTarget() || original->isRunning() || m_instancePaths.contains(instID))
+        if (!original || original != committing.updateTarget() || original->isRunning() || m_vanillaDescriptors.contains(instID))
             return false;
         const QFileInfo instance(original->instanceRoot());
         destination = instance.canonicalFilePath();

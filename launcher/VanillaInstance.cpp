@@ -174,9 +174,11 @@ void VanillaInstance::ensureRuntimeFiles() const
         return;
     // The MMC graph is an implementation detail. Never materialize it in an
     // external vanilla instance, including when scanning or saving settings.
-    if (!m_runtimeDirectory.isValid())
+    if (!m_runtimeDirectory)
+        m_runtimeDirectory = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/luna-vanilla-XXXXXX"));
+    if (!m_runtimeDirectory->isValid())
         return;
-    const auto root = m_runtimeDirectory.path();
+    const auto root = m_runtimeDirectory->path();
     const auto patchesRoot = QDir(root).filePath(QStringLiteral("patches"));
     const auto componentsPath = QDir(root).filePath(QStringLiteral("mmc-pack.json"));
     const auto patchPath = QDir(patchesRoot).filePath(QStringLiteral("net.minecraft.json"));
@@ -275,8 +277,13 @@ VanillaInstance::VanillaInstance(SettingsObject* globalSettings,
     : MinecraftInstance(globalSettings, std::move(settings), descriptor.root), m_descriptor(descriptor)
 {
     m_settings->registerSetting("VanillaGameDirectoryMode", QStringLiteral("auto"));
-    m_settings->set("name", descriptor.name);
-    m_settings->set("InstanceType", QStringLiteral("Vanilla"));
+    {
+        SettingsObject::Lock batch(m_settings.get());
+        if (name() != descriptor.name)
+            m_settings->set("name", descriptor.name);
+        if (instanceType() != QStringLiteral("Vanilla"))
+            m_settings->set("InstanceType", QStringLiteral("Vanilla"));
+    }
     m_settings->registerSetting("ImportedPclIconApplied", false);
     const QDir versionDir(QFileInfo(descriptor.layout.versionJson).absolutePath());
     if (iconKey() == "default" && !m_settings->get("ImportedPclIconApplied").toBool() &&
@@ -340,7 +347,7 @@ VanillaInstance::~VanillaInstance()
 QString VanillaInstance::componentRoot() const
 {
     ensureRuntimeFiles();
-    return m_runtimeDirectory.path();
+    return m_runtimeDirectory->path();
 }
 
 bool VanillaInstance::canLaunch() const
@@ -481,10 +488,15 @@ QString VanillaInstance::foreignLoaderManifestFingerprint() const
 }
 
 
+QString VanillaInstance::gameDirectoryMode() const
+{
+    return m_settings->get("VanillaGameDirectoryMode").toString();
+}
+
 QString VanillaInstance::gameRoot() const
 {
-    const auto mode = m_settings->get("VanillaGameDirectoryMode").toString();
+    const auto mode = gameDirectoryMode();
     if (mode == "shared") return QDir::cleanPath(QDir(m_descriptor.layout.versionsRoot).absoluteFilePath(".."));
     if (mode == "isolated") return QFileInfo(m_descriptor.layout.versionJson).absolutePath();
-    return detectVanillaInstanceLayout(m_descriptor.root, m_descriptor.versionId).gameRoot;
+    return resolveVanillaGameRoot(m_descriptor.layout);
 }

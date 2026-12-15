@@ -37,6 +37,9 @@ struct VanillaCompatibilityReport {
 /** Detect the local version and game directory layout used by PCL/HMCL/vanilla. */
 VanillaInstanceLayout detectVanillaInstanceLayout(const QString& sourceRoot, const QString& requestedVersion = {});
 
+/** Refresh directory preferences without reselecting the version or resolving client jars. */
+QString resolveVanillaGameRoot(const VanillaInstanceLayout& layout);
+
 /** Load a version JSON and expand its local inheritsFrom chain. */
 QJsonObject loadVanillaVersionJson(const QString& sourceRoot, const QString& versionId, QString* error = nullptr);
 

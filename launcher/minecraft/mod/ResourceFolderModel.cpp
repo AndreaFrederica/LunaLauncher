@@ -1092,7 +1092,8 @@ void ResourceFolderModel::applyUpdates(QMap<QString, Resource::Ptr>& new_resourc
             auto const& current_resource = m_resources.at(row);
 
             // A rename can preserve mtime, but metadata and pending parses belong to the old path.
-            if (!renamed.contains(kept) && new_resource->dateTimeChanged() == current_resource->dateTimeChanged()) {
+            if (!renamed.contains(kept) && new_resource->status() == current_resource->status() &&
+                new_resource->dateTimeChanged() == current_resource->dateTimeChanged()) {
                 // no significant change
                 const bool hadIssues = current_resource->hasIssues();
                 current_resource->updateIssues(m_instance);

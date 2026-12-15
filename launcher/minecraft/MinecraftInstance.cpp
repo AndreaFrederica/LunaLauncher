@@ -262,7 +262,9 @@ void MinecraftInstance::loadSpecificSettings()
         // per-instance trust marker for skipping repeated asset hashes.
         m_settings->registerSetting("AssetIntegrityTrusted", false);
 
-        m_settings->set("InstanceType", "OneSix");
+        // External profiles share these settings but retain their own format.
+        if (instanceType() != QStringLiteral("Vanilla") && instanceType() != QStringLiteral("OneSix"))
+            m_settings->set("InstanceType", "OneSix");
     }
 
     // Join server on launch, this does not have a global override

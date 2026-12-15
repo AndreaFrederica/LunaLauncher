@@ -42,6 +42,7 @@
 #include "minecraft/mod/ShaderPackFolderModel.h"
 #include "minecraft/mod/DataPackFolderModel.h"
 #include "modplatform/ResourceAPI.h"
+#include "modplatform/EnsureMetadataTask.h"
 #include "modplatform/modrinth/ModrinthAPI.h"
 #include "modplatform/flame/FlameAPI.h"
 #include "modplatform/hangar/HangarAPI.h"
@@ -724,6 +725,101 @@ QByteArray fingerprint(LauncherApi& api, const QString& path)
     return hash.result();
 }
 
+// Use detached resources: a model rescan can replace its rows during network I/O.
+QJsonObject resolveModMetadata(LauncherApi& api, const QJsonObject& p, UserInteraction& interaction)
+{
+    using Provider = ModPlatform::ResourceProvider;
+    const auto source = p.value("provider").toString();
+    const auto files = p.value("files").toArray();
+    if ((source != "modrinth" && source != "curseforge") || files.isEmpty())
+        return ApiResult::failure("Expected modrinth or curseforge and at least one mod file.", 2);
+    const auto ref = p.value("instance").toString();
+    QPointer<BaseInstance> target = APPLICATION->instances()->getInstanceByIdOrUuid(ref);
+    if (!target || target->isRunning()) return ApiResult::failure("Instance missing or running.", 2);
+    const auto model = resourceModel(target.data(), "mods");
+    if (!model) return ApiResult::failure("Mod directory unavailable.", 2);
+    const auto root = model->dir().canonicalPath();
+    const auto index = model->indexDir();
+    const auto current = [&] {
+        return target && !target->isRunning() && APPLICATION->instances()->getInstanceByIdOrUuid(ref) == target.data() &&
+               !root.isEmpty() && model->dir().canonicalPath() == root && index.canonicalPath() == root + "/.index";
+    };
+    QMap<QString, std::shared_ptr<Resource>> pending;
+    QMap<QString, QByteArray> hashes;
+    for (const auto& value : files) {
+        const auto name = value.toString();
+        const QFileInfo file(model->dir(), name);
+        if (!safeFilename(name) || pending.contains(name) || !file.isFile() || file.isSymLink() || file.canonicalPath() != root ||
+            !QRegularExpression(R"(\.(jar|zip|litemod)(\.disabled)?$)", QRegularExpression::CaseInsensitiveOption).match(name).hasMatch())
+            return ApiResult::failure("Invalid or missing mod file.", 2);
+        const auto alternate = name.endsWith(".disabled") ? name.chopped(9) : name + ".disabled";
+        if (QFileInfo::exists(model->dir().filePath(alternate)))
+            return ApiResult::failure("Both enabled and disabled copies exist: " + name, 2);
+        pending.insert(name, std::make_shared<Resource>(file));
+        hashes.insert(name, fingerprint(api, file.absoluteFilePath()));
+        if (hashes.value(name).isEmpty()) return ApiResult::failure("Could not read mod file.");
+    }
+    if (!index.mkpath(".") || !current()) return ApiResult::failure("Invalid mod index directory.", 2);
+    QSet<QString> indexed, projects;
+    const auto readIndex = [&] {
+        for (const auto& entry : index.entryInfoList({ "*.pw.toml" }, QDir::Files | QDir::NoSymLinks)) {
+            const auto meta = Metadata::get(index, entry.fileName());
+            if (!meta.isValid()) continue;
+            indexed.insert(meta.filename);
+            projects.insert(QString::fromLatin1(ModPlatform::ProviderCapabilities::name(meta.provider)) + ':' + meta.project_id.toString());
+        }
+    };
+    readIndex();
+    for (const auto& resource : pending)
+        if (indexed.contains(resource->getOriginalFileName())) return ApiResult::failure("Mod already indexed. Refresh and retry.", 2);
+
+    QJsonArray resolved;
+    const auto primary = source == "modrinth" ? Provider::MODRINTH : Provider::FLAME;
+    for (auto provider : { primary, primary == Provider::MODRINTH ? Provider::FLAME : Provider::MODRINTH }) {
+        if (pending.isEmpty() || (provider != primary && !p.value("fallback").toBool(true))) break;
+        if (!current() || api.isCancellationRequested()) return ApiResult::failure("Metadata lookup interrupted.");
+        // Keep provider writes away from existing (possibly locked) project indexes.
+        QTemporaryDir stage(index.filePath(".metadata-XXXXXX"));
+        if (!stage.isValid()) return ApiResult::failure(stage.errorString());
+        QList<Resource*> batch;
+        for (const auto& resource : pending) batch.append(resource.get());
+        EnsureMetadataTask lookup(batch, QDir(stage.path()), provider);
+        QString error;
+        if (auto hashing = lookup.getHashingTask()) wait(api, hashing, interaction, error);
+        if (api.isCancellationRequested()) return ApiResult::failure("Metadata lookup cancelled.");
+        wait(api, &lookup, interaction, error);
+        QSet<QString> verified;
+        for (auto* resource : batch) {
+            const auto meta = resource->metadata();
+            if (!meta || meta->provider != provider || !safeFilename(meta->slug) || meta->filename != resource->getOriginalFileName()) continue;
+            const auto name = resource->fileinfo().fileName();
+            const auto path = resource->fileinfo().absoluteFilePath();
+            if (fingerprint(api, path) != hashes.value(name) || !current() || api.isCancellationRequested())
+                return ApiResult::failure("Mod or instance changed during metadata lookup.");
+            verified.insert(name);
+        }
+        if (!current() || api.isCancellationRequested()) return ApiResult::failure("Metadata lookup interrupted.");
+        const auto guard = Metadata::beginIndexReplacement();
+        readIndex();
+        for (const auto& entry : QDir(stage.path()).entryInfoList({ "*.pw.toml" }, QDir::Files | QDir::NoSymLinks)) {
+            const auto meta = Metadata::get(QDir(stage.path()), entry.fileName());
+            const auto key = QString::fromLatin1(ModPlatform::ProviderCapabilities::name(provider)) + ':' + meta.project_id.toString();
+            const auto name = pending.contains(meta.filename) ? meta.filename : meta.filename + ".disabled";
+            const auto resource = pending.value(name);
+            if (!verified.contains(name) || !resource || !resource->metadata() || !meta.isValid() || meta.provider != provider ||
+                resource->metadata()->provider != provider || resource->metadata()->project_id != meta.project_id ||
+                !safeFilename(entry.fileName()) || indexed.contains(meta.filename) || projects.contains(key)) continue;
+            if (!QFile::rename(entry.absoluteFilePath(), index.filePath(entry.fileName()))) continue;
+            projects.insert(key);
+            indexed.insert(meta.filename);
+            resolved.append(name);
+            pending.remove(name);
+        }
+    }
+    if (!resolved.isEmpty()) model->update();
+    return ApiResult::success(QJsonObject{ { "resolved", resolved }, { "unresolved", QJsonArray::fromStringList(pending.keys()) } });
+}
+
 QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, UserInteraction& interaction)
 {
     state.prune();
@@ -1103,6 +1199,10 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
         });
     using namespace ApiSupport;
     const auto plans = std::make_shared<UpdatePlans>();
+    api.registerOperation({ "resource.metadata.resolve", "Match unindexed mod files by hash and add missing Packwiz indexes. Fallback defaults to true.",
+        schema({ { "instance", string("Instance reference.") }, { "provider", string("modrinth or curseforge") },
+                 { "files", strings() }, { "fallback", boolean() } }, { "instance", "provider", "files" }), "catalog", true },
+        [&api](const QJsonObject& p, UserInteraction& i) { return resolveModMetadata(api, p, i); });
     api.registerOperation({ "resource.updates.check", "Check indexed resources and create a session update plan valid for ten minutes. Defaults to the launcher release-channel preference and instance compatibility filters. An explicit empty releaseTypes array allows all channels.",
         schema({ { "instance", string("Installed instance ID.") }, { "kind", string("mods, plugins, resourcepacks, shaderpacks, or datapacks.") },
             { "world", string("Optional world folder for datapacks.") }, { "minecraftVersion", string("Override the instance Minecraft version filter.") }, { "loaders", strings() },

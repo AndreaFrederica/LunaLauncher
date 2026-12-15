@@ -11,8 +11,8 @@
       <q-card-section>
         <h3>{{ review ? t('untrustedPack.title') : choosingProfile ? t('importProfiles.title') : restricted ? t(downloadFailure ? 'importErrors.downloadTitle' : 'neo.auto2.k2c6ada7570') : current?.request.choices ? t('neo.auto2.k9deb52e20d') : t('neo.auto2.k87758bee86') }}</h3>
         <p v-if="restricted">{{ t(downloadFailure ? 'importErrors.downloadHint' : 'neo.auto2.k7c306073f8') }}</p>
-        <p v-else-if="!choosingProfile" :key="reviewKey ?? undefined" :class="{ 'pack-review__prompt': review }"
-          :tabindex="review ? 0 : undefined">{{ current?.request.prompt }}</p>
+        <PackReviewFiles v-if="review?.files?.length" :key="reviewKey ?? undefined" :files="review.files" />
+        <p v-else-if="!choosingProfile && !restricted">{{ current?.request.prompt }}</p>
         <div v-if="review" class="pack-review">
           <small v-if="review.truncated">{{ t('untrustedPack.truncated', { shown: review.files?.length, total: review.fileCount }) }}</small>
           <label><input v-model="trusted" type="checkbox" :disabled="seconds > 0 || submitting" /> {{ t('untrustedPack.trust') }}</label>
@@ -71,6 +71,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { launcher } from '../boot/launcher-api';
 import { isContinueConfirmation, usePackReview, type PackReviewContext } from '../common/continueConfirmation';
 import { formatError } from '../common/formatError';
+import PackReviewFiles from './PackReviewFiles.vue';
 import ImportProfileChoices from './ImportProfileChoices.vue';
 import PclButton from '../themes/pcl/components/PclButton.vue';
 import PclInput from '../themes/pcl/components/PclInput.vue';
@@ -203,7 +204,6 @@ async function openDownload(url: string) {
 .task-interaction__diagnostic summary { cursor: pointer; overflow-wrap: anywhere; }
 .task-interaction__diagnostic pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-interaction__file-info { min-width: 0; flex-basis: 280px; }
-.pack-review__prompt { max-height: 38vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pack-review label { display: flex; align-items: baseline; gap: .5em; margin-top: .8em; font-weight: 600; }
 .pack-review input { flex: none; }
 .pack-review small { display: block; min-height: 1.5em; }

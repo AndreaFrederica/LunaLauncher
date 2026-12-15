@@ -772,8 +772,9 @@ void InstanceImportTask::extractFinished()
                 // Use the initiating API session even when Classic is visible.
                 // Never allow a nested request to answer for another task.
                 QStringList preview;
-                for (const auto& file : unverified->mid(0, 50)) {
-                    auto label = file.left(240);
+                preview.reserve(unverified->size());
+                for (const auto& file : std::as_const(*unverified)) {
+                    auto label = file;
                     label.replace(QRegularExpression(QStringLiteral("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]")), "?");
                     preview << label;
                 }
@@ -782,7 +783,7 @@ void InstanceImportTask::extractFinished()
                                         .arg(unverified->size()).arg(preview.join('\n'));
                 const auto choice = m_interaction->selectWithContext(prompt, { "Cancel", "Continue" }, {
                     { "type", "untrusted-pack" }, { "fileCount", unverified->size() },
-                    { "files", QJsonArray::fromStringList(preview) }, { "truncated", preview.size() < unverified->size() }
+                    { "files", QJsonArray::fromStringList(preview) }, { "truncated", false }
                 });
                 accepted = choice && *choice == 1;
             }

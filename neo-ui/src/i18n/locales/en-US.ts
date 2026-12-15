@@ -1,4 +1,5 @@
 export default {
+  modProvider: { title: 'Choose a mod provider', description: '“{name}” has no update metadata. Choose a provider to identify the installed version by file hash.', hangar: 'Hangar (mod matching unavailable)', fallback: 'Try the other provider if matching fails', skip: 'Skip this mod', skipAll: 'Skip all', all: 'Confirm for all', confirm: 'Confirm', unresolved: 'Could not index {files}' },
   instanceConflict: { select: 'Select an instance first', lock: 'Lock for editing', unlock: 'Release lock', locked: 'Locked', unlocked: 'Shared editing', instance_busy: 'A conflicting operation is running. Refresh after it finishes.', refresh: 'Discard instance drafts and refresh', stale_write: 'This instance changed elsewhere. Keep a copy of your edits, then refresh and try again.', instance_locked: 'Another session has locked this instance. Refresh after it is unlocked and try again.' },
   preLoadCommand: 'Pre-load command', preLoadCommandHint: 'Runs before loading Minecraft metadata',
   keybindings: {
@@ -102,6 +103,9 @@ export default {
     tagline: 'A modern Minecraft launcher interface for Luna Launcher.',
   },
   untrustedPack: {
+    warning: 'This pack includes {count} bundled or externally hosted files. Mods can run code. Continue only if you trust the source.',
+    search: 'Filter by file name or path',
+    empty: 'No matching files',
     title: 'Review modpack files',
     trust: 'I trust this modpack and want to continue.',
     wait: 'You can confirm in {seconds}s.',

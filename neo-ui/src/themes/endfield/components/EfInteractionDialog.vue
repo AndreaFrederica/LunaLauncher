@@ -3,8 +3,8 @@
     <q-card class="ef-dialog" :class="{ 'ef-dialog--profiles': choosingProfile }">
       <q-card-section>
         <h3 class="ef-dialog__title">{{ review ? t('untrustedPack.title') : choosingProfile ? t('importProfiles.title') : confirming ? t('neo.auto2.k9deb52e20d') : interaction?.choices ? '选择' : '输入' }}</h3>
-        <p v-if="!choosingProfile" :key="reviewKey ?? undefined" :class="{ 'pack-review__prompt': review }"
-          :tabindex="review ? 0 : undefined">{{ interaction?.prompt }}</p>
+        <PackReviewFiles v-if="review?.files?.length" :key="reviewKey ?? undefined" :files="review.files" />
+        <p v-else-if="!choosingProfile">{{ interaction?.prompt }}</p>
         <div v-if="review" class="pack-review">
           <small v-if="review.truncated">{{ t('untrustedPack.truncated', { shown: review.files?.length, total: review.fileCount }) }}</small>
           <label><input v-model="trusted" type="checkbox" :disabled="seconds > 0" /> {{ t('untrustedPack.trust') }}</label>
@@ -32,6 +32,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { isContinueConfirmation, usePackReview } from '../../../common/continueConfirmation';
+import PackReviewFiles from '../../../components/PackReviewFiles.vue';
 import ImportProfileChoices from '../../../components/ImportProfileChoices.vue';
 import EfButton from './EfButton.vue';
 import EfInput from './EfInput.vue';
@@ -72,7 +73,6 @@ function cancel() {
 .ef-dialog--profiles { width: 720px; max-width: 94vw; }
 .ef-dialog__profiles { max-height: 58vh; overflow: auto; }
 .ef-dialog__error { color: var(--ef-danger); font-size: 12px; }
-.pack-review__prompt { max-height: 38vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pack-review label { display: flex; align-items: baseline; gap: .5em; margin-top: .8em; font-weight: 600; }
 .pack-review input { flex: none; }
 .pack-review small { display: block; min-height: 1.5em; }

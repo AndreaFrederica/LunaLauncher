@@ -451,6 +451,46 @@ class ApiSmoke(unittest.TestCase):
         self.assertCountEqual([item["index"] for item in plan["skipped"] if "index" in item], names)
         self.assertTrue(self.sidecar.ok("resource.updates.discard", planId=plan["planId"])["removed"])
 
+    def test_mod_provider_fallback(self):
+        requests = []
+
+        class Mirror(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                requests.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"data":{"exactMatches":[]}}' if self.path == "/fingerprints" else b'{}')
+
+        with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Mirror) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            root = Path(tmp)
+            client = root / "instances/test"
+            mods = client / ".minecraft/mods"
+            mods.mkdir(parents=True)
+            (client / "instance.cfg").write_text("[General]\nInstanceType=OneSix\nname=test\n")
+            (client / "mmc-pack.json").write_text('{"formatVersion":1,"components":[]}')
+            name = "sample.jar.disabled"
+            (mods / name).write_bytes(b"unknown mod")
+            sidecar = Sidecar(ARGS.exe, root)
+            try:
+                for key in ("ModrinthMirror", "CurseForgeMirror"):
+                    sidecar.ok("settings.set", scope="launcher", key=key + "URL", value=f"http://127.0.0.1:{server.server_port}")
+                    sidecar.ok("settings.set", scope="launcher", key=key, value=2)
+                op = "resource.metadata.resolve"
+                for files in ([], ["../sample.jar"], [name, name]):
+                    self.assertFalse(sidecar.execute(op, instance="test", provider="modrinth", files=files)["ok"])
+                for fallback in (False, True):
+                    requests.clear()
+                    result = sidecar.ok(op, instance="test", provider="curseforge", files=[name], fallback=fallback)
+                    self.assertEqual(requests, ["/fingerprints", "/version_files"] if fallback else ["/fingerprints"])
+                    self.assertEqual(result, {"resolved": [], "unresolved": [name]})
+                    self.assertEqual((mods / name).read_bytes(), b"unknown mod")
+            finally:
+                sidecar.close()
+                server.shutdown()
+
     def test_08_public_resource_catalog(self):
         if not ARGS.online:
             self.skipTest("enable with --online")

@@ -140,22 +140,25 @@ def check(executable, root):
         # Trust must be checked before provider resolution, overrides or commit.
         # Use only a marker file, not an executable mod.
         custom = root / 'embedded.zip'
+        bundled = ['custom/mods/nested/embedded.jar'] + [f'custom/mods/extra-{i:03}.jar' for i in range(75)]
         with zipfile.ZipFile(custom, 'w') as pack:
             pack.writestr('manifest.json', json.dumps(dict(manifestType='minecraftModpack', manifestVersion=1,
                           name='Fixture', minecraft=dict(version='1.20.1', modLoaders=[]), files=[], overrides='custom')))
-            pack.writestr('custom/mods/nested/embedded.jar', b'fixture')
+            for file in bundled:
+                pack.writestr(file, b'fixture')
             pack.writestr('custom/config/marker.txt', 'accepted')
         external = root / 'external.mrpack'
+        long_path = 'mods/' + 'nested/' * 36 + 'external.jar'
         with zipfile.ZipFile(external, 'w') as pack:
             pack.writestr('modrinth.index.json', json.dumps(dict(formatVersion=1, game='minecraft', versionId='test',
-                          name='External', dependencies=dict(minecraft='1.20.1'), files=[dict(path='mods/external.jar',
+                          name='External', dependencies=dict(minecraft='1.20.1'), files=[dict(path=long_path,
                           hashes=dict(sha512=hashlib.sha512(b'fixture').hexdigest()), fileSize=7,
                           downloads=['https://cdn.modrinth.com/fixture', base + '/must-not-download'])])))
             pack.writestr('client-overrides/mods/hidden.jar', b'fixture')
             pack.writestr('overrides/coremods/core.jar', b'fixture')
             pack.writestr('overrides/nilmods/nil.jar', b'fixture')
-        for path, expected in [(custom, ['custom/mods/nested/embedded.jar']),
-                               (external, ['mods/external.jar', 'client-overrides/mods/hidden.jar',
+        for path, expected in [(custom, bundled),
+                               (external, [long_path, 'client-overrides/mods/hidden.jar',
                                            'overrides/coremods/core.jar', 'overrides/nilmods/nil.jar'])]:
             name = 'Decline-' + path.stem
             request = start(str(path), name)
@@ -189,7 +192,7 @@ def check(executable, root):
                     prompt = task['interaction']
                     assert not answered and prompt['choices'] == ['Cancel', 'Continue'], prompt
                     assert prompt['context']['type'] == 'untrusted-pack', prompt
-                    assert 'custom/mods/nested/embedded.jar' in prompt['context']['files'], prompt
+                    assert prompt['context']['files'] == sorted(bundled) and not prompt['context']['truncated'], prompt
                     sidecar.ok('neo.task.respond', taskId=task['taskId'], interactionId=prompt['interactionId'], value=choice)
                     answered = True
                 time.sleep(.05)

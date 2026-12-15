@@ -289,6 +289,8 @@ class ApiOperationTask final : public Task {
             std::optional<QString> inputWithContext(const QString& prompt, const QJsonObject& context) override
             {
                 auto request = context;
+                // The structured list is already included in every task poll.
+                if (context.value("type") == "untrusted-pack") request.insert("prompt", prompt.section('\n', 0, 0));
                 request.insert("prompt", prompt);
                 const auto answer = m_owner->ask(request);
                 return answer.isString() ? std::optional<QString>(answer.toString()) : std::nullopt;

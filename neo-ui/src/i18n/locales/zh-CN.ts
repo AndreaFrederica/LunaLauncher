@@ -1,4 +1,5 @@
 export default {
+  modProvider: { title: '选择 Mod 托管平台', description: '“{name}”缺少更新信息。请选择平台，按文件哈希匹配已安装的版本。', hangar: 'Hangar（暂不支持 Mod 匹配）', fallback: '匹配失败时自动尝试另一个平台', skip: '跳过此 Mod', skipAll: '全部跳过', all: '全部确认', confirm: '确认', unresolved: '未能生成元数据的文件有 {files}' },
   instanceConflict: { select: '请先选择一个实例', lock: '独占编辑', unlock: '释放独占锁', locked: '已锁定', unlocked: '允许协作编辑', instance_busy: '此实例有冲突操作正在运行。请等操作结束后刷新。', refresh: '放弃该实例草稿并刷新', stale_write: '实例已在其他窗口更改。请先保留未保存的编辑，刷新后再试。', instance_locked: '其他会话已锁定此实例。请等待解锁，刷新后再试。' },
   preLoadCommand: '预加载命令', preLoadCommandHint: '在读取 Minecraft 元数据前执行',
   keybindings: {
@@ -102,6 +103,9 @@ export default {
     tagline: 'Luna Launcher 的现代 Minecraft 启动器界面。',
   },
   untrustedPack: {
+    warning: '整合包包含 {count} 个随包附带或从外部下载的文件。Mod 可以执行代码，请仅在信任来源时继续。',
+    search: '筛选文件名或路径',
+    empty: '没有匹配的文件',
     title: '检查整合包文件',
     trust: '我信任此整合包，愿意继续导入。',
     wait: '{seconds} 秒后可勾选确认。',

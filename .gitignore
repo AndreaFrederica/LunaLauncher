@@ -124,3 +124,5 @@ dist/
 temp-msvc/
 temp/
 neo-ui/prototypes/
+
+/release-assets/Luna-*-QtGui-fonts-*.zip

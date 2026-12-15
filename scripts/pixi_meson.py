@@ -530,6 +530,18 @@ def deploy(root: Path, profile: str) -> None:
             env=env,
         )
     copy_runtime_dlls(root, profile)
+    if mode == "release":
+        build_qt_fonts(root, profile)
+        shutil.copy2(root / ".cache/qtfont/build/bin/Qt6Gui.dll", idir / "Qt6Gui.dll")
+
+
+def build_qt_fonts(root: Path, profile: str, *args: str) -> None:
+    if profile_system(profile) != "windows" or profile != "release":
+        raise SystemExit("The Qt font patch requires Windows release")
+    if not (build_dir(root, profile) / "build.ninja").exists():
+        configure(root, profile)
+    run(["meson", "devenv", "-C", str(build_dir(root, profile)), "--workdir", str(root),
+         sys.executable, str(root / "scripts/qt_font_patch.py"), *args], cwd=root, env=task_env(root, profile))
 
 
 def install(root: Path, profile: str) -> None:
@@ -556,6 +568,8 @@ def main() -> None:
         build(root, profile, sys.argv[3:])
     elif command == "install":
         install(root, profile)
+    elif command == "qt-fonts":
+        build_qt_fonts(root, profile, *sys.argv[3:])
     elif command == "deploy":
         deploy(root, profile)
     elif command == "dev-backend":

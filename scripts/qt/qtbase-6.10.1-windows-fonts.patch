@@ -1,0 +1,735 @@
+--- a/src/gui/text/qfontdatabase.cpp
++++ b/src/gui/text/qfontdatabase.cpp
+@@ -28,6 +28,7 @@
+ 
+ #ifdef Q_OS_WIN
+ #include <QtGui/private/qwindowsfontdatabasebase_p.h>
++#include "windows/qwindowsdirectwritefontdatabase_p.h"
+ #endif
+ 
+ QT_BEGIN_NAMESPACE
+@@ -676,6 +677,50 @@
+     return preferredFallbacks + otherFallbacks;
+ }
+ 
++bool qt_characterFallbacks(const QFontDef &font, uint character, bool indexed, QStringList *out)
++{
++    QMutexLocker locker(fontDatabaseMutex());
++    auto *platform = QGuiApplicationPrivate::platformIntegration()->fontDatabase();
++    auto *dw = dynamic_cast<QWindowsDirectWriteFontDatabase *>(platform);
++    if (!dw)
++        return false;
++    const auto *db = QFontDatabasePrivate::ensureFontDatabase();
++    // Application fonts can be memory-only and can change within a process.
++    if (!indexed) {
++        for (const auto &app : db->applicationFonts)
++            for (const auto &face : app.properties)
++                out->append(face.familyName);
++    }
++    dw->characterFallbacks(font, character, indexed, out);
++    return true;
++}
++
++// Windows already supplies a short ordered list ahead of the expensive
++// QPlatformFontDatabase scan. Resolve names without populating their faces.
++static QStringList preferredFallbacks(const QFontDef &request, const QString &family,
++                                      QFont::StyleHint hint, QFontDatabasePrivate::ExtendedScript script)
++{
++    auto *db = QFontDatabasePrivate::instance();
++    QStringList candidates = request.fallBackFamilies;
++    candidates += db->applicationFallbackFontFamilies(script == QFontDatabasePrivate::Script_Latin
++                                                      ? QFontDatabasePrivate::Script_Common : script);
++    candidates += QWindowsFontDatabaseBase::familiesForScript(script);
++    candidates += QWindowsFontDatabaseBase::familyForStyleHint(hint);
++    candidates += QWindowsFontDatabaseBase::extraTryFontsForFamily(family);
++    QStringList result;
++    for (const auto &name : std::as_const(candidates)) {
++        if (name.isEmpty() || result.contains(name, Qt::CaseInsensitive))
++            continue;
++        for (int i = 0; i < db->count; ++i) {
++            if (db->families[i]->matchesFamilyName(name)) {
++                result.append(name);
++                break;
++            }
++        }
++    }
++    return result;
++}
++
+ static QStringList fallbacksForFamily(const QString &family,
+                                       QFont::Style style,
+                                       QFont::StyleHint styleHint,
+@@ -811,20 +856,11 @@
+         QPlatformFontDatabase *pfdb = QGuiApplicationPrivate::platformIntegration()->fontDatabase();
+         QFontEngineMulti *pfMultiEngine = pfdb->fontEngineMulti(engine,
+                                                                 QFontDatabasePrivate::ExtendedScript(script));
+-        if (!request.fallBackFamilies.isEmpty()) {
+-            QStringList fallbacks = request.fallBackFamilies;
+-
+-            QFont::StyleHint styleHint = QFont::StyleHint(request.styleHint);
+-            if (styleHint == QFont::AnyStyle && request.fixedPitch)
+-                styleHint = QFont::TypeWriter;
+-
+-            fallbacks += fallbacksForFamily(family->name,
+-                                            QFont::Style(style->key.style),
+-                                            styleHint,
+-                                            QFontDatabasePrivate::ExtendedScript(script));
+-
+-            pfMultiEngine->setFallbackFamiliesList(fallbacks);
+-        }
++        QFont::StyleHint hint = QFont::StyleHint(request.styleHint);
++        if (hint == QFont::AnyStyle && request.fixedPitch)
++            hint = QFont::TypeWriter;
++        pfMultiEngine->setPreferredFallbacks(preferredFallbacks(request, family->name, hint,
++                                                QFontDatabasePrivate::ExtendedScript(script)));
+         engine = pfMultiEngine;
+ 
+         // Cache Multi font engine as well in case we got the single
+@@ -2748,13 +2784,8 @@
+             if (styleHint == QFont::AnyStyle && request.fixedPitch)
+                 styleHint = QFont::TypeWriter;
+ 
+-            QStringList fallbacks = request.fallBackFamilies
+-                                  + fallbacksForFamily(requestFamily,
+-                                                       QFont::Style(request.style),
+-                                                       styleHint,
+-                                                       QFontDatabasePrivate::ExtendedScript(script));
+-            if (script > QChar::Script_Common)
+-                fallbacks += QString(); // Find the first font matching the specified script.
++            const auto extendedScript = QFontDatabasePrivate::ExtendedScript(script);
++            QStringList fallbacks = preferredFallbacks(request, requestFamily, styleHint, extendedScript);
+ 
+             auto findMatchingFallback = [&fallbacks,
+                                          &index,
+@@ -2804,10 +2835,16 @@
+                 return engine;
+             };
+ 
+-            engine = findMatchingFallback(multi && script != QFontDatabasePrivate::Script_Emoji
+-                                          ? QChar::Script_Common
+-                                          : script,
+-                                          script);
++            const int lookup = multi && script != QFontDatabasePrivate::Script_Emoji
++                    ? QChar::Script_Common : script;
++            engine = findMatchingFallback(lookup, script);
++            if (!engine) {
++                fallbacks = fallbacksForFamily(requestFamily, QFont::Style(request.style),
++                                               styleHint, extendedScript);
++                if (script > QChar::Script_Common)
++                    fallbacks += QString();
++                engine = findMatchingFallback(lookup, script);
++            }
+ 
+             // If we are looking for a color font and there are no color fonts on the system,
+             // we will end up here, for one final pass. This is a rare occurrence so we accept
+--- a/src/gui/text/qfontengine.cpp
++++ b/src/gui/text/qfontengine.cpp
+@@ -1873,9 +1873,88 @@
+     if (styleHint == QFont::AnyStyle && fontDef.fixedPitch)
+         styleHint = QFont::TypeWriter;
+ 
+-    setFallbackFamiliesList(qt_fallbacksForFamily(fontDef.families.constFirst(),
+-                                                  QFont::Style(fontDef.style), styleHint,
+-                                                  QFontDatabasePrivate::ExtendedScript(m_script)));
++    QStringList tail = qt_fallbacksForFamily(fontDef.families.constFirst(),
++                                             QFont::Style(fontDef.style), styleHint,
++                                             QFontDatabasePrivate::ExtendedScript(m_script));
++    if (!m_fallbackFamilies.isEmpty() && !m_fallbackFamilies.first().isEmpty()) {
++        // Glyphs already issued contain the engine index in the high byte.
++        // Append only, even if preferred families occur in the system list.
++        for (const auto &family : std::as_const(m_fallbackFamilies))
++            tail.removeAll(family);
++        tail = m_fallbackFamilies + tail;
++    }
++    setFallbackFamiliesList(tail);
++}
++
++void QFontEngineMulti::setPreferredFallbacks(const QStringList &families)
++{
++    Q_ASSERT(!m_fallbackFamiliesQueried);
++    if (!families.isEmpty()) {
++        m_fallbackFamilies = families;
++        m_engines.resize(families.size() + 1);
++    }
++}
++
++bool qt_characterFallbacks(const QFontDef &font, uint character, bool indexed, QStringList *out);
++
++// State belongs to this lookup only. A miss for one scalar must not terminate
++// fallback for other scalars sharing the same font engine.
++struct QFontEngineMulti::FallbackSearch {
++    uint character = 0;
++    QStringView text;
++    int phase = 0;
++    QStringList pending;
++};
++
++bool QFontEngineMulti::hasEngineSlot(int index, FallbackSearch &search) const
++{
++    if (index >= 256)
++        return false;
++    if (m_fallbackFamiliesQueried || index == 0
++        || (index < m_engines.size() && !m_fallbackFamilies.first().isEmpty()))
++        return index < m_engines.size();
++
++    auto *self = const_cast<QFontEngineMulti *>(this);
++    while (search.pending.isEmpty()) {
++        if (search.phase == 2)
++            return false;
++        QStringList candidates;
++        const bool indexed = search.phase++ != 0;
++        bool supported = true;
++        if (search.text.isEmpty()) {
++            supported = qt_characterFallbacks(fontDef, search.character, indexed, &candidates);
++        } else {
++            // A better whole-run match must cover at least one original hole.
++            QStringIterator it(search.text);
++            QSet<uint> seen;
++            while (it.hasNext()) {
++                const uint c = it.next();
++                if (isIgnorableChar(c) || seen.contains(c) || engine(0)->glyphIndex(c))
++                    continue;
++                seen.insert(c);
++                if (!qt_characterFallbacks(fontDef, c, indexed, &candidates)) {
++                    supported = false;
++                    break;
++                }
++            }
++        }
++        if (!supported) {
++            self->ensureFallbackFamiliesQueried();
++            return index < m_engines.size();
++        }
++        for (const QString &name : std::as_const(candidates)) {
++            if (!name.isEmpty() && !m_fallbackFamilies.contains(name, Qt::CaseInsensitive)
++                && !search.pending.contains(name, Qt::CaseInsensitive))
++                search.pending.append(name);
++        }
++    }
++    // Reserve a glyph index only when trying a candidate, never for the
++    // entire coverage list (the high byte allows just 255 fallback slots).
++    if (m_fallbackFamilies.first().isEmpty())
++        self->m_fallbackFamilies.clear();
++    self->m_fallbackFamilies.append(search.pending.takeFirst());
++    self->m_engines.resize(m_fallbackFamilies.size() + 1);
++    return true;
+ }
+ 
+ void QFontEngineMulti::setFallbackFamiliesList(const QStringList &fallbackFamilies)
+@@ -1899,7 +1978,8 @@
+ 
+ void QFontEngineMulti::ensureEngineAt(int at)
+ {
+-    if (!m_fallbackFamiliesQueried && at > 0)
++    if (!m_fallbackFamiliesQueried && at > 0
++        && (at >= m_engines.size() || m_fallbackFamilies.first().isEmpty()))
+         ensureFallbackFamiliesQueried();
+     Q_ASSERT(at < m_engines.size());
+     if (!m_engines.at(at)) {
+@@ -1942,9 +2022,9 @@
+ {
+     glyph_t glyph = engine(0)->glyphIndex(ucs4);
+     if (glyph == 0 && !isIgnorableChar(ucs4)) {
+-        if (!m_fallbackFamiliesQueried)
+-            const_cast<QFontEngineMulti *>(this)->ensureFallbackFamiliesQueried();
+-        for (int x = 1, n = qMin(m_engines.size(), 256); x < n; ++x) {
++        FallbackSearch search;
++        search.character = ucs4;
++        for (int x = 1; hasEngineSlot(x, search); ++x) {
+             QFontEngine *engine = m_engines.at(x);
+             if (!engine) {
+                 if (!shouldLoadFontEngineForCharacter(x, ucs4))
+@@ -1994,18 +2074,21 @@
+     bool contextFontMerging = mappedGlyphCount < *nglyphs && (fontDef.styleStrategy & QFont::ContextFontMerging);
+     if (contextFontMerging) {
+         QVarLengthGlyphLayoutArray tempLayout(len);
+-        if (!m_fallbackFamiliesQueried)
+-            const_cast<QFontEngineMulti *>(this)->ensureFallbackFamiliesQueried();
+-
+-        int maxGlyphCount = 0;
++
++        int maxGlyphCount = mappedGlyphCount;
+         uchar engineIndex = 0;
+-        for (int x = 1, n = qMin(m_engines.size(), 256); x < n; ++x) {
++        FallbackSearch search;
++        search.text = QStringView(str, len);
++        for (int x = 1; hasEngineSlot(x, search); ++x) {
+             int numGlyphs = len;
+             const_cast<QFontEngineMulti *>(this)->ensureEngineAt(x);
+-            maxGlyphCount = engine(x)->stringToCMap(str, len, &tempLayout, &numGlyphs, flags);
++            if (engine(x)->type() == Box)
++                continue;
++            const int candidateCount = engine(x)->stringToCMap(str, len, &tempLayout, &numGlyphs, flags);
+ 
+             // If we found a better match, we copy data into the main QGlyphLayout
+-            if (maxGlyphCount > mappedGlyphCount) {
++            if (candidateCount > maxGlyphCount) {
++                maxGlyphCount = candidateCount;
+                 *nglyphs = numGlyphs;
+                 glyphs->numGlyphs = originalNumGlyphs;
+                 glyphs->copy(&tempLayout);
+@@ -2062,9 +2145,9 @@
+         }
+ 
+         if (glyphs->glyphs[glyph_pos] == 0 && !isIgnorableChar(ucs4)) {
+-            if (!m_fallbackFamiliesQueried)
+-                const_cast<QFontEngineMulti *>(this)->ensureFallbackFamiliesQueried();
+-            for (int x = contextFontMerging ? 0 : 1, n = qMin(m_engines.size(), 256); x < n; ++x) {
++            FallbackSearch search;
++            search.character = ucs4;
++            for (int x = contextFontMerging ? 0 : 1; hasEngineSlot(x, search); ++x) {
+                 QFontEngine *engine = m_engines.at(x);
+                 if (!engine) {
+                     if (!shouldLoadFontEngineForCharacter(x, ucs4))
+--- a/src/gui/text/qfontengine_p.h
++++ b/src/gui/text/qfontengine_p.h
+@@ -493,6 +493,7 @@
+     inline int fallbackFamilyCount() const { return m_fallbackFamilies.size(); }
+     inline QString fallbackFamilyAt(int at) const { return m_fallbackFamilies.at(at); }
+ 
++    void setPreferredFallbacks(const QStringList &families);
+     void setFallbackFamiliesList(const QStringList &fallbackFamilies);
+ 
+     static uchar highByte(glyph_t glyph); // Used for determining engine
+@@ -510,6 +511,8 @@
+     virtual QFontEngine *loadEngine(int at);
+ 
+ private:
++    struct FallbackSearch;
++    bool hasEngineSlot(int index, FallbackSearch &search) const;
+     QList<QFontEngine *> m_engines;
+     QStringList m_fallbackFamilies;
+     const int m_script;
+--- a/src/gui/text/windows/qwindowsdirectwritefontdatabase.cpp
++++ b/src/gui/text/windows/qwindowsdirectwritefontdatabase.cpp
+@@ -12,6 +12,13 @@
+ 
+ #include <dwrite_3.h>
+ #include <d2d1.h>
++#include <wrl.h>
++#include <QtCore/qthreadpool.h>
++#include <QtCore/qthread.h>
++#include <QtCore/qcryptographichash.h>
++#include <QtCore/qdir.h>
++#include <QtCore/qsavefile.h>
++#include <QtCore/qstandardpaths.h>
+ 
+ QT_BEGIN_NAMESPACE
+ 
+@@ -193,7 +200,7 @@
+                                                                     fixed,
+                                                                     color,
+                                                                     writingSystems,
+-                                                                    new FontHandle(*face, englishLocaleFamilyName));
++                                                                    new FontHandle(fontFamily, j, englishLocaleFamilyName));
+                             }
+ 
+                             if (!defaultLocaleFamilyName.isEmpty() && defaultLocaleFamilyName != englishLocaleFamilyName) {
+@@ -209,7 +216,7 @@
+                                                                     fixed,
+                                                                     color,
+                                                                     writingSystems,
+-                                                                    new FontHandle(*face, defaultLocaleFamilyName));
++                                                                    new FontHandle(fontFamily, j, defaultLocaleFamilyName));
+                             }
+                         }
+                     }
+@@ -238,6 +245,7 @@
+                                            &exists);
+         if (SUCCEEDED(hr) && exists) {
+             writingSystems = QPlatformFontDatabase::writingSystemsFromOS2Table(reinterpret_cast<const char *>(tableData), tableSize);
++            face->ReleaseFontTable(tableContext);
+         } else { // Fall back to checking first character of each Unicode range in font (may include too many writing systems)
+             quint32 rangeCount;
+             hr = face1->GetUnicodeRanges(0, nullptr, &rangeCount);
+@@ -283,7 +291,21 @@
+ QFontEngine *QWindowsDirectWriteFontDatabase::fontEngine(const QFontDef &fontDef, void *handle)
+ {
+     const FontHandle *fontHandle = static_cast<const FontHandle *>(handle);
++    // QTBUG-129933: keep only the system font descriptor in the database.
++    // Application fonts keep their original face and custom file loader.
++    DirectWriteScope<IDWriteFontFace> systemFace;
+     IDWriteFontFace *face = fontHandle->fontFace;
++    if (fontHandle->systemFamily) {
++        // Recreate the same ordered list used by populateFamily.
++        DirectWriteScope<IDWriteFontList> list;
++        DirectWriteScope<IDWriteFont> font;
++        if (FAILED(fontHandle->systemFamily->GetMatchingFonts(DWRITE_FONT_WEIGHT_REGULAR,
++                        DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, &list))
++            || FAILED(list->GetFont(fontHandle->systemIndex, &font))
++            || FAILED(font->CreateFontFace(&systemFace)))
++            return nullptr;
++        face = *systemFace;
++    }
+     if (face == nullptr) {
+         qCDebug(lcQpaFonts) << "Falling back to GDI";
+         return QWindowsFontDatabase::fontEngine(fontDef, handle);
+@@ -658,8 +680,295 @@
+     return 1; // continue
+ }
+ 
++namespace {
++using Microsoft::WRL::ComPtr;
++using Ranges = QList<DWRITE_UNICODE_RANGE>;
++
++struct ScalarSource final : Microsoft::WRL::RuntimeClass<
++        Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDWriteTextAnalysisSource>
++{
++    wchar_t text[2] = {};
++    wchar_t locale[LOCALE_NAME_MAX_LENGTH] = {};
++    UINT32 length = 0;
++
++    HRESULT STDMETHODCALLTYPE GetTextAtPosition(UINT32 p, const WCHAR **s, UINT32 *n) override
++    {
++        *s = p < length ? text + p : nullptr;
++        *n = *s ? length - p : 0;
++        return S_OK;
++    }
++    HRESULT STDMETHODCALLTYPE GetTextBeforePosition(UINT32 p, const WCHAR **s, UINT32 *n) override
++    {
++        *s = p && p <= length ? text : nullptr;
++        *n = *s ? p : 0;
++        return S_OK;
++    }
++    DWRITE_READING_DIRECTION STDMETHODCALLTYPE GetParagraphReadingDirection() override
++    {
++        return DWRITE_READING_DIRECTION_LEFT_TO_RIGHT;
++    }
++    HRESULT STDMETHODCALLTYPE GetLocaleName(UINT32 p, UINT32 *n, const WCHAR **s) override
++    {
++        *n = p < length ? length - p : 0;
++        *s = locale;
++        return S_OK;
++    }
++    HRESULT STDMETHODCALLTYPE GetNumberSubstitution(UINT32 p, UINT32 *n,
++                                                     IDWriteNumberSubstitution **s) override
++    {
++        *n = p < length ? length - p : 0;
++        *s = nullptr;
++        return S_OK;
++    }
++};
++
++// Keep only metadata. Holding font faces here would pin mapped font files.
++static Ranges unicodeRanges(IDWriteFontFamily *family)
++{
++    Ranges ranges;
++    for (UINT32 i = 0; i < family->GetFontCount(); ++i) {
++        ComPtr<IDWriteFont> font;
++        ComPtr<IDWriteFont1> font1;
++        if (FAILED(family->GetFont(i, &font)) || FAILED(font.As(&font1)))
++            return {};
++        UINT32 count = 0;
++        font1->GetUnicodeRanges(0, nullptr, &count);
++        if (!count || count > 0x110000 || ranges.size() + count > 4000000)
++            return {};
++        const auto offset = ranges.size();
++        ranges.resize(offset + count);
++        UINT32 actual = 0;
++        if (FAILED(font1->GetUnicodeRanges(count, ranges.data() + offset, &actual)) || actual != count)
++            return {};
++    }
++    std::sort(ranges.begin(), ranges.end(), [](auto a, auto b) { return a.first < b.first; });
++    qsizetype used = 0;
++    for (const auto range : std::as_const(ranges)) {
++        if (used && range.first <= ranges[used - 1].last + 1)
++            ranges[used - 1].last = qMax(ranges[used - 1].last, range.last);
++        else
++            ranges[used++] = range;
++    }
++    ranges.resize(used);
++    ranges.squeeze();
++    return ranges;
++}
++
++// Detect replacements even if the family names and face count stay unchanged.
++static QByteArray collectionKey(const QStringList &names, const QHash<QString, IDWriteFontFamily *> &fonts)
++{
++    QCryptographicHash hash(QCryptographicHash::Sha256);
++    auto add = [&](const auto &value) { hash.addData(QByteArrayView(reinterpret_cast<const char *>(&value), sizeof(value))); };
++    for (const auto &name : names) {
++        const QByteArray bytes = name.toUtf8();
++        add(bytes.size());
++        hash.addData(bytes);
++        ComPtr<IDWriteFontFamily1> family;
++        if (FAILED(fonts.value(name)->QueryInterface(IID_PPV_ARGS(&family))))
++            return {};
++        add(family->GetFontCount());
++        for (UINT32 j = 0; j < family->GetFontCount(); ++j) {
++            ComPtr<IDWriteFontFaceReference> ref;
++            FILETIME time = {};
++            ComPtr<IDWriteFontFile> file;
++            const void *key = nullptr;
++            UINT32 size = 0;
++            if (FAILED(family->GetFontFaceReference(j, &ref)) || FAILED(ref->GetFileTime(&time))
++                || FAILED(ref->GetFontFile(&file)) || FAILED(file->GetReferenceKey(&key, &size)))
++                return {};
++            add(size);
++            hash.addData(QByteArrayView(static_cast<const char *>(key), size));
++            add(time);
++            add(ref->GetFontFaceIndex());
++            add(ref->GetFileSize());
++        }
++    }
++    return hash.result();
++}
++
++struct CoverageIndex {
++    QStringList names;
++    QList<Ranges> entries;
++    QHash<uint, QStringList> results;
++    static constexpr qsizetype limit = 64 * 1024 * 1024;
++
++    bool load(const QString &path, const QByteArray &key)
++    {
++        QFile file(path);
++        if (!file.open(QIODevice::ReadOnly) || file.size() > limit || file.read(32) != key)
++            return false;
++        const auto digest = file.read(32);
++        const auto data = file.read(limit + 1);
++        if (data.size() > limit || QCryptographicHash::hash(data, QCryptographicHash::Sha256) != digest)
++            return false;
++        QByteArrayView rest(data);
++        QList<Ranges> decoded;
++        for (qsizetype i = 0; i < names.size(); ++i) {
++            if (rest.size() < 4)
++                return false;
++            const quint32 count = qFromLittleEndian<quint32>(rest.data());
++            rest.slice(4);
++            if (!count || count > 0x110000 || count > rest.size() / sizeof(DWRITE_UNICODE_RANGE))
++                return false;
++            Ranges ranges(count);
++            const auto bytes = count * sizeof(DWRITE_UNICODE_RANGE);
++            memcpy(ranges.data(), rest.data(), bytes);
++            rest.slice(bytes);
++            for (qsizetype j = 0; j < count; ++j) {
++                const auto r = ranges.at(j);
++                if (r.last > 0x10ffff || r.first > r.last || (j && r.first <= ranges.at(j - 1).last))
++                    return false;
++            }
++            decoded.append(std::move(ranges));
++        }
++        if (!rest.isEmpty())
++            return false;
++        entries = std::move(decoded);
++        return true;
++    }
++
++    void initialize(const QHash<QString, IDWriteFontFamily *> &fonts)
++    {
++        QSet<IDWriteFontFamily *> seen;
++        auto sorted = fonts.keys();
++        sorted.sort();
++        for (const auto &name : std::as_const(sorted)) {
++            auto *family = fonts.value(name);
++            if (!seen.contains(family)) {
++                names.append(name);
++                seen.insert(family);
++            }
++        }
++        const auto key = collectionKey(names, fonts);
++        const QString root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
++        const QString path = root + QStringLiteral("/qt-dwrite-ranges-v2.bin");
++        const bool persist = !root.isEmpty() && !key.isEmpty();
++        if (persist && load(path, key)) {
++            qCDebug(lcQpaFonts) << "Loaded DirectWrite coverage" << names.size();
++            return;
++        }
++        // Each worker reads independent DirectWrite families. Do not call Qt
++        // font APIs here: the requesting thread owns the font database lock.
++        entries.resize(names.size());
++        auto *dest = entries.data();
++        const auto *keys = names.constData();
++        const auto countFamilies = names.size();
++        std::atomic<qsizetype> next = 0;
++        auto collect = [&] {
++            for (;;) {
++                const auto i = next.fetch_add(1, std::memory_order_relaxed);
++                if (i >= countFamilies)
++                    break;
++                dest[i] = unicodeRanges(fonts.value(keys[i]));
++            }
++        };
++        QThreadPool pool;
++        pool.setMaxThreadCount(qBound(1, QThread::idealThreadCount() / 2, 4));
++        for (int i = 1; i < pool.maxThreadCount(); ++i)
++            pool.start(collect);
++        collect();
++        pool.waitForDone();
++        QByteArray buffer;
++        bool complete = persist;
++        for (const auto &ranges : std::as_const(entries)) {
++            const quint32 count = quint32(ranges.size());
++            const auto bytes = count * sizeof(DWRITE_UNICODE_RANGE);
++            if (!count || buffer.size() + bytes + 68 > size_t(limit))
++                complete = false;
++            if (complete) {
++                buffer.append(reinterpret_cast<const char *>(&count), 4);
++                buffer.append(reinterpret_cast<const char *>(ranges.constData()), bytes);
++            }
++        }
++        qCDebug(lcQpaFonts) << "Built DirectWrite coverage" << names.size() << buffer.size();
++        if (complete && QDir().mkpath(root)) {
++            QSaveFile file(path);
++            if (file.open(QIODevice::WriteOnly) && file.write(key) == 32
++                && file.write(QCryptographicHash::hash(buffer, QCryptographicHash::Sha256)) == 32
++                && file.write(buffer) == buffer.size())
++                file.commit();
++        }
++    }
++
++    QStringList lookup(uint c)
++    {
++        const auto found = results.constFind(c);
++        if (found != results.cend())
++            return found.value();
++        QStringList matches;
++        for (qsizetype i = 0; i < entries.size(); ++i) {
++            const auto &ranges = entries.at(i);
++            const auto it = std::lower_bound(ranges.cbegin(), ranges.cend(), c,
++                                             [](auto range, uint cp) { return range.last < cp; });
++            // Unknown coverage must still be checked by the actual glyph engine.
++            if (ranges.isEmpty() || (it != ranges.cend() && it->first <= c))
++                matches.append(names.at(i));
++        }
++        if (results.size() >= 512)
++            results.clear();
++        qCDebug(lcQpaFonts) << "DirectWrite indexed candidates" << c << matches.size();
++        results.insert(c, matches);
++        return matches;
++    }
++};
++
++// Serialized by the Qt font database mutex. No change to the plugin's object layout.
++static CoverageIndex &coverageIndex()
++{
++    static CoverageIndex cache;
++    return cache;
++}
++} // namespace
++
++void QWindowsDirectWriteFontDatabase::characterFallbacks(const QFontDef &font, uint c,
++                                                          bool indexed, QStringList *out) const
++{
++    if (indexed) {
++        auto &cache = coverageIndex();
++        if (cache.entries.isEmpty())
++            cache.initialize(m_populatedFonts);
++        *out += cache.lookup(c);
++        *out += m_populatedBitmapFonts.values();
++        return;
++    }
++    ComPtr<IDWriteFactory2> factory;
++    ComPtr<IDWriteFontFallback> fallback;
++    if (FAILED(data()->directWriteFactory->QueryInterface(IID_PPV_ARGS(&factory)))
++        || FAILED(factory->GetSystemFontFallback(&fallback)))
++        return;
++    auto source = Microsoft::WRL::Make<ScalarSource>();
++    if (!source)
++        return;
++    GetUserDefaultLocaleName(source->locale, LOCALE_NAME_MAX_LENGTH);
++    source->length = QChar::requiresSurrogates(c) ? 2 : 1;
++    source->text[0] = source->length == 2 ? QChar::highSurrogate(c) : wchar_t(c);
++    if (source->length == 2)
++        source->text[1] = QChar::lowSurrogate(c);
++    ComPtr<IDWriteFont> mapped;
++    ComPtr<IDWriteFontFamily> family;
++    ComPtr<IDWriteLocalizedStrings> names;
++    UINT32 length = 0;
++    FLOAT scale = 1;
++    const auto base = font.families.value(0).toStdWString();
++    const auto style = font.style == QFont::StyleNormal ? DWRITE_FONT_STYLE_NORMAL : DWRITE_FONT_STYLE_ITALIC;
++    if (FAILED(fallback->MapCharacters(source.Get(), 0, source->length, nullptr, base.c_str(),
++                                       DWRITE_FONT_WEIGHT(font.weight), style, DWRITE_FONT_STRETCH_NORMAL,
++                                       &length, &mapped, &scale)) || !mapped || length != source->length
++        || FAILED(mapped->GetFontFamily(&family)) || FAILED(family->GetFamilyNames(&names)))
++        return;
++    wchar_t english[] = L"en-us";
++    QString name = localeString(names.Get(), english);
++    if (!m_populatedFonts.contains(name))
++        name = localeString(names.Get(), source->locale);
++    if (m_populatedFonts.contains(name)) {
++        qCDebug(lcQpaFonts) << "DirectWrite scalar fallback" << c << name;
++        out->append(name);
++    }
++}
++
+ void QWindowsDirectWriteFontDatabase::populateFontDatabase()
+ {
++    coverageIndex() = {};
+     wchar_t defaultLocale[LOCALE_NAME_MAX_LENGTH];
+     bool hasDefaultLocale = GetUserDefaultLocaleName(defaultLocale, LOCALE_NAME_MAX_LENGTH) != 0;
+     wchar_t englishLocale[] = L"en-us";
+@@ -748,6 +1057,7 @@
+ 
+ void QWindowsDirectWriteFontDatabase::invalidate()
+ {
++    coverageIndex() = {};
+     QWindowsFontDatabase::invalidate();
+ 
+     for (IDWriteFontFamily *value : m_populatedFonts)
+--- a/src/gui/text/windows/qwindowsdirectwritefontdatabase_p.h
++++ b/src/gui/text/windows/qwindowsdirectwritefontdatabase_p.h
+@@ -38,6 +38,7 @@
+     QWindowsDirectWriteFontDatabase();
+     ~QWindowsDirectWriteFontDatabase() override;
+ 
++    void characterFallbacks(const QFontDef &font, uint c, bool indexed, QStringList *out) const;
+     void populateFontDatabase() override;
+     void populateFamily(const QString &familyName) override;
+     bool populateFamilyAliases(const QString &missingFamily) override;
+--- a/src/gui/text/windows/qwindowsfontdatabase.cpp
++++ b/src/gui/text/windows/qwindowsfontdatabase.cpp
+@@ -1120,8 +1120,16 @@
+ }
+ 
+ 
++QWindowsFontDatabase::FontHandle::FontHandle(IDWriteFontFamily *family, UINT32 index, const QString &name)
++    : faceName(name), systemFamily(family), systemIndex(index)
++{
++    systemFamily->AddRef();
++}
++
+ QWindowsFontDatabase::FontHandle::~FontHandle()
+ {
++    if (systemFamily)
++        systemFamily->Release();
+     if (fontFace != nullptr)
+         fontFace->Release();
+ }
+--- a/src/gui/text/windows/qwindowsfontdatabase_p.h
++++ b/src/gui/text/windows/qwindowsfontdatabase_p.h
+@@ -23,6 +23,8 @@
+ #include <QtCore/qhashfunctions.h>
+ #include <QtCore/qmutex.h>
+ #include <QtCore/qt_windows.h>
++
++struct IDWriteFontFamily;
+ 
+ QT_BEGIN_NAMESPACE
+ 
+@@ -79,10 +81,13 @@
+     struct FontHandle {
+         FontHandle(const QString &name) : faceName(name) {}
+         FontHandle(IDWriteFontFace *face, const QString &name);
++        FontHandle(IDWriteFontFamily *family, UINT32 index, const QString &name);
+         ~FontHandle();
+ 
+         IDWriteFontFace *fontFace = nullptr;
+         QString faceName;
++        IDWriteFontFamily *systemFamily = nullptr;
++        UINT32 systemIndex = 0;
+     };
+ 
+ private:
+--- a/src/gui/text/windows/qwindowsfontdatabasebase.cpp
++++ b/src/gui/text/windows/qwindowsfontdatabasebase.cpp
+@@ -328,7 +328,7 @@
+     {
+         *fragmentContext = NULL;
+         if (fileOffset + fragmentSize <= quint64(m_fontData.size())) {
+-            *fragmentStart = m_fontData.data() + fileOffset;
++            *fragmentStart = m_fontData.constData() + fileOffset;
+             return S_OK;
+         } else {
+             *fragmentStart = NULL;

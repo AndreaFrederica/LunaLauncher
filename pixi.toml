@@ -44,6 +44,10 @@ args = [
 ]
 cmd = "python scripts/pixi_meson.py install-qt {{ profile }}"
 
+[target.win-64.tasks.qt-fonts]
+description = "Build and verify the Qt 6.10.1 Windows font patch"
+cmd = "python scripts/pixi_meson.py qt-fonts release --test"
+
 [tasks.configure]
 description = "Configure Meson build directory"
 args = [

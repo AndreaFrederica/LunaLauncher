@@ -53,7 +53,20 @@ impl LauncherVersion {
             if date.len() != 8 {
                 return None;
             }
-            (decimal(date)?, decimal(revision)?)
+            // Diagnostic/channel labels may follow the numeric revision directly,
+            // e.g. `20261215rdiag1` or `20261215r12beta`. They do not affect
+            // Windows upgrade ordering, so retain only the leading revision digits.
+            let digits = revision.bytes().take_while(u8::is_ascii_digit).count();
+            let (revision_number, channel) = revision.split_at(digits);
+            if !channel.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+                return None;
+            }
+            let revision_number = if revision_number.is_empty() {
+                0
+            } else {
+                decimal(revision_number)?
+            };
+            (decimal(date)?, revision_number)
         };
         Some(Self {
             number,
@@ -82,6 +95,28 @@ impl fmt::Display for LauncherVersion {
         }
         Ok(())
     }
+}
+
+// An installed launcher may be missing its executable or a runtime DLL.
+// Only permit the fallback with a local installation manifest and version marker.
+pub fn recorded_version(dir: &Path) -> Option<LauncherVersion> {
+    let record = crate::config::load_install(dir).ok()??;
+    if !record
+        .installed_entries
+        .iter()
+        .any(|s| s == "lunalauncher.exe")
+    {
+        return None;
+    }
+    LauncherVersion::parse(
+        std::fs::read_to_string(dir.join(PACKAGE_ENTRY))
+            .ok()?
+            .trim(),
+    )
+}
+
+pub fn version_before_repair(dir: &Path) -> Result<LauncherVersion> {
+    probe_launcher(&dir.join("lunalauncher.exe")).or_else(|e| recorded_version(dir).ok_or(e))
 }
 
 pub fn probe_launcher(executable: &Path) -> Result<LauncherVersion> {
@@ -150,4 +185,22 @@ mod tests {
         );
         assert!(LauncherVersion::parse("11.0.2.0").is_none());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn repair_missing_binary_requires_install_record_and_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    std::fs::write(path.join(PACKAGE_ENTRY), "12.0.0-20261215r9").unwrap();
+    assert!(version_before_repair(path).is_err());
+    std::fs::write(
+        path.join(crate::config::INSTALL_RECORD),
+        r#"{"install_dir":".","installed_entries":["lunalauncher.exe"]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        version_before_repair(path).unwrap().to_string(),
+        "12.0.0-20261215r9"
+    );
 }

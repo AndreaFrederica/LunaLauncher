@@ -21,15 +21,23 @@ pub(super) struct FolderPicker {
     history: Vec<Option<PathBuf>>,
     address: String,
     listing: Listing,
+    setup: bool,
 }
 
 impl FolderPicker {
     pub(super) fn new(current: &str, language: Language) -> Self {
+        Self::picker(current, language, false)
+    }
+    pub(super) fn setup(current: &str, language: Language) -> Self {
+        Self::picker(current, language, true)
+    }
+    fn picker(current: &str, language: Language, setup: bool) -> Self {
         let location = parse_address(current);
         Self {
             language,
             address: display_address(location.as_deref()),
-            listing: Listing::start(location.clone()),
+            listing: Listing::start(location.clone(), setup),
+            setup,
             location,
             history: Vec::new(),
         }
@@ -43,7 +51,7 @@ impl FolderPicker {
         let mut back = false;
         let mut result = None;
         ui.column().fill().p(24).gap(12).children(|ui| {
-            ui.heading(tr("folder.title"));
+            ui.heading(tr(if self.setup { "repair.pick" } else { "folder.title" }));
             ui.row().w_fill().gap(8).children(|ui| {
                 back = ui
                     .button(tr("folder.back"))
@@ -82,7 +90,10 @@ impl FolderPicker {
                     self.address = text.trim().to_owned();
                 }
                 if ui.button(tr("folder.go")).outline().clicked() || enter {
-                    next = Some(parse_address(&self.address));
+                    let address = parse_address(&self.address);
+                    if self.setup && address.as_ref().is_some_and(|p|p.extension().is_some_and(|e|e.eq_ignore_ascii_case("exe"))) {
+                        result = Some(address);
+                    } else { next = Some(address); }
                 }
             });
             ui.separator();
@@ -96,7 +107,9 @@ impl FolderPicker {
                                 let path = &paths[index];
                                 let name = path.file_name().unwrap_or_else(|| path.as_os_str());
                                 if ui.button(name.to_string_lossy()).ghost().w_fill().clicked() {
-                                    next = Some(Some(path.clone()));
+                                    if self.setup && path.extension().is_some_and(|e|e.eq_ignore_ascii_case("exe")) && path.is_file() {
+                                        result = Some(Some(path.clone()));
+                                    } else { next = Some(Some(path.clone())); }
                                 }
                             });
                     });
@@ -126,7 +139,7 @@ impl FolderPicker {
                 let valid = self.location.is_some()
                     && matches!(self.listing, Listing::Ready(_))
                     && self.address == display_address(self.location.as_deref());
-                if ui
+                if !self.setup && ui
                     .button(tr("folder.select"))
                     .primary()
                     .disabled(!valid)
@@ -145,7 +158,7 @@ impl FolderPicker {
             }
             self.address = display_address(location.as_deref());
             // Dropping the previous receiver discards late results without waiting for I/O.
-            self.listing = Listing::start(location.clone());
+            self.listing = Listing::start(location.clone(), self.setup);
             self.location = location;
             ui.request_repaint();
         }
@@ -172,11 +185,11 @@ fn parse_address(text: &str) -> Option<PathBuf> {
 }
 
 impl Listing {
-    fn start(location: Option<PathBuf>) -> Self {
+    fn start(location: Option<PathBuf>, setup: bool) -> Self {
         let (tx, rx) = mpsc::channel();
         match thread::Builder::new().spawn(move || {
             let entries = match location {
-                Some(path) => subfolders(&path),
+                Some(path) => subfolders(&path, setup),
                 None => roots(),
             };
             let _ = tx.send(entries);
@@ -199,14 +212,14 @@ impl Listing {
     }
 }
 
-fn subfolders(path: &Path) -> Entries {
+fn subfolders(path: &Path, setup: bool) -> Entries {
     let mut folders = Vec::new();
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         let Ok(kind) = entry.file_type() else {
             continue;
         };
-        if kind.is_dir() || (kind.is_symlink() && entry.path().is_dir()) {
+        if kind.is_dir() || (kind.is_symlink() && entry.path().is_dir()) || (setup && kind.is_file() && entry.path().extension().is_some_and(|e|e.eq_ignore_ascii_case("exe"))) {
             folders.push(entry.path());
         }
     }

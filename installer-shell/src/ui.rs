@@ -13,6 +13,8 @@ use std::{
     time::Duration,
 };
 mod folder;
+#[cfg(windows)]
+mod upkeep;
 mod uninstall_window;
 pub(crate) use uninstall_window::run_uninstall;
 #[cfg(windows)]
@@ -99,6 +101,8 @@ fn launch_choices(
     }
 }
 struct Chooser {
+    #[cfg(windows)]
+    upkeep: upkeep::Page,
     dir: PathBuf,
     monitor: Option<platform::LaunchMonitor>,
     data: Option<PathBuf>,
@@ -106,7 +110,11 @@ struct Chooser {
     status: String,
 }
 impl App for Chooser {
+    #[cfg(windows)]
+    fn close_requested(&mut self, window: cpui::Window) -> bool { self.upkeep.can_close(window) }
     fn ui(&mut self, ui: &mut Ui) {
+        #[cfg(windows)]
+        if self.upkeep.draw(ui, &self.dir, &mut self.language) { return; }
         ui.column().fill().p(24).gap(14).children(|ui| {
             header(ui, &mut self.language);
             ui.scroll().fill().children(|ui| {
@@ -122,7 +130,10 @@ impl App for Chooser {
                 });
             });
             ui.separator();
-            ui.row().w_fill().justify_end().children(|ui| {
+            ui.row().w_fill().gap(8).children(|ui| {
+                #[cfg(windows)]
+                self.upkeep.actions(ui, &self.dir, self.language);
+                ui.spacer();
                 if ui
                     .button(i18n::text(self.language, "common.close"))
                     .outline()
@@ -139,8 +150,10 @@ pub(crate) fn run_launch_chooser(
     monitor: Option<platform::LaunchMonitor>,
 ) -> Result<()> {
     cpui::run(
-        options("LunaLauncher").size(540, 360).min_size(460, 320),
+        options("LunaLauncher").size(640, 480).min_size(460, 320),
         Chooser {
+            #[cfg(windows)]
+            upkeep: Default::default(),
             data: None,
             dir,
             monitor,
@@ -199,6 +212,8 @@ struct InstallerApp {
     entries: Vec<String>,
     entries_error: Option<String>,
     screen: InstallerScreen,
+    #[cfg(windows)]
+    chooser: Option<Chooser>,
     install_method: InstallMethod,
     destination: String,
     extract_destination: String,
@@ -262,6 +277,8 @@ impl InstallerApp {
             entries,
             entries_error,
             screen: Home,
+            #[cfg(windows)]
+            chooser: None,
             install_method: InstallMethod::Mmc,
             destination,
             extract_destination,
@@ -1179,6 +1196,8 @@ impl App for InstallerApp {
             Some(Maintenance::Uninstall(page)) => return page.close_requested(window),
             _ => (),
         }
+        #[cfg(windows)]
+        if let Some(page) = self.chooser.as_mut() { return page.close_requested(window); }
         !self.installing
     }
     fn ui(&mut self, ui: &mut Ui) {
@@ -1188,6 +1207,14 @@ impl App for InstallerApp {
             return;
         }
         self.poll_install(ui);
+        #[cfg(windows)]
+        if self.screen == LaunchChoice {
+            self.chooser.get_or_insert_with(|| Chooser {
+                upkeep: Default::default(), dir: PathBuf::from(&self.destination), monitor: self.launch_monitor,
+                data: None, language: self.language, status: String::new(),
+            }).ui(ui);
+            return;
+        }
         if let Some((field, picker)) = &mut self.picker {
             if let Some(result) = picker.draw(ui) {
                 let field = *field;
@@ -1297,13 +1324,15 @@ fn render_setup_locales() {
 #[test]
 fn chooser_fills_window_at_each_scale() {
     let mut chooser = Chooser {
+        #[cfg(windows)]
+        upkeep: Default::default(),
         dir: PathBuf::from(r"C:\Users\Example\AppData\Local\Programs\LunaLauncher"),
         data: None,
         monitor: None,
         language: Language::SimplifiedChinese,
         status: String::new(),
     };
-    for (width, height, scale) in [(460., 320., 1.), (540., 360., 1.5), (760., 620., 2.)] {
+    for (width, height, scale) in [(460., 320., 1.), (640., 480., 1.), (540., 360., 1.5), (760., 620., 2.)] {
         let mut surface = cpui::Offscreen::new(width, height, scale).unwrap();
         let mut context = cpui::Context::new(Theme::dark());
         context.frame(&mut surface, &mut chooser);

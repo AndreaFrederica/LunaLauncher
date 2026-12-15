@@ -311,7 +311,8 @@ fn current_executable_is_shell_for_install_dir(saved: &config::InstallConfig) ->
     };
     if executable_directory == install_directory {
         return executable.file_stem().is_some_and(|name| name.eq_ignore_ascii_case("luna-installer-shell"))
-            && install_directory.join(if cfg!(windows) { "lunalauncher.exe" } else { "lunalauncher" }).is_file();
+            && (install_directory.join(if cfg!(windows) { "lunalauncher.exe" } else { "lunalauncher" }).is_file()
+                || luna_installer_shell::version::recorded_version(&install_directory).is_some());
     }
     // In portable vanilla/HMCL/PCL mode the shell stays in the parent folder
     // while the launcher payload lives in the LunaLauncher subdirectory.

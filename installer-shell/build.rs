@@ -3,6 +3,7 @@ use std::fs;
 fn main() {
     println!("cargo:rerun-if-changed=resources/luna-installer-shell.rc");
     println!("cargo:rerun-if-changed=resources/lunalauncher.ico");
+    println!("cargo:rerun-if-changed=resources/uninstall.ico");
     println!("cargo:rerun-if-changed=../meson.build");
 
     let version = fs::read_to_string("../meson.build")

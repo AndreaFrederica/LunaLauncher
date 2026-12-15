@@ -68,7 +68,7 @@ impl InstallBackend for LunaInstallBackend {
             self.desktop_shortcuts,
             self.start_menu_shortcuts,
         )?;
-        platform::configure_uninstall_shortcut(destination, self.start_menu_shortcuts)?;
+        platform::configure_shell_shortcuts(destination, self.entry_point, self.start_menu_shortcuts)?;
         if let Some(plan) = &self.setup.migration { plan.apply()?; }
         platform::configure_launcher(
             destination,

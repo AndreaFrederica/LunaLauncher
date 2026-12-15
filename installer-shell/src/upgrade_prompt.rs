@@ -11,7 +11,7 @@ use luna_installer_shell::{
     platform,
     sfx::PayloadSource,
     update::LocalUpdate,
-    version::{package_version, probe_launcher},
+    version::{package_version, version_before_repair, recorded_version},
 };
 
 use crate::update_job::UpdateJob;
@@ -20,7 +20,7 @@ pub(crate) fn validate_installation(path: &Path) -> Result<PathBuf> {
     let path = path
         .canonicalize()
         .context("locate the selected installation")?;
-    if path.parent().is_none() || !path.join("lunalauncher.exe").is_file() {
+    if path.parent().is_none() || (!path.join("lunalauncher.exe").is_file() && recorded_version(&path).is_none()) {
         anyhow::bail!("the selected directory has no lunalauncher.exe");
     }
     Ok(path)
@@ -134,7 +134,7 @@ mod discovery_tests {
 pub(crate) fn standalone_action(source: &PayloadSource, target: &Path) -> Result<LocalUpdate> {
     let available =
         package_version(source)?.context("Setup does not contain a launcher package version")?;
-    let installed = probe_launcher(&target.join("lunalauncher.exe"))?;
+    let installed = version_before_repair(target)?;
     LocalUpdate::for_versions(installed, available)
 }
 
@@ -170,7 +170,7 @@ pub(crate) fn check(
     let Some(available) = package_version(source)? else {
         return Ok(None);
     };
-    let installed = match probe_launcher(&target.join("lunalauncher.exe")) {
+    let installed = match version_before_repair(target) {
         Ok(version) => version,
         Err(_) if installed_shell => return Ok(None),
         Err(error) => return Err(error.context("Could not read the installed version")),

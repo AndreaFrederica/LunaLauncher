@@ -354,6 +354,7 @@ impl Progress {
                 *self.outcome.borrow_mut() = Some(Ok(()));
                 if self.choose {
                     self.chooser = Some(super::Chooser {
+                        upkeep: Default::default(),
                         dir: self.job.target.clone(),
                         language: self.language,
                         status: String::new(),
@@ -389,7 +390,8 @@ impl Progress {
 }
 
 impl App for Progress {
-    fn close_requested(&mut self, _: Window) -> bool {
+    fn close_requested(&mut self, window: Window) -> bool {
+        if let Some(page) = &mut self.chooser { return page.close_requested(window); }
         if self.worker.is_some() {
             return false;
         }

@@ -923,19 +923,27 @@ pub fn create_shortcuts(
     Ok(created)
 }
 
-pub fn configure_uninstall_shortcut(install_dir: &Path, start_menu: bool) -> Result<()> {
-    configure_uninstall_shortcut_at(install_dir, &desktop_dir()?, &start_menu_dir()?, start_menu)
+pub fn configure_shell_shortcuts(install_dir: &Path, entry: EntryPoint, start_menu: bool) -> Result<()> {
+    configure_shell_shortcuts_at(install_dir, &desktop_dir()?, &start_menu_dir()?, entry, start_menu)
 }
 
-fn configure_uninstall_shortcut_at(install_dir: &Path, desktop_dir: &Path, start_menu_dir: &Path, start_menu: bool) -> Result<()> {
+fn configure_shell_shortcuts_at(install_dir: &Path, desktop_dir: &Path, start_menu_dir: &Path, entry: EntryPoint, start_menu: bool) -> Result<()> {
     let target = launcher_path(install_dir, "luna-installer-shell");
     remove_owned_shortcut(&desktop_dir.join("Uninstall LunaLauncher.lnk"), &target, true)?;
+    let chooser = start_menu_dir.join("LunaLauncher.lnk");
+    if !start_menu || entry != EntryPoint::Both {
+        remove_owned_shortcut(&chooser, &target, false)?;
+    }
     let path = start_menu_dir.join("Uninstall LunaLauncher.lnk");
     if !start_menu {
         return remove_owned_shortcut(&path, &target, true);
     }
     if !target.is_file() {
         bail!("cannot create uninstall shortcut; installer shell does not exist: {}", target.display());
+    }
+    if entry == EntryPoint::Both {
+        // The installed shell reads its own install record and opens the CPUI chooser.
+        create_shortcut(&target, &chooser, install_dir, "LunaLauncher")?;
     }
     let arguments = format!("--uninstall \"{}\"", install_dir.display());
     create_shortcut_with_args(&target, &path, install_dir, "Uninstall LunaLauncher", &arguments)
@@ -993,7 +1001,7 @@ pub fn remove_shortcuts(
             remove_owned_shortcut(&start_menu_dir()?.join(format!("{name}.lnk")), &target, false)?;
         }
     }
-    configure_uninstall_shortcut(install_dir, false)
+    configure_shell_shortcuts(install_dir, entry_point, false)
 }
 
 fn remove_if_exists(path: PathBuf) -> Result<()> {
@@ -1091,12 +1099,14 @@ fn create_shortcut_with_args(
         std::fs::create_dir_all(parent)?;
     }
     let script = format!(
-        "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('{}'); $s.TargetPath = '{}'; $s.WorkingDirectory = '{}'; $s.Description = '{}'; $s.Arguments = '{}'; $s.Save()",
+        "$ErrorActionPreference = 'Stop'; $ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('{}'); $s.TargetPath = '{}'; $s.WorkingDirectory = '{}'; $s.Description = '{}'; $s.Arguments = '{}'; $s.IconLocation = $s.TargetPath + ',{}'; $s.Save()",
         powershell_quote(&shortcut.display().to_string()),
         powershell_quote(&windows_script_path(target)),
         powershell_quote(&windows_script_path(working_dir)),
         powershell_quote(description),
         powershell_quote(arguments),
+        // The shell embeds the launcher first and the uninstall bin second.
+        if arguments.starts_with("--uninstall ") { 1 } else { 0 },
     );
     let status = Command::new("powershell.exe")
         .args([
@@ -1251,12 +1261,27 @@ mod tests {
         let launcher_link = desktop.join("LunaLauncher (NeoUI).lnk");
         create_shortcut_with_args(&target, &desktop_link, &install, "old link", "--uninstall").unwrap();
         create_shortcut(&target, &launcher_link, &install, "launcher").unwrap();
-        configure_uninstall_shortcut_at(&install, &desktop, &start, true).unwrap();
+        configure_shell_shortcuts_at(&install, &desktop, &start, EntryPoint::Both, true).unwrap();
         assert!(!desktop_link.exists());
         assert!(start_link.is_file());
         assert!(launcher_link.is_file());
-        configure_uninstall_shortcut_at(&install, &desktop, &start, false).unwrap();
+        let chooser = start.join("LunaLauncher.lnk");
+        assert!(chooser.is_file());
+        assert!(!desktop.join("LunaLauncher.lnk").exists());
+        let script = format!(
+            "$ErrorActionPreference='Stop'; $ws=New-Object -ComObject WScript.Shell; $a=$ws.CreateShortcut('{}'); $b=$ws.CreateShortcut('{}'); if ($a.TargetPath -ine '{}' -or $a.Arguments -or $b.TargetPath -ine $a.TargetPath -or $b.Arguments -notlike '--uninstall *' -or $b.IconLocation -notmatch ',\\s*1$') {{ exit 1 }}",
+            powershell_quote(&windows_script_path(&chooser)),
+            powershell_quote(&windows_script_path(&start_link)),
+            powershell_quote(&windows_script_path(&target)),
+        );
+        assert!(Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).status().unwrap().success());
+        configure_shell_shortcuts_at(&install, &desktop, &start, EntryPoint::Classic, true).unwrap();
+        assert!(!chooser.exists());
+        assert!(start_link.exists());
+        configure_shell_shortcuts_at(&install, &desktop, &start, EntryPoint::Both, true).unwrap();
+        configure_shell_shortcuts_at(&install, &desktop, &start, EntryPoint::Both, false).unwrap();
         assert!(!start_link.exists());
+        assert!(!chooser.exists());
     }
 
     #[test]

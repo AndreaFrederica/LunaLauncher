@@ -1,5 +1,21 @@
 //! Update an existing Windows installation without running first-install setup.
 mod in_place;
+pub mod backups;
+
+struct MaintenanceLock(PathBuf);
+impl MaintenanceLock {
+    fn acquire(root: &Path) -> Result<Self> {
+        let name = root.file_name().context("Missing installation name")?.to_string_lossy();
+        let path = root.with_file_name(format!(".{name}.luna-update.lock"));
+        fs::OpenOptions::new().write(true).create_new(true).open(&path)
+            .with_context(|| format!("acquire update lock at {}", path.display()))?;
+        Ok(Self(path))
+    }
+}
+impl Drop for MaintenanceLock {
+    fn drop(&mut self) { let _ = fs::remove_file(&self.0); }
+}
+
 use crate::{
     archive,
     config::{self, EntryPoint, InstallConfig, InstanceLayoutMode, InstanceStoreFormat},
@@ -269,7 +285,7 @@ pub fn refresh_user_integration(target: &Path) -> Result<()> {
 fn configure_user_integration(target: &Path, saved: &InstallConfig) -> Result<()> {
     platform::configure_windows_installation(target, saved.portable_mode)?;
     platform::configure_user_path(target, saved.add_to_path && !saved.portable_mode)?;
-    platform::configure_uninstall_shortcut(target, saved.start_menu_shortcuts)
+    platform::configure_shell_shortcuts(target, saved.entry_point, saved.start_menu_shortcuts && !saved.portable_mode)
 }
 
 pub fn installed_entry(target: &Path) -> Result<EntryPoint> {
@@ -368,7 +384,7 @@ pub fn apply_with_progress(
     if target.parent().is_none() || target.file_name().is_none() {
         bail!("refusing to update a filesystem root");
     }
-    if !target.join("lunalauncher.exe").is_file() {
+    if !target.join("lunalauncher.exe").is_file() && !(local_update.is_some() && crate::version::recorded_version(&target).is_some()) {
         bail!("target is not a Windows Luna installation");
     }
     if std::env::current_exe()?.canonicalize()?.starts_with(&target)
@@ -404,18 +420,10 @@ pub fn apply_with_progress(
     progress(0.05, "等待当前安装的启动器退出（最长 120 秒）…");
     platform::wait_for_installation_exit(&target)?;
     // Share the sibling maintenance lock with the uninstaller.
-    let lock_path = target.with_file_name(format!(
-        ".{}.luna-update.lock",
-        target.file_name().unwrap().to_string_lossy()
-    ));
-    let _lock = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&lock_path)
-        .with_context(|| format!("acquire update lock at {}", lock_path.display()))?;
+    let _lock = MaintenanceLock::acquire(&target)?;
     let result = (|| {
         if let Some(confirmed) = local_update {
-            let installed = probe_launcher(&target.join("lunalauncher.exe"))?;
+            let installed = crate::version::version_before_repair(&target)?;
             match confirmed {
                 LocalUpdate::UpgradeTo(expected) if installed >= expected => {
                     bail!("installed version {installed} is already at least {expected}");
@@ -528,7 +536,6 @@ pub fn apply_with_progress(
         Ok(())
     })();
     drop(_lock);
-    let _ = fs::remove_file(&lock_path);
     if result.is_ok() {
         progress(1.0, "更新完成");
     }

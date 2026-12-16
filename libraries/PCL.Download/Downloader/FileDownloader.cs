@@ -300,7 +300,7 @@ public static class FileDownloader
     // Downloader creates separate requests for probes, ranges and retries. Inject
     // headers on each send, before the pooled transport sees the request.
     private sealed class SourceHandler(Uri source, IReadOnlyDictionary<string, string> fields,
-                                       HttpMessageInvoker transport, bool gateway = false) : HttpMessageHandler
+                                       HttpMessageInvoker transport, bool gateway = false, DownloadFile? file = null, string? key = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -328,6 +328,8 @@ public static class FileDownloader
                 if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) ||
                     response.Headers.Location is not { } location)
                 {
+                    if (file != null && key != null)
+                        file.SourceStatus[key] = (int)response.StatusCode;
                     response.RequestMessage = outgoing;
                     return response;
                 }
@@ -344,7 +346,7 @@ public static class FileDownloader
     private static HttpClient GetHttpClient(string url, DownloadFile? file)
     {
         if (file != null && file.SourceHeaders.TryGetValue(url, out var fields))
-            return new HttpClient(new SourceHandler(new Uri(url), fields, Volatile.Read(ref SourceTransport)))
+            return new HttpClient(new SourceHandler(new Uri(url), fields, Volatile.Read(ref SourceTransport), file: file, key: url))
             {
                 DefaultRequestVersion = System.Net.HttpVersion.Version20,
                 DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,

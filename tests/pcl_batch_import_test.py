@@ -120,7 +120,7 @@ def main():
                     with zipfile.ZipFile(invalid, 'w') as archive:
                         archive.writestr('manifest.json', json.dumps(broken))
                     reply = sidecar.call('launcher/execute', dict(operation='neo.task.start', parameters=dict(
-                        operation='instance.import', parameters=dict(source=str(invalid), name='Invalid fixture'))))
+                        operation='instance.import', parameters=dict(source=str(invalid), name='Invalid fixture', targetFormat='prism'))))
                     assert reply['ok'], reply
                     until = time.monotonic()+30
                     saw_metadata = False
@@ -141,11 +141,18 @@ def main():
                         if interaction.get('interactionId'):
                             sidecar.ok('neo.task.respond', taskId=state['taskId'], interactionId=interaction['interactionId'], value=0)
                         if state['finished']:
+                            if inspect_metadata:
+                                # Luna 12 keeps the instance if optional game downloads fail.
+                                assert state['state'] == 'succeeded' and state['createdInstanceId'], state
+                                text = ''.join(sidecar.stderr)
+                                assert all(word in text for word in expected), (expected, text)
+                                assert 'api.modrinth.com/v2/net.minecraftforge' not in text, text
+                                assert saw_metadata, state
+                                return
                             assert state['state'] == 'failed', state
                             text = json.dumps(state)
                             assert all(word in text for word in expected), (expected, state)
                             assert sidecar.process.poll() is None
-                            if inspect_metadata: assert saw_metadata, state
                             return
                         time.sleep(.05)
                     raise AssertionError('Invalid manifest test timed out')
@@ -161,9 +168,9 @@ def main():
                 expect_failure(manifest, ['manifest.json', 'CurseForge', 'projectID=102', 'fileID=202'])
                 versions.append(missing)
                 expect_failure({**manifest, 'files': [], 'minecraft': dict(version='1.20.1',
-                    modLoaders=[dict(id='forge-47.4.20', primary=True)])}, ['47.4.20', 'Not Found', 'net.minecraftforge'], inspect_metadata=True)
+                    modLoaders=[dict(id='forge-47.4.20', primary=True)])}, ['Minecraft Forge 47.4.20', 'HTTP 404'], inspect_metadata=True)
                 reply = sidecar.call('launcher/execute', dict(operation='neo.task.start', parameters=dict(
-                    operation='instance.import', parameters=dict(source=str(pack), name='Batch fixture'))))
+                    operation='instance.import', parameters=dict(source=str(pack), name='Batch fixture', targetFormat='prism'))))
                 assert reply['ok'], reply
                 task_id = reply['data']['taskId']
                 deadline = time.monotonic()+90

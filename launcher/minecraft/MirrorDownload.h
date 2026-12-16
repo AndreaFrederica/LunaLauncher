@@ -101,6 +101,19 @@ public:
     /// request whose current URL is the first item in that list.
     static void configureFallbacks(Net::Request* request, const QString& officialUrl, const ResolvedMirror& mirror);
 
+    /// Record a runtime download or integrity failure for a candidate URL so
+    /// subsequent requests temporarily deprioritize/circuit-break that host.
+    static void reportFailure(const QString& url, int httpStatus = 0, bool integrityFailure = false);
+
+    /// Record a runtime success for a candidate URL to clear circuit-breaker penalties.
+    static void reportSuccess(const QString& url);
+
+    /// Return true if the URL's host is currently in a circuit-breaker cooldown window.
+    static bool isCircuitOpen(const QString& url);
+
+    /// Clear cached probe latency and runtime circuit-breaker state (for tests).
+    static void resetHealthState();
+
     /// Convenience overload that resolves the mirror from the given settings first.
     static QString rewriteUrl(const QString& url, SettingsObject* settings);
 };

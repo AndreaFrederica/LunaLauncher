@@ -26,6 +26,8 @@
 #include <QNetworkRequest>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QSet>
 #include <algorithm>
 
@@ -57,8 +59,19 @@ struct ProbeScore {
     qint64 measuredAt = 0;
 };
 
+struct HostHealth {
+    int consecutiveFailures = 0;
+    qint64 openUntilMs = 0;
+};
+
+QMutex healthMutex;
 QHash<QString, ProbeScore> probeScores;
 QSet<QString> probesInFlight;
+QHash<QString, HostHealth> hostHealth;
+
+constexpr qint64 kProbeTtlMs = 10 * 60 * 1000;
+constexpr qint64 kBaseCircuitCooldownMs = 30 * 1000;
+constexpr qint64 kMaxCircuitCooldownMs = 5 * 60 * 1000;
 
 QString probeKey(const QString& url)
 {
@@ -81,10 +94,13 @@ void scheduleProbe(const MirrorUrlCandidate& candidate)
     if (key.isEmpty())
         return;
     const auto now = QDateTime::currentMSecsSinceEpoch();
-    if (probeScores.contains(key) && now - probeScores.value(key).measuredAt < 10 * 60 * 1000)
-        return;
-    if (probesInFlight.contains(key))
-        return;
+    {
+        QMutexLocker lock(&healthMutex);
+        if (probeScores.contains(key) && now - probeScores.value(key).measuredAt < kProbeTtlMs)
+            return;
+        if (probesInFlight.contains(key))
+            return;
+    }
 
     QUrl url(sourceUrl);
     if (!hasExplicitProbe)
@@ -98,7 +114,12 @@ void scheduleProbe(const MirrorUrlCandidate& candidate)
     if (!network)
         return;
 
-    probesInFlight.insert(key);
+    {
+        QMutexLocker lock(&healthMutex);
+        if (probesInFlight.contains(key))
+            return;
+        probesInFlight.insert(key);
+    }
     auto timer = std::make_shared<QElapsedTimer>();
     timer->start();
     QNetworkRequest request(url);
@@ -107,9 +128,16 @@ void scheduleProbe(const MirrorUrlCandidate& candidate)
     QObject::connect(reply, &QNetworkReply::finished, reply, [reply, key, timer]() {
         const auto elapsed = timer->elapsed();
         const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const bool reachable = reply->error() == QNetworkReply::NoError || status > 0;
-        probeScores.insert(key, { reachable ? elapsed : 60000, QDateTime::currentMSecsSinceEpoch() });
-        probesInFlight.remove(key);
+        // Treat 2xx/3xx/4xx (except 429 rate-limit) as reachable since mirror roots
+        // commonly return 403/404 to HEAD /, while 5xx/429/network errors indicate trouble.
+        const bool reachable =
+            (status >= 200 && status < 500 && status != 429) ||
+            (reply->error() == QNetworkReply::NoError && status == 0);
+        {
+            QMutexLocker lock(&healthMutex);
+            probeScores.insert(key, { reachable ? elapsed : 60000, QDateTime::currentMSecsSinceEpoch() });
+            probesInFlight.remove(key);
+        }
         reply->deleteLater();
     });
 }
@@ -280,6 +308,7 @@ QList<QString> MirrorDownload::rewriteUrls(const QString& url, const ResolvedMir
     struct RankedCandidate {
         MirrorUrlCandidate candidate;
         qsizetype index = 0;
+        bool circuitOpen = false;
         bool measured = false;
         qint64 score = 0;
     };
@@ -289,11 +318,21 @@ QList<QString> MirrorDownload::rewriteUrls(const QString& url, const ResolvedMir
         const auto& candidate = candidates.at(i);
         scheduleProbe(candidate);
         const auto key = probeKey(candidate.probeUrl.isEmpty() ? candidate.url : candidate.probeUrl);
-        const auto score = probeScores.value(key);
-        const bool measured = !key.isEmpty() && score.measuredAt > 0 && now - score.measuredAt < 10 * 60 * 1000;
-        ranked.append({ candidate, i, measured, measured ? score.milliseconds : 0 });
+        const auto hostKey = probeKey(candidate.url);
+        ProbeScore score;
+        bool circuitOpen = false;
+        {
+            QMutexLocker lock(&healthMutex);
+            score = probeScores.value(key);
+            const auto health = hostHealth.value(hostKey);
+            circuitOpen = !hostKey.isEmpty() && health.openUntilMs > now;
+        }
+        const bool measured = !key.isEmpty() && score.measuredAt > 0 && now - score.measuredAt < kProbeTtlMs;
+        ranked.append({ candidate, i, circuitOpen, measured, measured ? score.milliseconds : 0 });
     }
     std::stable_sort(ranked.begin(), ranked.end(), [](const auto& left, const auto& right) {
+        if (left.circuitOpen != right.circuitOpen)
+            return !left.circuitOpen;
         if (left.measured != right.measured)
             return left.measured;
         if (left.measured && left.score != right.score)
@@ -311,12 +350,74 @@ QList<QString> MirrorDownload::rewriteUrls(const QString& url, const ResolvedMir
 
 QList<QString> MirrorDownload::downloadUrls(const QString& url, const ResolvedMirror& mirror)
 {
-    QList<QString> result = rewriteUrls(url, mirror);
-    if (!result.contains(url))
-        result.append(url);
+    const QList<QString> rewritten = rewriteUrls(url, mirror);
+    QList<QString> healthy;
+    QList<QString> broken;
+    for (const auto& candidate : rewritten) {
+        if (isCircuitOpen(candidate))
+            broken.append(candidate);
+        else
+            healthy.append(candidate);
+    }
+    if (!healthy.contains(url) && !broken.contains(url)) {
+        if (isCircuitOpen(url))
+            broken.append(url);
+        else
+            healthy.append(url);
+    }
+    QList<QString> result = healthy + broken;
     if (result.isEmpty())
         result.append(url);
     return result;
+}
+
+void MirrorDownload::reportFailure(const QString& url, int httpStatus, bool integrityFailure)
+{
+    const auto key = probeKey(url);
+    if (key.isEmpty())
+        return;
+
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    const int threshold = (integrityFailure || httpStatus == 429 || httpStatus >= 500) ? 2 : 3;
+
+    QMutexLocker lock(&healthMutex);
+    auto& health = hostHealth[key];
+    health.consecutiveFailures += 1;
+    if (health.consecutiveFailures >= threshold) {
+        const int exponent = qMin(health.consecutiveFailures - threshold, 4);
+        const qint64 cooldownMs = qMin<qint64>(kBaseCircuitCooldownMs << exponent, kMaxCircuitCooldownMs);
+        health.openUntilMs = qMax(health.openUntilMs, now + cooldownMs);
+    }
+}
+
+void MirrorDownload::reportSuccess(const QString& url)
+{
+    const auto key = probeKey(url);
+    if (key.isEmpty())
+        return;
+
+    QMutexLocker lock(&healthMutex);
+    hostHealth.remove(key);
+}
+
+bool MirrorDownload::isCircuitOpen(const QString& url)
+{
+    const auto key = probeKey(url);
+    if (key.isEmpty())
+        return false;
+
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    QMutexLocker lock(&healthMutex);
+    const auto it = hostHealth.constFind(key);
+    return it != hostHealth.constEnd() && it->openUntilMs > now;
+}
+
+void MirrorDownload::resetHealthState()
+{
+    QMutexLocker lock(&healthMutex);
+    probeScores.clear();
+    probesInFlight.clear();
+    hostHealth.clear();
 }
 
 void MirrorDownload::configureFallbacks(Net::Request* request, const QString& officialUrl, const ResolvedMirror& mirror)

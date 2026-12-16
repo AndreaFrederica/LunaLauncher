@@ -154,6 +154,9 @@ class Request : public Task {
             m_options &= ~static_cast<int>(Option::AutoRetry);
     }
 
+    static void disableHttp2ForHost(const QUrl& url);
+    static bool isHttp2DisabledForHost(const QUrl& url);
+    static void resetHttp2HostCache();
     QUrl url() const;
     void setUrl(QUrl url)
     {

@@ -16,6 +16,8 @@
  */
 
 #include "net/PclDownloadTask.h"
+#include "minecraft/MirrorDownload.h"
+#include <QJsonDocument>
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -91,6 +93,24 @@ QJsonObject PclDownloadTask::fileDescriptor() const
     return object;
 }
 
+void PclDownloadTask::recordSourceStatus(const QJsonObject& file)
+{
+    const auto codes = file.value("sourceStatus").toArray();
+    const auto urls = downloadUrls();
+    for (qsizetype i = 0; i < codes.size() && i < urls.size(); ++i) {
+        const int code = codes.at(i).toInt();
+        if (code <= 0)
+            continue;
+        m_statusCode = code;
+        if (urls.size() > 1) {
+            if (code >= 400)
+                MirrorDownload::reportFailure(urls.at(i).toString(), code);
+            else if (code >= 200 && code < 300 && file.value("state").toInt() == 5)
+                MirrorDownload::reportSuccess(urls.at(i).toString());
+        }
+    }
+}
+
 void PclDownloadTask::startBatchProxy()
 {
     prepareOutput();
@@ -115,6 +135,18 @@ bool PclDownloadTask::finishBatchProxy()
     m_batchProxy = false;
     finishDownload();
     return wasSuccessful();
+}
+
+void PclDownloadTask::recoverBatchFile(const QString& reason)
+{
+    if (!m_batchProxy || m_finished || m_abortRequested) {
+        failBatchProxy(reason);
+        return;
+    }
+    m_batchProxy = false;
+    m_usingPcl = false;
+    discardStagedOutput();
+    startQtFallback(reason, ".NET-batch");
 }
 
 void PclDownloadTask::failBatchProxy(const QString& reason)
@@ -236,6 +268,11 @@ void PclDownloadTask::onTaskEvent(int taskId, int eventType, qint64 downloaded, 
     auto& lib = PclDownloadLibrary::instance();
     recordTransfer(".NET", "file", eventType == static_cast<int>(PclDownloadEvent::Progress) ? qMax(0, threads) : 0);
 
+    if (!m_abortRequested && eventType != static_cast<int>(PclDownloadEvent::Progress)) {
+        const auto files = QJsonDocument::fromJson(lib.taskProgressDetailJson(taskId)).object().value("files").toArray();
+        if (!files.isEmpty())
+            recordSourceStatus(files.first().toObject());
+    }
     switch (static_cast<PclDownloadEvent>(eventType)) {
         case PclDownloadEvent::Progress: {
             // Only a change in the number of received bytes counts as progress:
@@ -365,7 +402,8 @@ void PclDownloadTask::failOrAbort(const QString& reason)
         return;
     }
     m_error = QNetworkReply::UnknownNetworkError;
-    m_errorString = reason.isEmpty() ? tr("PCL.Download failed for %1").arg(m_url.toString()) : reason;
+    m_errorString = m_statusCode >= 400 ? tr("HTTP %1").arg(m_statusCode) :
+                    reason.isEmpty() ? tr("PCL.Download failed for %1").arg(m_url.toString()) : reason;
     emitFailed(m_errorString);
 }
 

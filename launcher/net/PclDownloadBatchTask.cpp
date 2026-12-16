@@ -31,6 +31,7 @@ PclDownloadBatchTask::PclDownloadBatchTask(QList<PclDownloadTask::Ptr> tasks) : 
 void PclDownloadBatchTask::executeTask()
 {
     m_done = false;
+    m_recovering = false;
     m_cancelled = false;
     m_stopReason.clear();
     m_batchId = -1;
@@ -142,6 +143,15 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
         const auto& task = m_tasks.at(i);
         // Validate each finished file before marking it successful. When one
         // download fails, keep successful files out of the manual recovery list.
+        if (!m_cancelled && !task->isFinished() && (nativeState == 5 || (nativeState == 6 && !m_stallClock.isValid())))
+            task->recordSourceStatus(file);
+        // Keep final HTTP refusals on their own file. Transport failures
+        // remain eligible for the configured Qt fallback after native release.
+        if (!m_cancelled && nativeState == 6 && !m_stallClock.isValid() && !task->isFinished()) {
+            const int code = task->replyStatusCode();
+            if (code == 401 || code == 403 || code == 404 || code == 429)
+                task->failBatchProxy(tr("HTTP %1").arg(code));
+        }
         if (!m_cancelled && nativeState == 5 && !task->isFinished())
             task->finishBatchProxy();
         if (m_done || batchId != m_batchId)
@@ -192,6 +202,45 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
         setTransferRate(speed);
 }
 
+void PclDownloadBatchTask::recoverNext(int index, const QString& error)
+{
+    while (index < m_tasks.size() && m_tasks.at(index)->isFinished())
+        ++index;
+    if (m_cancelled || index == m_tasks.size()) {
+        complete(!m_cancelled, error);
+        return;
+    }
+    const auto& task = m_tasks.at(index);
+    auto& step = *m_step_progress.at(index);
+    step.state = TaskStepState::Running;
+    step.status = tr("Retrying with Qt");
+    step.details.clear();
+    step.transfer = QJsonObject{{"engine", "Qt"}, {"route", ".NET-batch"}};
+    emit stepProgress(step);
+    if (m_cancelled) {
+        complete(false, m_stopReason);
+        return;
+    }
+    const auto progress = connect(task.get(), &Task::progress, this, [this, index](qint64 current, qint64 total) {
+        auto& row = *m_step_progress.at(index);
+        row.current = current;
+        row.total = total;
+        row.transferRate = m_tasks.at(index)->getTransferRate();
+        emit stepProgress(row);
+    });
+    connect(task.get(), &Task::finished, this, [this, index, error, progress]() {
+        disconnect(progress);
+        auto& row = *m_step_progress.at(index);
+        row.state = m_tasks.at(index)->wasSuccessful() ? TaskStepState::Succeeded : TaskStepState::Failed;
+        row.transferRate = 0;
+        row.status = m_tasks.at(index)->wasSuccessful() ? tr("Downloaded") : tr("Download failed");
+        row.details = m_tasks.at(index)->errorString();
+        emit stepProgress(row);
+        recoverNext(index + 1, error);
+    }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
+    task->recoverBatchFile(error);
+}
+
 void PclDownloadBatchTask::complete(bool success, const QString& error)
 {
     if (m_done)
@@ -199,6 +248,17 @@ void PclDownloadBatchTask::complete(bool success, const QString& error)
     m_done = true;
     m_progressTimer.stop();
     disconnect(PclDownloadLibrary::instance().bridge(), nullptr, this, nullptr);
+    if (!success && !m_cancelled && !m_recovering && APPLICATION_DYN &&
+        APPLICATION->settings()->get("PclDownloadFallbackToQt").toBool()) {
+        m_recovering = true;
+        m_done = false;
+        if (m_batchId >= 0) {
+            PclDownloadLibrary::instance().releaseTask(m_batchId);
+            m_batchId = -1;
+        }
+        recoverNext(0, error);
+        return;
+    }
     bool allSucceeded = success;
     for (qsizetype i = 0; i < m_tasks.size(); ++i) {
         const auto& task = m_tasks.at(i);
@@ -241,6 +301,11 @@ bool PclDownloadBatchTask::abort()
         return true;
     m_cancelled = true;
     m_stopReason = tr("PCL.Download batch aborted");
+    if (m_recovering) {
+        for (const auto& task : m_tasks)
+            if (task->isRunning()) task->abort();
+        return true;
+    }
     m_progressTimer.stop();
     if (m_batchId >= 0)
         PclDownloadLibrary::instance().abortDownload(m_batchId);

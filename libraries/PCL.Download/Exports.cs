@@ -132,8 +132,9 @@ public static class Exports
                     if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
                         uri.Scheme is not ("http" or "https") || urls.Contains(url)) return -1;
                     urls.Add(url);
-                    if (!source.TryGetProperty("headers", out var fields)) continue;
                     var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    headers.Add(url, values);
+                    if (!source.TryGetProperty("headers", out var fields)) continue;
                     foreach (var field in fields.EnumerateObject())
                     {
                         var value = field.Value.GetString();
@@ -142,7 +143,6 @@ public static class Exports
                                 "transfer-encoding" or "connection" or "proxy-authorization") return -1;
                         values.Add(field.Name, value);
                     }
-                    if (values.Count != 0) headers.Add(url, values);
                 }
                 if (urls.Count == 0) return -1;
                 var checker = !string.IsNullOrEmpty(hash) || size >= 0 ? new FileChecker(actualSize: size, hash: hash) : null;
@@ -423,6 +423,14 @@ public static class Exports
                 sb.Append(",\"downloaded\":").Append(file.DownloadedBytes);
                 sb.Append(",\"speed\":").Append(file.Speed);
                 sb.Append(",\"threads\":").Append(file.ActiveThreads);
+                // Match the descriptor order without exposing URLs or headers.
+                sb.Append(",\"sourceStatus\":[");
+                for (var i = 0; i < file.Urls.Count; ++i)
+                {
+                    if (i != 0) sb.Append(',');
+                    sb.Append(file.SourceStatus.TryGetValue(file.Urls[i], out var code) ? code : 0);
+                }
+                sb.Append(']');
                 sb.Append(",\"hasError\":").Append(file.Errors.Count > 0 ? "true" : "false");
                 sb.Append('}');
             }

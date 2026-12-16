@@ -13,6 +13,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "BuildConfig.h"
+#include "modplatform/ModApiMirror.h"
+#include "settings/INISettingsObject.h"
 #include "minecraft/MirrorDownload.h"
 #include "net/Request.h"
 #include "net/ByteArraySink.h"
@@ -201,6 +204,114 @@ class DownloadIntegrityTest : public QObject {
 
         QString error;
         QVERIFY2(dl->verifyFileIntegrity(path, &error), qPrintable(error));
+    }
+
+    void mirrorCircuitBreakerDeprioritizesFailingHostAndRecoversOnSuccess()
+    {
+        MirrorDownload::resetHealthState();
+        MirrorDownload::ResolvedMirror mirror;
+        mirror.modrinthCdnBase = QStringLiteral("https://mirror.example.com/");
+
+        const QString officialUrl = QStringLiteral("https://cdn.modrinth.com/data/x.jar");
+        const QString mirroredUrl = QStringLiteral("https://mirror.example.com/data/x.jar");
+
+        auto urls = MirrorDownload::downloadUrls(officialUrl, mirror);
+        QCOMPARE(urls.size(), 2);
+        QCOMPARE(urls.at(0), mirroredUrl);
+        QCOMPARE(urls.at(1), officialUrl);
+
+        // First severe failure does not open the circuit yet.
+        MirrorDownload::reportFailure(mirroredUrl, 503, false);
+        QVERIFY(!MirrorDownload::isCircuitOpen(mirroredUrl));
+
+        // Second severe failure (e.g. checksum mismatch) trips the circuit.
+        MirrorDownload::reportFailure(mirroredUrl, 200, true);
+        QVERIFY(MirrorDownload::isCircuitOpen(mirroredUrl));
+
+        urls = MirrorDownload::downloadUrls(officialUrl, mirror);
+        QCOMPARE(urls.size(), 2);
+        QCOMPARE(urls.at(0), officialUrl);
+        QCOMPARE(urls.at(1), mirroredUrl);
+
+        // A subsequent success closes the circuit and restores mirror priority.
+        MirrorDownload::reportSuccess(mirroredUrl);
+        QVERIFY(!MirrorDownload::isCircuitOpen(mirroredUrl));
+        urls = MirrorDownload::downloadUrls(officialUrl, mirror);
+        QCOMPARE(urls.at(0), mirroredUrl);
+
+        MirrorDownload::resetHealthState();
+    }
+
+    void mirrorCircuitBreakerThresholdDiffersForOrdinaryErrors()
+    {
+        MirrorDownload::resetHealthState();
+        const QString url = QStringLiteral("https://bmclapi2.bangbang93.com/assets/ab/abcdef");
+
+        MirrorDownload::reportFailure(url, 404, false);
+        MirrorDownload::reportFailure(url, 404, false);
+        QVERIFY(!MirrorDownload::isCircuitOpen(url));
+
+        MirrorDownload::reportFailure(url, 404, false);
+        QVERIFY(MirrorDownload::isCircuitOpen(url));
+
+        MirrorDownload::resetHealthState();
+    }
+
+    void modApiMirrorOfficialFallbackAndCircuitBreaker()
+    {
+        MirrorDownload::resetHealthState();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        INISettingsObject settings(dir.filePath("test.cfg"));
+        settings.registerSetting("ModrinthMirror", ModApiMirror::MCIM);
+        settings.registerSetting("ModrinthMirrorURL", QString());
+        settings.registerSetting("CurseForgeMirror", ModApiMirror::MCIM);
+        settings.registerSetting("CurseForgeMirrorURL", QString());
+
+        const QUrl modrinthMirrored(QStringLiteral("https://mod.mcimirror.top/modrinth/v2/search?query=sodium"));
+        const QUrl modrinthOfficial(BuildConfig.MODRINTH_PROD_URL + QStringLiteral("/search?query=sodium"));
+        QCOMPARE(ModApiMirror::officialFallbackUrl(modrinthMirrored, &settings), modrinthOfficial);
+        QVERIFY(!ModApiMirror::officialFallbackUrl(QUrl("https://mod.mcimirror.top/modrinth/v2/net.minecraftforge/47.4.20.json"), &settings).isValid());
+
+        const QUrl curseMirrored(QStringLiteral("https://mod.mcimirror.top/curseforge/v1/mods/123"));
+        const QUrl curseOfficial(BuildConfig.FLAME_BASE_URL + QStringLiteral("/mods/123"));
+        QCOMPARE(ModApiMirror::officialFallbackUrl(curseMirrored, &settings), curseOfficial);
+
+        // Healthy mirror: mirror stays primary, official is configured as fallback.
+        auto [reqHealthy, bufHealthy] = Net::Request::makeByteArray(modrinthMirrored);
+        Q_UNUSED(bufHealthy)
+        ModApiMirror::configureFallback(reqHealthy.get(), &settings);
+        QCOMPARE(reqHealthy->url(), modrinthMirrored);
+        QCOMPARE(reqHealthy->fallbackUrl(), modrinthOfficial);
+
+        // Circuit-broken mirror: official becomes primary, mirror becomes fallback.
+        MirrorDownload::reportFailure(modrinthMirrored.toString(), 502, false);
+        MirrorDownload::reportFailure(modrinthMirrored.toString(), 502, false);
+        QVERIFY(MirrorDownload::isCircuitOpen(modrinthMirrored.toString()));
+
+        auto [reqBroken, bufBroken] = Net::Request::makeByteArray(modrinthMirrored);
+        Q_UNUSED(bufBroken)
+        ModApiMirror::configureFallback(reqBroken.get(), &settings);
+        QCOMPARE(reqBroken->url(), modrinthOfficial);
+        QCOMPARE(reqBroken->fallbackUrl(), modrinthMirrored);
+
+        MirrorDownload::resetHealthState();
+    }
+
+    void http2HostDowngradeCacheWorks()
+    {
+        Net::Request::resetHttp2HostCache();
+        const QUrl urlA(QStringLiteral("https://Mirror.Example.COM/assets/a"));
+        const QUrl urlB(QStringLiteral("https://mirror.example.com/assets/b"));
+        const QUrl urlOtherPort(QStringLiteral("https://mirror.example.com:8443/assets/b"));
+
+        QVERIFY(!Net::Request::isHttp2DisabledForHost(urlA));
+        Net::Request::disableHttp2ForHost(urlA);
+        QVERIFY(Net::Request::isHttp2DisabledForHost(urlB));
+        QVERIFY(!Net::Request::isHttp2DisabledForHost(urlOtherPort));
+
+        Net::Request::resetHttp2HostCache();
+        QVERIFY(!Net::Request::isHttp2DisabledForHost(urlB));
     }
 
    private:

@@ -72,7 +72,53 @@
 #include "MMCTime.h"
 #include "StringUtils.h"
 
+#include <QMutex>
+#include <QSet>
+#include "minecraft/MirrorDownload.h"
 namespace Net {
+namespace {
+QMutex g_http2Mutex;
+QSet<QString> g_http2DisabledHosts;
+
+QString http2HostKey(const QUrl& url)
+{
+    if (!url.isValid() || url.host().isEmpty())
+        return {};
+    return url.host().toLower() + (url.port() > 0 ? QStringLiteral(":%1").arg(url.port()) : QString());
+}
+
+bool isHttp2ProtocolError(QNetworkReply::NetworkError error)
+{
+    return error == QNetworkReply::ProtocolFailure || error == QNetworkReply::ProtocolInvalidOperationError ||
+           error == QNetworkReply::ProxyConnectionClosedError;
+}
+}  // namespace
+
+void Request::disableHttp2ForHost(const QUrl& url)
+{
+    const auto key = http2HostKey(url);
+    if (key.isEmpty())
+        return;
+    QMutexLocker lock(&g_http2Mutex);
+    g_http2DisabledHosts.insert(key);
+}
+
+bool Request::isHttp2DisabledForHost(const QUrl& url)
+{
+    const auto key = http2HostKey(url);
+    if (key.isEmpty())
+        return false;
+    QMutexLocker lock(&g_http2Mutex);
+    return g_http2DisabledHosts.contains(key);
+}
+
+void Request::resetHttp2HostCache()
+{
+    QMutexLocker lock(&g_http2Mutex);
+    g_http2DisabledHosts.clear();
+}
+
+
 
 void Request::initializeOptions(Options options)
 {
@@ -421,6 +467,8 @@ void Request::executeTask()
         return;
 
     QNetworkRequest request(m_url);
+    if (isHttp2DisabledForHost(m_url))
+        request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     request.setMaximumRedirectsAllowed(10);
     const auto initResult = m_sink->init(request);
     if (!initResult) {
@@ -586,6 +634,17 @@ void Request::downloadFinished()
         fail(m_writeError);
         return;
     }
+    if (m_method == HttpMethod::Get && m_url.scheme() == "https" && !m_lastStatusCode &&
+        property("transfer").toJsonObject().value("engine") == "Qt" &&
+        isHttp2ProtocolError(m_lastError) && !isHttp2DisabledForHost(m_url)) {
+        disableHttp2ForHost(m_url);
+        retry(0);
+        return;
+    }
+#if defined(LAUNCHER_APPLICATION)
+    if (m_isMirrorRequest && (m_lastError != QNetworkReply::NoError || m_lastStatusCode >= 400))
+        MirrorDownload::reportFailure(m_url.toString(), m_lastStatusCode);
+#endif
     if (m_lastStatusCode == 429 && (m_isMirrorRequest || m_options.testFlag(Option::AutoRetry)) && ++m_retry_count < MAX_RETRIES) {
         const auto header = m_reply->rawHeader("Retry-After").trimmed();
         constexpr qint64 maxDelay = 300000;
@@ -608,6 +667,8 @@ void Request::downloadFinished()
             m_sink->abort();
             emitSucceeded();
         } else {
+            if (m_lastStatusCode >= 400 && m_lastStatusCode < 600 && !m_lastErrorString.startsWith(QStringLiteral("HTTP %1").arg(m_lastStatusCode)))
+                m_lastErrorString = QStringLiteral("HTTP %1: %2").arg(m_lastStatusCode).arg(m_lastErrorString);
             fail(m_lastErrorString);
         }
         return;
@@ -636,9 +697,15 @@ void Request::downloadFinished()
     }
     const auto result = m_sink->finalize(*m_reply.get());
     if (!result) {
+#if defined(LAUNCHER_APPLICATION)
+        if (m_isMirrorRequest) MirrorDownload::reportFailure(m_url.toString(), m_lastStatusCode, true);
+#endif
         fail(result.error());
         return;
     }
+#if defined(LAUNCHER_APPLICATION)
+    if (m_isMirrorRequest) MirrorDownload::reportSuccess(m_url.toString());
+#endif
     releaseReply();
     emitSucceeded();
 }

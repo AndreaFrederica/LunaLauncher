@@ -46,7 +46,9 @@ class PclDownloadTask : public Request {
     bool abort() override;
     QString targetPath() const { return m_targetPath; }
     QJsonObject fileDescriptor() const;
+    void recordSourceStatus(const QJsonObject& file);
     void startBatchProxy();
+    void recoverBatchFile(const QString& reason);
     bool finishBatchProxy();
     void failBatchProxy(const QString& reason);
     int replyStatusCode() const override { return m_usingQt ? Request::replyStatusCode() : m_statusCode; }

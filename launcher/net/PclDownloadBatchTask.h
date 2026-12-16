@@ -35,6 +35,8 @@ private:
     QString m_stopReason;
     bool m_cancelled = false;
     bool m_done = false;
+    bool m_recovering = false;
+    void recoverNext(int index, const QString& error);
 };
 
 } // namespace Net

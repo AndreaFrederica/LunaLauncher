@@ -173,7 +173,7 @@ void BaseEntityLoadTask::executeTask()
     entry->setStale(true);
     // Metadata needs request-level URLs, HTTP cache headers and validators even
     // when the file downloader is configured to batch through a native backend.
-    auto dl = Net::ApiRequest::makeCached(url, entry, Net::Request::Option::ForceQt);
+    auto dl = Net::ApiRequest::makeCached(url, entry, Net::Request::Option::RequireResponseHeaders);
     dl->setProgress(0, -1);
     dl->setProperty("progressSource", QVariantMap{ { "kind", "metadata" }, { "fileName", m_entity->localFilename() },
                                                   { "url", m_entity->sourceUrl().toString() } });

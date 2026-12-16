@@ -21,6 +21,30 @@ export const isTaskItemWaiting = (item: any): boolean => !isTaskItemFinished(ite
 export const taskItemLabel = (item: any): string => String(item?.source?.fileName || item?.label || item?.name || item?.status || item?.details || item?.type || i18n.global.t('tasks.title'));
 export const taskItemIsBytes = (item: any): boolean => item?.progressUnit === 'bytes' || item?.source?.kind === 'download';
 
+// Use the actual attempt, never the configured downloader or the task's name.
+export function taskTransferLabel(row: any): string {
+  const { engine, route, activeChunks } = row?.transfer ?? {};
+  if (!engine) return '';
+  const t = i18n.global.t;
+  const fallback = /^(\.NET|aria2)-(load|bridge|start|submit|stall)$/.exec(route);
+  if (fallback) return [fallback[1], '→', engine, '·', t('transfer.' + fallback[2])].join(' ');
+  if (engine === 'cache') return t('transfer.hit');
+  const parts = [engine];
+  if (['metadata', 'gateway', 'revalidate', 'forced', 'buffered', 'batch', 'stall', 'load', 'start'].includes(route))
+    parts.push(t('transfer.' + route));
+  if (isTaskItemActive(row) && Number.isInteger(activeChunks))
+    parts.push(t('transfer.chunks', { count: activeChunks }));
+  return parts.join(' · ');
+}
+
+export function taskTransferSummary(task: any): string {
+  const labels = new Set<string>();
+  for (const row of flattenTaskItems(task)) {
+    if (row.transfer?.engine) labels.add(taskTransferLabel({ transfer: row.transfer }));
+  }
+  return [...labels].join(' / ');
+}
+
 /** File counts are separate from metadata requests and internal wrapper tasks. */
 export function taskDownloadStats(task: any, inputRows?: any[]) {
   const rows = (inputRows || flattenTaskItems(task)).filter(row => taskItemIsBytes(row) && row?.source?.kind !== 'metadata');
@@ -60,6 +84,7 @@ export function taskRowsEqual(previous: any, next: any): boolean {
   if (a.length !== b.length) return false;
   const fields = ['id', 'label', 'state', 'current', 'total', 'progressUnit', 'status', 'details', 'transferRate', 'finished'];
   return a.every((row, index) => fields.every(field => row?.[field] === b[index]?.[field]) &&
+    ['engine', 'route', 'activeChunks'].every(field => row?.transfer?.[field] === b[index]?.transfer?.[field]) &&
     ['kind', 'fileName', 'url', 'requestUrl', 'requestStartedAt'].every(field => row?.source?.[field] === b[index]?.source?.[field]));
 }
 export function taskActiveItems(input: any, limit = 8): any[] {

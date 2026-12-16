@@ -11,7 +11,7 @@ globalThis.__taskProgressI18n = createI18n({ legacy: false, locale: 'zh-CN', mes
 const source = readFileSync(new URL('../src/themes/pcl/composables/useTaskProgress.ts', import.meta.url), 'utf8')
   .replace("import { i18n } from '../../../i18n';", 'const i18n = globalThis.__taskProgressI18n;');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { flattenTaskItems, taskActiveItems, taskProgressStats, taskItemProgressText, isTaskItemFinished, taskDownloadStats, taskRowsEqual } =
+const { taskTransferLabel, taskTransferSummary, flattenTaskItems, taskActiveItems, taskProgressStats, taskItemProgressText, isTaskItemFinished, taskDownloadStats, taskRowsEqual } =
   await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
 test('root count progress agrees with Qt even when visible file bytes have a different ratio', () => {
@@ -111,4 +111,16 @@ test('completion during initial status read cannot strand the launch dialog', as
   assert.equal(result.state, 'succeeded');
   assert.equal(removed, 1);
   delete globalThis.__taskEventsTestApi;
+});
+
+test('actual transport distinguishes native chunks, cache hits and fallback without leaking raw errors', () => {
+  const batch = { state: 'running', transfer: { engine: '.NET', route: 'batch', activeChunks: 3 } };
+  const retry = { transfer: { engine: 'Qt', route: '.NET-stall' }, error: 'sensitive-url' };
+  assert.equal(taskTransferLabel(batch), '.NET · 批量下载 · 活跃分片 3');
+  assert.equal(taskTransferLabel({ ...batch, state: 'succeeded' }), '.NET · 批量下载');
+  assert.equal(taskTransferLabel(retry), '.NET → Qt · 传输超时');
+  assert.equal(taskTransferLabel({ transfer: { engine: 'cache', route: 'hit' } }), '缓存命中');
+  assert.equal(taskTransferLabel({}), '');
+  assert.equal(taskTransferSummary({ children: [batch, batch, retry] }), '.NET · 批量下载 / .NET → Qt · 传输超时');
+  assert.equal(taskRowsEqual([batch], [{ ...batch, transfer: { ...batch.transfer, activeChunks: 1 } }]), false);
 });

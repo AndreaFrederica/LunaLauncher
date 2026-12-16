@@ -36,7 +36,7 @@ class Aria2Download : public Request {
     void checkStall();
 
    private:
-    void startQtFallback(const QString& reason);
+    void startQtFallback(const QString& reason, const QString& route);
     void finishFromTempFile();
     void commitVerifiedFile(const QByteArray& md5, int retries);
     void discardOutput();

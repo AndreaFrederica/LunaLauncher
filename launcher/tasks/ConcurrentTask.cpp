@@ -254,6 +254,7 @@ void ConcurrentTask::subTaskFinished(Task::Ptr task, TaskStepState state)
     updateTransferRate();
 
     auto& task_progress = *m_task_progress.value(task->getUid());
+    task_progress.transfer = task->property("transfer").toJsonObject();
     task_progress.state = state;
     task_progress.transferRate = 0;
     disconnect(task.get(), 0, this, 0);
@@ -293,6 +294,7 @@ void ConcurrentTask::subTaskStatus(Task::Ptr task, const QString& msg)
 void ConcurrentTask::subTaskDetails(Task::Ptr task, const QString& msg)
 {
     auto task_progress = m_task_progress.value(task->getUid());
+    task_progress->transfer = task->property("transfer").toJsonObject();
     task_progress->details = msg;
     task_progress->state = TaskStepState::Running;
 

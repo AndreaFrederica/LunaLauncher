@@ -194,12 +194,12 @@ void PclDownloadTask::executeTask()
 
     auto& lib = PclDownloadLibrary::instance();
     if (!lib.load()) {
-        startQtFallback(lib.errorString());
+        startQtFallback(lib.errorString(), ".NET-load");
         return;
     }
     auto* bridge = lib.bridge();
     if (!bridge) {
-        startQtFallback(tr("PCL.Download event bridge is unavailable"));
+        startQtFallback(tr("PCL.Download event bridge is unavailable"), ".NET-bridge");
         return;
     }
 
@@ -210,11 +210,12 @@ void PclDownloadTask::executeTask()
     prepareOutput();
     m_taskId = lib.startDownload(QJsonArray{ fileDescriptor() });
     if (m_taskId < 0) {
-        startQtFallback(tr("PCL.Download failed to start the download"));
+        startQtFallback(tr("PCL.Download failed to start the download"), ".NET-start");
         return;
     }
 
     m_usingPcl = true;
+    recordTransfer(".NET", "file", 0);
     startStallWatch();
     setStatus(tr("Downloading with PCL.Download: %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
 
@@ -228,12 +229,12 @@ void PclDownloadTask::executeTask()
 
 void PclDownloadTask::onTaskEvent(int taskId, int eventType, qint64 downloaded, qint64 total, qint64 speed, int threads)
 {
-    Q_UNUSED(threads)
     if (m_finished || taskId != m_taskId) {
         return;
     }
 
     auto& lib = PclDownloadLibrary::instance();
+    recordTransfer(".NET", "file", eventType == static_cast<int>(PclDownloadEvent::Progress) ? qMax(0, threads) : 0);
 
     switch (static_cast<PclDownloadEvent>(eventType)) {
         case PclDownloadEvent::Progress: {
@@ -275,7 +276,7 @@ void PclDownloadTask::onTaskEvent(int taskId, int eventType, qint64 downloaded, 
             discardStagedOutput();
             if (m_stalled && !m_abortRequested) {
                 m_usingPcl = false;
-                startQtFallback(m_errorString);
+                startQtFallback(m_errorString, ".NET-stall");
             } else {
                 failOrAbort(error);
             }
@@ -368,7 +369,7 @@ void PclDownloadTask::failOrAbort(const QString& reason)
     emitFailed(m_errorString);
 }
 
-void PclDownloadTask::startQtFallback(const QString& reason)
+void PclDownloadTask::startQtFallback(const QString& reason, const QString& route)
 {
     if (!APPLICATION->settings()->get("PclDownloadFallbackToQt").toBool()) {
         m_error = QNetworkReply::UnknownNetworkError;
@@ -376,7 +377,8 @@ void PclDownloadTask::startQtFallback(const QString& reason)
         emitFailed(reason);
         return;
     }
-    qCWarning(taskDownloadLogC) << getUid().toString() << "Falling back to Qt download for" << m_url << "because" << reason;
+    m_fallbackRoute = route;
+    qCWarning(taskDownloadLogC) << getUid().toString() << "Falling back to Qt" << route;
     Request::executeTask();
 }
 
@@ -441,7 +443,7 @@ void PclDownloadTask::handleStall()
 
     const int stalledTask = m_taskId;
     const int seconds = m_stallTimeoutMs / 1000;
-    const QString reason = tr("PCL.Download received no data for %1 s from %2").arg(seconds).arg(m_url.toString());
+    const QString reason = tr("PCL.Download received no data for %1 s").arg(seconds);
     qCWarning(taskDownloadLogC) << getUid().toString() << reason;
 
     // The terminal callback owns release and fallback, after native writes stop.

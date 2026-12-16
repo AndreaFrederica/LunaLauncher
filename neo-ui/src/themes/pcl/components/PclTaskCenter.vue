@@ -11,11 +11,20 @@
       </q-card-section>
 
       <q-card-section class="pcl-task-center__body">
+        <details v-if="diagnostics" class="pcl-transfer" @toggle="diagnosticsOpen = ($event.target as HTMLDetailsElement).open">
+          <summary>{{ t('transfer.title') }} · .NET {{ nativeStatus }}</summary>
+          <div>{{ t('transfer.preferred', { engine: ['Qt', 'aria2', '.NET'][diagnostics.configuredBackend] }) }}</div>
+          <div>.NET · {{ t('transfer.chunks', { count: diagnostics.activeChunks }) }} · {{ t('transfer.limits', { files: diagnostics.fileLimit, chunks: diagnostics.chunkLimit }) }}</div>
+          <div class="pcl-muted">{{ t('transfer.hint') }}</div>
+          <div v-for="entry in diagnostics.routes" :key="entry.engine + ':' + entry.route">
+            {{ taskTransferLabel({ transfer: entry }) }} × {{ entry.count }}
+          </div>
+        </details>
         <div v-if="activeDownloads.length" class="pcl-task-downloads">
           <div class="pcl-task-downloads__head">{{ t('tasks.runningCount', { count: activeDownloadCount }) }}<template v-if="activeDownloadCount > activeDownloads.length">{{ t('tasks.showingFirst', { count: activeDownloads.length }) }}</template></div>
           <div v-for="row in activeDownloads" :key="row.id" class="pcl-task-downloads__row">
             <span class="pcl-task-downloads__name">{{ row.label }}</span>
-            <span class="pcl-task-downloads__meta">{{ row.percent }}<template v-if="row.rate"> · {{ formatRate(row.rate) }}</template></span>
+            <span class="pcl-task-downloads__meta"><template v-if="row.engine">{{ row.engine }} · </template>{{ row.percent }}<template v-if="row.rate"> · {{ formatRate(row.rate) }}</template></span>
             <div class="pcl-progress-track pcl-task-downloads__track"><span :style="{ width: `${row.value}%` }" /></div>
           </div>
         </div>
@@ -32,6 +41,7 @@
               <span>{{ task.status || task.details || task.error || t('tasks.waiting') }}</span>
               <span>{{ taskStats(task).percent === null ? t('tasks.states.running') : `${Math.round(taskStats(task).percent ?? 0)}%` }}<template v-if="task.transferRate"> · {{ formatRate(task.transferRate) }}</template></span>
             </div>
+            <div v-if="taskTransferSummary(task)" class="pcl-task-row__details">{{ taskTransferSummary(task) }}</div>
             <div v-if="task.details && task.details !== task.status" class="pcl-task-row__details">{{ task.details }}</div>
             <div class="pcl-task-row__meta">
               <span>{{ taskStats(task).summary }}</span>
@@ -55,7 +65,7 @@ import { useI18n } from 'vue-i18n';
 import PclButton from './PclButton.vue';
 import PclIcon from './PclIcon.vue';
 import { subscribeTaskSnapshots } from '../composables/useTaskEvents';
-import { formatTaskRate, taskActiveItems, isTaskItemActive, isTaskItemFinished, taskItemProgressText, taskItemCurrent, taskItemLabel, taskItemTotal, taskProgressStats } from '../composables/useTaskProgress';
+import { taskTransferLabel, taskTransferSummary, formatTaskRate, taskActiveItems, isTaskItemActive, isTaskItemFinished, taskItemProgressText, taskItemCurrent, taskItemLabel, taskItemTotal, taskProgressStats } from '../composables/useTaskProgress';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -65,12 +75,36 @@ const { t } = useI18n();
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>();
 const tasks = ref<any[]>([]);
 const loading = ref(false);
+const diagnostics = ref<any>(null);
+const diagnosticsOpen = ref(false);
+const nativeStatus = computed(() => t('transfer.' + (!diagnostics.value?.nativeEnabled ? 'disabled'
+  : diagnostics.value.nativeLoaded ? (diagnostics.value.nativeHttp === false ? 'fileOnly' : 'loaded') : diagnostics.value.nativeLoadFailed ? 'load' : 'idle')));
+let readingDiagnostics = false;
+async function readDiagnostics() {
+  if (!props.modelValue || readingDiagnostics) return;
+  readingDiagnostics = true;
+  try {
+    const result = await props.execute('download.diagnostics');
+    if (props.modelValue) diagnostics.value = result;
+  } catch {
+    diagnostics.value = null; // Older hosts still provide the ordinary task list.
+  } finally {
+    readingDiagnostics = false;
+  }
+}
+watch(() => props.modelValue && diagnosticsOpen.value, (visible, _, onCleanup) => {
+  if (!visible) return;
+  void readDiagnostics();
+  const timer = window.setInterval(readDiagnostics, 2000);
+  onCleanup(() => window.clearInterval(timer));
+});
 let unsubscribeTaskSnapshots: (() => void) | undefined;
 
 // A refresh may finish after newer stream events or a subsequent refresh.
 let pendingUpdates: Map<string, any> | undefined;
 async function load() {
   if (!props.modelValue) return;
+  void readDiagnostics();
   const updates = pendingUpdates = new Map<string, any>();
   loading.value = true;
   try {
@@ -107,7 +141,7 @@ const activeDownloads = computed(() => tasks.value.filter(task => !isTaskItemFin
   .map((row: any) => {
     const total = taskItemTotal(row), current = taskItemCurrent(row);
     const value = total > 0 ? Math.max(0, Math.min(100, Math.round(current / total * 100))) : 0;
-    return { id: `${task.taskId}:${row.id}`, label: taskItemLabel(row), value, percent: taskItemProgressText(row), rate: Number(row.transferRate || 0) };
+    return { id: `${task.taskId}:${row.id}`, label: taskItemLabel(row), engine: taskTransferLabel(row), value, percent: taskItemProgressText(row), rate: Number(row.transferRate || 0) };
   })).slice(0, 12));
 
 async function cancel(task: any) {
@@ -176,6 +210,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.pcl-transfer { margin-bottom: 10px; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.pcl-transfer summary { cursor: pointer; color: var(--pcl-c3); }
 .pcl-task-row__details { font-size: 12px; color: var(--pcl-muted); overflow-wrap: anywhere; }
 .pcl-task-progress--indeterminate > span { width: 30% !important; animation: pcl-task-scanning 1.3s ease-in-out infinite; }
 @keyframes pcl-task-scanning { from { transform: translateX(-100%); } to { transform: translateX(340%); } }

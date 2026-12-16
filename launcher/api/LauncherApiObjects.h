@@ -249,7 +249,7 @@ class TaskObject {
                                       { "label", progress->label },
                                       { "progressUnit", progress->progressUnit },
                                       { "current", progress->current }, { "total", progress->total },
-                                      { "transferRate", progress->transferRate },
+                                      { "transferRate", progress->transferRate }, { "transfer", progress->transfer },
                                       { "status", progress->status }, { "details", progress->details },
                                       { "state", stepStateName(progress->state) },
                                       { "oldCurrent", progress->old_current }, { "oldTotal", progress->old_total },
@@ -270,6 +270,7 @@ class TaskObject {
                             { "status", task->getStatus() }, { "details", task->getDetails() },
                             { "progress", task->getProgress() }, { "totalProgress", task->getTotalProgress() },
                             { "transferRate", task->getTransferRate() }, { "failReason", task->failReason() },
+                            { "transfer", task->property("transfer").toJsonObject() },
                             { "warnings", warnings }, { "steps", steps }, { "children", children } };
 
         // Download tasks use an internal object name such as FILE:<url> or

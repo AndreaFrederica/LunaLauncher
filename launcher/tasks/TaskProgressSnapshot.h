@@ -55,7 +55,7 @@ inline void collect(Task* task, QHash<QString, QJsonObject>& rows, QSet<Task*>& 
             rows.insert(id, QJsonObject{ { "id", id }, { "label", step->label }, { "state", state },
                 { "current", step->current }, { "total", step->total }, { "progressUnit", fileActivity.isEmpty() ? step->progressUnit : QStringLiteral("progress") },
                 { "status", step->status }, { "details", step->details },
-                { "fileActivity", fileActivity },
+                { "fileActivity", fileActivity }, { "transfer", step->transfer },
                 { "transferRate", step->isDone() ? 0 : step->transferRate }, { "finished", step->isDone() } });
         }
     } else if (includeSelf) {
@@ -68,7 +68,7 @@ inline void collect(Task* task, QHash<QString, QJsonObject>& rows, QSet<Task*>& 
             { "current", task->getProgress() }, { "total", task->getState() == Task::State::Inactive ? -1 : task->getTotalProgress() },
             { "progressUnit", fileName.isEmpty() ? "progress" : "bytes" },
             { "status", task->getStatus() }, { "details", task->getDetails() },
-            { "source", source },
+            { "source", source }, { "transfer", task->property("transfer").toJsonObject() },
             { "fileActivity", fileActivity },
             { "transferRate", task->isRunning() ? task->getTransferRate() : 0 } });
     }

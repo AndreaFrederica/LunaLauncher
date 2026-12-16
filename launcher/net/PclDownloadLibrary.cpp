@@ -134,6 +134,10 @@ bool PclDownloadLibrary::load()
     }
 
     // clang-format off
+    // Older libraries still support file transfers.
+    httpStart = reinterpret_cast<decltype(httpStart)>(m_lib.resolve("pcl_http_start"));
+    httpRead = reinterpret_cast<decltype(httpRead)>(m_lib.resolve("pcl_http_read"));
+    httpRelease = reinterpret_cast<decltype(httpRelease)>(m_lib.resolve("pcl_http_release"));
     if (!resolve(pcl_download_init,                      "pcl_download_init"))                      return false;
     if (!resolve(pcl_download_shutdown,                  "pcl_download_shutdown"))                  return false;
     if (!resolve(pcl_download_start_v2,                  "pcl_download_start_v2"))                  return false;

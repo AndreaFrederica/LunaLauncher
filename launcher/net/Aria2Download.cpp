@@ -102,7 +102,7 @@ void Aria2Download::executeTask()
     QString error;
     auto manager = Aria2Manager::instance();
     if (!manager->ensureStarted(&error)) {
-        startQtFallback(error);
+        startQtFallback(error, "aria2-start");
         return;
     }
 
@@ -132,7 +132,7 @@ void Aria2Download::executeTask()
                                      emitAborted();
                                      return;
                                  }
-                                 startQtFallback(error);
+                                 startQtFallback(error, "aria2-submit");
                                  return;
                              }
                              m_gid = gid;
@@ -140,6 +140,7 @@ void Aria2Download::executeTask()
                                  Aria2Manager::instance()->removeDownload(gid);
                                  return;
                              }
+                             recordTransfer("aria2", "file");
                              startStallWatch();
                              setStatus(tr("Downloading with aria2: %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
                          });
@@ -163,7 +164,7 @@ QJsonObject Aria2Download::buildAria2Options(QNetworkRequest& request) const
     return options;
 }
 
-void Aria2Download::startQtFallback(const QString& reason)
+void Aria2Download::startQtFallback(const QString& reason, const QString& route)
 {
     if (!Aria2Manager::instance()->fallbackToQtEnabled()) {
         m_error = QNetworkReply::UnknownNetworkError;
@@ -171,7 +172,8 @@ void Aria2Download::startQtFallback(const QString& reason)
         emitFailed(reason);
         return;
     }
-    qCWarning(taskDownloadLogC) << getUid().toString() << "Falling back to Qt download for" << m_url << "because" << reason;
+    m_fallbackRoute = route;
+    qCWarning(taskDownloadLogC) << getUid().toString() << "Falling back to Qt" << route;
     Request::executeTask();
 }
 
@@ -226,7 +228,7 @@ void Aria2Download::aria2DownloadChanged(const QString& gid, const Aria2Download
         if (wasAborted) {
             emitAborted();
         } else if (shouldFallback) {
-            startQtFallback(fallbackReason);
+            startQtFallback(fallbackReason, "aria2-stall");
         } else {
             if (tryNextFallback()) return;
             emitFailed(m_errorString);
@@ -397,7 +399,7 @@ void Aria2Download::handleStall()
     stopStallWatch();
 
     const int seconds = m_stallTimeoutMs / 1000;
-    const QString reason = tr("aria2 received no data for %1 s from %2").arg(seconds).arg(m_url.toString());
+    const QString reason = tr("aria2 received no data for %1 s").arg(seconds);
     qCWarning(taskDownloadLogC) << getUid().toString() << reason;
 
     m_error = QNetworkReply::TimeoutError;
@@ -411,7 +413,7 @@ void Aria2Download::handleStall()
     m_finished = true;
     QFile::remove(m_tempPath);
     m_fallbackPending = false;
-    startQtFallback(reason);
+    startQtFallback(reason, "aria2-stall");
 }
 
 }  // namespace Net

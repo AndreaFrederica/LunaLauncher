@@ -13,6 +13,30 @@ public static class FileDownloader
 
     private static HttpMessageInvoker SourceTransport = new(CreateHttpHandler(false));
 
+    private static HttpMessageInvoker HttpTransport = CreateHttpTransport();
+
+    private static readonly HttpMessageInvoker GatewayTransport = CreateHttpTransport(true);
+
+    private static HttpMessageInvoker CreateHttpTransport(bool gateway = false)
+    {
+        var handler = CreateHttpHandler(false);
+        if (gateway)
+        {
+            handler.UseProxy = false;
+            handler.Proxy = null;
+        }
+        handler.AutomaticDecompression = System.Net.DecompressionMethods.All;
+        return new HttpMessageInvoker(handler);
+    }
+
+    internal static HttpClient CreateReadClient(Uri source, IReadOnlyDictionary<string, string> fields, bool gateway) =>
+        new(new SourceHandler(source, fields, gateway ? GatewayTransport : Volatile.Read(ref HttpTransport), gateway))
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+            DefaultRequestVersion = System.Net.HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
+
     private static SocketsHttpHandler CreateHttpHandler(bool followRedirects = true)
     {
         var handler = new SocketsHttpHandler
@@ -31,6 +55,7 @@ public static class FileDownloader
     internal static void ReloadProxyHandler()
     {
         // Active downloads retain their handler. New downloads atomically pick up the new proxy.
+        Interlocked.Exchange(ref HttpTransport, CreateHttpTransport());
         Interlocked.Exchange(ref SharedHttpHandler, CreateHttpHandler());
         Interlocked.Exchange(ref SourceTransport, new HttpMessageInvoker(CreateHttpHandler(false)));
     }
@@ -275,7 +300,7 @@ public static class FileDownloader
     // Downloader creates separate requests for probes, ranges and retries. Inject
     // headers on each send, before the pooled transport sees the request.
     private sealed class SourceHandler(Uri source, IReadOnlyDictionary<string, string> fields,
-                                       HttpMessageInvoker transport) : HttpMessageHandler
+                                       HttpMessageInvoker transport, bool gateway = false) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -302,10 +327,13 @@ public static class FileDownloader
                 var response = await transport.SendAsync(outgoing, token).ConfigureAwait(false);
                 if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) ||
                     response.Headers.Location is not { } location)
+                {
+                    response.RequestMessage = outgoing;
                     return response;
+                }
                 response.Dispose();
                 var next = new Uri(target, location);
-                if (redirects >= 10 || next.Scheme is not ("http" or "https") ||
+                if (gateway || redirects >= 10 || next.UserInfo.Length != 0 || next.Scheme is not ("http" or "https") ||
                     (target.Scheme == "https" && next.Scheme != "https"))
                     throw new HttpRequestException("Invalid download redirect");
                 target = next;

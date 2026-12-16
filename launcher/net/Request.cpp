@@ -38,6 +38,7 @@
  */
 
 #include "Request.h"
+#include "TransferDiagnostics.h"
 #include "HttpDate.h"
 #include "ByteArraySink.h"
 #include "ChecksumValidator.h"
@@ -62,6 +63,7 @@
 #include "ApiHeaderProxy.h"
 #include "MetaCacheSink.h"
 #include "PclDownloadTask.h"
+#include "PclHttpReply.h"
 #include "minecraft/auth/LocalYggdrasil.h"
 #include "settings/SettingsObject.h"
 #endif
@@ -97,7 +99,7 @@ Request::Ptr Request::makeCustomRequest(const Spec& spec)
 #if defined(LAUNCHER_APPLICATION)
 auto Request::makeCached(QUrl url, MetaEntryPtr entry, Options options) -> Request::Ptr
 {
-    const bool useNative = !options.testFlag(Option::ForceQt) && !LocalYggdrasil::instance().isCacheUrl(url);
+    const bool useNative = !options.testFlag(Option::RequireResponseHeaders) && !options.testFlag(Option::ForceQt) && !LocalYggdrasil::instance().isCacheUrl(url);
     if (useNative && PclDownloadTask::shouldUseFor(url) && entry->isStale() && !QFileInfo::exists(entry->getFullPath())) {
         return PclDownloadTask::makeCached(std::move(url), entry, options);
     }
@@ -243,13 +245,39 @@ QNetworkReply* Request::getReply(QNetworkRequest& request)
                 }
 #if defined(LAUNCHER_APPLICATION)
                 auto& cache = LocalYggdrasil::instance();
-                if (cache.isCacheUrl(request.url())) {
+                const bool gateway = cache.isCacheUrl(request.url());
+                if (gateway) {
                     // The gateway owns conditional revalidation. Forwarding Qt's validators
                     // would bypass its disk cache and prevent stale-on-error responses.
                     request.setRawHeader("If-None-Match", {});
                     request.setRawHeader("If-Modified-Since", {});
-                    return cache.cacheNetwork()->get(request);
                 }
+                const bool buffered = dynamic_cast<ByteArraySink*>(m_sink.get());
+                const bool cached = dynamic_cast<MetaCacheSink*>(m_sink.get());
+                // Only API-provider headers belong on the download transport. In
+                // particular, keep custom auth/session requests on their manager.
+                const bool downloadHeaders = std::all_of(m_headerProxies.begin(), m_headerProxies.end(),
+                    [](const auto& proxy) { return dynamic_cast<const ApiHeaderProxy*>(proxy.get()) != nullptr; });
+                if ((buffered || cached || gateway) && downloadHeaders && m_fallbackRoute.isEmpty() &&
+                    !m_options.testFlag(Option::ForceQt) && request.url().userInfo().isEmpty() &&
+                    PclDownloadTask::shouldUseFor(request.url()) && (gateway || m_network.data() == APPLICATION->network().data())) {
+                    auto& lib = PclDownloadLibrary::instance();
+                    const bool available = lib.load() && lib.supportsHttp();
+                    if (available) {
+                        if (auto reply = PclHttpReply::start(request, gateway))
+                            return reply;
+                    }
+                    // Only allow a configured fallback before dispatch, not on HTTP errors or stalls.
+                    const auto reason = available ? ".NET-start" : ".NET-load";
+                    if (!APPLICATION->settings()->get("PclDownloadFallbackToQt").toBool()) {
+                        recordTransfer(".NET", available ? "start" : "load");
+                        m_writeError = tr("Could not start .NET HTTP transport");
+                        return nullptr;
+                    }
+                    m_fallbackRoute = reason;
+                }
+                if (gateway)
+                    return cache.cacheNetwork()->get(request);
 #endif
                 return m_network->get(request);
             }
@@ -339,9 +367,29 @@ void Request::start()
         m_redirectCount = 0;
         m_abortRequested = false;
         m_usingQt = false;
+        m_fallbackRoute.clear();
+        setProperty("transfer", QVariant());
         m_retryTimer.stop();
     }
     Task::start();
+}
+
+void Request::recordTransfer(const QString& engine, const QString& route, int activeChunks)
+{
+    QJsonObject info{ { "engine", engine }, { "route", route } };
+    if (activeChunks >= 0)
+        info.insert("activeChunks", activeChunks);
+    const auto previous = property("transfer").toJsonObject();
+    if (previous == info)
+        return;
+    setProperty("transfer", info);
+    // Log routing, never signed URLs, request bodies, headers or raw provider errors.
+    // Sample frequent routes rather than writing a line per asset or progress event.
+    if (previous.value("route") != route || previous.value("engine") != engine) {
+        const auto count = TransferDiagnostics::instance().record(engine, route);
+        if (count == 1 || count % 1000 == 0)
+            qCInfo(taskDownloadLogC) << "Transfer route" << engine << route << "count" << count;
+    }
 }
 
 void Request::executeTask()
@@ -381,7 +429,7 @@ void Request::executeTask()
         return;
     }
     if (*initResult == Sink::InitType::CacheHit) {
-        qCDebug(logCat) << getUid().toString() << "Request cache hit " << m_url.toString();
+        recordTransfer("cache", "hit");
         emitSucceeded();
         return;
     }
@@ -411,7 +459,32 @@ void Request::executeTask()
         if (!isRunning() || m_abortRequested)
             return;
     }
+    QString route = m_fallbackRoute;
+    if (route.isEmpty()) {
+        if (property("progressSource").toMap().value("kind").toString() == "metadata")
+            route = "metadata";
+        else if (m_options.testFlag(Option::ForceQt))
+            route = "forced";
+        else if (request.hasRawHeader("If-None-Match") || request.hasRawHeader("If-Modified-Since"))
+            route = "revalidate";
+        else if (dynamic_cast<ByteArraySink*>(m_sink.get()))
+            route = "buffered";
+        else
+            route = dynamic_cast<FileSink*>(m_sink.get()) ? "file" : "request";
+#if defined(LAUNCHER_APPLICATION)
+        if (m_method == HttpMethod::Get && LocalYggdrasil::instance().isCacheUrl(request.url()))
+            route = "gateway";
+#endif
+    }
     auto rep = getReply(request);
+    if (rep) {
+#if defined(LAUNCHER_APPLICATION)
+        if (dynamic_cast<PclHttpReply*>(rep))
+            recordTransfer(".NET", route);
+        else
+#endif
+            recordTransfer("Qt", m_fallbackRoute.isEmpty() ? route : m_fallbackRoute);
+    }
     if (rep == nullptr) {
         if (isRunning()) {
             m_sink->abort();
@@ -485,6 +558,8 @@ void Request::downloadFinished()
     m_lastStatusCode = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     m_lastError = m_reply->error();
     m_lastErrorString = m_reply->errorString();
+    if (m_lastError == QNetworkReply::TimeoutError)
+        recordTransfer(property("transfer").toJsonObject().value("engine").toString(), "stall");
     if (m_abortRequested) {
         releaseReply();
         m_sink->abort();

@@ -1,8 +1,24 @@
 # PCL.Download 集成到 LunaLauncher — 交接文档
 
-> Prism 12 工作树的原生接口以 `Exports.cs` 和 `PclDownloadLibrary.h` 为准。下方记录的是早期方案和旧版验证结果。
+> Prism 12 工作树的原生接口以 `Exports.cs`、`HttpTransfer.cs` 和 `PclDownloadLibrary.h` 为准。下方记录的是早期方案和旧版验证结果。
 > 启动器与原生库同期分发。Windows 从程序目录加载 DLL。单项和批量均调用 `pcl_download_start_v2`，传入 UTF-8 JSON 数组，每项包含 `localPath`、按优先级排列的 `sources`（各自包含 `url` 和可选 `headers`）、可选的 `hash` 和 `expectedSize`。
 > 共用 `pcl_download_get_state`、`pcl_download_get_progress`、`pcl_download_get_progress_detail`、`pcl_download_abort` 和 `pcl_download_wait`。收到终态并读取结果后调用 `pcl_download_release`。测试脚本的第一个参数为目标库路径。
+
+## Prism 12 的只读 HTTP 通道
+
+`DownloadBackend=2` 时，由 `Net::Request` 对标准网络管理器的内存 GET、需要响应头的缓存 GET 和本机缓存网关选择 .NET。普通文件仍走上面的文件接口；元数据用 `RequireResponseHeaders` 避免冷缓存被当作普通文件批量下载。已有 Qt Sink 继续负责解析、校验、写盘、304 和缓存有效期。网关禁用代理与重定向，由网关负责条件验证。认证自定义请求头、上传、显式 ForceQt 和独立网络管理器不改道。
+
+- `pcl_http_start` 接收 UTF-8 JSON（url、headers、timeout 毫秒、gateway），返回正数句柄，和文件任务 ID 分开管理。
+- `pcl_http_read` 非阻塞，单消费者，缓冲区至少 65536 字节。返回 -4 时读取 UTF-8 JSON（status、url、headers），用 `pcl_free_string` 释放；正数为二进制长度，0 等待，-1 结束，-2 超时，-3 传输异常。HTTP 错误码不是传输异常。
+- 结束或取消都调用 `pcl_http_release`。每次传输最多排队四个 64 KiB 块，内存型调用方仍保留完整正文。首包和后续数据停滞均受 RequestTimeout 约束，非正值按 60 秒处理。只有原生接口不可用或启动失败时才按 PclDownloadFallbackToQt 回退；请求发出后交由原有镜像、429 和 NetJob 重试策略处理。
+- `download.diagnostics` 的 nativeHttp 表示已加载库具备该接口，routes 为进程内路径计数，不等同于成功次数。activeChunks 仅针对文件分片。诊断不覆盖直接调用 QNetworkAccessManager 的模块。
+
+使用隔离部署目录验证（不要指向用户数据目录）：
+
+```powershell
+pixi run python tests/download_http_smoke.py --dll "$stage/PCL.Download.dll" --exe "$stage/lunalauncher-cli.exe"
+pixi run python tests/download_routing_smoke.py --exe "$stage/lunalauncher-cli.exe"
+```
 
 ## 历史记录
 
@@ -763,7 +779,7 @@ endif
 
 文档初稿认为“`[UnmanagedCallersOnly]` 不能跨语言传递委托”——这不准确：不能传的是**托管委托**，传**原生函数指针**并让 C# 用函数指针调用是完全支持的（NativeAOT 兼容）。
 
-### 5.4 `makeByteArray` 不替换
+### 5.4 旧设计：`makeByteArray` 不替换（Prism 12 已迁移符合条件的 GET）
 
 `Download::makeByteArray` 用于 JSON API 调用（14 处）和上传（8 处）。这些请求：
 

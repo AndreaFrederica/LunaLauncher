@@ -90,6 +90,13 @@ class PclDownloadLibrary {
 
     // ---- Qt-friendly wrappers ----
 
+    // HTTP read/release require a handle returned by startHttp.
+    bool supportsHttp() const { return m_loaded && httpStart && httpRead && httpRelease; }
+    int startHttp(const QByteArray& spec) { return supportsHttp() ? httpStart(spec.constData()) : 0; }
+    int readHttp(int id, char* buffer, int size, const char** headers) { return httpRead(id, buffer, size, headers); }
+    void releaseHttp(int id) { httpRelease(id); }
+    void freeHttpHeaders(const char* headers) { pcl_free_string(headers); }
+
     /// Each file has ordered sources with per-URL headers, localPath, hash and expectedSize.
     int startDownload(const QJsonArray& files);
     void abortDownload(int taskId);
@@ -118,6 +125,9 @@ class PclDownloadLibrary {
 
    private:
     // ---- Raw C function pointers (resolved from the shared library) ----
+    int (*httpStart)(const char*) = nullptr;
+    int (*httpRead)(int, char*, int, const char**) = nullptr;
+    void (*httpRelease)(int) = nullptr;
     int (*pcl_download_init)() = nullptr;
     void (*pcl_download_shutdown)() = nullptr;
     int (*pcl_download_start_v2)(const char*) = nullptr;

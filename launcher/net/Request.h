@@ -106,7 +106,7 @@ class Request : public Task {
 
    public:
     using Ptr = shared_qobject_ptr<class Request>;
-    enum class Option { NoOptions = 0, AcceptLocalFiles = 1, MakeEternal = 2, ForceQt = 4, AutoRetry = 8, AddAPIHeaders = 16 };
+    enum class Option { NoOptions = 0, AcceptLocalFiles = 1, MakeEternal = 2, ForceQt = 4, AutoRetry = 8, AddAPIHeaders = 16, RequireResponseHeaders = 32 };
     Q_DECLARE_FLAGS(Options, Option)
     using DeviceFactory = std::function<std::expected<QIODevice*, QString>()>;
     using MultiPartFactory = std::function<std::expected<QHttpMultiPart*, QString>()>;
@@ -201,6 +201,8 @@ class Request : public Task {
     std::unique_ptr<Sink> m_sink;
     void initializeOptions(Options options);
     Options m_options;
+    void recordTransfer(const QString& engine, const QString& route, int activeChunks = -1);
+    QString m_fallbackRoute;
 
     using logCatFunc = const QLoggingCategory& (*)();
     logCatFunc logCat = taskUploadLogC;

@@ -36,6 +36,7 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QRunnable>
 #include <QUuid>
@@ -59,6 +60,7 @@ struct TaskStepProgress {
     qint64 total = -1;
     // Instantaneous transfer speed in bytes per second for download steps.
     qint64 transferRate = 0;
+    QJsonObject transfer;
 
     qint64 old_current = 0;
     qint64 old_total = -1;

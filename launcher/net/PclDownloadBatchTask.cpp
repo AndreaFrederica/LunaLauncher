@@ -6,6 +6,7 @@
 #include "StringUtils.h"
 
 #include "net/PclDownloadLibrary.h"
+#include "net/TransferDiagnostics.h"
 #if defined(LAUNCHER_APPLICATION)
 #include "Application.h"
 #include "settings/SettingsObject.h"
@@ -43,6 +44,7 @@ void PclDownloadBatchTask::executeTask()
         step->transferRate = 0;
         step->status = tr("Waiting to download");
         step->details.clear();
+        step->transfer = {};
     }
     setProgress(0, m_tasks.size());
     setStatus(tr("Downloading files"));
@@ -80,6 +82,10 @@ void PclDownloadBatchTask::executeTask()
         complete(false, tr("PCL.Download failed to start the batch"));
         return;
     }
+    for (const auto& step : m_step_progress)
+        step->transfer = QJsonObject{ { "engine", ".NET" }, { "route", "batch" }, { "activeChunks", 0 } };
+    TransferDiagnostics::instance().record(".NET", "batch", files.size());
+    qCInfo(taskDownloadLogC) << "Transfer .NET batch" << m_batchId << "files" << files.size();
     m_progressTimer.start(250);
     m_stallClock.start();
 }
@@ -149,7 +155,9 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
             nativeState == 1 ? tr("Connecting") : nativeState == 4 ? tr("Verifying file") : tr("Downloading");
         const auto details = state == TaskStepState::Failed ? task->errorString() :
             tr("%1 / %2").arg(StringUtils::humanReadableFileSize(current), total > 0 ? StringUtils::humanReadableFileSize(total) : tr("Size unknown"));
-        if (step.current != current || step.total != total || step.state != state || step.transferRate != rate || step.status != status || step.details != details) {
+        const int chunks = state == TaskStepState::Running ? qMax(0, file.value("threads").toInt()) : 0;
+        if (step.transfer.value("activeChunks").toInt() != chunks || step.current != current || step.total != total || step.state != state || step.transferRate != rate || step.status != status || step.details != details) {
+            step.transfer.insert("activeChunks", chunks);
             step.current = current;
             step.total = total;
             step.state = state;
@@ -207,11 +215,14 @@ void PclDownloadBatchTask::complete(bool success, const QString& error)
         auto& step = *m_step_progress.at(i);
         step.state = task->wasSuccessful() ? TaskStepState::Succeeded : TaskStepState::Failed;
         step.transferRate = 0;
+        if (!step.transfer.isEmpty()) step.transfer.insert("activeChunks", 0);
         step.status = task->wasSuccessful() ? tr("Downloaded") : m_cancelled ? tr("Download aborted") : tr("Download failed");
         if (!task->wasSuccessful()) step.details = task->errorString();
         emit stepProgress(step);
     }
     if (m_batchId >= 0) {
+        qCInfo(taskDownloadLogC) << "Transfer .NET batch" << m_batchId
+                                << (m_cancelled ? "cancelled" : allSucceeded ? "succeeded" : "failed");
         const auto completedId = m_batchId;
         m_batchId = -1;
         PclDownloadLibrary::instance().releaseTask(completedId);

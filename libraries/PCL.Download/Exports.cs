@@ -79,6 +79,7 @@ public static class Exports
     {
         try
         {
+            HttpTransfer.Shutdown();
             _eventCallback = IntPtr.Zero;
             foreach (var pair in Tasks)
             {

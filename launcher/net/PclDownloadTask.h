@@ -61,7 +61,7 @@ class PclDownloadTask : public Request {
     void checkStall();
 
    private:
-    void startQtFallback(const QString& reason);
+    void startQtFallback(const QString& reason, const QString& route);
     void finishDownload();
     void prepareOutput();
     void discardStagedOutput();

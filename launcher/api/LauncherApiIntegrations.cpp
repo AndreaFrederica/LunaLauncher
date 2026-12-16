@@ -10,6 +10,10 @@
 #include "minecraft/online/YukariConnect.h"
 #include "minecraft/online/YukariConnectDownload.h"
 #include "net/Aria2Manager.h"
+#include "net/PclDownloadLibrary.h"
+#include "net/TransferDiagnostics.h"
+#include "settings/SettingsObject.h"
+#include "BuildConfig.h"
 #include "Application.h"
 #include "InstanceList.h"
 #include "minecraft/auth/AuthlibInjector.h"
@@ -244,6 +248,22 @@ void registerLauncherApiIntegrationOperations(LauncherApi& api)
             schema(properties, required), "integrations", action != "state" && action != "log" },
             [&api, action](const QJsonObject& p, UserInteraction& i) { return control(api, action, p, i); });
     }
+    api.registerOperation({ "download.diagnostics", "Read process-local transfer routes and native activity without starting a downloader.", schema({}), "integrations" },
+        [](const QJsonObject&, UserInteraction&) {
+            auto& lib = PclDownloadLibrary::instance();
+            const auto settings = APPLICATION->settings();
+            return ApiResult::success(QJsonObject{
+                { "configuredBackend", settings->get("DownloadBackend").toInt() },
+                { "nativeEnabled", BuildConfig.PCL_DOWNLOAD_ENABLED },
+                { "nativeLoaded", lib.isLoaded() },
+                { "nativeHttp", lib.supportsHttp() },
+                { "nativeLoadFailed", !lib.isLoaded() && !lib.errorString().isEmpty() },
+                { "activeChunks", lib.globalActiveThreads() },
+                { "fileLimit", qBound(1, settings->get("PclDownloadThreadLimit").toInt(), 64) },
+                { "chunkLimit", qBound(1, settings->get("PclDownloadChunkLimit").toInt(), 16) },
+                { "routes", Net::TransferDiagnostics::instance().snapshot() }
+            });
+        });
     api.registerOperation({ "aria2.downloads", "Read the Aria2 download queue.", schema({}), "integrations" },
         [](const QJsonObject&, UserInteraction&) {
             QJsonArray entries;

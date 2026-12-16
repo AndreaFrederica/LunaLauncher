@@ -33,7 +33,7 @@
 import { computed, ref, watch } from 'vue';
 import { launcher } from '../../../boot/launcher-api';
 import { useI18n } from 'vue-i18n';
-import { flattenTaskItems, taskProgressStats, taskItemProgressText, taskItemLabel, taskItemCurrent, taskItemTotal, isTaskItemActive, isTaskItemFinished, taskState } from '../../pcl/composables/useTaskProgress';
+import { taskTransferLabel, flattenTaskItems, taskProgressStats, taskItemProgressText, taskItemLabel, taskItemCurrent, taskItemTotal, isTaskItemActive, isTaskItemFinished, taskState } from '../../pcl/composables/useTaskProgress';
 import { useThemeResource } from '../../../common/runtime/theme-runtime';
 const props = defineProps<{ busy: boolean; suspended?: boolean; execute: (op: string, p?: Record<string, unknown>) => Promise<any>; title?: string; status?: string; snapshot?: any; open?: boolean }>();
 const { t } = useI18n();
@@ -52,7 +52,7 @@ const taskCountLabel = computed(() => [stats.value.summary, stats.value.byteSumm
 const eta = computed(() => stats.value.hasBytes && !stats.value.unknownByteTotals && effectiveRate.value > 0 && stats.value.totalBytes > stats.value.currentBytes
   ? formatDuration((stats.value.totalBytes - stats.value.currentBytes) / effectiveRate.value) : '');
 const isFinished = isTaskItemFinished;
-const taskLabel = taskItemLabel;
+const taskLabel = (item: any) => [taskItemLabel(item), taskTransferLabel(item)].filter(Boolean).join(' · ');
 const childCurrent = taskItemCurrent;
 const childTotal = taskItemTotal;
 function ratio(current:any, total:any) { const c = Number(current), t = Number(total); return t > 0 ? Math.max(0, Math.min(1, c / t)) : 0; }

@@ -9,6 +9,7 @@
 #include <tasks/SequentialTask.h>
 #include <tasks/Task.h>
 #include <tasks/TaskProgressSnapshot.h>
+#include "net/TransferDiagnostics.h"
 #include <net/NetJob.h>
 
 #include <array>
@@ -249,6 +250,17 @@ class TaskTest : public QObject {
         QVERIFY(job.getFailedFiles().isEmpty());
     }
 
+    void test_TransferCounters()
+    {
+        Net::TransferDiagnostics counters;
+        QVERIFY(counters.snapshot().isEmpty());
+        QCOMPARE(counters.record(".NET", "batch", 3), 3);
+        QCOMPARE(counters.record(".NET", "batch", 2), 5);
+        QCOMPARE(counters.record("Qt", ".NET-stall"), 1);
+        QCOMPARE(counters.snapshot().size(), 2);
+        QCOMPARE(counters.snapshot().first().toObject().value("count").toInt(), 5);
+    }
+
     void test_SnapshotKeepsActiveFilesAndFullCounts()
     {
         ConcurrentTask downloads("assets", 1);
@@ -260,12 +272,16 @@ class TaskTest : public QObject {
         QTRY_VERIFY(active->isRunning());
         active->setProgress(20, 80); // Small files are still bytes, never a heuristic.
         active->setTransferRate(10);
+        active->setProperty("transfer", QJsonObject{ { "engine", ".NET" }, { "route", "file" }, { "activeChunks", 2 } });
         std::array<TaskTreeProxy, 7> proxies;
         for (int i = 0; i < 6; ++i) proxies[i].child = &proxies[i + 1];
         proxies.back().child = &downloads;
         auto snapshot = TaskProgressSnapshot::snapshot(&proxies.front());
         const auto rows = snapshot.value("children").toArray();
         QCOMPARE(rows.size(), 96);
+        const auto transfer = rows.first().toObject().value("transfer").toObject();
+        QCOMPARE(transfer.value("engine").toString(), QString(".NET"));
+        QCOMPARE(transfer.value("activeChunks").toInt(), 2);
         QVERIFY(snapshot.value("childrenTruncated").toBool());
         QCOMPARE(rows.first().toObject().value("id").toString(), active->getUid().toString(QUuid::WithoutBraces));
         QCOMPARE(rows.first().toObject().value("progressUnit").toString(), QString("bytes"));

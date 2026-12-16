@@ -191,7 +191,7 @@ launcher_version_minor = launcher_version_parts[1].to_int()
 launcher_version_patch = launcher_version_parts[2].to_int()
 launcher_version_prerelease = build_date.replace('-', '')
 if release_revision != ''
-  if release_revision.startswith('r')
+  if release_revision.startswith('r') or release_revision.startswith('alpha')
     launcher_version_prerelease += release_revision
   else
     launcher_version_prerelease += 'r' + release_revision

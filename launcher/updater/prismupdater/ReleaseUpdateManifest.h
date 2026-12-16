@@ -24,6 +24,16 @@ inline QString normalizedVersion(QString version)
     return version;
 }
 
+// Map dated alphas after legacy same-day r builds, without changing package identity.
+inline QString orderingVersion(QString version)
+{
+    version = normalizedVersion(version);
+    static const QRegularExpression alpha(R"(^(\d+\.\d+\.\d+-\d{8})alpha([1-9]\d*)(?:r(\d+))?$)");
+    const auto m = alpha.match(version);
+    if (!m.hasMatch()) return version;
+    return m.captured(1) + "stage" + m.captured(2) + "r" + (m.captured(3).isEmpty() ? QStringLiteral("0") : m.captured(3));
+}
+
 inline bool validManifest(const QJsonObject& manifest)
 {
     return manifest.value("schemaVersion").toInt() == 1 && manifest.value("protocol").toInt() == 1 &&

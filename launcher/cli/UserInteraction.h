@@ -15,6 +15,7 @@ class UserInteraction {
     // Alternate desktop frontends may allow the launcher to open an embedded
     // provider window while resolving downloads that have no direct URL.
     // Other interaction channels keep this disabled by default.
+    virtual bool supportsAccountForm() const { return false; }
     virtual bool supportsEmbeddedDownloadPage() const { return false; }
 
     virtual void status(const QString& message) = 0;

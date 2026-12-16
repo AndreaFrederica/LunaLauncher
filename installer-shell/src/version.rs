@@ -30,6 +30,7 @@ pub fn package_version(source: &PayloadSource) -> Result<Option<LauncherVersion>
 pub struct LauncherVersion {
     number: [u32; 3],
     date: u32,
+    alpha: u32,
     revision: u32,
 }
 
@@ -45,11 +46,20 @@ impl LauncherVersion {
         if parts.next().is_some() {
             return None;
         }
+        let mut alpha = 0;
         let (date, revision) = if suffix.is_empty() {
             (0, 0)
         } else {
             let build = suffix.split('-').next()?;
-            let (date, revision) = build.split_once('r').unwrap_or((build, "0"));
+            let (date, revision) = if let Some((date, tail)) = build.split_once("alpha") {
+                let (channel, rev) = tail.split_once('r').unwrap_or((tail, "0"));
+                alpha = decimal(channel)?;
+                if alpha == 0 { return None; }
+                decimal(rev)?;
+                (date, rev)
+            } else {
+                build.split_once('r').unwrap_or((build, "0"))
+            };
             if date.len() != 8 {
                 return None;
             }
@@ -71,6 +81,7 @@ impl LauncherVersion {
         Some(Self {
             number,
             date,
+            alpha,
             revision,
         })
     }
@@ -90,7 +101,10 @@ impl fmt::Display for LauncherVersion {
         if self.date != 0 {
             write!(formatter, "-{:08}", self.date)?;
         }
-        if self.revision != 0 {
+        if self.alpha != 0 {
+            write!(formatter, "alpha{}", self.alpha)?;
+        }
+        if self.revision != 0 || self.alpha != 0 {
             write!(formatter, "r{}", self.revision)?;
         }
         Ok(())
@@ -176,6 +190,9 @@ mod tests {
     #[test]
     fn compares_release_dates_and_numeric_revisions_without_display_channels() {
         let version = |value| LauncherVersion::parse(value).unwrap();
+        assert!(version("12.0.0-20261216alpha4r0") > version("12.0.0-20261216r23"));
+        assert_eq!(version("12.0.0-20261216alpha4"), version("12.0.0-20261216alpha4r0"));
+        assert!(version("12.0.0-20261216alpha10") > version("12.0.0-20261216alpha4r99"));
         assert!(version("11.0.2-20261119r10") > version("11.0.2-20261119r2"));
         assert!(version("11.0.2-20261120") > version("11.0.2-20261119r10"));
         assert!(version("11.0.3") > version("11.0.2-20261120"));

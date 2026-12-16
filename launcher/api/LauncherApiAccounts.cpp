@@ -546,16 +546,32 @@ QJsonObject launchInstance(LauncherApi& api, const QJsonObject& parameters, User
             replacement->accountData()->yggdrasilConfig.oauthClientId = expired->accountData()->yggdrasilConfig.oauthClientId;
         } else if (expired->accountType() != AccountType::MSA) {
             auto username = requestedUsername;
-            if (username.isEmpty()) {
-                const auto input = interaction.input(QCoreApplication::translate("OperationService", "Username"), false);
-                if (!input)
-                    return nullptr;
-                username = input->trimmed();
-            }
-            const auto password = interaction.input(QCoreApplication::translate("OperationService", "Password"), true);
-            if (!password)
-                return nullptr;
             const auto data = expired->accountData();
+            std::optional<QString> password;
+            if (interaction.supportsAccountForm()) {
+                const auto& config = data->yggdrasilConfig;
+                const bool ygg = expired->accountType() == AccountType::Yggdrasil;
+                const auto host = QUrl(config.authServerUrl).host().toLower();
+                const bool littleSkin = ygg && (host == "littleskin.cn" || host.endsWith(".littleskin.cn"));
+                const QString provider = !ygg ? QStringLiteral("UnifiedPass") : littleSkin ? QStringLiteral("LittleSkin") :
+                    config.managedLocal ? QStringLiteral("Luna Local") : QStringLiteral("Yggdrasil");
+                const auto answer = interaction.inputWithContext(reason, {
+                    { "type", "account-login" }, { "secret", true }, { "provider", provider },
+                    { "destination", ygg ? host : data->unifiedPassConfig.serverId }, { "username", username } });
+                if (!answer) return nullptr;
+                const auto form = QJsonDocument::fromJson(answer->toUtf8()).object();
+                username = form.value("username").toString().trimmed();
+                password = form.value("password").toString();
+                if (username.isEmpty() || password->isEmpty()) return nullptr;
+            } else {
+                if (username.isEmpty()) {
+                    const auto input = interaction.input(QCoreApplication::translate("OperationService", "Username"), false);
+                    if (!input) return nullptr;
+                    username = input->trimmed();
+                }
+                password = interaction.input(QCoreApplication::translate("OperationService", "Password"), true);
+                if (!password) return nullptr;
+            }
             if (expired->accountType() == AccountType::Yggdrasil) {
                 const auto& config = data->yggdrasilConfig;
                 replacement =

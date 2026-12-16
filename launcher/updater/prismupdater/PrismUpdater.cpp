@@ -381,7 +381,7 @@ PrismUpdaterApp::PrismUpdaterApp(int& argc, char** argv) : QApplication(argc, ar
     m_printOnly = parser.isSet("list");
     auto user_version = parser.value("install-version");
     if (!user_version.isEmpty()) {
-        m_userSelectedVersion = Version(WindowsUpdate::normalizedVersion(user_version));
+        m_userSelectedVersion = Version(ReleaseUpdate::orderingVersion(user_version));
     }
     m_selectUI = parser.isSet("select-ui");
     m_allowDowngrade = parser.isSet("allow-downgrade");
@@ -1521,7 +1521,7 @@ int PrismUpdaterApp::parseReleasePage(const QByteArray* response)
             release.draft = *draftFlag;
             release.prerelease = *prereleaseFlag;
             release.body = release_obj["body"].toString();
-            release.version = Version(WindowsUpdate::normalizedVersion(release.tag_name));
+            release.version = Version(ReleaseUpdate::orderingVersion(release.tag_name));
 
             auto release_assets_obj = Json::requireArray(release_obj, "assets");
             for (auto asset_json : release_assets_obj) {
@@ -1560,10 +1560,10 @@ GitHubRelease PrismUpdaterApp::getLatestRelease()
         auto candidateVersion = release.version;
         auto latestVersion = latest.version;
         const auto candidateManifest = updateManifest(release);
-        if (!candidateManifest.isEmpty()) candidateVersion = Version(WindowsUpdate::normalizedVersion(candidateManifest.value("version").toString()));
+        if (!candidateManifest.isEmpty()) candidateVersion = Version(ReleaseUpdate::orderingVersion(candidateManifest.value("version").toString()));
         if (latest.isValid()) {
             const auto previousManifest = updateManifest(latest);
-            if (!previousManifest.isEmpty()) latestVersion = Version(WindowsUpdate::normalizedVersion(previousManifest.value("version").toString()));
+            if (!previousManifest.isEmpty()) latestVersion = Version(ReleaseUpdate::orderingVersion(previousManifest.value("version").toString()));
         }
         if (!latest.isValid() || (candidateVersion > latestVersion)) {
             latest = release;
@@ -1575,9 +1575,9 @@ GitHubRelease PrismUpdaterApp::getLatestRelease()
 bool PrismUpdaterApp::needUpdate(const GitHubRelease& release)
 {
     if (!release.isValid()) return false;
-    auto current_ver = Version(WindowsUpdate::normalizedVersion(m_prismVersion));
+    auto current_ver = Version(ReleaseUpdate::orderingVersion(m_prismVersion));
     const auto manifest = updateManifest(release);
-    return current_ver < (manifest.isEmpty() ? release.version : Version(WindowsUpdate::normalizedVersion(manifest.value("version").toString())));
+    return current_ver < (manifest.isEmpty() ? release.version : Version(ReleaseUpdate::orderingVersion(manifest.value("version").toString())));
 }
 
 void PrismUpdaterApp::downloadError(QString reason)

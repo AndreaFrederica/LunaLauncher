@@ -194,6 +194,7 @@ async function launch(i:any, accountId:string = launchAccountId.value, serverAdd
   launchTaskId.value=task?.taskId || '';
   while(task && !task.finished){
     handleTaskUpdate(task);
+    syncLaunchLogin(task);
     await new Promise(resolve=>setTimeout(resolve,350));
     task=await call('neo.task.status',{taskId:task.taskId});
   }
@@ -202,7 +203,7 @@ async function launch(i:any, accountId:string = launchAccountId.value, serverAdd
   launchTargetProgress.value=1;launchProgress.value=1;launchStage.value=t('app.waitingGameWindow');setLaunchState('launched');
   notice.value=t('app.launchReturned', { pid: task.pid });resetLaunchUiSoon();
  }catch(e){error.value=message(e);if(launchUiState.value!=='cancelled'){launchError.value=error.value;setLaunchState('failed');}void appendConsole(`[${t('app.launchFailed')}] `+error.value,launchingId);resetLaunchUiSoon();}
- finally{busy.value=false;launchInFlight=false;launchingId='';launchTaskId.value='';device.value=null;status.value='';taskSnapshot.value=null;taskCenterOpen.value=false;if(restoreSelectionId&&restoreSelectionId!==i.id){const previous=launcherSession.findInstance(restoreSelectionId);if(previous){selected.value=previous;rememberInstance(previous);void call('instance.info',{instance:previous.id}).then((info:any)=>{if(selected.value?.id===previous.id){instanceDetails.value=info;notes.value=info.notes||'';}}).catch(()=>{});}}}
+ finally{busy.value=false;launchInFlight=false;launchingId='';launchTaskId.value='';clearLaunchLogin();status.value='';taskSnapshot.value=null;taskCenterOpen.value=false;if(restoreSelectionId&&restoreSelectionId!==i.id){const previous=launcherSession.findInstance(restoreSelectionId);if(previous){selected.value=previous;rememberInstance(previous);void call('instance.info',{instance:previous.id}).then((info:any)=>{if(selected.value?.id===previous.id){instanceDetails.value=info;notes.value=info.notes||'';}}).catch(()=>{});}}}
 }
 function quickLaunchHome(instance:any, switchSelected:boolean){
  if(!instance?.id)return;
@@ -600,7 +601,29 @@ async function openFolder(){
  }catch(e){error.value=message(e);}
 }
 async function copyText(value:string){try{await navigator.clipboard?.writeText(value);notice.value=t('app.copiedClipboard');}catch{/* Clipboard may be unavailable in the web preview. */}}
+// Launch reauthentication arrives on the owning async task, not the
+// standalone account.login event stream. Never submit a second login.
+let loginOwner = '';
+let cancelledLogin = '';
+function clearLaunchLogin(){
+ if(loginOwner){deviceShown.value=false;device.value=null;}
+ loginOwner='';cancelledLogin='';
+}
+function syncLaunchLogin(task:any){
+ if(!task.taskId || task.taskId!==launchTaskId.value || task.taskId===cancelledLogin)return;
+ if(!task.deviceUrl){clearLaunchLogin();return;}
+ if(loginOwner===task.taskId && device.value?.url===task.deviceUrl && device.value?.code===(task.deviceCode || ''))return;
+ loginOwner=task.taskId;
+ device.value={url:task.deviceUrl,code:task.deviceCode || '',expiresIn:task.deviceExpiresIn};
+ deviceShown.value=true;
+}
 async function cancelDeviceLogin(){
+ if(loginOwner && loginOwner===launchTaskId.value){
+  cancelledLogin=loginOwner;
+  deviceShown.value=false;device.value=null;
+  await cancel();
+  return;
+ }
  deviceShown.value=false;device.value=null;
  try{await launcher.execute('task.cancel',{});}catch{/* the login may already have finished */}
 }

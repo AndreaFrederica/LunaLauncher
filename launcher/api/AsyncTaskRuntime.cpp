@@ -275,6 +275,7 @@ class ApiOperationTask final : public Task {
                 const auto answer = m_owner->ask({ { "type", "input" }, { "prompt", prompt }, { "secret", secret } });
                 return answer.isString() ? std::optional<QString>(answer.toString()) : std::nullopt;
             }
+            bool supportsAccountForm() const override { return true; }
             std::optional<QString> inputWithContext(const QString& prompt, const QJsonObject& context) override
             {
                 auto request = context;

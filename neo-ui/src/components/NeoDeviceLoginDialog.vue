@@ -1,5 +1,5 @@
 <template>
-  <q-dialog :model-value="modelValue" persistent @update:model-value="emit('update:modelValue', $event)">
+  <q-dialog style="z-index: 10000" :model-value="modelValue" persistent @update:model-value="emit('update:modelValue', $event)">
     <q-card :class="isPclShell ? 'pcl-dialog pcl-device-dialog' : 'device-card'">
       <q-card-section>
         <div class="pcl-kicker">{{ t('app.microsoftLogin') }}</div>

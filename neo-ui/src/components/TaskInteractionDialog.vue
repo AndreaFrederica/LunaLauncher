@@ -51,13 +51,19 @@
       </q-card-section>
       <q-card-section v-else-if="!confirming">
         <PclSelect v-if="current?.request.choices" v-model="answer" :options="choiceOptions" />
+        <div v-else-if="login" style="display:grid;gap:10px">
+          <strong>{{ login.provider }} · {{ login.destination }}</strong>
+          <label>{{ login.provider === 'LittleSkin' ? (zh ? 'LittleSkin 注册邮箱' : 'LittleSkin email') : (zh ? '用户名' : 'Username') }}
+            <PclInput v-model="loginName" :type="login.provider === 'LittleSkin' ? 'email' : 'text'" /></label>
+          <label>{{ zh ? '密码' : 'Password' }}<PclInput v-model="answer" type="password" /></label>
+        </div>
         <PclInput v-else v-model="answer" :type="current?.request.secret ? 'password' : 'text'" />
       </q-card-section>
       <q-card-actions align="right">
         <PclButton :variant="pcl ? 'ghost' : 'normal'" :disabled="submitting" @click="submit(confirming ? 0 : null)">{{ restricted ? t('neo.auto2.kaa385c0338') : choosingProfile && !hasValidProfile ? t('importProfiles.close') : t('neo.auto2.k4d0b4688c7') }}</PclButton>
         <PclButton v-if="!choosingProfile || hasValidProfile" variant="highlight"
-          :disabled="submitting || blocked || (restricted && !current?.request.complete) || ((choosingProfile || selectingProfile) && !validProfileSelected)"
-          @click="submit(restricted ? 'continue' : confirming ? 1 : answer)">{{ review ? t('untrustedPack.continue') : restricted ? t('neo.auto2.k4523bfbe2f') : choosingProfile ? t('importProfiles.confirm') : current?.request.choices ? t('neo.auto2.k1fc1afc5c5') : t('neo.auto2.kb56d9ac6c5') }}</PclButton>
+          :disabled="!!(login && (!loginName.trim() || !answer)) || submitting || blocked || (restricted && !current?.request.complete) || ((choosingProfile || selectingProfile) && !validProfileSelected)"
+          @click="submit(login ? loginValue() : restricted ? 'continue' : confirming ? 1 : answer)">{{ review ? t('untrustedPack.continue') : restricted ? t('neo.auto2.k4523bfbe2f') : choosingProfile ? t('importProfiles.confirm') : current?.request.choices ? t('neo.auto2.k1fc1afc5c5') : t('neo.auto2.kb56d9ac6c5') }}</PclButton>
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -65,7 +71,7 @@
 
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
-const { t } = useI18n();
+const { t, locale } = useI18n();
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { launcher } from '../boot/launcher-api';
@@ -79,7 +85,7 @@ import PclSelect from '../themes/pcl/components/PclSelect.vue';
 import { pickPclDirectory, pickPclFile } from '../themes/pcl/composables/usePclFileDialog';
 
 type Request = {
-  interactionId: string; type?: string; prompt?: string; secret?: boolean; choices?: any[];
+  interactionId: string; provider?: string; destination?: string; username?: string; type?: string; prompt?: string; secret?: boolean; choices?: any[];
   files?: { name: string; hash: string; url: string; matched: boolean; localPath: string; downloadUrl?: string; downloadError?: string }[];
   context?: PackReviewContext;
   downloadFailure?: boolean;
@@ -105,11 +111,16 @@ const matchedCount = computed(() => files.value.filter(file => file.matched).len
 const choiceOptions = computed(() => (current.value?.request.choices || []).map((choice, value) => ({
   label: typeof choice === 'string' ? choice : choice.label || choice.name || String(value), value,
 })));
+const zh = computed(() => String(locale.value).startsWith('zh'));
+const loginName = ref('');
 const answer = ref<string | number>('');
 const { review, key: reviewKey, seconds, trusted, blocked, allows } = usePackReview(
   () => current.value?.request, () => current.value?.taskId,
 );
 const confirming = computed(() => isContinueConfirmation(current.value?.request.choices));
+const login = computed(() => current.value?.request?.type === 'account-login' ? current.value?.request : null);
+watch(() => login.value?.interactionId, () => { loginName.value = login.value?.username || ''; }, { immediate: true });
+function loginValue() { return JSON.stringify({ username: loginName.value.trim(), password: answer.value }); }
 const choosingProfile = computed(() => current.value?.request.choices?.[0]?.kind === 'import-profile');
 const selectingProfile = computed(() => current.value?.request.context?.type === 'profile-selection');
 const promptOpen = computed(() => choosingProfile.value || confirming.value);

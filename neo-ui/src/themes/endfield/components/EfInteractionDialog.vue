@@ -17,6 +17,12 @@
       </q-card-section>
       <q-card-section v-else-if="!confirming">
         <EfSelect v-if="interaction?.choices" v-model="answer" :options="choiceOptions" />
+        <div v-else-if="login" style="display:grid;gap:10px">
+          <strong>{{ login.provider }} · {{ login.destination }}</strong>
+          <label>{{ login.provider === 'LittleSkin' ? (zh ? 'LittleSkin 注册邮箱' : 'LittleSkin email') : (zh ? '用户名' : 'Username') }}
+            <EfInput v-model="loginName" :type="login.provider === 'LittleSkin' ? 'email' : 'text'" /></label>
+          <label>{{ zh ? '密码' : 'Password' }}<EfInput v-model="answer" type="password" /></label>
+        </div>
         <EfInput v-else v-model="answer" :type="interaction?.secret ? 'password' : 'text'" />
       </q-card-section>
       <q-card-actions align="right">
@@ -41,9 +47,15 @@ import EfSelect from './EfSelect.vue';
 const props = defineProps<{ shown: boolean; request: any }>();
 const emit = defineEmits<{ submit: [value: any]; cancel: [] }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const zh = computed(() => String(locale.value).startsWith('zh'));
+const loginName = ref('');
 const answer = ref<string | number>('');
 const interaction = computed(() => props.request?.request ?? props.request);
+const login = computed(() => interaction.value?.type === 'account-login' ? interaction.value : null);
+watch(() => login.value?.interactionId, () => { loginName.value = login.value?.username || ''; }, { immediate: true });
+function loginValue() { return JSON.stringify({ username: loginName.value.trim(), password: answer.value }); }
+
 const { review, key: reviewKey, seconds, trusted, blocked, allows } = usePackReview(
   () => props.shown ? interaction.value : null, () => props.request?.taskId,
 );
@@ -59,7 +71,8 @@ const choiceOptions = computed(() => (interaction.value?.choices || []).map((x: 
 watch(() => interaction.value?.interactionId, () => { answer.value = ''; });
 
 function submit() {
-  const value = confirming.value ? 1 : answer.value;
+  if (login.value && (!loginName.value.trim() || !answer.value)) return;
+  const value = login.value ? loginValue() : confirming.value ? 1 : answer.value;
   if (allows(value)) emit('submit', value);
 }
 

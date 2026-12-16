@@ -37,7 +37,10 @@ private slots:
     }
     void comparesDateAndSameDayRevision()
     {
-        const auto version = [](const QString& text) { return Version(WindowsUpdate::normalizedVersion(text)); };
+        const auto version = [](const QString& text) { return Version(ReleaseUpdate::orderingVersion(text)); };
+        QVERIFY(version("12.0.0-20261216alpha4r0") > version("12.0.0-20261216r23"));
+        QCOMPARE(version("12.0.0-20261216alpha4"), version("12.0.0-20261216alpha4r0"));
+        QVERIFY(version("12.0.0-20261216alpha10") > version("12.0.0-20261216alpha4r99"));
         QVERIFY(version("v11.0.2-20261118") > version("11.0.2-20261117"));
         QVERIFY(version("11.0.2-20261118r2") > version("v11.0.2-20261118r1"));
         QCOMPARE(version("v11.0.2-20261118"), version("11.0.2-20261118"));

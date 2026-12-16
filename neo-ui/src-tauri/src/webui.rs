@@ -184,6 +184,10 @@ pub struct Registry {
 pub struct WebUiState(pub Mutex<Registry>);
 
 impl Registry {
+    pub fn starts_builtin(&self) -> bool {
+        self.active.as_ref().is_some_and(|entry| entry.id == "builtin")
+    }
+
     fn load_startup(&mut self, data_root: &Path) -> String {
         let path = data_root.join("webui");
         if !self.base_roots.iter().any(|r| r.source == "data") {
@@ -674,7 +678,6 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let menu = tauri::menu::Menu::with_items(app, &[&submenu])?;
     app.set_menu(menu)?;
     if let Some(window) = app.get_webview_window("main") {
-        let _ = crate::window_geometry::restore_main(&window);
         #[cfg(not(target_os = "macos"))]
         window.hide_menu()?;
         if std::env::var("LUNA_NEO_DEVTOOLS").ok().as_deref() == Some("1") {

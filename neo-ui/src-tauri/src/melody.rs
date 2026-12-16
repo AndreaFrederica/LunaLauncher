@@ -180,7 +180,11 @@ fn window_label(kind: &str, owner: &str, instance: &str, component: &str) -> Str
 }
 
 #[derive(Default)]
-pub struct HostState(pub Mutex<Option<(tauri::PhysicalSize<u32>, bool)>>);
+pub struct HostState(pub Mutex<Option<(tauri::Size, bool)>>);
+
+pub fn launcher_size() -> Option<(f64, f64)> {
+    spec("launcher").ok().map(|s| (s.width, s.height))
+}
 
 #[tauri::command]
 pub async fn configure_melody_host(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
@@ -188,9 +192,8 @@ pub async fn configure_melody_host(app: tauri::AppHandle, enabled: bool) -> Resu
     let state = app.state::<HostState>();
     let mut saved = state.0.lock().map_err(|e| e.to_string())?;
     if enabled {
-        if saved.is_none() {
-            *saved = Some((window.inner_size().map_err(|e| e.to_string())?, window.is_resizable().map_err(|e| e.to_string())?));
-        }
+        if saved.is_some() { return Ok(()); }
+        *saved = Some((window.inner_size().map_err(|e| e.to_string())?.into(), window.is_resizable().map_err(|e| e.to_string())?));
         // Melody's launcher keeps its original 720x450 native default. The
         // document fills this client area; its child windows use their own
         // defaults from windows.json. On exit, configure_melody_host(false)

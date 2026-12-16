@@ -373,13 +373,14 @@ fn main() {
     let mut context = tauri::generate_context!();
     let startup = startup::prepare(&mut context);
     let registry = webui::prepare(&mut context, &startup);
+    let host = window_geometry::prepare(&mut context, &startup, registry.starts_builtin());
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             startup::activate(app)
         }))
         .manage(startup)
         .manage(AppState(Mutex::new(None)))
-        .manage(melody::HostState::default())
+        .manage(host)
         .manage(standalone_pool::StandalonePoolState::default())
         .manage(webui::WebUiState(Mutex::new(registry)))
         .plugin(tauri_plugin_opener::init())

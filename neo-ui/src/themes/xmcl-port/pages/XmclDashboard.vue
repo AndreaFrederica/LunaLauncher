@@ -9,6 +9,7 @@
       <div class="dashboard-actions">
         <q-btn flat round icon="refresh" :disable="busy" @click="emit('refresh')" />
         <q-btn v-if="selectedIds.length" flat icon="close" :label="t('xmcl.dashboard.clearSelection', { count: selectedIds.length })" @click="selectedIds=[]" />
+        <q-btn v-if="selectedIds.length" flat icon="drive_file_move" :label="t('app.batchGroup')" :disable="busy || saving" @click="moveSelected" />
         <q-btn v-if="selectedIds.length" color="positive" icon="play_arrow" :label="t('xmcl.dashboard.batchLaunch')" :disable="busy" @click="launchSelected" />
         <q-btn color="primary" icon="add" :label="t('xmcl.dashboard.add')" :disable="busy" @click="emit('add')" />
       </div>
@@ -18,6 +19,7 @@
         <template #prepend><q-icon name="search" /></template>
       </q-input>
       <q-btn-toggle v-model="filter" flat unelevated toggle-color="primary" :options="[{ label: t('xmcl.dashboard.all'), value: 'all' }, { label: t('xmcl.dashboard.running'), value: 'running' }, { label: t('xmcl.dashboard.recent'), value: 'recent' }]" />
+      <q-btn flat dense icon="select_all" :label="t('app.selectFiltered')" :disable="!filtered.length || saving" @click="selectVisible(filtered)" />
       <span class="dashboard-count">{{ filtered.length }} / {{ instances.length }}</span>
     </div>
     <div v-if="!filtered.length" class="dashboard-empty">
@@ -60,7 +62,8 @@ const { t } = useI18n();
 const emit = defineEmits<{ select: [instance: any]; launch: [instance: any]; 'batch-launch': [instances: any[]]; add: []; refresh: [] }>();
 const query = ref<any>('');
 const filter = ref<any>('all');
-const selectedIds = ref<string[]>([]);
+import { useGroupSelection } from '../../../composables/useGroupSelection';
+const { selectedIds, saving, toggleSelected, selectVisible, moveSelected } = useGroupSelection(() => props.instances);
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
   return props.instances.filter((i) => {
@@ -75,12 +78,6 @@ function artStyle(instance: any) {
   const palettes = ['#334155,#1d4ed8', '#312e81,#7c3aed', '#164e63,#0891b2', '#365314,#65a30d', '#7c2d12,#ea580c'];
   const palette = palettes[key % palettes.length].split(',');
   return { background: `linear-gradient(135deg, ${palette[0]}, ${palette[1]})` };
-}
-function toggleSelected(instance: any) {
-  if (instance.running) return;
-  selectedIds.value = selectedIds.value.includes(instance.id)
-    ? selectedIds.value.filter((id) => id !== instance.id)
-    : [...selectedIds.value, instance.id];
 }
 function launchSelected() {
   const selected = props.instances.filter((instance) => selectedIds.value.includes(instance.id) && !instance.running);

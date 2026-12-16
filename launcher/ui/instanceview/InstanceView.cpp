@@ -309,7 +309,14 @@ void InstanceView::mousePressEvent(QMouseEvent* event)
 
         setAutoScroll(autoScroll);
         QRect rect(visualPos, visualPos);
-        setSelection(rect, QItemSelectionModel::ClearAndSelect);
+        const bool multi = selectionMode() == ExtendedSelection;
+        if (multi && event->button() == Qt::LeftButton && event->modifiers().testFlag(Qt::ControlModifier)) {
+            selectionModel()->select(index, QItemSelectionModel::Toggle);
+            if (!selectionModel()->isSelected(index) && selectionModel()->hasSelection())
+                selectionModel()->setCurrentIndex(selectionModel()->selectedIndexes().first(), QItemSelectionModel::NoUpdate);
+        } else if (!(multi && event->button() == Qt::RightButton && m_pressedAlreadySelected)) {
+            setSelection(rect, QItemSelectionModel::ClearAndSelect);
+        }
 
         // signal handlers may change the model
         emit pressed(index);
@@ -404,6 +411,7 @@ void InstanceView::mouseReleaseEvent(QMouseEvent* event)
 
     setState(NoState);
 
+    if (selectionMode() == ExtendedSelection && event->modifiers().testFlag(Qt::ControlModifier)) return;
     if (index == m_pressedIndex && index.isValid()) {
         if (event->button() == Qt::LeftButton) {
             emit clicked(index);

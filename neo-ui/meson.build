@@ -42,6 +42,7 @@ neo_ui_sources = files(
   'src/appearance-media.ts',
   'src/neo-ui-preferences.ts',
   'src/composables/useNeoDialogs.ts',
+  'src/composables/useGroupSelection.ts',
   'src/composables/useLauncherUpdates.ts',
   'src/common/continueConfirmation.ts',
   'src/common/minecraft-motd.ts',

@@ -461,29 +461,40 @@ async function changeIcon(iconKey?: string){
  }
  if(!error.value){const icon=await call('instance.icon',{instance:selected.value.id});if(icon?.dataUrl)icons.value[selected.value.id]=icon.dataUrl;}
 }
-async function moveInstanceToGroup(instance: { id: string; group?: string }) {
- const currentGroup = instance.group || '';
+provide('moveInstanceGroupBatch', (ids: string[]) => moveInstanceToGroup(undefined, ids));
+async function moveInstanceToGroup(instance?: { id: string; group?: string }, ids?: string[]) {
+ if (busy.value || dialog.value) return false;
+ const currentGroup = instance?.group || '';
  const groupNames = [...new Set([...neoUiPreferences.instanceFolders, ...instances.value.map(item => item.group || '')])]
-  .filter(group => group && group !== currentGroup)
-  .sort((left, right) => left.localeCompare(right));
- const choices: { label: string; value: string | number }[] = [
+  .filter(Boolean).sort((left, right) => left.localeCompare(right));
+ const choices = [
   { label: t('app.createGroup'), value: 0 },
   { label: t('xmcl.overlays.ungrouped'), value: '' },
   ...groupNames.map(group => ({ label: group, value: group })),
  ];
- if (currentGroup) choices.unshift({ label: currentGroup, value: currentGroup });
- const choice = await ask(t('app.moveGroup'), currentGroup, false, choices);
- if (choice === null || choice === currentGroup) return;
-
- if (choice === 0) {
+ const title = ids ? t('app.moveBatch', { count: ids.length }) : t('app.moveGroup');
+ let group = await ask(title, ids ? 0 : currentGroup, false, choices);
+ if (group === null) return false;
+ if (group === 0) {
   await nextTick();
   const name = await ask(t('app.createGroup'));
-  const group = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
-  if (!group || group === '-' || group === '__regular') return;
-  await run('instance.group', { instance: instance.id, group });
-  return;
+  group = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
+  if (!group || group === '-' || group === '__regular') return false;
  }
- await run('instance.group', { instance: instance.id, group: choice });
+ if (ids) {
+  try {
+   await catalogExecute('instance.group-many', { instances: ids, group });
+   launcher.invalidate('instance.list');
+   await refresh();
+   return true;
+  } catch (e) {
+   error.value = message(e);
+   if (isPclShell.value) showPclToast({type:'error',title:t('app.moveGroup'),message:error.value});
+   return false;
+  }
+ }
+ if (instance && group !== currentGroup) await run('instance.group', { instance: instance.id, group });
+ return true;
 }
 const packQueue = ref<string[]>([]);
 const shellPackName = ref('');

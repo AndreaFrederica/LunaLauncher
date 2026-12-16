@@ -27,7 +27,7 @@
                 <PclLaunchHomePanel v-show="!selectionOpen" />
       </div>
 
-      <PclInstanceSelectView v-show="selectionOpen" :instances="instances" :icons="icons" :selected="selected" @back="selectionOpen = false" @select="selectInstance" @download="emit('download')" @action="(instance, action) => emit('instance-action', instance, action)" />
+      <PclInstanceSelectView ref="instancePicker" v-show="selectionOpen" :instances="instances" :icons="icons" :selected="selected" @back="selectionOpen = false" @select="selectInstance" @download="emit('download')" @action="(instance, action) => emit('instance-action', instance, action)" />
     </div>
 
     <PclLaunchProgressDialog
@@ -126,6 +126,11 @@ type LaunchState = 'loading' | 'disabled' | 'download' | 'launch' | 'launching' 
 const props = defineProps<{ selected?: any; icon?: string; busy: boolean; notice?: string; error?: string; instances: any[]; icons: Record<string, string>; accounts?: any[]; accountId?: string; launchState?: LaunchState; launchProgress?: number; launchStage?: string; launchLoginMethod?: string; launchSpeed?: number; launchDetails?: string; launchChildren?: any[]; launchError?: string; launchHint?: string; logLines?: string[]; consoleMonitorId?: string; consoleMonitorOptions?: any[]; execute?: (operation: string, parameters?: Record<string, unknown>) => Promise<any> }>();
 const emit = defineEmits<{ launch: []; cancel: []; select: [instance: any]; 'open-folder': []; settings: []; refresh: []; download: []; tasks: []; 'clear-log': []; 'select-console-instance': [id: string]; 'account-change': [id: string]; 'account-page': [mode: 'add' | 'manage']; 'instance-action': [instance: any, action: string]; 'quick-launch': [instance: any, switchSelected: boolean]; 'launch-instance': [instance: any]; 'edit-instance': [instance: any]; 'open-instance-folder': [instance: any]; 'connect-server': [address: string] }>();
 const { selected, busy, notice, error, instances, icons } = toRefs(props);
+const instancePicker = ref<InstanceType<typeof PclInstanceSelectView> | null>(null);
+function openGroupSelection() {
+  selectionOpen.value = true;
+  instancePicker.value?.startGrouping();
+}
 const selectionOpen = ref(false), accountMenu = ref(false), hintDialog = ref(false), hintCode = ref<any>('');
 const accounts = computed(() => props.accounts || []);
 const accountId = computed(() => props.accountId || '');
@@ -404,7 +409,7 @@ function onLaunch() {
 function confirmHint() { if (hintCode.value.replace(/[^a-z]/gi, '').toLowerCase().includes('pclcommunity')) { hintVisible.value = false; hintDialog.value = false; hintCode.value = ''; try { localStorage.setItem('pcl-ce-community-hint-hidden', '1'); } catch { /* Storage may be unavailable in a restricted webview. */ } } }
 function formatRate(value: number) { if (!Number.isFinite(value) || value <= 0) return ''; const units = ['B/s', 'KiB/s', 'MiB/s', 'GiB/s']; let n = value, index = 0; while (n >= 1024 && index < units.length - 1) { n /= 1024; index++; } return `${n < 10 && index > 0 ? n.toFixed(1) : Math.round(n)} ${units[index]}`; }
 
-provide(PclLaunchContextKey, { props, emit, selected, busy, notice, error, instances, icons, selectionOpen, accountMenu, accounts, accountId, launchState, activeAccount, launchDialogOpen, hasAccount, loginMethodLabel, launchButtonLabel, launchButtonDisabled, progressPercent, progressLabel, launchTitle, launchStage, launchLoginMethod, launchSpeed, launchDetails, launchChildren, launchError, launchHint, homeCards, preferences, homeInstanceUsesBelow, homeInstanceStyle, homeInstanceGridStyle, homeInstanceMaxHeight, orderedInstances, homeInstanceGroups, isHomeInstanceGroupCollapsed, toggleHomeInstanceGroup, draggingInstance, dragOverId, contextMenu, servers, serversLoading, serversError, instanceClickTimer, logElement, logLines, hintVisible, hintDialog, hintCode, accountKey, accountTypeLabel, chooseAccount, openAccountPage, selectInstance, onLaunch, confirmHint, formatRate, instanceSubtitle, homeCardOrder, startDrag, endDrag, moveInstanceToGroup, dropOnGroup, dropOnInstance, openContextMenu, closeContextMenu, contextActions, runContextMenu, loadServers, clickInstance, setInstanceLayout, quickLaunch, connectServer, scrollToLog, refreshHome, copyLog, loadHintVisibility, nextTick, showPclToast, pclMusic, togglePclMusic, t, consoleMonitorId: toRefs(props).consoleMonitorId, consoleMonitorOptions: toRefs(props).consoleMonitorOptions });
+provide(PclLaunchContextKey, { openGroupSelection, props, emit, selected, busy, notice, error, instances, icons, selectionOpen, accountMenu, accounts, accountId, launchState, activeAccount, launchDialogOpen, hasAccount, loginMethodLabel, launchButtonLabel, launchButtonDisabled, progressPercent, progressLabel, launchTitle, launchStage, launchLoginMethod, launchSpeed, launchDetails, launchChildren, launchError, launchHint, homeCards, preferences, homeInstanceUsesBelow, homeInstanceStyle, homeInstanceGridStyle, homeInstanceMaxHeight, orderedInstances, homeInstanceGroups, isHomeInstanceGroupCollapsed, toggleHomeInstanceGroup, draggingInstance, dragOverId, contextMenu, servers, serversLoading, serversError, instanceClickTimer, logElement, logLines, hintVisible, hintDialog, hintCode, accountKey, accountTypeLabel, chooseAccount, openAccountPage, selectInstance, onLaunch, confirmHint, formatRate, instanceSubtitle, homeCardOrder, startDrag, endDrag, moveInstanceToGroup, dropOnGroup, dropOnInstance, openContextMenu, closeContextMenu, contextActions, runContextMenu, loadServers, clickInstance, setInstanceLayout, quickLaunch, connectServer, scrollToLog, refreshHome, copyLog, loadHintVisibility, nextTick, showPclToast, pclMusic, togglePclMusic, t, consoleMonitorId: toRefs(props).consoleMonitorId, consoleMonitorOptions: toRefs(props).consoleMonitorOptions });
 </script>
 
 <style>

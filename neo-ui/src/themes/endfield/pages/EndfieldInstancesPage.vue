@@ -4,8 +4,14 @@
   <div class="ef-instances">
     <div class="ef-instances__toolbar">
       <EfSearchBox v-model="query" placeholder="按名称、版本、分组筛选" />
-      <EfButton variant="accent" icon="add" @click="openCreate">新建实例</EfButton>
-      <EfButton icon="upload_file" :disabled="busy" @click="importOpen = true">导入</EfButton>
+      <EfButton v-if="!selecting" icon="drive_file_move" :disabled="busy || !instances.length" @click="selecting = true">批量分组</EfButton>
+      <template v-else>
+        <EfButton icon="select_all" :disabled="busy" @click="selectVisible(filtered)">全选筛选结果</EfButton>
+        <EfButton variant="accent" icon="folder" :disabled="busy || !selectedIds.length" @click="openBatch">移动 {{ selectedIds.length }} 个实例</EfButton>
+        <EfButton variant="ghost" :disabled="busy" @click="resetSelection">取消多选</EfButton>
+      </template>
+      <EfButton v-if="!selecting" variant="accent" icon="add" @click="openCreate">新建实例</EfButton>
+      <EfButton v-if="!selecting" icon="upload_file" :disabled="busy" @click="importOpen = true">导入</EfButton>
     </div>
 
     <div v-if="filtered.length" class="ef-instances__table">
@@ -17,16 +23,17 @@
         <span>状态</span>
         <span>操作</span>
       </div>
-      <article v-for="(item, index) in filtered" :key="item.id" class="ef-instance-row" @contextmenu.prevent="openActions(item)" :class="{ current: item.id === selected?.id }">
-        <EfField :value="String(index + 1).padStart(3, '0')" />
-        <button type="button" class="ef-instance-row__name" @click="emit('select', item)">
+      <article v-for="(item, index) in filtered" :key="item.id" class="ef-instance-row" @contextmenu.prevent="!selecting && openActions(item)" :class="{ current: selecting ? selectedIds.includes(item.id) : item.id === selected?.id }">
+        <input v-if="selecting" type="checkbox" :aria-label="item.name || item.id" :checked="selectedIds.includes(item.id)" @change="toggleSelected(item)" />
+        <EfField v-else :value="String(index + 1).padStart(3, '0')" />
+        <button type="button" class="ef-instance-row__name" @click="selecting ? toggleSelected(item) : emit('select', item)">
           <span class="ef-instance-row__icon"><img v-if="icons?.[item.id]" :src="icons[item.id]" alt="" /><span v-else class="material-icons">inventory_2</span><InstanceFormatBadge :instance="item" /></span>
           <strong>{{ item.name?.trim() || item.id }}</strong>
         </button>
         <span class="ef-instance-row__version">{{ instanceVersion(item) }}</span>
         <span class="ef-instance-row__group">{{ item.group || '—' }}</span>
         <span class="ef-instance-row__state" :class="{ running: item.running }">{{ item.running ? '运行中' : '空闲' }}</span>
-        <div class="ef-instance-row__actions">
+        <div v-if="!selecting" class="ef-instance-row__actions">
           <EfIconButton icon="play_arrow" label="启动" :disabled="busy || item.running" @click="emit('launch', item)" />
           <EfIconButton icon="folder_open" label="打开文件夹" :disabled="busy" @click="openFolder(item)" />
           <EfIconButton icon="tune" label="详情" @click="emit('open', item)" />
@@ -35,6 +42,17 @@
       </article>
     </div>
     <EfEmpty v-else title="没有实例" description="新建一个实例，或从整合包导入。" icon="inventory_2" />
+
+    <EfDialog v-model="batchOpen" :title="`移动 ${selectedIds.length} 个实例`">
+      <div class="ef-form">
+        <label>目标分组<EfSelect v-model="destination" :options="groupOptions" /></label>
+        <label v-if="destination === 0">新分组名称<EfInput v-model="newGroup" /></label>
+      </div>
+      <template #actions>
+        <EfButton variant="ghost" @click="batchOpen = false">取消</EfButton>
+        <EfButton variant="accent" :disabled="busy || !selectedIds.length || (destination === 0 && !newGroup.trim())" @click="applyBatch">确定</EfButton>
+      </template>
+    </EfDialog>
 
     <EfDialog v-model="createOpen" title="新建实例">
       <div class="ef-form">
@@ -104,6 +122,32 @@ function instanceVersion(item: any) {
   return loader && loader !== 'vanilla' ? `${version} · ${loader.toUpperCase()}${item.loaderVersion ? ` ${item.loaderVersion}` : ''}` : `${version} · Vanilla`;
 }
 
+import { useGroupSelection } from '../../../composables/useGroupSelection';
+const { selectedIds, selecting, toggleSelected, selectVisible, resetSelection } = useGroupSelection(() => props.instances);
+const batchOpen = ref(false), destination = ref<string | number>(0), newGroup = ref('');
+const groupOptions = computed(() => [
+  { label: '新建分组', value: 0 }, { label: '未分组', value: '' },
+  ...[...new Set(props.instances.map(item => String(item.group || '')).filter(Boolean))].sort().map(value => ({ label: value, value })),
+]);
+function openBatch() {
+  destination.value = 0;
+  newGroup.value = '';
+  batchOpen.value = true;
+}
+async function applyBatch() {
+  const group = destination.value === 0 ? newGroup.value.trim().replace(/\s+/g, ' ') : destination.value;
+  if (destination.value === 0 && (!group || group === '-' || group === '__regular')) {
+    emit('toast', 'error', '请输入有效的分组名称');
+    return;
+  }
+  try {
+    await props.execute('instance.group-many', { instances: [...selectedIds.value], group });
+    batchOpen.value = false;
+    resetSelection();
+    emit('changed');
+    emit('toast', 'success', '分组已更新');
+  } catch { /* The shell reports the backend error and keeps the selection for retry. */ }
+}
 const query = ref('');
 const createOpen = ref(false);
 const creating = ref(false);
@@ -310,7 +354,9 @@ async function removeInstance() {
 
 <style scoped>
 .ef-instances { width: 100%; }
+.ef-instance-row input[type=checkbox] { accent-color: var(--ef-accent); }
 .ef-instances__toolbar {
+  flex-wrap: wrap;
   display: flex;
   gap: 8px;
   align-items: center;

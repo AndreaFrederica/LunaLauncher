@@ -8,6 +8,7 @@ class LauncherApi;
 struct InstanceStore;
 
 namespace LauncherApiModel {
+QJsonObject groupInstances(const QString& session, const QJsonArray& references, QString group);
 QJsonObject storeStatusFields(const InstanceStore& store, bool exists);
 }  // namespace LauncherApiModel
 

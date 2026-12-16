@@ -52,6 +52,8 @@
 #include <QInputDialog>
 #include "MainWindow.h"
 #include "ClassicInstanceAccess.h"
+#include "api/LauncherApiCore.h"
+#include "api/LauncherApiObjects.h"
 #include "minecraft/online/Terracotta.h"
 #include "minecraft/online/YukariConnect.h"
 #include "ui_MainWindow.h"
@@ -375,7 +377,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     {
         view = new InstanceView(ui->centralWidget);
 
-        view->setSelectionMode(QAbstractItemView::SingleSelection);
+        view->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        ui->actionChangeInstGroup->setToolTip(tr("Ctrl-click multiple instances to change their group together."));
         // FIXME: leaks ListViewDelegate
         auto delegate = new ListViewDelegate(this);
         view->setItemDelegate(delegate);
@@ -642,6 +645,13 @@ void MainWindow::showInstanceContextMenu(const QPoint& pos)
 
     bool onInstance = view->indexAt(pos).isValid();
     if (onInstance) {
+        const auto count = view->selectionModel()->selectedIndexes().size();
+        if (count > 1) {
+            QMenu menu(this);
+            menu.addAction(tr("Change group for %1 instances...").arg(count), this, &MainWindow::on_actionChangeInstGroup_triggered);
+            menu.exec(view->viewport()->mapToGlobal(pos));
+            return;
+        }
         // reuse the file menu actions
         actions = ui->fileMenu->actions();
 
@@ -1531,22 +1541,26 @@ void MainWindow::setSelectedInstanceById(const QString& id)
 
 void MainWindow::on_actionChangeInstGroup_triggered()
 {
-    if (!m_selectedInstance)
-        return;
-
-    InstanceId instId = m_selectedInstance->id();
-    QString src(APPLICATION->instances()->getInstanceGroup(instId));
-
-    QStringList groups = APPLICATION->instances()->getGroups();
-    groups.prepend("");
-    int index = groups.indexOf(src);
-    bool ok = false;
-    QString dst = QInputDialog::getItem(this, tr("Group name"), tr("Enter a new group name."), groups, index, true, &ok);
-    dst = dst.simplified();
-
-    if (ok && !ClassicInstanceAccess::locked(instId)) {
-        APPLICATION->instances()->setInstanceGroup(instId, dst);
+    auto* list = APPLICATION->instances();
+    QJsonArray targets;
+    for (const auto& index : view->selectionModel()->selectedIndexes()) {
+        auto* instance = list->getInstanceById(index.data(InstanceList::InstanceIDRole).toString());
+        if (!instance) return;
+        targets.append(LauncherApiModel::InstanceObject::referenceFor(instance));
     }
+    if (targets.isEmpty()) return;
+    QStringList groups = list->getGroups();
+    groups.removeAll(QString());
+    groups.prepend("");
+    const auto src = list->getInstanceGroup(view->selectionModel()->selectedIndexes().first().data(InstanceList::InstanceIDRole).toString());
+    const auto prompt = targets.size() == 1 ? tr("Enter a new group name.")
+        : tr("Move %1 instances to a group. Leave blank to ungroup.").arg(targets.size());
+    bool ok = false;
+    const auto dst = QInputDialog::getItem(this, tr("Group name"), prompt, groups, groups.indexOf(src), true, &ok);
+    if (!ok) return;
+    const auto result = LauncherApiModel::groupInstances(ClassicInstanceAccess::session, targets, dst);
+    if (!result.value("ok").toBool())
+        QMessageBox::warning(this, tr("Group name"), result.value("error").toString());
 }
 
 bool MainWindow::groupWritable(const QString& group)

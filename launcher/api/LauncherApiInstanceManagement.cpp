@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "api/LauncherApiCore.h"
+#include "api/InstanceCollaboration.h"
+#include <QScopeGuard>
 #include "api/LauncherApi.h"
 #include "api/LauncherApiObjects.h"
 #include "api/LauncherApiSupport.h"
@@ -333,6 +335,45 @@ QJsonObject undoDeleteInstance()
 }
 }  // namespace
 
+QJsonObject LauncherApiModel::groupInstances(const QString& session, const QJsonArray& references, QString group)
+{
+    if (references.isEmpty()) return ApiResult::failure(QObject::tr("Select at least one instance."), 2);
+    group = group.simplified();
+    if (group == "-") group.clear();
+    if (group == "__regular") return ApiResult::failure(QObject::tr("Reserved group name."), 2);
+
+    auto& shared = InstanceCollaboration::instance();
+    auto* list = APPLICATION->instances();
+    QSet<QString> ids;
+    QStringList tokens;
+    bool success = false;
+    auto release = qScopeGuard([&] {
+        for (const auto& token : tokens) shared.end(token, success);
+    });
+    // Resolve aliases and acquire every group field before the first model change.
+    for (const auto& value : references) {
+        auto* instance = InstanceObject::resolve(value.toString()).get();
+        if (!instance || value.toString().isEmpty())
+            return ApiResult::failure(QObject::tr("Instance not found: %1").arg(value.toString()), 2);
+        if (ids.contains(instance->id())) continue;
+        QString token;
+        auto denied = shared.begin(session, "instance.group", { { "instance", InstanceObject::referenceFor(instance) } }, token);
+        if (!denied.isEmpty()) {
+            denied.insert("error", instance->name() + ": " + denied.value("error").toString());
+            return denied;
+        }
+        tokens.append(token);
+        ids.insert(instance->id());
+    }
+    for (const auto& id : ids) {
+        list->setInstanceGroup(id, group);
+        if (list->getInstanceGroup(id) != group)
+            return ApiResult::failure(QObject::tr("Could not save the group for %1.").arg(id));
+    }
+    success = true;
+    return ApiResult::success(QJsonObject{ { "count", int(ids.size()) }, { "group", group } });
+}
+
 void registerLauncherApiInstanceManagement(LauncherApi& api)
 {
     using ApiSupport::schema;
@@ -350,6 +391,13 @@ void registerLauncherApiInstanceManagement(LauncherApi& api)
     api.registerOperation({ "instance.group", "Move an instance to a group.",
                             schema({ { "instance", instance }, { "group", string("Group, or empty to clear.") } }, { "instance", "group" }) },
                           [](const QJsonObject& p, UserInteraction&) { return groupInstance(p); });
+
+    api.registerOperation({ "instance.group-many", "Move selected instances into one group.",
+                            schema({ { "instances", ApiSupport::strings() }, { "group", string("Group, or empty to clear.") } },
+                                   { "instances", "group" }) },
+                          [&api](const QJsonObject& p, UserInteraction&) {
+                              return LauncherApiModel::groupInstances(api.sessionId(), p.value("instances").toArray(), p.value("group").toString());
+                          });
 
     QJsonObject copyProperties{ { "instance", instance }, { "name", string("Name for the copy.") },
                                 { "group", string("Optional group.") }, { "icon", string("Optional icon key.") } };

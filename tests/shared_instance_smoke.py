@@ -176,6 +176,41 @@ class SharedInstanceSmoke(unittest.TestCase):
         if not s.process.stdin.closed:
             s.close()
 
+    def start_classic_host(self):
+        host = self.classic()
+        def started():
+            self.assertIsNone(host.poll())
+            return (self.profile / 'logs').is_dir()
+        until(started, bool, 'Classic profile initialization', 30)
+        return host
+
+    def test_batch_grouping(self):
+        host = self.start_classic_host()
+        a, b = self.connect(host), self.connect()
+        rows = {row['id']: row for row in a.ok('instance.list')}
+        refs = [rows[key]['reference'] for key in (MAIN, OTHER)]
+        a.ok('instance.group', instance=OTHER, group='Original')
+        b.ok('instance.list')
+        a.ok('instance.lock.acquire', instance=OTHER)
+        denied = b.execute('instance.group-many', instances=refs, group='Blocked')
+        self.assertEqual(denied.get('errorCode'), 'instance_locked', denied)
+        self.assertEqual(self.info(b, MAIN)['group'], '')
+        self.assertEqual(self.info(b, OTHER)['group'], 'Original')
+        a.ok('instance.lock.release', instance=OTHER)
+        for invalid in ([], [MAIN, 'uuid:deadbeefdead4eefbeefdeadbeefdead']):
+            self.assertFalse(b.execute('instance.group-many', instances=invalid, group='Invalid')['ok'])
+        self.assertEqual(self.info(b, MAIN)['group'], '')
+        result = b.ok('instance.group-many', instances=[*refs, MAIN], group='  Pack   Collection ')
+        self.assertEqual(result, {'count': 2, 'group': 'Pack Collection'})
+        self.assertEqual([self.info(a, key)['group'] for key in (MAIN, OTHER)], ['Pack Collection'] * 2)
+        a.close()
+        b.close()
+        terminate(host)
+        c = self.connect(primary=True)
+        self.assertEqual([self.info(c, key)['group'] for key in (MAIN, OTHER)], ['Pack Collection'] * 2)
+        c.ok('instance.group-many', instances=refs, group='')
+        self.assertEqual([self.info(c, key)['group'] for key in (MAIN, OTHER)], ['', ''])
+
     def test_instance_references(self):
         # Neither offline copy can safely claim the original UUID. Also give a
         # real instance a missing reference as its display name to catch fallback.
@@ -251,11 +286,7 @@ class SharedInstanceSmoke(unittest.TestCase):
             self.lock(b, 'status', None, False, owner_key, expected=MAIN)
 
     def test_classic_first(self):
-        host = self.classic()
-        def started():
-            self.assertIsNone(host.poll())
-            return (self.profile / 'logs').is_dir()
-        until(started, bool, 'Classic profile initialization', 30)
+        host = self.start_classic_host()
         a = self.connect(host)
         b = self.connect()
         self.assertFalse(b.ok('startup.status')['headless'])

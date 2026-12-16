@@ -1,7 +1,7 @@
 <template>
   <section class="pcl-instance-select">
     <header class="pcl-instance-select__head">
-      <PclIconButton icon="arrow-left" :label="t('launch.back')" :size="28" @click="emit('back')" />
+      <PclIconButton icon="arrow-left" :label="t('launch.back')" :size="28" @click="resetSelection(); emit('back')" />
       <div>
         <h1>{{ t('launch.chooseInstance') }}</h1>
         <p>{{ t('pcl.instanceSelect.chooseHint') }}</p>
@@ -43,6 +43,14 @@
       <main class="pcl-instance-select__main">
         <PclSearchBox v-model="search" :placeholder="t('pcl.instanceSelect.search')" class="pcl-instance-select__search" />
 
+        <div class="pcl-batch-actions">
+          <PclButton v-if="!selecting" icon="folder-open" :disabled="!instances.length" @click="selecting = true">{{ t('app.batchGroup') }}</PclButton>
+          <template v-else>
+            <PclButton variant="highlight" icon="folder-open" :disabled="saving || !selectedIds.length" @click="moveSelected">{{ t('app.moveBatch', { count: selectedIds.length }) }}</PclButton>
+            <PclButton :disabled="saving" @click="selectVisible(filteredInstances)">{{ t('app.selectFiltered') }}</PclButton>
+            <PclButton variant="ghost" :disabled="saving" @click="resetSelection">{{ t('app.cancelSelection') }}</PclButton>
+          </template>
+        </div>
         <div class="pcl-instance-select__list">
           <PclCard
             v-for="group in instanceGroups"
@@ -59,19 +67,20 @@
             </template>
 
             <div class="pcl-instance-card__items">
-              <div v-for="item in group.items" :key="item.id" class="pcl-instance-row-wrap" @contextmenu.prevent="openContext(item, $event)">
+              <div v-for="item in group.items" :key="item.id" class="pcl-instance-row-wrap" @contextmenu.prevent="!selecting && openContext(item, $event)">
                 <PclListItem
                   :title="item.name?.trim() || item.id"
                   :info="instanceInfo(item)"
-                  :selected="item.id === selected?.id"
-                  @click="emit('select', item)"
+                  :selected="selecting ? selectedIds.includes(item.id) : item.id === selected?.id"
+                  @click="selecting ? toggleSelected(item) : emit('select', item)"
                 >
                   <template #icon>
                     <span class="pcl-instance-select__icon-wrap"><img class="pcl-instance-select__icon" :src="icons[item.id] || fallback" :alt="item.name" /><InstanceFormatBadge :instance="item" /></span>
                   </template>
                   <template #actions>
                     <PclIcon v-if="item.running" name="play" :size="14" class="pcl-instance-running" />
-                    <PclIconButton icon="settings" :label="t('pcl.instanceSelect.actions')" :size="26" @click.stop="openContext(item, $event)" />
+                    <PclCheckbox v-if="selecting" :model-value="selectedIds.includes(item.id)" :disabled="saving" @click.stop @update:model-value="toggleSelected(item)" />
+                    <PclIconButton v-else icon="settings" :label="t('pcl.instanceSelect.actions')" :size="26" @click.stop="openContext(item, $event)" />
                   </template>
                 </PclListItem>
               </div>
@@ -124,6 +133,10 @@ const props = defineProps<{ instances: any[]; icons: Record<string, string>; sel
 const emit = defineEmits<{ select: [instance: any]; back: []; download: []; action: [instance: any, action: string] }>();
 const { t } = useI18n();
 const search = ref(''), activeFolder = ref('');
+import PclCheckbox from '../../components/PclCheckbox.vue';
+import { useGroupSelection } from '../../../../composables/useGroupSelection';
+const { selecting, selectedIds, saving, toggleSelected, selectVisible, resetSelection, moveSelected } = useGroupSelection(() => props.instances);
+defineExpose({ startGrouping: () => { selecting.value = true; } });
 const preferences = neoUiPreferences;
 const contextItem = ref<any>(null), contextOpen = ref(false);
 const folderDialog = ref(false), folderName = ref('');
@@ -338,6 +351,7 @@ function instanceInfo(item: any) {
   margin-bottom: 15px;
 }
 
+.pcl-batch-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .pcl-instance-select__list {
   display: flex;
   flex-direction: column;

@@ -453,6 +453,10 @@ impl Management {
         let action = segments.get(2).copied();
         let (_, s) = self.service.repo.load().await?;
         match (method.as_str(), path) {
+            ("POST", "launcher/device") => {
+                return self.service.local_device(&text(&b, "operation")?, &text(&b, "userId")?,
+                    text(&b, "proof")?, b.get("value").and_then(Value::as_str).unwrap_or_default().to_owned()).await;
+            }
             ("PUT", "launcher/cache") => return self.configure_launcher_cache(b).await,
             ("GET", "status") => {
                 return Ok(
@@ -872,6 +876,7 @@ fn revoke(s: &mut State, id: &str, admin: bool) {
     if admin {
         s.admin_sessions.retain(|_, v| v.admin_id != id);
     } else {
+        s.trusted_devices.remove(id);
         s.tokens.retain(|_, v| v.user_id != id);
         s.joins.retain(|_, j| s.tokens.contains_key(&j.token_hash));
     }
@@ -1001,6 +1006,7 @@ pub fn openapi_document() -> Value {
         ("cache/stats", vec!["get"]),
         ("cache/entries", vec!["get"]),
         ("cache/purge", vec!["post"]),
+        ("launcher/device", vec!["post"]),
         ("launcher/cache", vec!["put"]),
         ("account-snapshots/{id}", vec!["get", "put", "delete"]),
         ("account-snapshots/{id}/session", vec!["post"]),

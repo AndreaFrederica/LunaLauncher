@@ -34,6 +34,8 @@
  *      limitations under the License.
  */
 
+#include "minecraft/auth/LocalIdentity.h"
+#include <QMessageBox>
 #include "AccountListPage.h"
 #include "DeveloperMode.h"
 #include "ui/dialogs/skins/SkinManageDialog.h"
@@ -93,6 +95,13 @@ AccountListPage::AccountListPage(QWidget* parent) : QMainWindow(parent), ui(new 
     connect(m_accounts, &AccountList::listActivityChanged, this, &AccountListPage::listChanged);
     connect(m_accounts, &AccountList::defaultAccountChanged, this, &AccountListPage::listChanged);
 
+    auto* device = new QAction(tr("Trusted device"), this);
+    ui->toolBar->addAction(device);
+    connect(device, &QAction::triggered, this, [this] {
+        QString error;
+        if (LocalIdentity::manage(this, {}, error)) QMessageBox::information(this, tr("Trusted device"), tr("Account updated."));
+        else if (!error.isEmpty()) QMessageBox::warning(this, tr("Trusted device"), error);
+    });
     updateButtonStates();
     QTimer::singleShot(0, this, [this] { m_accounts->refreshCacheStatuses(); });
 

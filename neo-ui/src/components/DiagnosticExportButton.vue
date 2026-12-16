@@ -1,7 +1,7 @@
 <template>
-  <PclButton v-if="pcl" size="sm" icon="copy" variant="ghost" :disabled="!instance || disabled || exporting || copying" @click="copyDiagnostics">{{ copying ? t('diagnostics.preparing') : t('diagnostics.quickCopy') }}</PclButton>
+  <PclButton v-if="pcl" size="sm" icon="copy" variant="ghost" :title="copyLabel" :aria-label="copyLabel" :disabled="!instance || disabled || exporting || copying" @click="copyDiagnostics"><span class="diagnostic-action-label">{{ copyLabel }}</span></PclButton>
   <q-btn v-else flat icon="content_copy" :label="t('diagnostics.quickCopy')" :loading="copying" :disable="!instance || disabled || exporting" @click="copyDiagnostics" />
-  <PclButton v-if="pcl" size="sm" icon="download" variant="ghost" :disabled="!instance || disabled || exporting || copying" @click="exportBundle">{{ exporting ? t('diagnostics.exporting') : t('diagnostics.export') }}</PclButton>
+  <PclButton v-if="pcl" size="sm" icon="download" variant="ghost" :title="exportLabel" :aria-label="exportLabel" :disabled="!instance || disabled || exporting || copying" @click="exportBundle"><span class="diagnostic-action-label">{{ exportLabel }}</span></PclButton>
   <q-btn v-else flat icon="download" :label="t('diagnostics.export')" :loading="exporting" :disable="!instance || disabled || copying" @click="exportBundle" />
   <q-dialog v-model="shown">
     <q-card class="diagnostic-export" :class="{ 'diagnostic-export--pcl': pcl }">
@@ -28,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { copyToClipboard, Notify } from 'quasar';
 import PclButton from '../themes/pcl/components/PclButton.vue';
@@ -42,6 +42,8 @@ type Result = { path?: string; prompt: string; files: { file: string }[]; missin
 const { t, locale } = useI18n();
 const shown = ref(false), exporting = ref(false), copied = ref(false), error = ref('');
 const copying = ref(false);
+const copyLabel = computed(() => copying.value ? t('diagnostics.preparing') : t('diagnostics.quickCopy'));
+const exportLabel = computed(() => exporting.value ? t('diagnostics.exporting') : t('diagnostics.export'));
 const result = ref<Result | null>(null);
 async function copyDiagnostics() {
   if (!props.instance || props.disabled || exporting.value || copying.value) return;

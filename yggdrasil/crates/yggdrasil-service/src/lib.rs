@@ -419,6 +419,54 @@ impl Service {
         })
         .await
     }
+    pub async fn local_device(&self, op: &str, uid: &str, proof: String, value: String) -> Result<Value> {
+        if uid.starts_with("snapshot-") || uid.len() > 64 { return Err(Error::Forbidden); }
+        self.rate_limit(&format!("device:{uid}")).await?;
+        let (_, state) = self.repo.load().await?;
+        let user = state.users.get(uid).filter(|u| u.enabled).ok_or(Error::Forbidden)?;
+        let generation = hash(&user.password_hash);
+        let previous = state.trusted_devices.get(uid);
+        let mut next = None;
+        let mut password = None;
+        match op {
+            "bind" => {
+                verify(proof, user.password_hash.clone()).await?;
+                if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(Error::Forbidden); }
+                next = Some((password_hash(value.clone()).await?, generation.clone(), now() + 90 * 86400));
+            }
+            "forget-password" => verify(proof, user.password_hash.clone()).await?,
+            "login" | "forget" | "change" => {
+                let binding = previous.filter(|b| b.1 == generation && b.2 > now()).ok_or(Error::Forbidden)?;
+                verify(proof, binding.0.clone()).await?;
+                if op == "change" { password = Some(password_hash(value.clone()).await?); }
+            }
+            _ => return Err(Error::Forbidden),
+        }
+        transact(self.repo.as_ref(), |s| {
+            if !s.users.get(uid).is_some_and(|u| u.enabled && u.password_hash == user.password_hash)
+                || s.trusted_devices.get(uid) != previous { return Err(Error::Conflict); }
+            if op == "login" {
+                let profile = s.profiles.get(&value).filter(|p| p.user_id == uid).ok_or(Error::Forbidden)?;
+                if previous.is_none_or(|b| b.2 <= now()) { return Err(Error::Forbidden); }
+                let raw = secret();
+                let client = secret();
+                s.tokens.insert(hash(&raw), Token { id: id(), user_id: uid.to_owned(), client_token: client.clone(),
+                    profile_id: Some(profile.id.clone()), expires: now() + 30 * 86400, temporary_invalid: false });
+                return Ok(json!({"accessToken":raw,"clientToken":client}));
+            }
+            if let Some(binding) = &next {
+                if previous.is_some() { s.tokens.retain(|_, t| t.user_id != uid); }
+                s.trusted_devices.insert(uid.to_owned(), binding.clone());
+            } else {
+                if let Some(new_hash) = &password {
+                    s.users.get_mut(uid).ok_or(Error::Forbidden)?.password_hash = new_hash.clone();
+                }
+                s.trusted_devices.remove(uid);
+                s.tokens.retain(|_,t| t.user_id != uid);
+            }
+            Ok(json!({"ok":true}))
+        }).await
+    }
     pub async fn authenticate(&self, c: Credentials) -> Result<AuthResponse> {
         let u = self.check_credentials(&c, false).await?;
         let raw = secret();

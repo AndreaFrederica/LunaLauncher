@@ -530,3 +530,56 @@ async fn protocol_multipart_texture_upload_requires_owned_token() {
         403
     );
 }
+
+#[tokio::test]
+async fn device_binding_checks_password_profile_and_revocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = build(&Config { data_dir: dir.path().to_owned(), ..Config::default() }).await.unwrap();
+    let token = app.management.launcher_session().await.unwrap();
+    let router = &app.router;
+    let (_, user) = call(router,&token,"POST","users",json!({"username":"Alice","password":"initial-password"})).await;
+    let (_, profile) = call(router,&token,"POST","profiles",json!({"user_id":user["id"],"name":"Alice","uuid_scheme":{"kind":"offline_player"}})).await;
+    let pid = profile["id"].as_str().unwrap();
+    let secret = "a".repeat(64);
+    let device = |op: &str, proof: &str, value: &str| call(router,&token,"POST","launcher/device",json!({"operation":op,"userId":user["id"],"proof":proof,"value":value}));
+    assert_ne!(device("bind","wrong-password",&secret).await.0,200);
+    assert_eq!(device("bind","initial-password",&secret).await.0,200);
+    assert_ne!(device("login",&secret,"missing").await.0,200);
+    let (code, login) = device("login",&secret,pid).await;
+    assert_eq!(code,200);
+    assert!(login["accessToken"].is_string());
+    assert_ne!(device("change","incorrect","other-password").await.0,200);
+    assert_eq!(device("change",&secret,"changed-password").await.0,200);
+    assert_ne!(device("login",&secret,pid).await.0,200);
+    assert_eq!(device("bind","changed-password",&secret).await.0,200);
+    assert_eq!(device("forget",&secret,"").await.0,200);
+    assert_ne!(device("login",&secret,pid).await.0,200);
+}
+
+#[tokio::test]
+async fn device_expiry_and_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = build(&Config { data_dir: dir.path().to_owned(), ..Config::default() }).await.unwrap();
+    let token = app.management.launcher_session().await.unwrap();
+    let router = &app.router;
+    let (_, user) = call(router,&token,"POST","users",json!({"username":"Alice","password":"initial-password"})).await;
+    let (_, profile) = call(router,&token,"POST","profiles",json!({"user_id":user["id"],"name":"Alice","uuid_scheme":{"kind":"offline_player"}})).await;
+    let pid = profile["id"].as_str().unwrap();
+    let uid = user["id"].as_str().unwrap();
+    let old = "a".repeat(64);
+    let new = "b".repeat(64);
+    let device = |op: &str, proof: &str, value: &str| call(router,&token,"POST","launcher/device",json!({"operation":op,"userId":uid,"proof":proof,"value":value}));
+    assert_eq!(device("bind","initial-password",&old).await.0,200);
+    assert_eq!(device("login",&old,pid).await.0,200);
+    assert_eq!(device("bind","initial-password",&new).await.0,200);
+    let repo = app.management.service.repo.as_ref();
+    assert!(repo.load().await.unwrap().1.tokens.is_empty());
+    assert_ne!(device("login",&old,pid).await.0,200);
+    yggdrasil_core::transact(repo, |state| {
+        state.trusted_devices.get_mut(uid).unwrap().2 = 0;
+        Ok(())
+    }).await.unwrap();
+    assert_ne!(device("login",&new,pid).await.0,200);
+    assert_ne!(device("change",&new,"another-password").await.0,200);
+    assert_eq!(device("forget-password","initial-password","").await.0,200);
+}

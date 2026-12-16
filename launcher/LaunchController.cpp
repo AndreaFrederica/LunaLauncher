@@ -34,6 +34,8 @@
  *      limitations under the License.
  */
 
+#include "minecraft/auth/LocalIdentity.h"
+#include <QMessageBox>
 #include "LaunchController.h"
 #include <QCheckBox>
 #include <QRegularExpression>
@@ -310,6 +312,13 @@ LaunchDecision LaunchController::checkLaunchAccount(MinecraftAccountPtr accountT
             return LaunchDecision::Continue;  // All good to go
     }
 
+    if (!property("localDeviceAttempted").toBool() && accountToCheck->accountType() == AccountType::Yggdrasil && accountToCheck->accountData()->yggdrasilConfig.managedLocal) {
+        setProperty("localDeviceAttempted", true);
+        if (LocalIdentity::renew(*accountToCheck->accountData(), m_parentWidget)) {
+            accountToCheck->refresh();
+            return LaunchDecision::Undecided;
+        }
+    }
     if (reauthenticateAccount(accountToCheck, reauthReason)) {
         return LaunchDecision::Undecided;
     }

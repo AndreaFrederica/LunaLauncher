@@ -804,6 +804,31 @@ provide(PclLaunchContextKey, { props, emit, selected, busy, notice, error, insta
   overflow-wrap: anywhere;
 }
 
+/* Measure the space left after the title, including sidebar and font scale changes. */
+.pcl-launch-right .pcl-card.pcl-launch-log-card .pcl-card__title {
+  height: auto;
+  min-height: 40px;
+  align-items: center;
+  padding-block: 6px;
+}
+
+.pcl-launch-log-card .pcl-card__title-actions {
+  container: launch-log-actions / inline-size;
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+@container launch-log-actions (max-width: 70em) {
+  .pcl-launch-log__monitor > span { display: none; }
+}
+
+@container launch-log-actions (max-width: 60em) {
+  .diagnostic-action-label { display: none; }
+  .pcl-launch-log-card .pcl-card__title-actions .pcl-btn.pcl-btn--sm { padding-inline: 5px; }
+}
+
 .pcl-launch-log__monitor {
   display: inline-flex;
   align-items: center;
@@ -814,7 +839,7 @@ provide(PclLaunchContextKey, { props, emit, selected, busy, notice, error, insta
 }
 
 .pcl-launch-log__monitor select {
-  max-width: 180px;
+  max-width: min(180px, 40cqi);
   padding: 3px 22px 3px 6px;
   border: 1px solid var(--pcl-border);
   border-radius: 3px;

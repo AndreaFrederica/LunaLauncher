@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "minecraft/auth/LocalIdentity.h"
+#include <QMessageBox>
 #include "LauncherApiIntegrations.h"
 
 #include "api/LauncherApiSupport.h"
@@ -316,6 +318,16 @@ void registerLauncherApiIntegrationOperations(LauncherApi& api)
             if (!LocalYggdrasil::instance().restart(error)) return ApiResult::failure(error);
             return ApiResult::success(QJsonObject{ { "running", true }, { "url", LocalYggdrasil::instance().apiUrl() },
                 { "external", external }, { "port", port }, { "publicUrl", publicUrl } });
+        });
+    api.registerOperation({ "local.yggdrasil.device.manage", "Open the local trusted-device dialog.",
+        schema({ { "id", string("User id.") } }, { "id" }), "integrations", true },
+        [](const QJsonObject& p, UserInteraction&) {
+            QString error;
+            const auto id = p.value("id").toString();
+            if (id.isEmpty()) return ApiResult::failure("Missing local user.");
+            const auto updated = LocalIdentity::manage(nullptr, id, error);
+            if (!error.isEmpty()) return ApiResult::failure(error);
+            return ApiResult::success(QJsonObject{{"updated",updated}});
         });
     api.registerOperation({ "local.yggdrasil.users.list", "List users in the managed local Yggdrasil database.", schema({}), "integrations" },
         [](const QJsonObject&, UserInteraction&) {

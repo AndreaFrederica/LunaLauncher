@@ -12,11 +12,11 @@
             <p class="pcl-home-card__content">{{ card.content }}</p>
           </PclCard>
 
-          <PclCard :title="t('launch.log')" :style="{ order: homeCardOrder('log') }">
+          <PclCard class="pcl-launch-log-card" :title="t('launch.log')" :style="{ order: homeCardOrder('log') }">
             <template #actions>
               <label v-if="consoleMonitorOptions?.length" class="pcl-launch-log__monitor">
                 <span>{{ t('launch.monitorInstance') }}</span>
-                <select :value="consoleMonitorId || ''" @change="emit('select-console-instance', ($event.target as HTMLSelectElement).value)">
+                <select :aria-label="t('launch.monitorInstance')" :title="t('launch.monitorInstance')" :value="consoleMonitorId || ''" @change="emit('select-console-instance', ($event.target as HTMLSelectElement).value)">
                   <option v-for="item in consoleMonitorOptions" :key="item.id" :value="item.id">{{ item.name }}{{ item.running ? ` · ${t('launch.runningStatus')}` : '' }}</option>
                 </select>
               </label>

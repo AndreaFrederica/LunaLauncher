@@ -404,6 +404,8 @@ pub struct SnapshotEntitlement {
 #[derive(Clone, Serialize, Deserialize, schemars::JsonSchema, Default)]
 #[serde(default)]
 pub struct State {
+    // Account id -> (device verifier, password generation, expiration).
+    pub trusted_devices: BTreeMap<String, (String, String, u64)>,
     pub account_snapshots: BTreeMap<String, AccountSnapshot>,
     pub users: BTreeMap<String, User>,
     pub profiles: BTreeMap<String, Profile>,

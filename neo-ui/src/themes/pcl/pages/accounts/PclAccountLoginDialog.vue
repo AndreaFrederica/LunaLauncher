@@ -8,7 +8,7 @@
         <q-card-section class="pcl-login-body">
           <label class="pcl-login-field">
             <span>{{ t('account.loginMethod') }}</span>
-            <PclSelect v-model="loginType" :disabled="loginBusy" @update:model-value="loginForm.password = ''; loginError = ''" :options="loginTypes" />
+            <PclSelect v-model="loginType" :disabled="loginBusy" @update:model-value="loginForm.username = ''; loginForm.password = ''; loginError = ''" :options="loginTypes" />
           </label>
           <template v-if="loginType === 'littleskin'">
             <label class="pcl-login-field"><span>{{ t('ui.littleSkinLoginMode') }}</span><PclSelect v-model="loginForm.littleSkinMode" @update:model-value="loginForm.password = ''; loginError = ''" :disabled="loginBusy" :options="[{ label: t('ui.littleSkinTraditional'), value: 'password' }, { label: t('ui.littleSkinOAuth'), value: 'oauth' }]" /></label>
@@ -29,7 +29,7 @@
               <PclInput v-model="loginForm.offlineUuid" :placeholder="t('account.uuidPlaceholder')" />
             </label>
           </template>
-          <label v-if="loginType === 'yggdrasil' || loginType === 'unified-pass' || (loginType === 'littleskin' && isLittleSkinPasswordLogin(loginForm))" class="pcl-login-field">
+          <label v-if="loginType === 'local' || loginType === 'yggdrasil' || loginType === 'unified-pass' || (loginType === 'littleskin' && isLittleSkinPasswordLogin(loginForm))" class="pcl-login-field">
             <span>{{ t('account.password') }}</span>
             <PclInput v-model="loginForm.password" type="password" :placeholder="t('account.password')" />
           </label>
@@ -38,12 +38,11 @@
               <span>{{ t('account.authServer') }}</span>
               <PclSelect v-model="loginPreset" :options="loginPresetOptions" @update:model-value="applyLoginPreset" />
             </label>
-            <PclCheckbox v-model="loginForm.managedLocal" :label="t('account.managedLocal')" @update:model-value="toggleManagedLocal" />
-            <label v-if="!loginForm.managedLocal" class="pcl-login-field">
+            <label class="pcl-login-field">
               <span>{{ t('account.authUrl') }}</span>
               <PclInput v-model="loginForm.authUrl" placeholder="littleskin.cn" />
             </label>
-            <label v-if="!loginForm.managedLocal" class="pcl-login-field">
+            <label class="pcl-login-field">
               <span>{{ t('account.sessionUrl') }}</span>
               <PclInput v-model="loginForm.sessionUrl" :placeholder="loginForm.authUrl" />
             </label>
@@ -90,7 +89,7 @@
         <PclHint v-if="loginError" theme="red" closable @close="loginError = ''">{{ isLittleSkinEmailVerificationError(loginType, loginForm, loginError) ? t('ui.littleSkinEmailVerification') : loginError }}</PclHint>
         <q-card-actions align="right">
           <PclButton variant="ghost" @click="cancelLogin">{{ t('account.cancel') }}</PclButton>
-          <PclButton variant="highlight" :disabled="busy || loginBusy || (loginType === 'littleskin' && isLittleSkinPasswordLogin(loginForm) && (!loginForm.username.trim() || !loginForm.password)) || (loginType === 'unified-pass' && !canLogin(loginForm)) || (!loginForm.username && !['microsoft', 'littleskin'].includes(loginType) && !(loginType === 'offline' && runtimeInfo.restrictedOfflineName))" @click="submitLogin">
+          <PclButton variant="highlight" :disabled="busy || loginBusy || (loginType === 'local' && (!loginForm.username.trim() || !loginForm.password)) || (loginType === 'littleskin' && isLittleSkinPasswordLogin(loginForm) && (!loginForm.username.trim() || !loginForm.password)) || (loginType === 'unified-pass' && !canLogin(loginForm)) || (!loginForm.username && !['microsoft', 'littleskin'].includes(loginType) && !(loginType === 'offline' && runtimeInfo.restrictedOfflineName))" @click="submitLogin">
             {{ loginBusy ? t('account.waitLogin') : t('account.continue') }}
           </PclButton>
         </q-card-actions>
@@ -101,9 +100,9 @@
 import { canLogin, validServerId, registrationUrl } from '../../../../unifiedPass';
 import { isLittleSkinPasswordLogin, isLittleSkinEmailVerificationError } from '../../../../littleSkinLogin';
 import { inject } from 'vue'; import { PclAccountContextKey } from './PclAccountContext';
-import PclButton from '../../components/PclButton.vue'; import PclCheckbox from '../../components/PclCheckbox.vue'; import PclHint from '../../components/PclHint.vue'; import PclInput from '../../components/PclInput.vue'; import PclLoading from '../../components/PclLoading.vue'; import PclSelect from '../../components/PclSelect.vue';
+import PclButton from '../../components/PclButton.vue'; import PclHint from '../../components/PclHint.vue'; import PclInput from '../../components/PclInput.vue'; import PclLoading from '../../components/PclLoading.vue'; import PclSelect from '../../components/PclSelect.vue';
 const context = inject(PclAccountContextKey); if (!context) throw new Error('PclAccountContext is missing');
-const { t, props, emit, accounts, busy, execute, embedded, items, section, presets, helper, runtimeInfo, loginShown, presetShown, editingPreset, loginType, presetTest, testingPreset, loginBusy, loginError, loginTaskId, loginDeviceUrl, loginDeviceCode, loginStatus, loginSteps, localSettings, localDataRoot, helperChecked, localExternal, localPort, localPublicUrl, localUsers, localUserShown, localUserForm, refreshing, microsoftModes, offlineAccountAllowed, loginTypes, offlineUuidModes, loginPreset, loginForm, loginPresetOptions, presetForm, presetInfo, openLogin, openPreset, removePreset, testPreset, refreshAll, checkAuthlib, installAuthlib, localBool, setLocalSetting, openLocalDir, loadLocalServiceStatus, applyLocalService, openLocalUser, removeLocalUser, createLocalUser, applyLoginPreset, toggleManagedLocal, cancelLogin, openDeviceUrl, copyDeviceCode, submitLogin, savePreset } = context;
+const { t, props, emit, accounts, busy, execute, embedded, items, section, presets, helper, runtimeInfo, loginShown, presetShown, editingPreset, loginType, presetTest, testingPreset, loginBusy, loginError, loginTaskId, loginDeviceUrl, loginDeviceCode, loginStatus, loginSteps, localSettings, localDataRoot, helperChecked, localExternal, localPort, localPublicUrl, localUsers, localUserShown, localUserForm, refreshing, microsoftModes, offlineAccountAllowed, loginTypes, offlineUuidModes, loginPreset, loginForm, loginPresetOptions, presetForm, presetInfo, openLogin, openPreset, removePreset, testPreset, refreshAll, checkAuthlib, installAuthlib, localBool, setLocalSetting, openLocalDir, loadLocalServiceStatus, applyLocalService, openLocalUser, removeLocalUser, createLocalUser, applyLoginPreset, cancelLogin, openDeviceUrl, copyDeviceCode, submitLogin, savePreset } = context;
 async function registerUnifiedPass() {
   const url = registrationUrl(loginForm.serverId);
   if (!url) return;

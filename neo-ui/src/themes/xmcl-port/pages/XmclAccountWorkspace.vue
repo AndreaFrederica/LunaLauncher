@@ -13,6 +13,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { canAddOfflineAccount } from '../../../common/accountAvailability';
 import { useLauncherSessionStore } from '../../../common/launcher-session';
 const launcherSession = useLauncherSessionStore();
 import { unifiedPassLogin } from '../../../unifiedPass';
@@ -27,7 +28,7 @@ import XmclAccountLoginDialog from './XmclAccountLoginDialog.vue';
 import XmclAccountPresetDialog from './XmclAccountPresetDialog.vue';
 import { XmclAccountContextKey } from './XmclAccountContext';
 const props=defineProps<{accounts:any[];busy:boolean;execute:(op:string,p?:Record<string,unknown>)=>Promise<any>;pcl?:boolean}>();const { t } = useI18n();const emit=defineEmits<{changed:[]}>();const section=ref('profile'),presets=ref<any[]>([]),helper=ref<any>(null),runtimeInfo=ref<any>({}),error=ref('');const activeAccount=computed(()=>launcherSession.selectedAccount||props.accounts.find((account:any)=>account.default)||props.accounts[0]);
-const offlineAccountAllowed = computed(() => runtimeInfo.value.offlineAccountAllowed ?? props.accounts.some((account: any) => account?.ownsMinecraft));
+const offlineAccountAllowed = computed(() => canAddOfflineAccount(runtimeInfo.value, props.accounts));
 const thirdPartyAccountAllowed = computed(() => runtimeInfo.value.thirdPartyAccountAllowed !== false);
 const restrictedOfflineName = computed(() => runtimeInfo.value.restrictedOfflineName || '');
 const busy = computed(() => props.busy);

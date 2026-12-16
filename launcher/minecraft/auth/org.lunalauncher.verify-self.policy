@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <action id="org.lunalauncher.verify-self">
+    <description>Confirm your identity for Luna Launcher</description>
+    <message>Authenticate to approve a local Luna account operation</message>
+    <message xml:lang="zh_CN">请验证当前系统用户身份以确认 Luna 本地账户操作</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_self</allow_active></defaults>
+  </action>
+</policyconfig>

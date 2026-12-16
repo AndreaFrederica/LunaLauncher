@@ -68,21 +68,22 @@
             </div>
           </div>
           <PclHint v-if="localServiceError" theme="red">{{ localServiceError }}</PclHint>
-          <div v-else-if="localUsers.length" class="pcl-local-users__list">
+          <div v-if="localUsers.length" class="pcl-local-users__list">
             <div v-for="user in localUsers" :key="user.id" class="pcl-local-users__row">
+              <PclButton :disabled="busy || refreshing || loginBusy || managingDevice" @click="manageDevice(user.id)">{{ $i18n.locale.startsWith('zh') ? '受信任设备' : 'Trusted device' }}</PclButton>
               <PclIcon name="user" :size="16" />
               <span>{{ user.username }}</span>
               <small>{{ user.enabled ? t('account.enabled') : t('account.disabled') }}</small>
               <PclIconButton icon="trash-2" :label="t('account.deleteService')" :size="22" danger :disabled="busy || refreshing || loginBusy" @click="removeLocalUser(user)" />
             </div>
           </div>
-          <div v-else class="pcl-empty pcl-empty--compact">{{ t('account.noUsers') }}</div>
+          <div v-else-if="!localServiceError" class="pcl-empty pcl-empty--compact">{{ t('account.noUsers') }}</div>
         </div>
         <PclHint theme="blue">
           {{ t('account.serviceHint') }}
         </PclHint>
         <div class="pcl-actions">
-          <PclButton v-if="runtimeInfo.thirdPartyAccountAllowed !== false" variant="highlight" icon="user-plus" :disabled="busy || refreshing || loginBusy" @click="openLogin('yggdrasil', true)">{{ t('account.addLocal') }}</PclButton>
+          <PclButton v-if="runtimeInfo.thirdPartyAccountAllowed !== false" variant="highlight" icon="user-plus" :disabled="busy || refreshing || loginBusy" @click="openLogin('local')">{{ t('account.addLocal') }}</PclButton>
           <PclButton icon="shield-check" :disabled="busy || refreshing || loginBusy" @click="checkAuthlib">{{ t('account.checkAuth') }}</PclButton>
         </div>
       </PclCard>
@@ -90,8 +91,22 @@
       </div>
 </template>
 <script setup lang="ts">
-import { inject } from 'vue'; import { PclAccountContextKey } from './PclAccountContext';
+import { inject, ref } from 'vue'; import { PclAccountContextKey } from './PclAccountContext';
 import PclAccountAuthConfig from './PclAccountAuthConfig.vue'; import PclAccountPanel from './PclAccountPanel.vue'; import PclCard from '../../components/PclCard.vue'; import PclButton from '../../components/PclButton.vue'; import PclCheckbox from '../../components/PclCheckbox.vue'; import PclHint from '../../components/PclHint.vue'; import PclIcon from '../../components/PclIcon.vue'; import PclIconButton from '../../components/PclIconButton.vue'; import PclInput from '../../components/PclInput.vue'; import PclListItem from '../../components/PclListItem.vue'; import PclLoading from '../../components/PclLoading.vue'; import PclSelect from '../../components/PclSelect.vue';
 const context = inject(PclAccountContextKey); if (!context) throw new Error('PclAccountContext is missing');
-const { t, props, emit, accounts, busy, execute, embedded, items, section, presets, helper, runtimeInfo, loginShown, presetShown, editingPreset, loginType, presetTest, testingPreset, loginBusy, loginError, loginTaskId, loginDeviceUrl, loginDeviceCode, loginStatus, loginSteps, localSettings, localDataRoot, helperChecked, localExternal, localPort, localPublicUrl, localServiceError, localUsers, localUserShown, localUserForm, refreshing, microsoftModes, offlineAccountAllowed, loginTypes, offlineUuidModes, loginPreset, loginForm, loginPresetOptions, presetForm, presetInfo, openLogin, openPreset, removePreset, testPreset, refreshAll, checkAuthlib, installAuthlib, localBool, setLocalSetting, openLocalDir, loadLocalServiceStatus, applyLocalService, openLocalUser, removeLocalUser, createLocalUser, applyLoginPreset, toggleManagedLocal, cancelLogin, openDeviceUrl, copyDeviceCode, submitLogin, savePreset, openSection } = context;
+const { t, props, emit, accounts, busy, execute, embedded, items, section, presets, helper, runtimeInfo, loginShown, presetShown, editingPreset, loginType, presetTest, testingPreset, loginBusy, loginError, loginTaskId, loginDeviceUrl, loginDeviceCode, loginStatus, loginSteps, localSettings, localDataRoot, helperChecked, localExternal, localPort, localPublicUrl, localServiceError, localUsers, localUserShown, localUserForm, refreshing, microsoftModes, offlineAccountAllowed, loginTypes, offlineUuidModes, loginPreset, loginForm, loginPresetOptions, presetForm, presetInfo, openLogin, openPreset, removePreset, testPreset, refreshAll, checkAuthlib, installAuthlib, localBool, setLocalSetting, openLocalDir, loadLocalServiceStatus, applyLocalService, openLocalUser, removeLocalUser, createLocalUser, applyLoginPreset, cancelLogin, openDeviceUrl, copyDeviceCode, submitLogin, savePreset, openSection } = context;
+const managingDevice = ref(false);
+async function manageDevice(id: string) {
+  if (managingDevice.value) return;
+  managingDevice.value = true;
+  localServiceError.value = '';
+  try {
+    const result = await execute('local.yggdrasil.device.manage', { id });
+    if (result?.updated) await loadLocalServiceStatus();
+  } catch (e) {
+    localServiceError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    managingDevice.value = false;
+  }
+}
 </script>

@@ -41,13 +41,14 @@ if is_macos
   launcher_ui_sources = _macos_ui_sources
 
   launcher_logic_sources += [
+    'minecraft/auth/LocalIdentityMac.mm',
     'macsandbox/SecurityBookmarkFileAccess.h',
     'macsandbox/SecurityBookmarkFileAccess.mm',
     'ui/themes/ThemeManager.mm',
   ]
   macos_frameworks_dep = dependency(
     'appleframeworks',
-    modules: ['AppKit', 'Carbon', 'Foundation', 'ApplicationServices'],
+    modules: ['AppKit', 'Carbon', 'Foundation', 'ApplicationServices', 'LocalAuthentication', 'Security'],
   )
   macos_moc_dep = declare_dependency(compile_args: ['-DQ_OS_MACOS'])
 else
@@ -432,3 +433,8 @@ install_subdir('exresources/icons', install_dir: exresource_dest_dir)
 install_subdir('exresources/fonts', install_dir: exresource_dest_dir)
 install_subdir('exresources/mcmod', install_dir: exresource_dest_dir)
 install_subdir('exresources/jsapi', install_dir: exresource_dest_dir)
+
+if is_linux
+  install_data('minecraft/auth/org.lunalauncher.verify-self.policy',
+    install_dir: get_option('datadir') / 'polkit-1' / 'actions')
+endif

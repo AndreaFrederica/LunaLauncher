@@ -27,6 +27,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { canAddOfflineAccount } from '../../../../common/accountAvailability';
 import { unifiedPassLogin } from '../../../../unifiedPass';
 import { littleSkinLogin, isLittleSkinPasswordLogin } from '../../../../littleSkinLogin';
 import { computed, onMounted, provide, reactive, ref, toRef } from 'vue';
@@ -70,11 +71,12 @@ const localExternal = ref(false), localPort = ref('25585'), localPublicUrl = ref
 const localUserShown = ref(false), localUserForm = reactive({ username: '', password: '' });
 const refreshing = ref(false);
 const microsoftModes = computed(() => [{ label: t('account.browserMode'), value: 'oauth' }, { label: t('account.deviceMode'), value: 'device' }]);
-const offlineAccountAllowed = computed(() => runtimeInfo.value?.offlineAccountAllowed ?? props.accounts.some((account: any) => account?.ownsMinecraft));
+const offlineAccountAllowed = computed(() => canAddOfflineAccount(runtimeInfo.value, props.accounts));
 const loginTypes = computed(() => [
   ...(offlineAccountAllowed.value ? [{ label: t('account.addOffline'), value: 'offline' }] : []),
   { label: t('account.microsoftLogin'), value: 'microsoft' },
   ...(runtimeInfo.value?.thirdPartyAccountAllowed === false ? [] : [
+    { label: t('account.localServer'), value: 'local' },
     { label: 'Yggdrasil / Authlib Injector', value: 'yggdrasil' },
     { label: t('ui.littleSkin'), value: 'littleskin' },
     { label: t('neo.extra.unifiedPass'), value: 'unified-pass' },
@@ -82,36 +84,28 @@ const loginTypes = computed(() => [
 ]);
 const offlineUuidModes = computed(() => [{label:t('account.offlineDefault'),value:'default'},{label:t('account.offlineRandom'),value:'random'},{label:t('account.offlineCustom'),value:'custom'}]);
 const loginPreset = ref('custom');
-const loginForm = reactive<any>({ username: '', password: '', authUrl: '', sessionUrl: '', sourceName: '', authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '', tokenType: 'Standard', managedLocal: false, serverId: '', minecraftProfileName: '', microsoftMode: 'oauth', offlineUuidMode: 'default', offlineUuid: '', littleSkinMode: 'password' });
+const loginForm = reactive<any>({ username: '', password: '', authUrl: '', sessionUrl: '', sourceName: '', authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '', tokenType: 'Standard', serverId: '', minecraftProfileName: '', microsoftMode: 'oauth', offlineUuidMode: 'default', offlineUuid: '', littleSkinMode: 'password' });
 const loginPresetOptions = computed(() => [
   { label: t('account.customServer'), value: 'custom' },
   ...presets.value.filter((preset: any) => !preset.official && !preset.managedLocal).map((preset: any) => ({ label: preset.name, value: preset.name })),
-  { label: t('account.localServer'), value: '__local__' },
 ]);
 const presetForm = reactive<any>({ name: '', authUrl: '', sessionUrl: '', tokenType: 'Standard' });
 async function loadPresets() { try { const result = await props.execute('account.preset.list'); presets.value = Array.isArray(result) ? result : []; } catch { presets.value = []; } }
 async function loadRuntime() { try { runtimeInfo.value = await props.execute('runtime.info', {}); } catch { runtimeInfo.value = {}; } }
 onMounted(() => { void loadPresets(); void loadRuntime(); });
-async function openLogin(type: string, managedLocal = false) {
+function openLogin(type: string) {
   if (!loginTypes.value.some(option => option.value === type)) type = 'microsoft';
   loginType.value = type;
   loginError.value = '';
-  loginPreset.value = managedLocal ? '__local__' : 'custom';
+  loginPreset.value = 'custom';
   Object.assign(loginForm, { username: '', password: '', authUrl: '', sessionUrl: '', sourceName: '',
     authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '',
-    tokenType: 'Standard', managedLocal, serverId: '', minecraftProfileName: '', microsoftMode: 'oauth',
+    tokenType: 'Standard', serverId: '', minecraftProfileName: '', microsoftMode: 'oauth',
     offlineUuidMode: 'default', offlineUuid: '', littleSkinMode: 'password' });
   loginShown.value = true;
 }
 function applyLoginPreset(name: string) {
   loginForm.password = '';
-  if (name === '__local__') {
-    loginForm.managedLocal = true;
-    Object.assign(loginForm, { authUrl: '', sessionUrl: '', sourceName: t('account.localServer'),
-      authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '' });
-    return;
-  }
-  loginForm.managedLocal = false;
   if (name === 'custom') {
     Object.assign(loginForm, { authUrl: '', sessionUrl: '', sourceName: '', tokenType: 'Standard',
       authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '' });
@@ -126,10 +120,6 @@ function applyLoginPreset(name: string) {
     validateEndpoint: preset.validateEndpoint || '', profileEndpoint: preset.profileEndpoint || '',
     oauthTokenEndpoint: preset.oauthTokenEndpoint || '', tokenType: preset.tokenType || 'Standard',
   });
-}
-function toggleManagedLocal(value: boolean) {
-  if (value) { loginPreset.value = '__local__'; applyLoginPreset('__local__'); }
-  else if (loginPreset.value === '__local__') loginPreset.value = 'custom';
 }
 async function loadLocalServiceStatus() {
   try {
@@ -244,8 +234,14 @@ async function copyDeviceCode() {
 
 let loginGeneration = 0;
 async function submitLogin() {
+  if (!loginTypes.value.some(option => option.value === loginType.value)) return;
+  if (loginType.value === 'local' && (!loginForm.username.trim() || !loginForm.password)) return;
   const generation = ++loginGeneration;
   const payload: any = loginType.value === 'unified-pass' ? unifiedPassLogin(loginForm)
+    : loginType.value === 'local' ? {
+        type: 'yggdrasil', managedLocal: true, sourceName: t('account.localServer'),
+        username: loginForm.username.trim(), password: loginForm.password,
+      }
     : loginType.value === 'littleskin' ? littleSkinLogin(loginForm) : { type: loginType.value, ...loginForm };
   delete payload.littleSkinMode;
   if (loginType.value === 'microsoft') payload.useDeviceCode = loginForm.microsoftMode !== 'oauth';
@@ -397,7 +393,7 @@ async function loadServiceData() {
 }
 
 
-provide(PclAccountContextKey, { t, props, emit, accounts: toRef(props, 'accounts'), busy: toRef(props, 'busy'), execute: props.execute, embedded: props.embedded, items, section, presets, helper, runtimeInfo, loginShown, presetShown, editingPreset, loginType, presetTest, testingPreset, loginBusy, loginError, accountError, loginTaskId, loginDeviceUrl, loginDeviceCode, loginStatus, loginSteps, localSettings, localDataRoot, helperChecked, localExternal, localPort, localPublicUrl, localServiceError, localUsers, localUserShown, localUserForm, refreshing, microsoftModes, offlineAccountAllowed, loginTypes, offlineUuidModes, loginPreset, loginForm, loginPresetOptions, presetForm, presetInfo, openLogin, openPreset, removePreset, testPreset, refreshAll, checkAuthlib, installAuthlib, localBool, setLocalSetting, openLocalDir, loadLocalServiceStatus, applyLocalService, openLocalUser, removeLocalUser, createLocalUser, applyLoginPreset, toggleManagedLocal, cancelLogin, openDeviceUrl, copyDeviceCode, submitLogin, savePreset, openSection });
+provide(PclAccountContextKey, { t, props, emit, accounts: toRef(props, 'accounts'), busy: toRef(props, 'busy'), execute: props.execute, embedded: props.embedded, items, section, presets, helper, runtimeInfo, loginShown, presetShown, editingPreset, loginType, presetTest, testingPreset, loginBusy, loginError, accountError, loginTaskId, loginDeviceUrl, loginDeviceCode, loginStatus, loginSteps, localSettings, localDataRoot, helperChecked, localExternal, localPort, localPublicUrl, localServiceError, localUsers, localUserShown, localUserForm, refreshing, microsoftModes, offlineAccountAllowed, loginTypes, offlineUuidModes, loginPreset, loginForm, loginPresetOptions, presetForm, presetInfo, openLogin, openPreset, removePreset, testPreset, refreshAll, checkAuthlib, installAuthlib, localBool, setLocalSetting, openLocalDir, loadLocalServiceStatus, applyLocalService, openLocalUser, removeLocalUser, createLocalUser, applyLoginPreset, cancelLogin, openDeviceUrl, copyDeviceCode, submitLogin, savePreset, openSection });
 </script>
 <style>
 .pcl-account-section {

@@ -183,6 +183,17 @@ int autoSyncAfterUpdate(const QPointer<BaseInstance>& updated, const QString& re
  * cancellation logic; keeping them behind this proxy means every provider
  * follows the same task lifecycle as instance imports and resource installs.
  */
+bool catalogDownload(const QString& op, const QJsonObject& p)
+{
+    return op == "resource.install-version" ||
+           (op == "resource.install-with-dependencies" && p.value("kind").toString() != "worlds");
+}
+
+bool parallelInstall(const QString& op, const QJsonObject& p)
+{
+    return catalogDownload(op, p) || op == "instance.import" || op == "modpack.install" || op == "instance.create";
+}
+
 class ApiOperationTask final : public Task {
    public:
     ApiOperationTask(QString operation, QJsonObject parameters, bool allowEmbeddedDownloadPage, const QString& sessionId)
@@ -299,30 +310,76 @@ class ApiOperationTask final : public Task {
 
            private:
             ApiOperationTask* m_owner = nullptr;
-        } interaction(this);
+        };
+        m_interaction = std::make_unique<Interaction>(this);
+        m_api.deferInstall = parallelInstall(m_operation, m_parameters);
 
         QTimer bridge;
         bridge.setInterval(100);
-        connect(&bridge, &QTimer::timeout, this, [this] {
-            auto* child = m_api.currentTask();
-            if (!child || child == this || child == m_child.data())
-                return;
-            if (m_child) disconnect(m_child, nullptr, this, nullptr);
-            m_step_progress.clear();
-            m_child = child;
-            setStatus(child->getStatus());
-            setDetails(child->getDetails());
-            setProgress(child->getProgress(), child->getTotalProgress());
-            setTransferRate(child->getTransferRate());
-            connect(child, &Task::status, this, &Task::setStatus, Qt::UniqueConnection);
-            connect(child, &Task::details, this, &Task::setDetails, Qt::UniqueConnection);
-            connect(child, &Task::progress, this, &Task::setProgress, Qt::UniqueConnection);
-            connect(child, &Task::transferRate, this, &Task::setTransferRate, Qt::UniqueConnection);
-            connect(child, &Task::stepProgress, this, &Task::propagateStepProgress, Qt::UniqueConnection);
-        });
+        connect(&bridge, &QTimer::timeout, this, &ApiOperationTask::bridgeProgress);
         bridge.start();
-        const auto result = m_api.execute(m_operation, m_parameters, interaction);
+        m_response = m_api.execute(m_operation, m_parameters, *m_interaction);
         bridge.stop();
+        advance();
+    }
+
+    void bridgeProgress()
+    {
+        auto* child = m_api.currentTask();
+        if (!child || child == this || child == m_child.data())
+            return;
+        if (m_child) disconnect(m_child, nullptr, this, nullptr);
+        m_step_progress.clear();
+        m_child = child;
+        setStatus(child->getStatus());
+        setDetails(child->getDetails());
+        setProgress(child->getProgress(), child->getTotalProgress());
+        setTransferRate(child->getTransferRate());
+        connect(child, &Task::status, this, &Task::setStatus, Qt::UniqueConnection);
+        connect(child, &Task::details, this, &Task::setDetails, Qt::UniqueConnection);
+        connect(child, &Task::progress, this, &Task::setProgress, Qt::UniqueConnection);
+        connect(child, &Task::transferRate, this, &Task::setTransferRate, Qt::UniqueConnection);
+        connect(child, &Task::stepProgress, this, &Task::propagateStepProgress, Qt::UniqueConnection);
+    }
+
+    // Only one step holds paths at a time, so overlapping dependency graphs
+    // cannot deadlock. All reservations and model callbacks run on the Qt thread.
+    void advance()
+    {
+        if (!m_cancelled && m_response.value("ok").toBool() && !m_api.installSteps.isEmpty()) {
+            const auto& step = m_api.installSteps.first();
+            for (const auto& key : step.keys) {
+                if (s_paths.contains(key)) {
+                    QTimer::singleShot(80, this, &ApiOperationTask::advance);
+                    return;
+                }
+            }
+            m_step = step.create();
+            if (!m_step) {
+                m_response = ApiResult::failure("File already exists; set replace=true to replace it.");
+                advance();
+                return;
+            }
+            for (const auto& key : step.keys) s_paths.insert(key);
+            m_api.trackTask(m_step.get());
+            bridgeProgress();
+            connect(m_step.get(), &Task::finished, this, [this] {
+                for (const auto& key : m_api.installSteps.first().keys) s_paths.remove(key);
+                if (!m_step->wasSuccessful())
+                    m_response = ApiResult::failure(m_step->failReason());
+                else if (!m_cancelled && m_api.installResult)
+                    m_response = m_api.installResult();
+                m_step.reset();
+                m_api.installSteps.removeFirst();
+                advance();
+            }, Qt::QueuedConnection);
+            ScopedUserInteraction scope(*m_interaction, [this] { return m_cancelled; });
+            m_step->start();
+            return;
+        }
+        const auto result = m_response;
+        if (!m_api.installLease.isEmpty())
+            InstanceCollaboration::instance().end(m_api.installLease, !m_cancelled && result.value("ok").toBool());
         m_resultErrorCode = result.value("errorCode").toString();
         if (m_cancelled || m_api.isCancellationRequested()) {
             emitAborted();
@@ -350,6 +407,10 @@ class ApiOperationTask final : public Task {
     QString m_operation;
     QString m_resultReference, m_resultId, m_resultRoot, m_resultErrorCode;
     QJsonObject m_parameters;
+    inline static QSet<QString> s_paths;
+    std::unique_ptr<UserInteraction> m_interaction;
+    Task::Ptr m_step;
+    QJsonObject m_response;
     LauncherApi m_api;
     QPointer<Task> m_child;
     QPointer<QEventLoop> m_inputLoop;
@@ -445,7 +506,7 @@ void AsyncTaskRuntime::addResourceKeys(Record& record) const
     } else {
         record.reads.insert("data-root");
     }
-    if (!nativeOperation(op, p))
+    if (!nativeOperation(op, p) && !parallelInstall(op, p))
         record.writes.insert("interactive-install"); // ScopedUserInteraction spans nested Qt event loops.
 
     if (op == "account.login") {
@@ -461,7 +522,7 @@ void AsyncTaskRuntime::addResourceKeys(Record& record) const
     } else if (op == "java.install") {
         write("java");
     } else if (op == "instance.create" || op == "instance.import" || op == "modpack.install") {
-        write("instances");
+        record.reads.insert("instances");
         record.reads.insert("instance-tree");
     } else if (op.startsWith("instance.convert.") || op == "vanilla.loader.install") {
         // Arbitrary source/target directories can alias a loaded instance or its parent.
@@ -499,13 +560,19 @@ void AsyncTaskRuntime::addResourceKeys(Record& record) const
         }
         const auto key = "instance:" + record.instanceReference.toCaseFolded();
         if (op.startsWith("resource.")) {
-            // InstanceCollaboration treats resource metadata and file commits as
-            // one field. Queue competing writers instead of failing at begin().
+            // Downloads share the instance lease but exclude exports and bulk edits.
             record.reads.insert(key);
-            write(key + ":resources");
+            if (catalogDownload(op, p)) {
+                record.reads.insert(key + ":resources");
+                if (p.value("kind").toString() == "worlds") write(key + ":saves");
+                if (p.value("kind").toString() == "datapacks") record.reads.insert(key + ":saves");
+                write(key + ":project:" + p.value("provider").toString() + ":" + p.value("projectId").toString());
+            } else {
+                write(key + ":resources");
+            }
         } else if (op == "instance.export") {
             record.reads.insert(key);
-            record.reads.insert(key + ":resources");
+            write(key + ":resources");
             write(pathKey(p.value("output").toString()));
         } else {
             write(key);
@@ -588,6 +655,12 @@ QJsonObject AsyncTaskRuntime::start(const QString& operation, const QJsonObject&
         if (requestedTimeout > 0) record.deadlineMs = qBound(1000, requestedTimeout, 24 * 60 * 60 * 1000);
     }
     addResourceKeys(record);
+    if (catalogDownload(operation, record.parameters) && idempotencyKey.isEmpty()) {
+        for (const auto& old : std::as_const(m_records)) {
+            if (!old.finished && old.owner == sessionId && old.operation == operation && old.parameters == record.parameters)
+                return { { "ok", true }, { "data", snapshot(old, sessionId) }, { "deduplicated", true } };
+        }
+    }
     // Fail before journaling; begin() checks again at dispatch if store policy changed.
     if (record.target) {
         const auto denied = InstanceCollaboration::requireWritable(record.target.data(), operation, record.parameters);
@@ -674,9 +747,10 @@ void AsyncTaskRuntime::dispatch(const QString& id)
         finish(id, false, "cancelled");
         return;
     }
-    // A synchronous API request outside this scheduler may still be pumping
-    // events. Never shadow its thread-local interaction with another adapter.
-    if (!nativeOperation(record.operation, record.parameters) && activeUserInteraction) {
+    // Install tasks rebind their own channel in asynchronous callbacks. Legacy
+    // adapters still rely on the surrounding synchronous interaction scope.
+    if (!nativeOperation(record.operation, record.parameters) && activeUserInteraction &&
+        !parallelInstall(record.operation, record.parameters)) {
         QTimer::singleShot(50, this, [this, id] { dispatch(id); });
         return;
     }

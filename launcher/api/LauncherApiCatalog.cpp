@@ -25,6 +25,7 @@
 #include "InstanceList.h"
 #include "LauncherResources.h"
 #include "ResourceDownloadTask.h"
+#include "minecraft/mod/MetadataHandler.h"
 #include "api/LauncherApiSupport.h"
 #include "api/ResourceModelSupport.h"
 #include "api/ApiTypes.h"
@@ -193,7 +194,7 @@ QJsonObject versionJson(const PackVersion& version)
              { "changelog", version.changelog }, { "dependencies", dependencies } };
 }
 
-bool downloadResource(LauncherApi& api, const Pack::Ptr& pack, PackVersion version, ResourceFolderModel* model, UserInteraction& ui, QString& error, bool indexed = true)
+bool downloadResource(LauncherApi& api, const Pack::Ptr& pack, PackVersion version, ResourceFolderModel* model, UserInteraction& ui, QString& error, bool indexed = true, std::shared_ptr<ResourceFolderModel> owner = {}, bool replace = false)
 {
     if (version.downloadUrl.isEmpty()) {
         if (pack->provider != ModPlatform::ResourceProvider::FLAME) { error = "Provider did not supply a downloadable file."; return false; }
@@ -201,6 +202,26 @@ bool downloadResource(LauncherApi& api, const Pack::Ptr& pack, PackVersion versi
         QList<BlockedMod> blocked{ { version.fileName, page, version.hash, false, {} } };
         if (!resolveHeadlessBlockedMods(blocked, version.hash_type, error)) return false;
         version.downloadUrl = QUrl::fromLocalFile(blocked.first().localPath).toString();
+    }
+    if (api.deferInstall && owner) {
+        const auto dir = model->dir();
+        if (!indexed) {
+            api.installSteps.append({ [owner, pack, version]() -> Task::Ptr {
+                return makeShared<ResourceDownloadTask>(pack, version, owner.get(), false);
+            }, {} });
+            return true;
+        }
+        const auto index = model->indexDir();
+        QStringList keys{ dir.absoluteFilePath(version.fileName).toCaseFolded(),
+                          index.absoluteFilePath(pack->addonId.toString()).toCaseFolded(),
+                          index.absoluteFilePath(pack->slug.isEmpty() ? pack->addonId.toString() : pack->slug).toCaseFolded() };
+        const auto old = Metadata::get(index, pack->addonId);
+        if (old.isValid()) keys << dir.absoluteFilePath(old.filename).toCaseFolded();
+        api.installSteps.append({ [owner, pack, version, replace]() -> Task::Ptr {
+            if (!replace && QFileInfo::exists(owner->dir().absoluteFilePath(version.fileName))) return Task::Ptr();
+            return makeShared<ResourceDownloadTask>(pack, version, owner.get(), true);
+        }, keys });
+        return true;
     }
     return wait(api, makeShared<ResourceDownloadTask>(pack, version, model, indexed), ui, error);
 }
@@ -645,25 +666,28 @@ QJsonObject browse(LauncherApi& api, const QString& operation, const QJsonObject
             return ApiResult::failure("Select a Minecraft client instance for the world.", 2);
         if (!name.endsWith(".zip", Qt::CaseInsensitive))
             return ApiResult::failure("World downloads must be ZIP archives.", 2);
-        QTemporaryDir staging;
-        if (!staging.isValid())
+        auto staging = std::make_shared<QTemporaryDir>();
+        if (!staging->isValid())
             return ApiResult::failure("Could not create a world download directory.");
-        ResourceFolderModel staged(QDir(staging.path()), instance, true, true);
+        auto staged = std::make_shared<ResourceFolderModel>(QDir(staging->path()), instance, true, true);
         QString error;
-        if (!downloadResource(api, pack, *selected, &staged, interaction, error, false))
+        if (!downloadResource(api, pack, *selected, staged.get(), interaction, error, false, staged))
             return ApiResult::failure(error);
-        if (api.isCancellationRequested())
-            return ApiResult::failure("The task was cancelled.");
-        return api.execute("instance.world.import", { { "instance", instanceReference },
-                                                       { "source", staged.dir().absoluteFilePath(name) },
-                                                       { "replace", p.value("replace").toBool() } }, interaction);
+        auto importWorld = [&api, &interaction, staging, instanceReference, name, replace = p.value("replace").toBool()] {
+            if (api.isCancellationRequested()) return ApiResult::failure("The task was cancelled.");
+            return api.execute("instance.world.import", { { "instance", instanceReference },
+                { "source", staging->filePath(name) }, { "replace", replace } }, interaction);
+        };
+        if (!api.deferInstall) return importWorld();
+        api.installResult = importWorld;
+        return ApiResult::success();
     }
     const auto model = resourceModel(instance, kind, p.value("world").toString());
     if (!model) return ApiResult::failure("This resource kind cannot be installed into this instance. Use instance.import for modpacks.", 2);
     if (QFileInfo::exists(model->dir().absoluteFilePath(name)) && !p.value("replace").toBool())
         return ApiResult::failure("File already exists; set replace=true to replace it.", 2);
     QString error;
-    if (!downloadResource(api, pack, *selected, model.get(), interaction, error)) return ApiResult::failure(error);
+    if (!downloadResource(api, pack, *selected, model.get(), interaction, error, true, model, p.value("replace").toBool())) return ApiResult::failure(error);
     // ResourceFolderModel watches this directory; avoid starting a second
     // asynchronous refresh while a headless sidecar may be shutting down.
     auto result = versionJson(*selected);

@@ -143,7 +143,13 @@ watch(() => current.value?.request.interactionId, () => {
 async function refresh() {
   try {
     const result = await props.execute('neo.task.list');
-    if (!stopped) tasks.value = result?.tasks || [];
+    if (!stopped) {
+      const id = current.value?.request.interactionId;
+      const next = [...(result?.tasks || [])];
+      const index = id ? next.findIndex(task => task.interaction?.interactionId === id) : -1;
+      if (index > 0) next.unshift(...next.splice(index, 1));
+      tasks.value = next;
+    }
   } catch { /* Backend disconnects are reported by the application shell. */ }
   if (!stopped) timer = setTimeout(refresh, 800);
 }

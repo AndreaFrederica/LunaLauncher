@@ -144,6 +144,7 @@ QList<Task*> FlameCreationTask::getSubTasks() const
 
 bool FlameCreationTask::updateInstance()
 {
+    auto channelScope = installScope();
     auto instance_list = APPLICATION->instances();
 
     // FIXME: How to handle situations when there's more than one install already for a given modpack?
@@ -319,6 +320,7 @@ bool FlameCreationTask::updateInstance()
         m_abort = true;
         return false;
     }
+    if (reserveUpdate && !reserveUpdate(inst)) { m_abort = true; return false; }
     bindUpdate(inst);
     qDebug() << "Will override instance!";
 
@@ -380,6 +382,7 @@ QString FlameCreationTask::getVersionForLoader(QString uid, QString loaderType, 
 
 std::unique_ptr<BaseInstance> FlameCreationTask::createInstance()
 {
+    auto channelScope = installScope();
     QEventLoop loop;
 
     QString parent_folder(FS::PathCombine(m_stagingPath, "flame"));
@@ -552,6 +555,7 @@ std::unique_ptr<BaseInstance> FlameCreationTask::createInstance()
 
 void FlameCreationTask::idResolverSucceeded(QEventLoop& loop)
 {
+    auto channelScope = installScope();
     auto results = m_modIdResolver->getResults().files;
 
     QStringList optionalFiles;
@@ -810,6 +814,7 @@ QString FlameCreationTask::findLocalCopy(const Flame::File& file) const
 
 void FlameCreationTask::onDownloadFailed(const QString& reason, QEventLoop& loop)
 {
+    auto channelScope = installScope();
     auto failedUrls = m_filesJob->getFailedFiles();
     QHash<QString, QString> downloadErrors;
     for (auto* request : m_filesJob->getFailedActions())

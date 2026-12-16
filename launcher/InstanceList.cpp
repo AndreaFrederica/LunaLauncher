@@ -1402,6 +1402,7 @@ class InstanceStaging : public Task {
    private:
     bool confirmSaveChanges()
     {
+        auto channelScope = m_child->installScope();
         if (!m_child->updateTarget())
             return true; // commitStagedInstance rechecks target identity.
         auto& update = *m_child->m_update;

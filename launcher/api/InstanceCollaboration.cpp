@@ -75,6 +75,7 @@ QStringList fieldsFor(const QString& op, const QJsonObject& p, bool& write)
         return { "settings" };
     }
     if (op == "instance.components.list" || op == "instance.component.read-json") return { "components" };
+    if (op == "resource.resolve-dependency") return {};
     if (op == "resource.list") return { "resources" };
     if (op.endsWith(".read") || op.endsWith(".list") || op.endsWith(".subscribe") || op.endsWith(".stat") ||
         op.endsWith(".info") || op.endsWith(".versions") || op.endsWith(".export") || op.endsWith(".snapshot") ||
@@ -224,7 +225,7 @@ void InstanceCollaboration::disconnectSession(const QString& session)
     }
 }
 
-QJsonObject InstanceCollaboration::begin(const QString& session, const QString& op, const QJsonObject& p, QString& token)
+QJsonObject InstanceCollaboration::begin(const QString& session, const QString& op, const QJsonObject& p, QString& token, bool parallelDownload)
 {
     token.clear();
     const auto storeId = p.value("targetStoreId").toString().trimmed();
@@ -276,6 +277,8 @@ QJsonObject InstanceCollaboration::begin(const QString& session, const QString& 
             return conflict("instance_locked", tr("Another session holds the instance lock."));
         for (const auto& active : std::as_const(m_active)) {
             if (!active.write || (!global && !active.id.isEmpty() && active.id != id)) continue;
+            // Only scheduler-managed downloads reserve their concrete paths.
+            if (parallelDownload && active.parallelDownload && active.session == session) continue;
             // Only known internal sub-operations may borrow the same lease.
             if (active.session == session && active.id == id &&
                 ((active.operation == "resource.install-with-dependencies" && op == "resource.install-version") ||
@@ -298,7 +301,7 @@ QJsonObject InstanceCollaboration::begin(const QString& session, const QString& 
         }
     }
     token = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    m_active.insert(token, { session, op, id, fields, write, m_revision });
+    m_active.insert(token, { session, op, id, fields, write, m_revision, parallelDownload });
     if (!m_seen.contains(session)) m_seen.insert(session, {});
     return {};
 }

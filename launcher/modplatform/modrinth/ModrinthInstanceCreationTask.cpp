@@ -51,6 +51,7 @@ QList<Task*> ModrinthCreationTask::getSubTasks() const
 
 bool ModrinthCreationTask::updateInstance()
 {
+    auto channelScope = installScope();
     auto instance_list = APPLICATION->instances();
 
     // FIXME: How to handle situations when there's more than one install already for a given modpack?
@@ -169,6 +170,7 @@ bool ModrinthCreationTask::updateInstance()
         m_abort = true;
         return false;
     }
+    if (reserveUpdate && !reserveUpdate(inst)) { m_abort = true; return false; }
     bindUpdate(inst);
     qDebug() << "Will override instance!";
 
@@ -180,6 +182,7 @@ bool ModrinthCreationTask::updateInstance()
 // https://docs.modrinth.com/docs/modpacks/format_definition/
 std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
 {
+    auto channelScope = installScope();
     QEventLoop loop;
 
     QString parent_folder(FS::PathCombine(m_stagingPath, "mrpack"));
@@ -388,6 +391,7 @@ bool ModrinthCreationTask::parseManifest(const QString& index_path,
                                          bool set_internal_data,
                                          bool show_optional_dialog)
 {
+    auto channelScope = installScope();
     try {
         auto doc = Json::requireDocument(index_path);
         auto obj = Json::requireObject(doc, "modrinth.index.json");

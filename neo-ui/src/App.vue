@@ -410,9 +410,11 @@ async function create(value: NeoCreationDraft & { type?: string; url?: string; f
  if(!error.value){page.value='instances';await refresh();}
 }
 async function onPclInstalled(result:any){
+ const focused = !result?.requestId || (foregroundInstall === result.requestId && installProgressOpen.value);
  // The download view also emits refresh synchronously after installed.
  await nextTick();
  launcher.invalidate('instance.list');
+ if(!focused || (result?.requestId && foregroundInstall !== result.requestId))return;
  page.value='instances';
  await refresh();
  const id = result?.createdInstanceReference || result?.reference || result?.createdInstanceId || result?.id;
@@ -579,32 +581,34 @@ function handleTaskUpdate(value:any){
  if(!value)return;
  if(launchTaskId.value && value.taskId!==launchTaskId.value)return;
  if(installProgressOpen.value && installTask.value?.taskId && value.taskId!==installTask.value.taskId)return;
- if(installProgressOpen.value && (!installTask.value?.taskId || installTask.value.taskId===value.taskId))installTask.value=value;
+ if(installProgressOpen.value && installTaskId.value && installTaskId.value===value.taskId)installTask.value=value;
  updateLaunchProgress(value);
  if(isTaskFinished(value)){if(launchInFlight && (value.failReason || value.successful===false)){launchError.value=value.failReason || value.details || t('app.launchTaskFailed');setLaunchState('failed');}taskSnapshot.value=null;taskCenterOpen.value=false;status.value='';}
  else {taskSnapshot.value=value;status.value=value.status || value.state || t('app.executing');}
 }
 async function installComponentVersion(component:any,version:string){
  if(!selected.value)return;
- beginInstallProgress({ title: t('app.installingComponent', { name: component?.name || component?.id || t('app.component') }), name: version });
+ const info={requestId:Symbol(), title: t('app.installingComponent', { name: component?.name || component?.id || t('app.component') }), name: version };
+  beginInstallProgress(info);
  try {
   let task:any=await catalogExecute('neo.task.start',{operation:'instance.component.set-version',priority:'high',parameters:{instance:selected.value.id,component:component.id,version,important:component.id==='net.minecraft'}});
   while(task && !task.finished){
-   installTask.value=task;
+   onInstallProgress({...task, requestId:info.requestId});
    await new Promise(resolve=>setTimeout(resolve,300));
    task=await catalogExecute('neo.task.status',{taskId:task.taskId});
   }
-  installTask.value=task;
+  onInstallProgress({...task, requestId:info.requestId});
   if(!task || task.state!=='succeeded')throw new Error(task?.error || t('app.componentInstallFailed'));
   await refresh();
  } catch(exception){error.value=message(exception);}
- finally { endInstallProgress(); }
+ finally { endInstallProgress(info); }
 }
-function beginInstallProgress(info:any){installProgressTitle.value=info?.title || t('app.installingPack');installTask.value=null;installTaskId.value='';installCancelling.value=false;installProgressOpen.value=true;}
+let foregroundInstall: symbol | undefined;
+function beginInstallProgress(info:any){foregroundInstall=info?.requestId;installProgressTitle.value=info?.title || t('app.installingPack');installTask.value=null;installTaskId.value='';installCancelling.value=false;installProgressOpen.value=true;}
 function onInstallProgress(task:any){
- if(!task)return;
+ if(!task || task.requestId !== foregroundInstall)return;
  if(task.taskId){
-  if(!installTaskId.value)installTaskId.value=String(task.taskId);
+  if(!installTaskId.value || installTask.value?.finished)installTaskId.value=String(task.taskId);
   if(installTaskId.value!==String(task.taskId))return;
  }
  installTask.value=task;
@@ -624,6 +628,7 @@ function backgroundInstallProgress(){
 function inspectDownloadTask(task:any){
  if(!task?.taskId)return;
  downloadManagerOpen.value=false;
+ foregroundInstall=Symbol();
  installTaskId.value=String(task.taskId);
  installTask.value=task;
  installProgressTitle.value=String(task?.name || task?.parameters?.name || task?.parameters?.fileName || t('app.installingPack'));
@@ -631,6 +636,10 @@ function inspectDownloadTask(task:any){
  installProgressOpen.value=true;
 }
 function endInstallProgress(info?:any){
+ if(info?.requestId !== foregroundInstall){
+  if(isPclShell.value)showPclToast({type:info?.error?'error':'success',title:info?.name || info?.title,message:info?.error || t('app.operationDone'),timeout:3500});
+  return;
+ }
  const task=installTask.value,title=info?.title || installProgressTitle.value;
  const state=String(task?.state||'').toLowerCase();
  const failed=task?.successful===false || ['failed','error'].includes(state) || Boolean(task?.failReason || task?.error || info?.error);
@@ -657,17 +666,24 @@ function closeInstallProgress(){
 
 async function exportInstance(payload:any){
   if(!selected.value)return;
-  beginInstallProgress({title:t('app.exportingInstance'),name:selected.value.name});
+  const info={requestId:Symbol(), title:t('app.exportingInstance'),name:selected.value.name};
+  beginInstallProgress(info);
   try{
     let task:any=await call('neo.task.start',{operation:'instance.export',priority:'high',parameters:{instance:selected.value.id,output:payload.output,format:payload.format||'zip',name:payload.name,version:payload.version,summary:payload.summary,author:payload.author,optionalFiles:Boolean(payload.optionalFiles),overwrite:payload.overwrite!==false,items:payload.items,fileSelection:payload.fileSelection,modMode:payload.modMode||'auto',recommendedRAM:payload.recommendedRAM||0}});
-    while(task && !task.finished){installTask.value=task;await new Promise(resolve=>setTimeout(resolve,400));task=await call('neo.task.status',{taskId:task.taskId});}
-    installTask.value=task;
+    while(task && !task.finished){onInstallProgress({...task, requestId:info.requestId});await new Promise(resolve=>setTimeout(resolve,400));task=await call('neo.task.status',{taskId:task.taskId});}
+    onInstallProgress({...task, requestId:info.requestId});
     if(!task || task.state!=='succeeded')throw new Error(task?.error||t('app.exportFailed'));
     notice.value=t('app.exportedTo') + ' '+(payload.output||'');
   }catch(e){error.value=message(e);}
-  finally{endInstallProgress();}
+  finally{endInstallProgress(info);}
 }
-async function cancelInstallProgress(){installCancelling.value=true;try{if(installTask.value?.taskId)await launcher.execute('neo.task.cancel',{taskId:installTask.value.taskId});else await launcher.execute('task.cancel',{});}catch{/* the task may already be terminal */}}
+async function cancelInstallProgress(){
+ const taskId=installTask.value?.taskId;
+ if(!taskId)return;
+ installCancelling.value=true;
+ try{await launcher.execute('neo.task.cancel',{taskId});}
+ finally{if(installTaskId.value===taskId)installCancelling.value=false;}
+}
 async function cancel(){try{if(launchTaskId.value)await call('neo.task.cancel',{taskId:launchTaskId.value});else await call('task.cancel');if(launchInFlight || launchUiState.value==='launching'){setLaunchState('cancelled');launchError.value=t('app.launchCancelled');resetLaunchUiSoon();}}catch(e){error.value=message(e);}}
 async function openFolder(){
  if(!selected.value)return;

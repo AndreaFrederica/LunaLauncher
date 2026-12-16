@@ -236,6 +236,7 @@ QJsonObject readArchiveProfile(MMCZip::ArchiveReader::File& file)
 
 void InstanceImportTask::processZipPack()
 {
+    auto channelScope = installScope();
     setStatus(tr("Attempting to determine instance type"));
     QDir extractDir(m_stagingPath);
     qDebug() << "Attempting to create instance from" << m_archivePath;
@@ -610,6 +611,7 @@ void InstanceImportTask::finishImportEarly(const QString& error)
 
 void InstanceImportTask::extractFinished()
 {
+    auto channelScope = installScope();
     const auto staging = m_stagingPath;
     const auto version = m_pclPlainVersion;
     const auto convert = m_modpackType == ModpackType::PCLPlain && !m_preserveVanillaSource;
@@ -763,6 +765,7 @@ void InstanceImportTask::extractFinished()
     connect(preparation.get(), &Task::aborted, this, &InstanceImportTask::emitAborted);
     connect(preparation.get(), &Task::failed, this, &InstanceImportTask::emitFailed);
     connect(preparation.get(), &Task::succeeded, this, [this, worker = preparation.get(), unverified] {
+        auto promptScope = installScope();
         for (const auto& warning : worker->report().warnings) logWarning(warning);
         if (!unverified->isEmpty()) {
             setAbortable(false);

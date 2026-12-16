@@ -186,7 +186,9 @@ const resourceProvider = ref('modrinth');
 const resourceTag = ref(t('pcl.auto2.k778fc8f994'));
 const favorites = ref<any[]>([]);
 const importPath = ref(''), importName = ref(''), importError = ref('');
-const importing = ref(false), importDragOver = ref(false);
+const pendingSources = ref(new Set<string>());
+const importing = computed(() => pendingSources.value.has(normalizedImportSource(importPath.value)));
+const importDragOver = ref(false);
 
 function readFavorites() {
   try {
@@ -305,12 +307,13 @@ function normalizedImportSource(value: string) {
 }
 
 async function importInstance() {
-  if (!importPath.value.trim()) return;
-  importing.value = true;
+  if (!importPath.value.trim() || importing.value) return;
+  let failure = '';
   importError.value = '';
   const source = normalizedImportSource(importPath.value);
+  pendingSources.value.add(source);
   const curseForge = parseCurseForgeImport(source);
-  const info = { title: curseForge ? t('pcl.auto2.kbe0cfa607f') : t('pcl.auto2.k2e9a411bcc'), name: importName.value.trim() || source.split(/[\\/]/).pop() || t('pcl.auto2.kf1f38acef7') };
+  const info = { requestId: Symbol(), title: curseForge ? t('pcl.auto2.kbe0cfa607f') : t('pcl.auto2.k2e9a411bcc'), name: importName.value.trim() || source.split(/[\\/]/).pop() || t('pcl.auto2.kf1f38acef7') };
   emit('install-start', info);
   try {
     let task: any = await props.execute('neo.task.start', {
@@ -321,21 +324,23 @@ async function importInstance() {
         : { source, ...(importName.value.trim() ? { name: importName.value.trim() } : {}) },
     });
     while (task && !isTaskItemFinished(task)) {
-      emit('install-progress', task);
+      emit('install-progress', { ...task, requestId: info.requestId });
       await new Promise(resolve => setTimeout(resolve, 400));
       task = await props.execute('neo.task.status', { taskId: task.taskId });
     }
-    emit('install-progress', task);
+    emit('install-progress', { ...task, requestId: info.requestId });
     if (!task || task.state !== 'succeeded') throw new Error(task?.error || t('pcl.auto2.kc042def72c'));
     emit('installed', {
+      requestId: info.requestId,
       id: task.createdInstanceReference || task.createdInstanceId || '',
-      name: importName.value.trim() || source.split(/[\\/]/).pop() || t('pcl.auto2.kf1f38acef7'),
+      name: info.name,
     });
   } catch (exception) {
-    importError.value = formatError(exception);
+    failure = formatError(exception);
+    if (source === normalizedImportSource(importPath.value)) importError.value = failure;
   } finally {
-    importing.value = false;
-    emit('install-done', info);
+    pendingSources.value.delete(source);
+    emit('install-done', { ...info, error: failure });
   }
 }
 useThemeResource('pcl', () => {
@@ -347,7 +352,7 @@ useThemeResource('pcl', () => {
       const unlisten = await getCurrentWebview().listen<{ paths: string[]; position: { x: number; y: number } }>(
         TauriEvent.DRAG_DROP, async ({ payload }) => {
           const path = payload.paths.find(item => /\.(zip|mrpack|rar)$/i.test(item));
-          if (disposed || importing.value || !path) return;
+          if (disposed || !path) return;
           const { x, y } = payload.position;
           const target = document.elementFromPoint(x / window.devicePixelRatio, y / window.devicePixelRatio);
           if (target?.closest('.resource-file-drop')) return;

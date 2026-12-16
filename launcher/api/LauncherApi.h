@@ -14,6 +14,7 @@
 #include <memory>
 
 #include "api/ApiTypes.h"
+#include "tasks/Task.h"
 
 class UserInteraction;
 class Task;
@@ -46,6 +47,15 @@ class LauncherApi final : public QObject {
     void registerBackgroundOperation(ApiOperation operation, BackgroundHandler handler);
     std::function<QJsonObject()> prepareBackgroundOperation(const QString& operation, const QJsonObject& parameters) const;
     /** Track a domain task so CLI/MCP cancellation reaches domain adapters. */
+    // Async adapters retain task ownership and the outer write lease through completion.
+    struct InstallStep {
+        std::function<Task::Ptr()> create;
+        QStringList keys;
+    };
+    bool deferInstall = false;
+    QList<InstallStep> installSteps;
+    std::function<QJsonObject()> installResult;
+    QString installLease;
     void trackTask(Task* task);
     void clearTrackedTask(Task* task);
     void cancelCurrent();

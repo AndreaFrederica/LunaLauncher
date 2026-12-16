@@ -18,9 +18,8 @@
             class="pcl-install-progress__hide"
             title="隐藏前台窗口并在后台继续执行"
             @click="emit('background')"
-          >
-            后台运行
-          </PclButton>
+            aria-label="隐藏安装进度，继续后台运行"
+          />
           <PclButton
             v-else
             size="sm"

@@ -67,7 +67,11 @@ const providers = ref<string[]>(props.packs ? ['modrinth','curseforge','atlaunch
 const providerCatalog = ref<any[]>([]);
 const providerRefreshing = ref(false);
 const catalogRoot = ref<HTMLElement | null>(null);
-const provider=ref(props.defaultProvider||'modrinth'),query=ref<any>(''),privateCode=ref<any>(''),results=ref<any[]>([]),project=ref<any>(null),versions=ref<any[]>([]),version=ref<any>(''),error=ref<any>(''),gameVersion=ref(props.minecraftVersion||''),loader=ref(props.loader||''),sort=ref<any>('relevance'),optional=ref(false),instanceName=ref<any>(''),offset=ref(0),searched=ref(false),searching=ref(false),detailLoading=ref(false),installing=ref(false),cancelling=ref(false),projectTab=ref<'overview'|'versions'>('overview'),favorite=ref(false);
+const provider=ref(props.defaultProvider||'modrinth'),query=ref<any>(''),privateCode=ref<any>(''),results=ref<any[]>([]),project=ref<any>(null),versions=ref<any[]>([]),version=ref<any>(''),error=ref<any>(''),gameVersion=ref(props.minecraftVersion||''),loader=ref(props.loader||''),sort=ref<any>('relevance'),optional=ref(false),instanceName=ref<any>(''),offset=ref(0),searched=ref(false),searching=ref(false),detailLoading=ref(false),cancelling=ref(false),projectTab=ref<'overview'|'versions'>('overview'),favorite=ref(false);
+const pendingInstalls = reactive(new Set<string>());
+const installKey = (source: string, id: string) => JSON.stringify([props.instance, props.kind, source, id]);
+const currentKey = computed(() => installKey(project.value?.provider || provider.value, project.value?.projectId));
+const installing = computed(() => pendingInstalls.has(currentKey.value));
 const selectedProjects = reactive<Record<string, any>>({});
 const selectedProjectsList = computed(() => Object.values(selectedProjects));
 const batchConfirmOpen = ref(false);
@@ -470,32 +474,37 @@ async function toggleSelected(item: any, enabled: boolean) {
 }
 function prepareBatchDownload() { if (selectedProjectsList.value.some(entry => entry.loadingVersions || !entry.versionId)) return; batchConfirmOpen.value = true; }
 async function installSelected() {
-  const entries = selectedProjectsList.value.filter(entry => entry.checked && entry.versionId);
-  if (!entries.length || installing.value || !props.instance) return;
+  const entries = selectedProjectsList.value.filter(entry => entry.checked && entry.versionId && !pendingInstalls.has(installKey(entry.provider, entry.projectId)));
+  if (!entries.length || !props.instance) return;
   const targetId = props.instance;
   const requests = entries.map(entry => ({ ...versionParams(entry.provider), projectId: entry.projectId, versionId: entry.versionId }));
   batchConfirmOpen.value = false;
-  installing.value = true;
-  const info = { title: t('pcl.auto2.k6e263f278c'), name: t('resource.selected', { count: entries.length }), kind: 'resource' };
+  const keys = entries.map(entry => installKey(entry.provider, entry.projectId));
+  keys.forEach(key => pendingInstalls.add(key));
+  const info = { requestId: Symbol(), title: t('pcl.auto2.k6e263f278c'), name: t('resource.selected', { count: entries.length }), kind: 'resource' };
   emit('install-start', info);
   let failure = '';
   try {
-    for (const request of requests) {
+    const results = await Promise.allSettled(requests.map(async (request, index) => {
       const recursive = props.kind !== 'worlds' && providerMetaFor(request.provider)?.dependencyResolution === true;
       let task: any = await props.execute('neo.task.start', { operation: recursive ? 'resource.install-with-dependencies' : 'resource.install-version', priority: 'high', parameters: { ...request, instance: targetId, replace: true, ...(recursive ? { includeOptional: optional.value } : {}) } });
-      while (task && !isTaskItemFinished(task)) { emit('install-progress', task); await new Promise(resolve => setTimeout(resolve, 400)); task = await props.execute('neo.task.status', { taskId: task.taskId }); }
-      emit('install-progress', task);
+      while (task && !isTaskItemFinished(task)) { emit('install-progress', { ...task, requestId: info.requestId }); await new Promise(resolve => setTimeout(resolve, 400)); task = await props.execute('neo.task.status', { taskId: task.taskId }); }
+      emit('install-progress', { ...task, requestId: info.requestId });
       if (!task || task.state !== 'succeeded') throw new Error(task?.error || t('pcl.auto2.k6c24c6cb06'));
-      delete selectedProjects[request.projectId];
-    }
+      if (selectedProjects[request.projectId] === entries[index]) delete selectedProjects[request.projectId];
+    }));
+    const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failures.length) throw new Error(failures.map(r => String(r.reason)).join('\n'));
     emit('installed', null);
   } catch (exception) { failure = exception instanceof Error ? exception.message : String(exception); error.value = failure; }
-  finally { installing.value = false; emit('install-done', failure ? { ...info, error: failure } : info); }
+  finally { keys.forEach(key => pendingInstalls.delete(key)); emit('install-done', failure ? { ...info, error: failure } : info); }
 }
 async function install(){
   if(!project.value||!version.value||(!props.packs && !props.instance))return;
-  installing.value=true;error.value='';
-  const info={title:props.packs?t('pcl.auto2.k4c095994c9'):t('pcl.auto2.k6e263f278c'),name:props.packs?instanceName.value:project.value.name,kind:props.packs?'modpack':'resource'};
+  if (installing.value) return;
+  const key = currentKey.value;
+  pendingInstalls.add(key);error.value='';
+  const info={requestId:Symbol(),title:props.packs?t('pcl.auto2.k4c095994c9'):t('pcl.auto2.k6e263f278c'),name:props.packs?instanceName.value:project.value.name,kind:props.packs?'modpack':'resource'};
   emit('install-start',info);
   let failure = '';
   try{
@@ -507,13 +516,13 @@ async function install(){
         parameters:{provider:provider.value,projectId:project.value.projectId,versionId:version.value,name:instanceName.value,...(privateCode.value.trim() ? { privateCode: privateCode.value.trim() } : {})},
       });
       while(task && !isTaskItemFinished(task)){
-        emit('install-progress',task);
+        emit('install-progress', { ...task, requestId: info.requestId });
         await new Promise(resolve=>setTimeout(resolve,400));
         task=await props.execute('neo.task.status',{taskId:task.taskId});
       }
-      emit('install-progress',task);
+      emit('install-progress', { ...task, requestId: info.requestId });
       if(!task || task.state!=='succeeded')throw new Error(task?.error || t('pcl.auto2.k41e0e243d7'));
-      completedResult = { id: task.createdInstanceReference || task.createdInstanceId || '', name: instanceName.value };
+      completedResult = { requestId: info.requestId, id: task.createdInstanceReference || task.createdInstanceId || '', name: info.name };
     }else{
       // The recursive task is only implemented by the built-in providers.
       // Other providers still support direct version installation and must not
@@ -526,16 +535,16 @@ async function install(){
         parameters:{...versionParams(projectProvider),instance:props.instance,projectId:project.value.projectId,versionId:version.value,replace:true,...(recursive ? { includeOptional: optional.value } : {})},
       });
       while(task && !isTaskItemFinished(task)){
-        emit('install-progress',task);
+        emit('install-progress', { ...task, requestId: info.requestId });
         await new Promise(resolve=>setTimeout(resolve,400));
         task=await props.execute('neo.task.status',{taskId:task.taskId});
       }
-      emit('install-progress',task);
+      emit('install-progress', { ...task, requestId: info.requestId });
       if(!task || task.state!=='succeeded')throw new Error(task?.error || t('pcl.auto2.k6c24c6cb06'));
     }
     emit('installed', completedResult);
   }catch(e){failure=e instanceof Error ? e.message : String(e);error.value=failure;}
-  finally{installing.value=false;emit('install-done',failure ? {...info,error:failure} : info);}
+  finally{pendingInstalls.delete(key);emit('install-done',failure ? {...info,error:failure} : info);}
 }
 
 provide(PclCatalogContextKey, { t, props, emit, busy: toRef(props, 'busy'), searching, detailLoading, installing, cancelling, packs: props.packs, provider, query, privateCode, results, project, versions, version, error, gameVersion, loader, sort, optional, instanceName, offset, searched, projectTab, favorite, providerLabel, providerOptions, sortOptions, loaderOptions, versionOptions, renderedBody, resetFilters, changeProvider, search, select, install, toggleFavorite, versionLabel, catalogRoot, scrollCatalogToTop, providerMetaFor, selectedProjects, selectedProjectsList, batchConfirmOpen, toggleSelected, prepareBatchDownload, installSelected, clearSelectedProjects });

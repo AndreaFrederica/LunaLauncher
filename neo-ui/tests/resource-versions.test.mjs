@@ -159,3 +159,85 @@ test('modpack operations remain serial under the exclusive launcher busy gate', 
   assert.equal(p.requests[1].op,'modpack.versions');
   p.requests[1].resolve(rows); await opening; assert.equal(p.version.value,'new');
 });
+
+test('standalone accepts overlapping batches, pins destinations and ignores an active duplicate', async () => {
+  const code = [section(standalone, 'const downloadEntries =', 'const includeOptional ='),
+    section(standalone, 'function projectKey(', 'function providerMeta('),
+    section(standalone, 'function isEntryFinished(', 'function entryProgress('),
+    section(standalone, 'async function confirmDownload(', 'async function cancelDownloads(')].join('\n');
+  const changes = [];
+  const p = harness(code, {
+    props: { instanceId: 'one', kind: 'mods' }, confirmEntries: ref([]), confirmOpen: ref(true),
+    instanceVersion: ref('1.20.1'), selected: reactive({}), providerLoaderFilters: () => [],
+    waitForTask: async () => ({ state: 'succeeded' }), notifyResourceChanged: change => changes.push(change),
+  }, 'confirmDownload,downloadEntries,downloading');
+  const entry = { ...a, checked: true, versionId: 'new' };
+  p.confirmEntries.value = [{ ...entry }, { ...entry, projectId: '43' }];
+  const first = p.confirmDownload();
+  assert.equal(p.requests.length, 2);
+  p.confirmEntries.value = [{ ...entry }];
+  await p.confirmDownload();
+  assert.equal(p.requests.length, 2);
+  p.props.instanceId = 'two';
+  p.props.kind = 'resourcepacks';
+  const second = p.confirmDownload();
+  assert.equal(p.requests.length, 3);
+  assert.deepEqual(p.requests.map(r => r.params.parameters.instance), ['one','one','two']);
+  p.requests[2].resolve({ taskId: 'third' });
+  await second;
+  assert.equal(p.downloading.value, true);
+  assert.equal(p.downloadEntries.value.length, 3);
+  p.requests[0].resolve({ taskId: 'first' });
+  p.requests[1].resolve({ taskId: 'second' });
+  await first;
+  assert.equal(p.downloading.value, false);
+  assert.deepEqual(changes.map(c => [c.instanceId, c.kind]), [['two','resourcepacks'],['one','mods']]);
+});
+
+test('catalog submits every selected project before any start response', async () => {
+  const code = [section(catalog, 'const pendingInstalls =', 'const selectedProjects ='),
+    section(catalog, 'async function installSelected()', 'async function install()')].join('\n');
+  const entries = reactive([{ ...a, versionId:'1',checked:true }, { ...a, projectId:'99',versionId:'2',checked:true }]);
+  const events = [];
+  const p = harness(code, {
+    selectedProjectsList:ref(entries), selectedProjects:reactive({42:entries[0],99:entries[1]}),
+    versionParams:provider=>({provider}), providerMetaFor:()=>({dependencyResolution:true}),
+    optional:ref(false), batchConfirmOpen:ref(true), emit:(...event)=>events.push(event),
+    isTaskItemFinished:task=>task.finished,
+  }, 'installSelected,pendingInstalls');
+  const run = p.installSelected();
+  assert.equal(p.requests.length,2);
+  assert.ok(p.requests.every(r => r.params.operation === 'resource.install-with-dependencies'));
+  p.requests[1].resolve({taskId:'B',finished:true,state:'succeeded'});
+  p.requests[0].resolve({taskId:'A',finished:true,state:'succeeded'});
+  await run;
+  assert.equal(p.pendingInstalls.size,0);
+  assert.equal(events.at(-1)[0],'install-done');
+  assert.equal(events.at(-1)[1].requestId, events[0][1].requestId);
+});
+
+test('a background pack cannot capture, close or overwrite another task dialog', async () => {
+  const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8');
+  const code = section(app,'let foregroundInstall:', 'async function exportInstance(');
+  const p = harness(code, {
+    installTask:ref(null), installTaskId:ref(''), installProgressTitle:ref(''), installProgressOpen:ref(false),
+    installCancelling:ref(false), isPclShell:ref(false), downloadManagerOpen:ref(false),
+  }, 'beginInstallProgress,onInstallProgress,backgroundInstallProgress,endInstallProgress,inspectDownloadTask,onDownloadTaskSnapshot');
+  const pack = {requestId:Symbol(),taskId:'pack'}, mod = {requestId:Symbol(),taskId:'mod'};
+  p.beginInstallProgress(pack);
+  p.onInstallProgress(pack);
+  p.backgroundInstallProgress();
+  p.beginInstallProgress(mod);
+  p.onInstallProgress(pack);
+  assert.equal(p.installTask.value,null);
+  p.onInstallProgress(mod);
+  p.endInstallProgress({...pack,error:'failed'});
+  assert.equal(p.installTaskId.value,'mod');
+  assert.equal(p.installProgressOpen.value,true);
+  p.inspectDownloadTask(pack);
+  p.endInstallProgress(mod);
+  p.onDownloadTaskSnapshot({...mod,finished:true});
+  assert.equal(p.installTaskId.value,'pack');
+  assert.equal(p.installProgressOpen.value,true);
+  assert.equal(p.installTask.value.finished,undefined);
+});

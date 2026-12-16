@@ -186,10 +186,14 @@ QJsonObject LauncherApi::execute(const QString& operation, const QJsonObject& pa
     const auto validation = validateInput(parameters, it->metadata.inputSchema);
     QString access;
     auto& shared = InstanceCollaboration::instance();
-    auto result = validation.isEmpty() ? shared.begin(sessionId(), operation, parameters, access) : ApiResult::failure(validation, 2);
+    auto result = validation.isEmpty() ? shared.begin(sessionId(), operation, parameters, access,
+        deferInstall && (operation == "resource.install-version" || operation == "resource.install-with-dependencies")) : ApiResult::failure(validation, 2);
     if (result.isEmpty()) {
         result = it->handler(parameters, interaction);
-        shared.end(access, result.value("ok").toBool());
+        if (m_executeDepth == 1 && !installSteps.isEmpty() && installLease.isEmpty())
+            installLease = access;
+        else
+            shared.end(access, result.value("ok").toBool() && installSteps.isEmpty());
     }
     if (!result.contains("apiVersion"))
         result.insert("apiVersion", 1);

@@ -281,7 +281,7 @@ async function install() {
   if (!selectedVersion.value || !canInstall.value) return;
   installing.value = true;
   error.value = '';
-  const installInfo = { title: selectedLoader.value ? t('pcl.installPage.installMinecraftLoader') : t('pcl.installPage.installMinecraft'), name: instanceName.value.trim() || selectedVersion.value.version };
+  const installInfo = { requestId: Symbol(), title: selectedLoader.value ? t('pcl.installPage.installMinecraftLoader') : t('pcl.installPage.installMinecraft'), name: instanceName.value.trim() || selectedVersion.value.version };
   emit('install-start', installInfo);
   let failure = '';
   try {
@@ -299,11 +299,11 @@ async function install() {
       parameters,
     });
     while (task && !isTaskItemFinished(task)) {
-      emit('install-progress', task);
+      emit('install-progress', { ...task, requestId: installInfo.requestId });
       await new Promise(resolve => setTimeout(resolve, 300));
       task = await props.execute('neo.task.status', { taskId: task.taskId });
     }
-    emit('install-progress', task);
+    emit('install-progress', { ...task, requestId: installInfo.requestId });
     if (!task || task.state !== 'succeeded') throw new Error(task?.error || t('pcl.installPage.createFailed'));
     let createdId = task.createdInstanceReference || task.createdInstanceId || '';
     if (selectedLoader.value?.special) {
@@ -320,14 +320,14 @@ async function install() {
         },
       });
       while (task && !isTaskItemFinished(task)) {
-        emit('install-progress', task);
+        emit('install-progress', { ...task, requestId: installInfo.requestId });
         await new Promise(resolve => setTimeout(resolve, 300));
         task = await props.execute('neo.task.status', { taskId: task.taskId });
       }
-      emit('install-progress', task);
+      emit('install-progress', { ...task, requestId: installInfo.requestId });
       if (!task || task.state !== 'succeeded') throw new Error(task?.error || t('pcl.installPage.specialFailed'));
     }
-    emit('installed', { id: createdId, name: instanceName.value.trim() || selectedVersion.value.version });
+    emit('installed', { requestId: installInfo.requestId, id: createdId, name: installInfo.name });
   } catch (exception) {
     failure = exception instanceof Error ? exception.message : String(exception);
     error.value = failure;

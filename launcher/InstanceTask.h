@@ -8,6 +8,7 @@
 
 #include "settings/SettingsObject.h"
 #include "tasks/Task.h"
+#include "cli/ScopedUserInteraction.h"
 
 /* Helpers */
 enum class InstanceNameChange { ShouldChange, ShouldKeep };
@@ -53,8 +54,18 @@ class InstanceTask : public Task, public InstanceName {
 
     void setDownloadGameFiles(bool enabled) { m_downloadGameFiles = enabled; }
     void setSkipDownloadOnAbort(bool skip) { m_skipDownloadOnAbort = skip; }
+    UserInteraction* installChannel = nullptr;
+    std::function<bool()> installCancelled;
+    std::function<bool(BaseInstance*)> reserveUpdate;
+    std::unique_ptr<ScopedUserInteraction> installScope() const
+    {
+        return installChannel ? std::make_unique<ScopedUserInteraction>(*installChannel, installCancelled) : nullptr;
+    }
     void inheritDownloadOptions(const InstanceTask& parent)
     {
+        installChannel = parent.installChannel;
+        installCancelled = parent.installCancelled;
+        reserveUpdate = parent.reserveUpdate;
         m_downloadGameFiles = parent.m_downloadGameFiles;
         m_skipDownloadOnAbort = parent.m_skipDownloadOnAbort;
     }

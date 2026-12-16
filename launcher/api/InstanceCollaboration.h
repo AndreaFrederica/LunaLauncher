@@ -23,7 +23,7 @@ public:
     QJsonObject lock(const QString& id, const QString& session, bool acquire);
     QJsonObject status(const QString& id, const QString& session) const;
     void disconnectSession(const QString& session);
-    QJsonObject begin(const QString& session, const QString& operation, const QJsonObject& parameters, QString& token);
+    QJsonObject begin(const QString& session, const QString& operation, const QJsonObject& parameters, QString& token, bool parallelDownload = false);
     void end(const QString& token, bool success);
     void notify(const QString& id, const QStringList& fields);
 
@@ -41,6 +41,7 @@ private:
         QStringList fields;
         bool write;
         qint64 started;
+        bool parallelDownload;
     };
     QPointer<InstanceList> m_list;
     QHash<QString, QPointer<BaseInstance>> m_models;

@@ -68,8 +68,8 @@
       <div class="pcl-resource-download-window__footer">
         <PclCheckbox v-if="kind === 'mods'" v-model="includeOptional" :label="t('pcl.resourceDownload.optionalDeps')" />
         <span class="pcl-resource-download-window__count">{{ t('resource.selected', { count: selectedList.length }) }}</span>
-        <PclButton variant="highlight" icon="download" :disabled="!canPrepareDownload && !downloading" @click="downloading ? (downloadOpen = true) : prepareDownload()">
-          {{ downloading ? t('pcl.resourceDownload.downloading') : t('pcl.resourceDownload.checkDownload') }}
+        <PclButton variant="highlight" icon="download" :disabled="!canPrepareDownload && !downloading" @click="canPrepareDownload ? prepareDownload() : (downloadOpen = true)">
+          {{ downloading && !canPrepareDownload ? t('pcl.resourceDownload.downloading') : t('pcl.resourceDownload.checkDownload') }}
         </PclButton>
         <PclButton variant="ghost" icon="x" @click="closeWindow">{{ t('window.close') }}</PclButton>
       </div>
@@ -96,7 +96,7 @@
           </div>
 
           <div class="pcl-download-progress__rows">
-            <div v-for="entry in downloadEntries" :key="entry.projectId" class="pcl-download-progress__row" :class="entry.state">
+            <div v-for="(entry, index) in downloadEntries" :key="index" class="pcl-download-progress__row" :class="entry.state">
               <div class="pcl-download-progress__row-head">
                 <strong>{{ entry.name }}</strong>
                 <span>{{ entryStateLabel(entry) }}</span>
@@ -108,7 +108,7 @@
           </div>
 
           <footer class="pcl-download-progress__actions">
-            <PclButton v-if="downloading" variant="ghost" icon="minus" @click="downloadOpen = false">{{ t('pcl.resourceDownload.background') }}</PclButton>
+            <PclIconButton v-if="downloading" icon="minus" :label="t('pcl.resourceDownload.background')" :size="28" @click="downloadOpen = false" />
             <PclButton v-if="downloading" variant="red" icon="x" @click="cancelDownloads">{{ t('pcl.resourceDownload.cancelAll') }}</PclButton>
             <PclButton v-else variant="highlight" icon="check" @click="downloadOpen = false">{{ t('pcl.resourceDownload.finish') }}</PclButton>
           </footer>
@@ -156,7 +156,8 @@ const providerOptions = computed(() => providerCatalog.value
 const query = ref<any>('');
 const searching = ref(false);
 let searchGeneration = 0;
-const downloading = ref(false);
+const downloadEntries = ref<any[]>([]);
+const downloading = computed(() => downloadEntries.value.some(entry => !isEntryFinished(entry)));
 const downloadOpen = ref(false);
 const includeOptional = ref(true);
 const error = ref<any>('');
@@ -186,8 +187,8 @@ const selectedList = computed(() => Object.values(selected));
 // Version resolution can still be in flight when the user clicks the batch
 // action. prepareDownload waits for those requests instead of leaving the
 // action permanently disabled.
-const canPrepareDownload = computed(() => selectedList.value.length > 0 && !downloading.value);
-const downloadEntries = computed(() => confirmEntries.value.filter(entry => entry.checked && entry.versionId));
+const canPrepareDownload = computed(() => selectedList.value.length > 0);
+
 const downloadCompleted = computed(() => downloadEntries.value.filter(isEntryFinished).length);
 const downloadPercent = computed(() => {
   const entries = downloadEntries.value;
@@ -546,12 +547,19 @@ async function prepareDownload() {
 }
 
 async function confirmDownload() {
-  const entries = confirmEntries.value.filter(entry => entry.checked && entry.versionId);
+  const instanceId = props.instanceId, kind = props.kind;
+  const entries = confirmEntries.value.filter(entry => entry.checked && entry.versionId &&
+    !downloadEntries.value.some(other => !isEntryFinished(other) && other.instanceId === instanceId &&
+      other.kind === kind && projectKey(other) === projectKey(entry)));
   confirmOpen.value = false;
-  downloading.value = true;
-  downloadOpen.value = true;
-  const waits: Promise<void>[] = [];
+  if (!downloading.value) downloadEntries.value = [];
   for (const entry of entries) {
+    Object.assign(entry, { instanceId, kind, state: 'queued' });
+    delete selected[projectKey(entry)];
+    downloadEntries.value.push(entry);
+  }
+  downloadOpen.value = true;
+  await Promise.all(entries.map(async entry => {
     entry.state = 'queued';
     entry.status = t('pcl.resourceDownload.waitingDownload');
     try {
@@ -574,10 +582,9 @@ async function confirmDownload() {
       });
       entry.taskId = String(task?.taskId || '');
       entry.state = task?.state || 'running';
-      const selectedEntry = selected[projectKey(entry)];
-      if (selectedEntry) { selectedEntry.taskId = entry.taskId; selectedEntry.state = entry.state; }
+      if (!entry.taskId) throw new Error(t('pcl.resourceDownload.downloadFailed'));
       if (entry.taskId) {
-        waits.push(waitForTask(entry.taskId, snapshot => {
+        await waitForTask(entry.taskId, snapshot => {
           entry.state = String(snapshot?.state || entry.state);
           entry.status = String(snapshot?.status || entry.status);
           const total = Number(snapshot?.totalProgress || snapshot?.total || 0), current = Number(snapshot?.progress || 0);
@@ -590,17 +597,15 @@ async function confirmDownload() {
         }).catch(exception => {
           entry.state = 'failed';
           entry.status = exception instanceof Error ? exception.message : String(exception);
-        }));
+        });
       }
     } catch (exception) {
       entry.state = 'failed';
       entry.status = exception instanceof Error ? exception.message : String(exception);
     }
-  }
-  await Promise.all(waits);
-  downloading.value = false;
+  }));
   if (entries.some(entry => String(entry.state || '').toLowerCase() === 'succeeded')) {
-    await notifyResourceChanged({ instanceId: props.instanceId, kind: props.kind, source: 'pcl-resource-download' });
+    await notifyResourceChanged({ instanceId, kind, source: 'pcl-resource-download' });
   }
 }
 

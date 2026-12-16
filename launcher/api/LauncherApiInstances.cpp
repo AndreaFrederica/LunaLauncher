@@ -55,6 +55,7 @@
 #include "tasks/Task.h"
 #include "cli/UserInteraction.h"
 #include "cli/ScopedUserInteraction.h"
+#include "api/InstanceCollaboration.h"
 
 namespace {
 
@@ -824,6 +825,21 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
 
     auto* installation = pending.get();  // Owned by wrapped until the result is read.
     Task::Ptr wrapped(APPLICATION->instances()->wrapInstanceTask(pending.release(), target->store.path));
+    if (api.deferInstall) {
+        installation->installChannel = &interaction;
+        installation->installCancelled = [&api] { return api.isCancellationRequested(); };
+        installation->reserveUpdate = [&api](BaseInstance* target) {
+            return InstanceCollaboration::instance().begin(api.sessionId(), "instance.managed-pack.update",
+                { { "instance", LauncherApiModel::InstanceObject::referenceFor(target) } }, api.installLease).isEmpty();
+        };
+        api.installSteps.append({ [wrapped] { return wrapped; }, {} });
+        api.installResult = [installation] {
+            auto* instance = APPLICATION->instances()->getInstanceById(installation->committedInstanceId());
+            if (!instance) return ApiResult::failure("Could not identify committed instance.");
+            return ApiResult::success(LauncherApiModel::InstanceObject::withIdentity(instance, { { "root", instance->instanceRoot() } }));
+        };
+        return ApiResult::success(QJsonObject{});
+    }
     QString error;
     if (!ApiSupport::wait(api, wrapped.get(), interaction, error))
         return ApiResult::failure(error);

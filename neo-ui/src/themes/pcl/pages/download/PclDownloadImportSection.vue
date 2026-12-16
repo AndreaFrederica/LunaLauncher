@@ -17,7 +17,7 @@
               <span class="pcl-form-row__label">{{ t('pcl.auto2.kc8a69b6fd5') }}</span>
               <div class="pcl-form-row__control pcl-form-row__control--column">
                 <PclInput v-model="importPath" :placeholder="t('pcl.auto2.k040e414c43')" />
-                <PclIconButton icon="folder-open" :label="t('pcl.auto2.k940f61fa15')" :size="28" :disabled="importing" @click="chooseImportFile" />
+                <PclIconButton icon="folder-open" :label="t('pcl.auto2.k940f61fa15')" :size="28" @click="chooseImportFile" />
               </div>
             </div>
             <div class="pcl-form-row">

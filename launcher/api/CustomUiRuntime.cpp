@@ -7,6 +7,8 @@
 #include "FileSystem.h"
 #include "archive/ArchiveReader.h"
 #include "translations/TranslationsModel.h"
+#include "minecraft/AssetsUtils.h"
+#include "minecraft/PackProfile.h"
 #include "minecraft/auth/AccountList.h"
 #include "minecraft/auth/MinecraftAccount.h"
 #include <algorithm>
@@ -30,8 +32,11 @@
 #endif
 namespace {
 constexpr qsizetype MaxPanelFileBytes = 4 * 1024 * 1024;
-constexpr int KeybindingTranslationCacheVersion = 1;
+constexpr int KeybindingTranslationCacheVersion = 3;
 constexpr int KeybindingTranslationScanTimeoutMs = 10000;
+
+static const QRegularExpression keybindingLanguagePath(
+    QStringLiteral("^(?:assets/([^/]+)/)?lang/([a-z0-9_]+)\\.(json|lang)$"), QRegularExpression::CaseInsensitiveOption);
 
 QByteArray readPanelFile(const QString& path)
 {
@@ -1297,12 +1302,102 @@ JSValue CustomUiRuntime::jsFsReplaceLineSuffix(JSContext* ctx, JSValueConst, int
                           file.write(data) == data.size() && file.commit());
 }
 
+QList<CustomUiRuntime::KeybindingLanguageSource> CustomUiRuntime::keybindingLanguageSources(const QJsonArray& resourcePacks) const
+{
+    QList<KeybindingLanguageSource> sources;
+    const auto pack = m_instance->getPackProfile();
+    if (pack->ensureLoaded()) {
+        const auto minecraft = pack->getComponent("net.minecraft");
+        if (minecraft && !minecraft->getVersionFile() && !pack->getCurrentTask()) pack->resolve(Net::Mode::Offline);
+    }
+    const auto profile = pack->getProfile();
+    const auto appendInstanceFile = [&](const QString& path, const QString& resource = {}) {
+        QString resolved;
+        if (resolveFsPath(path, resolved) && QFileInfo(resolved).isFile()) sources.append({ resolved, resource });
+    };
+    if (profile) {
+        QStringList classPath;
+        if (!profile->getJarMods().isEmpty()) {
+            // The assembled client JAR only exists while a jar-modded instance is running.
+            QStringList natives, native32, native64;
+            const auto context = m_instance->runtimeContext();
+            profile->getLibraryFiles(context, classPath, natives, m_instance->getLocalLibraryPath(), m_instance->binRoot(), false);
+            for (const auto& mod : profile->getJarMods())
+                mod->getApplicableFiles(context, classPath, natives, native32, native64, m_instance->jarModsDir());
+        }
+        classPath.append(m_instance->getClassPath());
+        classPath.removeDuplicates();
+        for (const auto& path : classPath) {
+            if (QFileInfo(path).isFile()) sources.append({ path, {} });
+        }
+
+        // Mojang distributes localized language files separately from the client JAR.
+        const QDir assetsRoot(m_instance->assetsRoot());
+        const auto indexId = profile->getMinecraftAssets()->id;
+        const auto indexPath = assetsRoot.filePath("indexes/" + indexId + ".json");
+        static const QRegularExpression validIndexId(QStringLiteral("^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$"));
+        AssetsIndex index;
+        if (validIndexId.match(indexId).hasMatch() && QFileInfo(indexPath).isFile())
+            AssetsUtils::loadAssetsIndexJson(indexId, indexPath, index);
+        static const QRegularExpression objectHash(QStringLiteral("^[a-f0-9]{40}$"));
+        for (auto it = index.objects.begin(); it != index.objects.end(); ++it) {
+            const auto& name = it.key();
+            if (!name.startsWith("minecraft/lang/") && !name.startsWith("lang/")) continue;
+            const auto resource = name.startsWith("lang/") ? name : "assets/" + name;
+            if (!keybindingLanguagePath.match(resource).hasMatch() || !objectHash.match(it.value().hash).hasMatch()) continue;
+            const auto path = assetsRoot.filePath("objects/" + it.value().getRelPath());
+            if (QFileInfo(path).isFile()) {
+                sources.append({ path, resource });
+            } else if (index.isVirtual || index.mapToResources) {
+                const QDir legacyRoot(index.isVirtual ? assetsRoot.filePath("virtual/" + indexId) : m_instance->resourcesDir());
+                const auto legacyPath = legacyRoot.filePath(name);
+                if (QFileInfo(legacyPath).isFile()) sources.append({ legacyPath, resource });
+            }
+        }
+    }
+
+    for (const auto& item : listManagedMods({})) {
+        const auto mod = item.toObject();
+        if (mod.value("enabled").toBool()) appendInstanceFile(mod.value("path").toString());
+    }
+    const auto version = pack->getComponentVersion("net.minecraft");
+    if (!version.isEmpty()) {
+        const QDir versionMods(QDir(m_instance->modsRoot()).filePath(version));
+        for (const auto& file : versionMods.entryInfoList({ "*.jar", "*.zip", "*.litemod", "*.nilmod" }, QDir::Files, QDir::Name))
+            appendInstanceFile(file.absoluteFilePath());
+    }
+
+    const QDir packRoot(m_instance->resourcePacksDir());
+    for (const auto& value : resourcePacks) {
+        auto name = value.toString();
+        if (name.startsWith("file/")) name.remove(0, 5);
+        if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\')) continue;
+        QString path;
+        if (!resolveFsPath(packRoot.filePath(name), path)) continue;
+        if (QFileInfo(path).isFile()) {
+            sources.append({ path, {} });
+        } else {
+            const QDir packDir(path);
+            const QDir assets(packDir.filePath("assets"));
+            for (const auto& ns : assets.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                const auto lang = "assets/" + ns + "/lang/";
+                const QDir langDir(packDir.filePath(lang));
+                for (const auto& file : langDir.entryList({ "*.json", "*.lang" }, QDir::Files)) {
+                    const auto resource = lang + file;
+                    if (keybindingLanguagePath.match(resource).hasMatch()) appendInstanceFile(packDir.filePath(resource), resource);
+                }
+            }
+        }
+    }
+    return sources;
+}
+
 JSValue CustomUiRuntime::jsFsReadModLanguages(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
 {
     auto* self = static_cast<CustomUiRuntime*>(JS_GetContextOpaque(ctx));
     if (argc < 1 || !JS_IsString(argv[0])) return JS_UNDEFINED;
     const auto locale = self->jsValueToJson(argv[0]).toString().toLower();
-    static const QRegularExpression localePattern(QStringLiteral("^[a-z]{2,3}_[a-z]{2}$"));
+    static const QRegularExpression localePattern(QStringLiteral("^[a-z]{2,3}(?:_[a-z0-9]{2,8})*$"));
     if (!localePattern.match(locale).hasMatch()) return JS_UNDEFINED;
 
     QSet<QString> wanted;
@@ -1312,12 +1407,16 @@ JSValue CustomUiRuntime::jsFsReadModLanguages(JSContext* ctx, JSValueConst, int 
         for (const auto& key : keys) wanted.insert(key.toString());
     }
     const bool scanInParallel = self->m_keybindings && !wanted.isEmpty();
-    QStringList archives;
-    for (const auto& item : self->listManagedMods({})) {
-        const auto mod = item.toObject();
-        QString path;
-        if (mod.value("enabled").toBool() && self->resolveFsPath(mod.value("path").toString(), path))
-            archives.append(path);
+    QList<KeybindingLanguageSource> sources;
+    if (scanInParallel) {
+        sources = self->keybindingLanguageSources(argc >= 3 ? self->jsValueToJson(argv[2]).toArray() : QJsonArray{});
+    } else {
+        for (const auto& item : self->listManagedMods({})) {
+            const auto mod = item.toObject();
+            QString path;
+            if (mod.value("enabled").toBool() && self->resolveFsPath(mod.value("path").toString(), path))
+                sources.append({ path, {} });
+        }
     }
 
     static QMutex cacheMutex;
@@ -1328,9 +1427,9 @@ JSValue CustomUiRuntime::jsFsReadModLanguages(JSContext* ctx, JSValueConst, int 
     if (scanInParallel) {
         const QDir instanceRoot(self->m_instance->instanceRoot());
         QJsonArray files;
-        for (const auto& path : archives) {
-            const QFileInfo info(path);
-            files.append(QJsonArray{ instanceRoot.relativeFilePath(path), info.size(), info.lastModified().toMSecsSinceEpoch() });
+        for (const auto& source : sources) {
+            const QFileInfo info(source.path);
+            files.append(QJsonArray{ instanceRoot.relativeFilePath(source.path), source.resource, info.size(), info.lastModified().toMSecsSinceEpoch() });
         }
         auto keys = wanted.values();
         keys.sort();
@@ -1372,65 +1471,93 @@ JSValue CustomUiRuntime::jsFsReadModLanguages(JSContext* ctx, JSValueConst, int 
         }
         return !scanInParallel && wanted.isEmpty() && bytesRead >= MaxPanelFileBytes;
     };
-    static const QRegularExpression languagePath(QStringLiteral("^assets/([^/]+)/lang/([a-z_]+)\\.(json|lang)$"),
-                                                 QRegularExpression::CaseInsensitiveOption);
-    const auto scan = [&](const QString& path) {
+    const auto maxLanguageBytes = scanInParallel ? MaxPanelFileBytes : 256 * 1024;
+    const auto scan = [&](const KeybindingLanguageSource& source, const QSet<QString>& keys, bool fallback, QSet<QString>* found) {
         QJsonArray texts;
         if (atLimit()) return texts;
-        MMCZip::ArchiveReader(path).parse([&](MMCZip::ArchiveReader::File* entry, bool& stop) {
-            if (atLimit()) {
-                stop = true;
-                return true;
-            }
-            if (!entry->isFile() || entry->size() <= 0 || entry->size() > 256 * 1024) return true;
-            const auto filename = entry->filename();
-            if (!filename.startsWith("assets/") || !filename.contains("/lang/")) return true;
-            const auto match = languagePath.match(filename);
-            if (!match.hasMatch()) return true;
+        const auto appendLanguage = [&](const QString& resource, auto read) {
+            const auto match = keybindingLanguagePath.match(resource);
+            if (!match.hasMatch()) return;
             const auto language = match.captured(2).toLower();
             const auto format = match.captured(3).toLower();
-            if (language != locale && language != QStringLiteral("en_us")) return true;
-            QByteArray data;
-            QBuffer buffer(&data);
-            buffer.open(QIODevice::WriteOnly);
-            if (!entry->copyTo(buffer, 256 * 1024)) return true;
+            const bool preferred = language == locale || language == "en_us";
+            if (preferred == fallback) return;
+            const auto data = read();
+            if (data.isEmpty()) return;
             if (!scanInParallel && wanted.isEmpty()) bytesRead += data.size();
             auto text = decodePanelText(data);
-            if (!wanted.isEmpty()) {
+            if (!keys.isEmpty()) {
                 QJsonObject filtered;
+                const auto add = [&](const QString& key, const QString& value) {
+                    if (!keys.contains(key) || (scanInParallel && value.trimmed().isEmpty())) return;
+                    filtered.insert(key, value);
+                    if (found) found->insert(key);
+                };
                 if (format == "json") {
                     const auto translations = QJsonDocument::fromJson(text.toUtf8()).object();
                     for (auto it = translations.begin(); it != translations.end(); ++it)
-                        if (it.value().isString() && wanted.contains(it.key())) filtered.insert(it.key(), it.value());
+                        if (it.value().isString()) add(it.key(), it.value().toString());
                 } else {
                     for (const auto& line : text.split(QLatin1Char('\n'))) {
                         const auto separator = line.indexOf(QLatin1Char('='));
                         if (separator <= 0 || line.startsWith('#')) continue;
                         const auto key = line.left(separator);
-                        if (wanted.contains(key)) filtered.insert(key, line.mid(separator + 1).remove(QLatin1Char('\r')));
+                        if (keys.contains(key)) add(key, line.mid(separator + 1).remove(QLatin1Char('\r')));
                     }
                 }
-                if (filtered.isEmpty()) return true;
+                if (filtered.isEmpty()) return;
                 text = QString::fromUtf8(QJsonDocument(filtered).toJson(QJsonDocument::Compact));
             }
-            texts.append(QJsonObject{ { "language", language }, { "format", wanted.isEmpty() ? format : QStringLiteral("json") },
-                                      { "namespace", match.captured(1) }, { "text", text } });
-            return true;
-        });
+            const auto ns = match.captured(1);
+            texts.append(QJsonObject{ { "language", language }, { "format", keys.isEmpty() ? format : QStringLiteral("json") },
+                                      { "namespace", ns.isEmpty() ? QStringLiteral("minecraft") : ns }, { "text", text } });
+        };
+        if (!source.resource.isEmpty()) {
+            appendLanguage(source.resource, [&] { return readPanelFile(source.path); });
+        } else {
+            MMCZip::ArchiveReader(source.path).parse([&](MMCZip::ArchiveReader::File* entry, bool& stop) {
+                if (atLimit()) {
+                    stop = true;
+                    return true;
+                }
+                if (!entry->isFile() || entry->size() <= 0 || entry->size() > maxLanguageBytes) return true;
+                const auto filename = entry->filename();
+                const bool isLegacyLanguage = scanInParallel && filename.startsWith("lang/");
+                if (!isLegacyLanguage && (!filename.startsWith("assets/") || !filename.contains("/lang/"))) return true;
+                appendLanguage(filename, [&] {
+                    QByteArray data;
+                    QBuffer buffer(&data);
+                    buffer.open(QIODevice::WriteOnly);
+                    if (!entry->copyTo(buffer, maxLanguageBytes)) return QByteArray{};
+                    return data;
+                });
+                return true;
+            });
+        }
         return texts;
     };
     QJsonArray texts;
     if (scanInParallel) {
-        struct ArchiveScan {
-            QString path;
+        struct LanguageScan {
+            KeybindingLanguageSource source;
             QJsonArray translations;
+            QSet<QString> found;
         };
-        QList<ArchiveScan> results;
-        results.reserve(archives.size());
-        for (const auto& path : archives) results.append({ path, {} });
-        processFiles(results, [&](ArchiveScan& result) { result.translations = scan(result.path); });
-        for (const auto& result : results)
+        QList<LanguageScan> results;
+        results.reserve(sources.size());
+        for (const auto& source : sources) results.append({ source, {}, {} });
+        processFiles(results, [&](LanguageScan& result) { result.translations = scan(result.source, wanted, false, &result.found); });
+        auto missing = wanted;
+        for (const auto& result : results) {
             for (const auto& entry : result.translations) texts.append(entry);
+            missing.subtract(result.found);
+        }
+        // Scan other languages only for keys with no translation in either preferred language.
+        if (!missing.isEmpty() && !atLimit()) {
+            processFiles(results, [&](LanguageScan& result) { result.translations = scan(result.source, missing, true, nullptr); });
+            for (const auto& result : results)
+                for (const auto& entry : result.translations) texts.append(entry);
+        }
         if (!timedOut.load(std::memory_order_relaxed)) {
             const auto data = QJsonDocument(QJsonObject{ { "signature", signature }, { "translations", texts } }).toJson(QJsonDocument::Compact);
             {
@@ -1443,9 +1570,9 @@ JSValue CustomUiRuntime::jsFsReadModLanguages(JSContext* ctx, JSValueConst, int 
             }
         }
     } else {
-        for (const auto& path : archives) {
+        for (const auto& source : sources) {
             if (atLimit()) break;
-            const auto result = scan(path);
+            const auto result = scan(source, wanted, false, nullptr);
             for (const auto& entry : result) texts.append(entry);
         }
     }

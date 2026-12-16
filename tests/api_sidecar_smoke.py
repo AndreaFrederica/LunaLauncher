@@ -123,6 +123,189 @@ class Sidecar:
             raise AssertionError(f"Sidecar exit code: {self.process.returncode}\n" + "".join(self.stderr))
 
 
+@unittest.skipUnless(os.name == "nt", "Windows update backup layout")
+class UpdateBackupsSmoke(unittest.TestCase):
+    def test_list_and_remove_selected_backups(self):
+        with tempfile.TemporaryDirectory(prefix="luna-backups-") as temp:
+            root = Path(temp).resolve()
+            install = root / "LunaLauncher"
+            install.mkdir()
+            cli = install / ARGS.exe.name
+            shutil.copy2(ARGS.exe, cli)
+            for dll in ARGS.exe.parent.glob("*.dll"):
+                shutil.copy2(dll, install / dll.name)
+            shutil.copytree(ARGS.exe.parent / "platforms", install / "platforms")
+
+            profile = root / "profile"
+            profile.mkdir()
+            for marker in ("PrismLauncher_nomigrate.txt", "PolyMC_nomigrate.txt", "multimc_nomigrate.txt"):
+                (profile / marker).touch()
+
+            def backup(suffix, owner=install):
+                path = root / f".luna-update-backup-{suffix}"
+                (path / "platforms").mkdir(parents=True)
+                (path / ".luna-install.json").write_text(json.dumps({
+                    "install_dir": "\\\\?\\" + str(owner),
+                    "installed_entries": ["lunalauncher.exe", "platforms/qwindows.dll"],
+                }), encoding="utf-8")
+                (path / "lunalauncher.exe").write_bytes(b"previous launcher")
+                (path / "platforms/qwindows.dll").write_bytes(b"previous plugin")
+                return path
+
+            older = backup("older")
+            latest = backup("latest")
+            protected = backup("with-user-data")
+            foreign = backup("foreign", root / "OtherLauncher")
+            linked = backup("junction")
+            (protected / "custom.txt").write_text("keep me", encoding="utf-8")
+            (profile / "save.txt").write_text("keep my data", encoding="utf-8")
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(linked / "link"), str(profile)],
+                           check=True, capture_output=True)
+            state = install / ".luna-update.json"
+            state.write_text(json.dumps({"backupDirectory": "\\\\?\\" + str(latest), "status": "installed"}), encoding="utf-8")
+
+            sidecar = Sidecar(cli, profile)
+            try:
+                rows = sidecar.ok("launcher.update.backups", prompt=True)["backups"]
+                self.assertTrue(rows[0]["latest"])
+                self.assertEqual(rows[0]["id"], latest.name)
+                self.assertEqual(sidecar.ok("launcher.update.backups", prompt=True)["backups"], [])
+                self.assertEqual({row["id"] for row in rows if row["removable"]}, {older.name, latest.name})
+                self.assertEqual({row["id"] for row in rows if not row["removable"]}, {protected.name, linked.name})
+                expected_bytes = sum(file.stat().st_size for file in latest.rglob("*") if file.is_file())
+                self.assertEqual(rows[0]["bytes"], expected_bytes)
+
+                lock = root / ".LunaLauncher.luna-update.lock"
+                lock.touch()
+                self.assertFalse(sidecar.execute("launcher.update.backups.remove", ids=[older.name])["ok"])
+                self.assertTrue(older.is_dir())
+                lock.unlink()
+
+                invalid = [protected.name, foreign.name, linked.name, "../profile", str(latest)]
+                deletion = sidecar.ok("launcher.update.backups.remove", ids=[older.name, latest.name, *invalid])
+                self.assertEqual(deletion, {"removed": [older.name, latest.name], "failed": invalid})
+                self.assertFalse(older.exists())
+                self.assertFalse(latest.exists())
+                self.assertTrue(foreign.exists())
+                self.assertEqual((protected / "custom.txt").read_text(), "keep me")
+                self.assertEqual((profile / "save.txt").read_text(), "keep my data")
+                self.assertEqual({row["id"] for row in sidecar.ok("launcher.update.backups")["backups"]},
+                                 {protected.name, linked.name})
+            finally:
+                sidecar.close()
+
+
+class KeybindingTranslationsSmoke(unittest.TestCase):
+    def test_game_assets_mods_and_resource_pack_overrides(self):
+        import zipfile
+
+        def write_archive(path, files):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for name, content in files.items():
+                    archive.writestr(name, content)
+
+        with tempfile.TemporaryDirectory(prefix="luna-keybindings-") as temp:
+            root = Path(temp)
+            instance = root / "instances/keybindings"
+            game = instance / "minecraft"
+            game.mkdir(parents=True)
+            (instance / "instance.cfg").write_text("[General]\nInstanceType=OneSix\nname=Keybindings\n", encoding="utf-8")
+            (instance / "mmc-pack.json").write_text(json.dumps({
+                "formatVersion": 1, "components": [{"uid": "net.minecraft", "version": "1.12.2", "important": True}],
+            }), encoding="utf-8")
+            patches = instance / "patches"
+            patches.mkdir()
+            (patches / "net.minecraft.json").write_text(json.dumps({
+                "formatVersion": 1, "uid": "net.minecraft", "version": "1.12.2", "name": "Minecraft",
+                "releaseTime": "2017-09-18T00:00:00Z",
+                "assetIndex": {"id": "1.12", "url": "", "sha1": "", "size": 0, "totalSize": 0},
+                "mainJar": {"name": "com.mojang:minecraft:1.12.2:client"},
+            }), encoding="utf-8")
+            write_archive(root / "libraries/com/mojang/minecraft/1.12.2/minecraft-1.12.2-client.jar", {
+                "assets/minecraft/lang/en_us.lang": "key.attack=Attack/Destroy\nkey.jump=Jump\n",
+            })
+            translation = "key.attack=攻击/摧毁\n".encode()
+            object_hash = hashlib.sha1(translation).hexdigest()
+            asset_object = root / "assets/objects" / object_hash[:2] / object_hash
+            asset_object.parent.mkdir(parents=True)
+            asset_object.write_bytes(translation)
+            french = "key.inventory=Inventaire\n".encode()
+            french_hash = hashlib.sha1(french).hexdigest()
+            french_asset = root / "assets/objects" / french_hash[:2] / french_hash
+            french_asset.parent.mkdir(parents=True, exist_ok=True)
+            french_asset.write_bytes(french)
+            indexes = root / "assets/indexes"
+            indexes.mkdir()
+            (indexes / "1.12.json").write_text(json.dumps({
+                "objects": {
+                    "minecraft/lang/zh_cn.lang": {"hash": object_hash, "size": len(translation)},
+                    "minecraft/lang/fr_fr.lang": {"hash": french_hash, "size": len(french)},
+                },
+            }), encoding="utf-8")
+            write_archive(game / "mods/1.12.2/example.jar", {
+                "assets/example/lang/en_us.lang": "#" + (" " * (256 * 1024)) + "\nkey.example.sample=Sample\n",
+                "assets/example/lang/fr_fr.lang": "key.example.sample=Échantillon\nkey.example.other=Autre\n",
+                "assets/example/lang/zh_tw.lang": "key.example.other=其他\n",
+                "assets/example/lang/zh_cn.lang": "key.example.other= \n",
+                "assets/neenergistics/lang/zh_cn.lang": "key.neenergistics.recipe.ingredient.change=更改材料\n",
+            })
+            write_archive(game / "resourcepacks/first.zip", {
+                "assets/example/lang/zh_cn.lang": "key.example.sample=资源包翻译\n",
+                "assets/example/lang/de_de.lang": "key.example.zipOnly=Aus ZIP\n",
+            })
+            pack_lang = game / "resourcepacks/second/assets/example/lang"
+            pack_lang.mkdir(parents=True)
+            (pack_lang / "zh_cn.lang").write_text("key.example.sample=目录资源包翻译\n", encoding="utf-8")
+            (pack_lang / "zh_tw.json").write_text('{"key.example.packOnly":"目錄資源包"}', encoding="utf-8")
+
+            options = game / "options.txt"
+            bindings = ("lang:zh_CN\nkey_key.attack:-100\nkey_key.jump:57\n"
+                        "key_key.example.sample:46:CONTROL:29\nkey_flare.key.start_sampling:0\n"
+                        "key_key.neenergistics.ingredient.switch:42\nkey_key.inventory:18\n"
+                        "key_key.example.other:0\nkey_key.example.zipOnly:0\nkey_key.example.packOnly:0\n"
+                        "key_key.example.missing:0\n")
+            options.write_text(bindings + 'resourcePacks:["first.zip","file/second"]\n', encoding="utf-8")
+            s = Sidecar(ARGS.exe, root)
+            try:
+                s.call("initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
+                                      "clientInfo": {"name": "keybindings smoke", "version": "1.0"}})
+
+                def labels():
+                    snapshot = s.ok("instance.keybindings.list", instance="keybindings")
+                    self.assertTrue(snapshot["loaded"], snapshot.get("errors"))
+                    return {item["bindingId"]: item["label"] for item in snapshot["tabs"][0]["controls"]}
+
+                self.assertEqual(labels(), {
+                    "key.attack": "攻击/摧毁", "key.jump": "Jump",
+                    "key.example.sample": "目录资源包翻译", "flare.key.start_sampling": "开始采样",
+                    "key.neenergistics.ingredient.switch": "更改材料",
+                    "key.inventory": "Inventaire", "key.example.other": "其他",
+                    "key.example.zipOnly": "Aus ZIP", "key.example.packOnly": "目錄資源包",
+                    "key.example.missing": "key.example.missing",
+                })
+                options.write_text(bindings + 'resourcePacks:["first.zip"]\n', encoding="utf-8")
+                pack_labels = labels()
+                self.assertEqual(pack_labels["key.example.sample"], "资源包翻译")
+                self.assertEqual(pack_labels["key.example.packOnly"], "key.example.packOnly")
+                options.write_text(bindings, encoding="utf-8")
+                mod_labels = labels()
+                self.assertEqual(mod_labels["key.example.sample"], "Sample")
+                self.assertEqual(mod_labels["key.example.zipOnly"], "key.example.zipOnly")
+                panel = s.ok("instance.keybindings.list", instance="keybindings")
+                binding = next(item for item in panel["tabs"][0]["controls"] if item["bindingId"] == "key.example.sample")
+                self.assertEqual(binding["default"], "46:CONTROL:29")
+                result = s.ok("instance.keybindings.set", instance="keybindings", id=binding["id"], value="47:CONTROL:29")
+                self.assertTrue(result["triggered"], result.get("errors"))
+                bindings = bindings.replace("46:CONTROL:29", "47:CONTROL:29")
+                self.assertEqual(options.read_text(encoding="utf-8"), bindings)
+                options.write_text(bindings.replace("lang:zh_CN", "lang:en_US"), encoding="utf-8")
+                self.assertEqual(labels()["key.attack"], "Attack/Destroy")
+                self.assertEqual(labels()["key.example.other"], "Autre")
+            finally:
+                s.close()
+
+
 class ApiSmoke(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

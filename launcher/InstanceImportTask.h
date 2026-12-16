@@ -54,6 +54,7 @@ class InstanceImportTask : public InstanceTask {
     virtual ~InstanceImportTask() = default;
     void setImportInteraction(UserInteraction& interaction) { m_interaction = &interaction; }
     void preserveVanillaSource(bool value) { m_preserveVanillaSource = value; }
+    bool isLocalArchive() const { return m_sourceUrl.isLocalFile() && m_extra_info.isEmpty(); }
     QString vanillaSource() const { return m_vanillaSource; }
     bool abort() override;
     QList<Task*> getSubTasks() const override;

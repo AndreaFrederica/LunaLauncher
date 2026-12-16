@@ -8,7 +8,29 @@
           <h3>{{ title || t('pcl.installDialog.installingPack') }}</h3>
           <p>{{ task?.name || task?.type || t('pcl.installDialog.preparingTask') }}</p>
         </div>
-        <span class="pcl-install-progress__percent">{{ percent === null ? '—' : `${percent}%` }}</span>
+        <div class="pcl-install-progress__head-right">
+          <span class="pcl-install-progress__percent">{{ percent === null ? '—' : `${percent}%` }}</span>
+          <PclButton
+            v-if="!finished"
+            size="sm"
+            variant="ghost"
+            icon="minus"
+            class="pcl-install-progress__hide"
+            title="隐藏前台窗口并在后台继续执行"
+            @click="emit('background')"
+          >
+            后台运行
+          </PclButton>
+          <PclButton
+            v-else
+            size="sm"
+            variant="ghost"
+            icon="x"
+            class="pcl-install-progress__hide"
+            :title="t('window.close')"
+            @click="emit('close')"
+          />
+        </div>
       </q-card-section>
 
       <q-card-section class="pcl-install-progress__body">
@@ -139,6 +161,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean];
+  background: [];
   cancel: [];
   close: [];
 }>();
@@ -298,9 +321,20 @@ function rateText(value: any) {
   color: var(--pcl-c2);
 }
 
-.pcl-install-progress__head > div {
+.pcl-install-progress__head > div:not(.pcl-install-progress__head-right) {
   min-width: 0;
   flex: 1;
+}
+
+.pcl-install-progress__head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.pcl-install-progress__hide {
+  white-space: nowrap;
 }
 
 .pcl-install-progress__head h3 {

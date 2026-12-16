@@ -45,6 +45,7 @@
 #include "FileSystem.h"
 
 #include "api/LauncherApi.h"
+#include "api/LauncherApiDomains.h"
 #include "api/LauncherApiInstances.h"
 #include "cli/UserInteraction.h"
 #include "InstanceImportTask.h"
@@ -64,22 +65,29 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QButtonGroup>
+#include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QJsonArray>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLocale>
 #include <QMainWindow>
 #include <algorithm>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPointer>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QShortcut>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QWidgetAction>
@@ -257,6 +265,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         ui->actionHelpButton->setMenu(new QMenu(this));
         ui->actionHelpButton->menu()->addActions(ui->helpMenu->actions());
         ui->actionHelpButton->menu()->removeAction(ui->actionCheckUpdate);
+#ifdef Q_OS_WIN
+        auto* backups = ui->helpMenu->addAction(tr("Update backups…"), this, [this] { manageUpdateBackups(false); });
+        ui->actionHelpButton->menu()->addAction(backups);
+        QTimer::singleShot(0, this, [this] {
+            if (isVisible() && !isMinimized())
+                manageUpdateBackups(true);
+        });
+#endif
         helpMenuButton->setPopupMode(QToolButton::InstantPopup);
 
         auto accountMenuButton = dynamic_cast<QToolButton*>(ui->mainToolBar->widgetForAction(ui->actionAccountsButton));
@@ -1654,6 +1670,100 @@ void MainWindow::checkForUpdates()
     } else {
         qWarning() << "Updater not set up. Cannot check for updates.";
     }
+}
+
+void MainWindow::manageUpdateBackups(bool prompt)
+{
+    auto backups = launcherUpdateBackups(prompt).value("backups").toArray();
+    if (backups.isEmpty()) {
+        if (!prompt)
+            QMessageBox::information(this, tr("Update backups"), tr("No update backups are available for this installation."));
+        return;
+    }
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Update backups"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* tree = new QTreeWidget(&dialog);
+    tree->setRootIsDecorated(false);
+    tree->setHeaderLabels({ tr("Backup"), tr("Modified"), tr("Size") });
+    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    tree->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    layout->addWidget(tree);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    auto* reveal = buttons->addButton(tr("Open folder"), QDialogButtonBox::ActionRole);
+    auto* remove = buttons->addButton(tr("Delete selected"), QDialogButtonBox::ActionRole);
+    layout->addWidget(buttons);
+    auto populate = [&] {
+        tree->clear();
+        for (const auto& value : backups) {
+            const auto backup = value.toObject();
+            auto name = backup.value("path").toString();
+            if (backup.value("latest").toBool()) name += tr(" (most recent)");
+            if (!backup.value("removable").toBool()) name += tr(" (review files)");
+            const auto date = QDateTime::fromString(backup.value("modified").toString(), Qt::ISODate).toLocalTime();
+            const auto bytes = backup.value("bytes");
+            auto* item = new QTreeWidgetItem(tree, { name, QLocale().toString(date, QLocale::ShortFormat),
+                                                      bytes.isNull() ? tr("Unknown") : QLocale().formattedDataSize(bytes.toInteger()) });
+            item->setToolTip(0, name);
+            item->setData(0, Qt::UserRole, backup.toVariantMap());
+            if (backup.value("removable").toBool())
+                item->setCheckState(0, Qt::Unchecked);
+        }
+        remove->setEnabled(false);
+        remove->setText(tr("Delete selected"));
+        reveal->setEnabled(false);
+    };
+    connect(tree, &QTreeWidget::itemChanged, &dialog, [&] {
+        qint64 total = 0;
+        int count = 0;
+        for (int index = 0; index < tree->topLevelItemCount(); ++index) {
+            const auto* item = tree->topLevelItem(index);
+            if (item->checkState(0) != Qt::Checked) continue;
+            ++count;
+            total += item->data(0, Qt::UserRole).toMap().value("bytes").toLongLong();
+        }
+        remove->setEnabled(count > 0);
+        remove->setText(count ? tr("Delete selected (%1, %2)").arg(count).arg(QLocale().formattedDataSize(total))
+                              : tr("Delete selected"));
+    });
+    connect(tree, &QTreeWidget::itemSelectionChanged, &dialog, [&] { reveal->setEnabled(tree->currentItem() != nullptr); });
+    connect(reveal, &QPushButton::clicked, &dialog, [&] {
+        if (const auto* item = tree->currentItem())
+            DesktopServices::openPath(item->data(0, Qt::UserRole).toMap().value("path").toString());
+    });
+    connect(remove, &QPushButton::clicked, &dialog, [&] {
+        QJsonArray ids;
+        bool latest = false;
+        for (int index = 0; index < tree->topLevelItemCount(); ++index) {
+            const auto* item = tree->topLevelItem(index);
+            if (item->checkState(0) != Qt::Checked) continue;
+            const auto backup = item->data(0, Qt::UserRole).toMap();
+            ids.append(backup.value("id").toString());
+            latest |= backup.value("latest").toBool();
+        }
+        auto message = tr("Permanently delete the selected update backups?");
+        if (latest) message += '\n' + tr("Your selection includes the most recent rollback copy.");
+        if (QMessageBox::question(&dialog, dialog.windowTitle(), message, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
+            != QMessageBox::Yes)
+            return;
+        const auto result = removeLauncherUpdateBackups(ids);
+        const auto failed = result.value("data").toObject().value("failed").toArray();
+        if (!result.value("ok").toBool() || !failed.isEmpty()) {
+            QStringList names;
+            for (const auto& id : failed) names.append(id.toString());
+            const auto error = result.value("error").toString();
+            QMessageBox::warning(&dialog, dialog.windowTitle(), error.isEmpty() ? tr("Could not remove: %1").arg(names.join(", ")) : error);
+        }
+        backups = launcherUpdateBackups().value("backups").toArray();
+        populate();
+        if (backups.isEmpty()) dialog.accept();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    populate();
+    dialog.resize(720, 350);
+    dialog.exec();
 }
 
 void MainWindow::on_actionSettings_triggered()

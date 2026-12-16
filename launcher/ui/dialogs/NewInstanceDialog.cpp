@@ -342,7 +342,11 @@ InstanceTask* NewInstanceDialog::extractTask()
 {
     InstanceTask* extracted = creationTask.release();
 
-    InstanceName inst_name(ui->instNameTextBox->placeholderText().trimmed(), importVersion);
+    auto suggestion = ui->instNameTextBox->placeholderText().trimmed();
+    // A local archive filename is a hint, not an explicit override.
+    if (auto task = dynamic_cast<InstanceImportTask*>(extracted); task && task->isLocalArchive())
+        suggestion.clear();
+    InstanceName inst_name(suggestion, importVersion);
     inst_name.setName(ui->instNameTextBox->text().trimmed());
     extracted->setName(inst_name);
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // JSRT module for the instance key bindings editor.
 (() => {
-    const bindingPattern = /^key_(.+?):((-?\d+|key\.(?:keyboard|mouse)\.[\w.]+|scancode\.\d+)(?::[A-Z][A-Z_]*:?)?)$/;
+    const bindingPattern = /^key_(.+?):((-?\d+|key\.(?:keyboard|mouse)\.[\w.]+|scancode\.\d+)(?::[A-Z][A-Z_]*(?::(?:-?\d+)?)?)?)$/;
     const controlPattern = /^luna-keybinding:([a-f0-9]{64}):(\d+)$/;
     const vanillaActions = new Set([
         'attack', 'use', 'forward', 'left', 'back', 'right', 'jump', 'sneak', 'sprint', 'drop', 'inventory', 'chat',
@@ -9,41 +9,55 @@
         'fullscreen', 'spectatorOutlines', 'swapHands', 'saveToolbarActivator', 'loadToolbarActivator', 'advancements',
         'swapOffhand', 'toggleGui', 'toggleNarrator', 'quickActions', 'spectatorHotbar', 'friends',
     ]);
+    // These bindings are registered without matching language entries.
+    const fallbackLabels = {
+        'flare.key.start_sampling': ['Start Sampling', '开始采样'],
+        'flare.key.stop_sampling': ['Stop Sampling', '停止采样'],
+        'flare.key.start_client_sampling': ['Start Client Sampling', '开始客户端采样'],
+        'flare.key.stop_client_sampling': ['Stop Client Sampling', '停止客户端采样'],
+        'flare.key.open_tick_tracking_menu': ['Open Tick Tracking Menu', '打开刻追踪菜单'],
+        'key.neofontrender.emojiTest': ['Open Emoji Test', '打开表情测试界面'],
+    };
+    const translationAliases = new Map([
+        ['key.neenergistics.ingredient.switch', 'key.neenergistics.recipe.ingredient.change'],
+    ]);
     let optionsPath;
     let options;
 
-    function translationsFor(locale, ids) {
-        const english = new Map();
-        const localized = new Map();
-        for (const entry of launcher.fs.readModLanguages(locale, [...ids]) || []) {
-            const table = entry.language === 'en_us' ? english : localized;
-            if (entry.format === 'json') {
-                let translations;
-                try {
-                    translations = JSON.parse(entry.text);
-                } catch {
-                    continue;
-                }
-                if (!translations || typeof translations !== 'object') continue;
-                for (const id of ids) {
-                    if (typeof translations[id] === 'string') table.set(id, { text: translations[id], namespace: entry.namespace });
-                }
-            } else {
-                for (const line of entry.text.split(/\r?\n/)) {
-                    const separator = line.indexOf('=');
-                    if (separator < 1 || line.startsWith('#')) continue;
-                    const id = line.slice(0, separator);
-                    if (ids.has(id)) table.set(id, { text: line.slice(separator + 1), namespace: entry.namespace });
+    function compareLanguage(a, b, locale) {
+        const family = locale.split('_', 1)[0];
+        const rank = language => {
+            if (language === locale) return 3;
+            if (language === 'en_us') return 2;
+            return language.split('_', 1)[0] === family ? 1 : 0;
+        };
+        return rank(a) - rank(b) || (a < b ? 1 : a > b ? -1 : 0);
+    }
+
+    function translationsFor(locale, ids, resourcePacks) {
+        const names = new Map();
+        for (const entry of launcher.fs.readModLanguages(locale, [...ids], resourcePacks) || []) {
+            let translations;
+            try {
+                translations = JSON.parse(entry.text);
+            } catch {
+                continue;
+            }
+            if (!translations || typeof translations !== 'object') continue;
+            for (const [id, text] of Object.entries(translations)) {
+                const previous = names.get(id);
+                if (!previous || compareLanguage(entry.language, previous.language, locale) >= 0) {
+                    names.set(id, { text, namespace: entry.namespace, language: entry.language });
                 }
             }
         }
-        return new Map([...english, ...localized]);
+        return names;
     }
 
     function groupFor(id, namespace) {
-        if (namespace) return namespace;
         const action = id.startsWith('key.') ? id.slice(4) : '';
         if (vanillaActions.has(action) || /^hotbar\.[1-9]$/.test(action) || action.startsWith('debug.')) return 'minecraft';
+        if (namespace) return namespace;
         return /^(?:key\.)?([a-z0-9_-]+)[.:]/i.exec(id)?.[1] || '';
     }
 
@@ -68,14 +82,27 @@
         }
 
         const gameLocale = options.lines.find(line => line.startsWith('lang:'))?.slice(5).trim().toLowerCase();
-        const locale = /^[a-z]{2,3}_[a-z]{2}$/.test(gameLocale || '') ? gameLocale : (chinese ? 'zh_cn' : 'en_us');
-        const names = translationsFor(locale, new Set(entries.map(entry => entry.name)));
+        const locale = /^[a-z]{2,3}(?:_[a-z0-9]{2,8})*$/.test(gameLocale || '') ? gameLocale : (chinese ? 'zh_cn' : 'en_us');
+        let resourcePacks = [];
+        try {
+            const savedPacks = JSON.parse(options.lines.find(line => line.startsWith('resourcePacks:'))?.slice('resourcePacks:'.length) || '[]');
+            if (Array.isArray(savedPacks)) resourcePacks = savedPacks;
+        } catch {
+            // An invalid pack list should not hide the saved bindings.
+        }
+        const ids = new Set(entries.map(entry => entry.name));
+        for (const [id, alias] of translationAliases) {
+            if (ids.has(id)) ids.add(alias);
+        }
+        const names = translationsFor(locale, ids, resourcePacks);
         for (const entry of entries) {
-            const translation = names.get(entry.name);
+            const exact = names.get(entry.name);
+            const alias = names.get(translationAliases.get(entry.name));
+            const translation = alias && (!exact || compareLanguage(alias.language, exact.language, locale) > 0) ? alias : exact;
             panel.controls.push({
                 id: 'luna-keybinding:' + options.revision + ':' + entry.index,
                 type: 'input',
-                label: translation?.text || entry.name,
+                label: translation?.text || fallbackLabels[entry.name]?.[locale === 'zh_cn' ? 1 : 0] || entry.name,
                 bindingId: entry.name,
                 bindingGroup: groupFor(entry.name, translation?.namespace),
                 description: entry.name + ' · options.txt:' + (entry.index + 1),

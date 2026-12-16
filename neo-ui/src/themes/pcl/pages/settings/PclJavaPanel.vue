@@ -7,9 +7,18 @@
         <PclButton size="sm" icon="refresh-cw" :disabled="busy || localBusy" @click="scan">{{ t('java.scan') }}</PclButton>
       </template>
 
+      <div class="row q-gutter-md q-mb-md">
+        <PclCheckbox v-if="!isInstance" :model-value="automatic" :label="t('neo.auto2.ke73929398f')"
+          :disabled="busy || localBusy" @update:model-value="toggleAutomatic" />
+        <PclCheckbox v-if="!isInstance" :model-value="flag('AutomaticJavaDownload')" :label="t('neo.auto2.k6422ab08e1')"
+          :disabled="busy || localBusy" @update:model-value="saveFlag('AutomaticJavaDownload', $event)" />
+        <PclCheckbox :model-value="flag('IgnoreJavaCompatibility')" :label="t('instanceSections.ignoreJava')"
+          :disabled="busy || localBusy" @update:model-value="saveFlag('IgnoreJavaCompatibility', $event)" />
+      </div>
       <PclLoading v-if="localBusy && !installed.length" :text="t('java.scanning')" inline />
       <div v-else class="pcl-java-list">
         <PclListItem
+          v-if="isInstance"
           :title="t('java.automatic')"
           :info="t('java.automaticInfo')"
           :selected="automatic"
@@ -128,6 +137,7 @@ import PclButton from '../../components/PclButton.vue';
 import PclHint from '../../components/PclHint.vue';
 import PclIcon from '../../components/PclIcon.vue';
 import PclInstallProgressDialog from '../download/PclInstallProgressDialog.vue';
+import PclCheckbox from '../../components/PclCheckbox.vue';
 import PclIconButton from '../../components/PclIconButton.vue';
 import PclInput from '../../components/PclInput.vue';
 import PclListItem from '../../components/PclListItem.vue';
@@ -158,19 +168,29 @@ const providers = [
   { label: 'Azul Zulu', value: 'com.azul.java' },
   { label: 'IBM Semeru', value: 'com.ibm.java' },
 ];
-const automatic = ref(false);
-const selectedPath = computed(() => String(props.settings.find(setting => setting.key === 'JavaPath')?.value || ''));
-const manualPath = ref(selectedPath.value);
-
-watch(() => props.settings, items => {
-  const setting = items.find((item: any) => item.key === 'AutomaticJava');
-  if (setting) {
-    const value = setting.value;
-    automatic.value = typeof value === 'string'
-      ? ['true', '1', 'yes', 'on'].includes(value.trim().toLowerCase())
-      : Boolean(value);
+const isInstance = computed(() => props.scope.scope === 'instance');
+const automaticKey = computed(() => isInstance.value ? 'AutomaticJava' : 'AutomaticJavaSwitch');
+function flag(key: string) {
+  const value = props.settings.find(item => item.key === key)?.value;
+  return typeof value === 'string' ? ['true', '1', 'yes', 'on'].includes(value.trim().toLowerCase()) : Boolean(value);
+}
+const launcherAutomatic = ref(true);
+watch(() => [props.scope.scope, props.scope.instance], async (_, __, cleanUp) => {
+  if (!isInstance.value) return;
+  let active = true;
+  cleanUp(() => { active = false; });
+  try {
+    const setting = await props.execute('settings.get', { scope: 'launcher', key: 'AutomaticJavaSwitch' });
+    if (active) launcherAutomatic.value = ['true', '1', 'yes', 'on'].includes(String(setting.value).toLowerCase());
+  } catch (e) {
+    if (active) error.value = message(e);
   }
 }, { immediate: true });
+const automatic = computed(() => isInstance.value
+  ? launcherAutomatic.value && (!flag('OverrideJavaLocation') || flag('AutomaticJava'))
+  : flag('AutomaticJavaSwitch'));
+const selectedPath = computed(() => String(props.settings.find(setting => setting.key === 'JavaPath')?.value || ''));
+const manualPath = ref(selectedPath.value);
 
 watch(() => props.scope.instance, () => {
   diagnostic.value = null;
@@ -218,17 +238,25 @@ function repair() {
   });
 }
 function toggleAutomatic(value: boolean) {
-  automatic.value = value;
+  if (isInstance.value && value && !launcherAutomatic.value) {
+    error.value = t('java.enableLauncherAuto');
+    return;
+  }
+  return saveFlag(automaticKey.value, value);
+}
+function saveFlag(key: string, value: boolean) {
   return perform(async () => {
-    await props.execute('settings.set', { ...props.scope, key: 'AutomaticJava', value });
+    await props.execute('settings.set', { ...props.scope, key, value });
     emit('changed');
   });
 }
-function select(path: string) {
+function select(path: string, refresh = false) {
   return perform(async () => {
     await props.execute('java.select', { ...props.scope, path });
     manualPath.value = path;
-    automatic.value = false;
+    if (!isInstance.value && automatic.value)
+      await props.execute('settings.set', { ...props.scope, key: 'AutomaticJavaSwitch', value: false });
+    if (refresh) await fetchInstalled();
     emit('changed');
   });
 }
@@ -283,13 +311,7 @@ function applyManual() {
   } else if (/[\\/]bin[\\/]?$/i.test(path)) {
     path = `${path.replace(/[\\/]+$/, '')}\\java.exe`;
   }
-  return perform(async () => {
-    await props.execute('java.select', { ...props.scope, path });
-    manualPath.value = path;
-    automatic.value = false;
-    await fetchInstalled();
-    emit('changed');
-  });
+  return select(path, true);
 }
 async function remove(runtime: any) {
   if (!window.confirm(t('java.confirmRemove', { name: runtime.version || runtime.path }))) return;

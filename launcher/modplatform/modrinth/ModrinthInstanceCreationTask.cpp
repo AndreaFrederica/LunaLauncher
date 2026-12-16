@@ -239,7 +239,7 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
 
     if (m_instIcon != "default") {
         instance->setIconKey(m_instIcon);
-    } else if (!m_managed_id.isEmpty()) {
+    } else {
         instance->setIconKey("modrinth");
     }
 
@@ -247,7 +247,7 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
     if (!m_managed_id.isEmpty())
         instance->setManagedPack("modrinth", m_managed_id, m_managed_name, m_managed_version_id, version());
     else
-        instance->setManagedPack("modrinth", "", name(), "", "");
+        instance->setManagedPack("modrinth", "", m_managed_name, "", m_managed_version_id);
 
     instance->setName(name());
 

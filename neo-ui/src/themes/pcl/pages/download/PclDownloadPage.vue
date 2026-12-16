@@ -1,6 +1,6 @@
 <template>
   <section class="pcl-page pcl-download-page">
-    <PclPageNav v-model="section" :groups="visibleNavGroups" @refresh="refreshSection" />
+    <PclPageNav v-model="navSection" :groups="visibleNavGroups" @refresh="refreshSection" />
 
     <main class="pcl-page-main">
       <div class="pcl-page-view pcl-download-view">
@@ -62,12 +62,22 @@ import { formatError } from '../../../../common/formatError';
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
 type ComponentItem = { id: string; label: string; icon: string; uid?: string; alias?: string; special?: string; channel?: string };
 
-const props = defineProps<{ busy: boolean; execute: Execute; selected?: any; instances?: any[]; initialComponentUid?: string; initialSection?: string; ignoreFeatureVisibility?: boolean; active?: boolean }>();
-const emit = defineEmits<{ refresh: []; launch: []; 'open-import': []; installed: [result: any]; 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any] }>();
+const props = defineProps<{ busy: boolean; execute: Execute; selected?: any; instances?: any[]; initialComponentUid?: string; initialSection?: string; ignoreFeatureVisibility?: boolean; active?: boolean; activeDownloadCount?: number }>();
+const emit = defineEmits<{ refresh: []; launch: []; 'open-import': []; 'open-download-manager': []; installed: [result: any]; 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any] }>();
 const pageActive = computed(() => props.active !== false);
 useRuntimeLifecycle('theme:pcl.download-page', pageActive);
 
 const section = ref(props.initialSection || 'install');
+const navSection = computed({
+  get: () => section.value,
+  set: (value: string) => {
+    if (value === 'download-manager') {
+      emit('open-download-manager');
+      return;
+    }
+    section.value = value;
+  },
+});
 const preferences = neoUiPreferences;
 const downloadTargets = computed(() => ((props.instances ?? []) as LauncherInstance[]).filter(instance => instance.type !== 'Server'));
 const targetOverride = ref<string | null>(null);
@@ -125,12 +135,27 @@ const navGroups: PclNavGroup[] = [
   })) },
 ];
 
-const visibleNavGroups = computed<PclNavGroup[]>(() => navGroups
-  .map(group => ({
-    ...group,
-    items: group.items.filter(item => props.ignoreFeatureVisibility || item.id === 'install' || !isPclFeatureHidden(`download.${item.id}`)),
-  }))
-  .filter(group => group.items.length));
+const visibleNavGroups = computed<PclNavGroup[]>(() => {
+  const activeCount = Number(props.activeDownloadCount || 0);
+  const managerGroup: PclNavGroup = {
+    items: [
+      {
+        id: 'download-manager',
+        label: activeCount > 0 ? `下载管理 (${activeCount})` : '下载管理',
+        icon: 'download',
+      },
+    ],
+  };
+  return [
+    managerGroup,
+    ...navGroups
+      .map(group => ({
+        ...group,
+        items: group.items.filter(item => props.ignoreFeatureVisibility || item.id === 'install' || !isPclFeatureHidden(`download.${item.id}`)),
+      }))
+      .filter(group => group.items.length),
+  ];
+});
 
 const componentItem = computed(() => componentItems.find(item => item.id === section.value));
 const componentVersions = ref<any[]>([]);

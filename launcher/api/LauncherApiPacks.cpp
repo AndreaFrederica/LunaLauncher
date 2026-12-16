@@ -207,7 +207,10 @@ QJsonObject install(LauncherApi& api, InstanceTask* raw, const QJsonObject& p, c
         }
     }
     if (api.isCancellationRequested()) return ApiResult::failure("Pack installation cancelled.");
-    raw->setName(p.value("name").toString(defaultName));
+    const auto requested = p.value("name").toString().trimmed();
+    const auto resolved = requested.isEmpty() ? defaultName.trimmed() : requested;
+    if (!resolved.isEmpty() || !dynamic_cast<InstanceImportTask*>(raw))
+        raw->setName(resolved.isEmpty() ? QStringLiteral("Modpack") : resolved);
     raw->setGroup(p.value("group").toString()); raw->setIcon(icon);
     auto result = installInstanceTaskToStore(api, pending.release(), p, ui, warnings);
     if (!result.value("ok").toBool()) return result;

@@ -65,9 +65,14 @@ AutoInstallJava::AutoInstallJava(LaunchTask* parent)
 void AutoInstallJava::executeTask()
 {
     auto settings = m_instance->settings();
-    if (!APPLICATION->settings()->get("AutomaticJavaSwitch").toBool() ||
-        (settings->get("OverrideJavaLocation").toBool() && !settings->get("AutomaticJava").toBool() &&
-         QFileInfo::exists(settings->get("JavaPath").toString()))) {
+    if (!APPLICATION->settings()->get("AutomaticJavaSwitch").toBool()) {
+        emit logLine(tr("Automatic Java selection is disabled in launcher settings."), MessageLevel::Launcher);
+        emitSucceeded();
+        return;
+    }
+    if (settings->get("OverrideJavaLocation").toBool() && !settings->get("AutomaticJava").toBool() &&
+        QFileInfo::exists(settings->get("JavaPath").toString())) {
+        emit logLine(tr("Using the Java installation selected manually for this instance."), MessageLevel::Launcher);
         emitSucceeded();
         return;
     }

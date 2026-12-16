@@ -478,9 +478,12 @@ QJsonObject diagnoseJava(LauncherApi& api, const QJsonObject& parameters, UserIn
     QString error;
     if (!waitForTask(checker.get(), interaction, &error, &api)) return ApiResult::failure(error);
     const auto usable = probe.validity == JavaChecker::Result::Validity::Valid;
+    const bool overridden = instance && settings->get("OverrideJavaLocation").toBool();
+    const bool automatic = APPLICATION->settings()->get("AutomaticJavaSwitch").toBool() &&
+                           (!overridden || settings->get("AutomaticJava").toBool() || !QFileInfo::exists(configured));
     QJsonObject result{ { "scope", scope }, { "configured", configured }, { "resolved", resolved },
                         { "exists", file.exists() || !found.isEmpty() }, { "executable", executable },
-                        { "automatic", settings->get("AutomaticJava").toBool() }, { "override", settings->get("OverrideJavaLocation").toBool() },
+                        { "automatic", automatic }, { "override", overridden },
                         { "javaRoot", javaRoot() }, { "usable", usable }, { "probeOutput", probe.outLog }, { "probeError", probe.errorLog },
                         { "version", probe.javaVersion.toString() }, { "major", probe.javaVersion.major() },
                         { "vendor", probe.javaVendor }, { "architecture", probe.realPlatform }, { "is64Bit", probe.is_64bit } };

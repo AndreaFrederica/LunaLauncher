@@ -211,6 +211,9 @@
             <div class="ef-settings-actions">
               <EfButton icon="refresh" :disabled="busy" @click="checkUpdate">检查更新</EfButton>
               <EfButton variant="accent" icon="system_update" :disabled="busy" @click="applyUpdate">安装更新</EfButton>
+              <UpdateBackupManager v-if="backupCleanupSupported" :execute="execute" v-slot="{ open }">
+                <EfButton icon="folder_open" :disabled="busy" @click="open">更新备份</EfButton>
+              </UpdateBackupManager>
             </div>
           </EfCard>
           <EfSettingRow :instance-id="scope === 'instance' ? selected?.id : undefined" v-for="setting in rows" :key="setting.key" :setting="setting" :busy="busy" @save="saveSetting" @reset="resetSetting" />
@@ -281,6 +284,7 @@
 <script setup lang="ts">
 import { useInstanceEditorChanges } from '../../../common/launcher-session';
 import CacheEntriesPanel from '../../../components/CacheEntriesPanel.vue';
+import UpdateBackupManager from '../../../components/UpdateBackupManager.vue';
 import { readCacheStatus, formatCacheSize } from '../../../common/cacheStatus';
 import { formatError } from '../../../common/formatError';
 import { computed, onMounted, ref, watch } from 'vue';
@@ -369,6 +373,7 @@ const cache = ref(readCacheStatus(undefined, undefined));
 const cacheError = ref('');
 const runtimeInfo = ref<any>({});
 const updateStatus = ref<any>({});
+const backupCleanupSupported = ref(false);
 const language = ref('');
 const languages = ref<any[]>([]);
 const diagnosticsCopied = ref('');
@@ -520,6 +525,10 @@ async function removeCustomJava(path: string) {
   } catch { /* shell toast */ }
 }
 async function selectJava(path: string) {
+  if (!path) {
+    await saveSetting(scope.value === 'instance' ? 'AutomaticJava' : 'AutomaticJavaSwitch', true);
+    return;
+  }
   try {
     await props.execute('java.select', scope.value === 'instance' && props.selected?.id ? { scope: 'instance', instance: props.selected.id, path } : { scope: 'launcher', path });
     emit('toast', 'success', path ? '已选择 Java' : '已切换为自动选择');
@@ -600,7 +609,10 @@ async function loadRuntime() {
   try { runtimeInfo.value = await props.execute('runtime.info'); } catch { /* ignore */ }
 }
 async function loadUpdate() {
-  try { updateStatus.value = await props.execute('launcher.update.status'); } catch { /* ignore */ }
+  try {
+    updateStatus.value = await props.execute('launcher.update.status');
+    backupCleanupSupported.value = updateStatus.value.backupCleanupSupported === true;
+  } catch { /* ignore */ }
 }
 async function checkUpdate() {
   try {

@@ -28,12 +28,17 @@
     </div>
     <div v-else class="dashboard-grid">
       <article v-for="instance in filtered" :key="instance.id" class="dashboard-card" :class="{ running: instance.running, selected: selectedIds.includes(instance.id) }" @click="emit('select', instance)">
+        <q-menu context-menu touch-position>
+          <q-list><q-item clickable v-close-popup @click.stop="inferName?.(instance)">
+            <q-item-section>{{ t('instance.inferName') }}</q-item-section>
+          </q-item></q-list>
+        </q-menu>
         <div class="dashboard-art" :style="artStyle(instance)">
           <span class="dashboard-art-icon"><img :src="icons[instance.id] || fallback" :alt="instance.name" /><InstanceFormatBadge :instance="instance" /></span>
           <div class="dashboard-art-meta"><q-checkbox :model-value="selectedIds.includes(instance.id)" dark dense keep-color color="primary" @click.stop="toggleSelected(instance)" /><q-badge v-if="instance.running" color="positive">{{ t('xmcl.dashboard.runningStatus') }}</q-badge><q-badge v-if="instance.group" color="dark">{{ instance.group }}</q-badge></div>
         </div>
         <div class="dashboard-card-body">
-          <div class="dashboard-card-title"><strong>{{ instance.name }}</strong><q-icon v-if="instance.managed" name="cloud_done" color="primary" /></div>
+          <div class="dashboard-card-title"><strong>{{ instance.name?.trim() || instance.id }}</strong><q-icon v-if="instance.managed" name="cloud_done" color="primary" /></div>
           <div class="dashboard-card-meta"><span>{{ instance.runtime?.minecraft || instance.minecraftVersion || 'Minecraft' }}</span><span>·</span><span>{{ instance.loaderType && instance.loaderType !== 'vanilla' ? `${String(instance.loaderType).toUpperCase()}${instance.loaderVersion ? ` ${instance.loaderVersion}` : ''}` : 'Vanilla' }}</span></div>
           <p v-if="instance.notes" class="dashboard-notes">{{ instance.notes }}</p>
           <div class="dashboard-card-actions"><q-btn flat dense icon="tune" :label="t('xmcl.dashboard.manage')" @click.stop="emit('select', instance)" /><q-btn flat dense icon="check_box" :label="selectedIds.includes(instance.id) ? t('xmcl.dashboard.selected') : t('xmcl.dashboard.select')" @click.stop="toggleSelected(instance)" /><q-btn color="primary" dense :icon="instance.running ? 'stop' : 'play_arrow'" :label="instance.running ? t('xmcl.dashboard.runningStatus') : t('xmcl.dashboard.launch')" :disable="instance.running || busy" @click.stop="emit('launch', instance)" /></div>
@@ -43,6 +48,9 @@
   </section>
 </template>
 <script setup lang="ts">
+import { inject as injectAction } from 'vue';
+const inferName = injectAction<(instance:any)=>Promise<void>>('inferInstanceName');
+
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import fallback from '../assets/minecraft.webp';

@@ -369,13 +369,51 @@ async fn open_instance_editor(app: tauri::AppHandle, id: String, name: String) -
     )
 }
 
+#[derive(Default)]
+struct PendingPacks(Mutex<VecDeque<String>>);
+
+impl PendingPacks {
+    fn enqueue(&self, args: impl Iterator<Item = String>, cwd: &std::path::Path) {
+        let mut args = args.skip(1);
+        let source = match args.next().as_deref() {
+            Some("--import" | "-I") => args.next(),
+            Some(value) if !value.starts_with('-') => Some(value.to_owned()),
+            _ => None,
+        };
+        let Some(source) = source else { return };
+        let remote = source.starts_with("https://") || source.starts_with("http://");
+        let path = if remote {
+            source
+        } else {
+            let file = cwd.join(&source);
+            if !file.is_file() || !["zip", "mrpack", "rar", "tar.gz"].iter()
+                .any(|ext| source.to_lowercase().ends_with(&format!(".{ext}"))) {
+                return;
+            }
+            file.to_string_lossy().into_owned()
+        };
+        if let Ok(mut queue) = self.0.lock() {
+            queue.push_back(path);
+        }
+    }
+}
+
+#[tauri::command]
+fn take_pack_sources(window: tauri::WebviewWindow, pending: State<'_, PendingPacks>) -> Vec<String> {
+    if window.label() != "main" { return vec![]; }
+    pending.0.lock().map(|mut q| q.drain(..).collect()).unwrap_or_default()
+}
+
 fn main() {
     let mut context = tauri::generate_context!();
     let startup = startup::prepare(&mut context);
     let registry = webui::prepare(&mut context, &startup);
     let host = window_geometry::prepare(&mut context, &startup, registry.starts_builtin());
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .manage(PendingPacks::default())
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            app.state::<PendingPacks>().enqueue(args.into_iter(), std::path::Path::new(&cwd));
+            let _ = app.emit_to("main", "pack-open", ());
             startup::activate(app)
         }))
         .manage(startup)
@@ -403,6 +441,7 @@ fn main() {
             webui::serve(context.app_handle(), request)
         })
         .setup(|app| {
+            app.state::<PendingPacks>().enqueue(std::env::args(), &std::env::current_dir()?);
             webui::setup(app)?;
             startup::show_developer_warning(app.handle());
             Ok(())
@@ -448,6 +487,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            take_pack_sources,
             launcher_request,
             open_instance_editor,
             open_resource_download,

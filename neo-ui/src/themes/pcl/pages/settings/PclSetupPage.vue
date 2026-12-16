@@ -56,7 +56,7 @@
 
                     <PclAboutSettings v-show="section === 'about'" :t="t" :runtime-info="runtimeInfo" :application-version="applicationVersion" :credits="credits" :contributors="contributors" :open-url="openUrl" :project-url="projectUrl" :license-url="licenseUrl" :docs-url="docsUrl" :bmcl-api-url="bmclApiUrl" :mcim-url="mcimUrl" />
 
-                    <PclUpdateSettings v-show="section === 'update'" :t="t" :update-state="updateState" :update-check="updateCheck" :update-checked="updateChecked" :update-checking="updateChecking" :busy="busy" :configure-update="configureUpdate" :check-update="checkUpdate" :apply-update="applyUpdate" :open-update-log="openUpdateLog" />
+                    <PclUpdateSettings v-show="section === 'update'" :t="t" :update-state="updateState" :update-check="updateCheck" :update-checked="updateChecked" :update-checking="updateChecking" :busy="busy" :execute="execute" :configure-update="configureUpdate" :check-update="checkUpdate" :apply-update="applyUpdate" :open-update-log="openUpdateLog" />
 
                     <PclFeedbackSettings v-show="section === 'feedback'" :t="t" :project-url="projectUrl" :open-url="openUrl" />
 

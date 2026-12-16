@@ -32,7 +32,7 @@ const importFile = ref<File | null>(null);
 const form = ref({ name: '', group: '', version: '', loader: '', loaderVersion: '', source: '' });
 const { versions, loaderVersions, loadingVersions, incompatible, ready, error, loadVersions } =
   useCreationVersions(form.value, props.execute);
-const canCreate = computed(() => !props.busy && Boolean(form.value.name.trim()) &&
+const canCreate = computed(() => !props.busy && (mode.value === "import" || Boolean(form.value.name.trim())) &&
   (mode.value === 'config' ? ready.value : mode.value === 'import' ? Boolean(form.value.source) : mode.value === 'server'));
 async function readFile(file:File|null){if(file)form.value.source=(file as any).path||file.name;}
 async function create() {

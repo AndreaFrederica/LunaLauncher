@@ -5,10 +5,24 @@
 <EndfieldShell v-if="isEndfieldShell" />
 <NeoUiChrome v-else :connected="connected" :busy="busy" :page="page" :instance-name="selected?.name" :is-pcl-shell="isPclShell" :is-hmcl3-shell="isHmcl3Shell" :instances="instances" :selected="selected" :icons="icons" @refresh="refresh" @tasks="taskCenterOpen=true" @search="openGlobalSearch" @navigate="navigate" @select="openInstance" @launch="launch" @back="()=>navigate('instances')" @add="addDialog=true">
 <div class="xmcl-content neo-page">
- <NeoPclPageHost v-show="isPclShell" :is-hmcl3-shell="isHmcl3Shell" :page="page" :route-animation="pclRouteAnimation" :instances="instances" :icons="icons" :selected="selected" :busy="busy" :notice="notice" :error="error" :accounts="accounts" :account-id="launchAccountId" :launch-state="launchUiState" :launch-progress="launchProgress" :launch-stage="launchStage" :launch-login-method="launchLoginMethod" :launch-speed="launchSpeed" :launch-details="launchDetails" :launch-children="launchChildren" :launch-error="launchError" :log-lines="consoleLines" :console-monitor-id="consoleMonitorId" :console-monitor-options="consoleMonitorOptions" :execute="catalogExecute" :settings="settings" :scope="settingScope()" :details="instanceDetails" :icon="selected ? icons[selected.id] : undefined" :components="components" :component-error="componentError" :notes="notes" :console-lines="consoleLines" :console-state="consoleState" :log-files="logFiles" :file-log="fileLog" @navigate="navigate" @select="selectPclInstance" @quick-launch="quickLaunchHome" @connect-server="quickConnect" @launch-instance="menuLaunch" @edit-instance="editInstance" @open-instance-folder="openInstanceFolder" @instance-action="instanceSelectionAction" @launch="selected && launch(selected, launchAccountId)" @cancel="cancel" @download="navigate('pcl-download')" @account-change="selectLaunchAccount" @account-page="navigate('accounts')" @open-folder="openFolder" @settings="openPclInstancePage" @refresh="refresh" @tasks="taskCenterOpen=true" @clear-log="clearConsole" @select-console-instance="selectConsoleInstance" @download-launch="navigate('instances')" @installed="onPclInstalled" @install-start="beginInstallProgress" @install-progress="installTask = $event" @install-done="endInstallProgress" @open-instance="openInstance" @changed="refresh" @cancel-login="cancelDeviceLogin" @manage-launch="selected && launch(selected)" @manage-open-folder="openFolder" @manage-settings="scope='instance';page='pcl-settings';refresh()" @delete="selected && askDelete('instance.delete',{instance:selected.id},selected.name)" @change-icon="changeIcon" @save-notes="run('instance.set-notes',{instance:selected.id,notes:$event})" @connect-console="selected && connectConsole(selected)" @clear-console="clearConsole" @read-log="(file)=>{logFile=file;readLogFile()}" @component-enabled="(component,enabled)=>run('instance.component.set-enabled',{instance:selected.id,component:component.id,enabled})" @component-version="(component,version)=>installComponentVersion(component,version)" @export="exportInstance" @save-setting="(key,value)=>run('settings.set',{scope:'instance',instance:selected.id,key,value})" @action="workspaceAction" />
+ <NeoPclPageHost v-show="isPclShell" :is-hmcl3-shell="isHmcl3Shell" :page="page" :route-animation="pclRouteAnimation" :instances="instances" :icons="icons" :selected="selected" :busy="busy" :notice="notice" :error="error" :accounts="accounts" :account-id="launchAccountId" :launch-state="launchUiState" :launch-progress="launchProgress" :launch-stage="launchStage" :launch-login-method="launchLoginMethod" :launch-speed="launchSpeed" :launch-details="launchDetails" :launch-children="launchChildren" :launch-error="launchError" :log-lines="consoleLines" :console-monitor-id="consoleMonitorId" :console-monitor-options="consoleMonitorOptions" :execute="catalogExecute" :settings="settings" :scope="settingScope()" :details="instanceDetails" :icon="selected ? icons[selected.id] : undefined" :components="components" :component-error="componentError" :notes="notes" :console-lines="consoleLines" :console-state="consoleState" :log-files="logFiles" :file-log="fileLog" :active-download-count="activeDownloadCount" @navigate="navigate" @select="selectPclInstance" @quick-launch="quickLaunchHome" @connect-server="quickConnect" @launch-instance="menuLaunch" @edit-instance="editInstance" @open-instance-folder="openInstanceFolder" @instance-action="instanceSelectionAction" @launch="selected && launch(selected, launchAccountId)" @cancel="cancel" @download="navigate('pcl-download')" @account-change="selectLaunchAccount" @account-page="navigate('accounts')" @open-folder="openFolder" @settings="openPclInstancePage" @refresh="refresh" @tasks="taskCenterOpen=true" @open-download-manager="downloadManagerOpen=true" @clear-log="clearConsole" @select-console-instance="selectConsoleInstance" @download-launch="navigate('instances')" @installed="onPclInstalled" @install-start="beginInstallProgress" @install-progress="onInstallProgress" @install-done="endInstallProgress" @open-instance="openInstance" @changed="refresh" @cancel-login="cancelDeviceLogin" @manage-launch="selected && launch(selected)" @manage-open-folder="openFolder" @manage-settings="scope='instance';page='pcl-settings';refresh()" @delete="selected && askDelete('instance.delete',{instance:selected.id},selected.name)" @change-icon="changeIcon" @save-notes="run('instance.set-notes',{instance:selected.id,notes:$event})" @connect-console="selected && connectConsole(selected)" @clear-console="clearConsole" @read-log="(file)=>{logFile=file;readLogFile()}" @component-enabled="(component,enabled)=>run('instance.component.set-enabled',{instance:selected.id,component:component.id,enabled})" @component-version="(component,version)=>installComponentVersion(component,version)" @export="exportInstance" @save-setting="(key,value)=>run('settings.set',{scope:'instance',instance:selected.id,key,value})" @action="workspaceAction" />
  <NeoXmclPageHost v-if="!isPclShell" :page="page" :instances="instances" :icons="icons" :selected="selected" :busy="busy" :execute="catalogExecute" :launch-queue="launchQueue" :details="instanceDetails" :icon="selected ? icons[selected.id] : undefined" :components="components" :component-error="componentError" :notes="notes" :console-lines="consoleLines" :console-state="consoleState" :log-files="logFiles" :file-log="fileLog" :creation="creation" :create-mode="createMode" :accounts="accounts" :settings="settings" :scope="settingScope()" @select="openInstance" @launch="launch" @batch-launch="launchMany" @add="addDialog=true" @refresh="refresh" @clear-queue="launchQueue=[]" @open-folder="openFolder" @settings="scope='instance';page='settings';refresh()" @delete="selected && askDelete('instance.delete',{instance:selected.id},selected.name)" @change-icon="changeIcon" @save-notes="run('instance.set-notes',{instance:selected.id,notes:$event})" @connect-console="selected && connectConsole(selected)" @clear-console="clearConsole" @read-log="(file)=>{logFile=file;readLogFile()}" @component-enabled="(component,enabled)=>run('instance.component.set-enabled',{instance:selected.id,component:component.id,enabled})" @component-version="(component,version)=>run('instance.component.set-version',{instance:selected.id,component:component.id,version})" @action="workspaceAction" @create="create" @installed="refresh" @changed="refresh" />
  </div>
 </NeoUiChrome>
+<q-dialog :model-value="!!packQueue.length" persistent>
+ <q-card style="width:460px;max-width:92vw">
+  <q-card-section>
+   <strong>{{ t('app.importPack') }}</strong>
+   <div style="overflow-wrap:anywhere">{{ packQueue[0] }}</div>
+   <PackPreview v-if="packQueue.length" :source="packQueue[0]" />
+   <q-input :model-value="shellPackName" @update:model-value="shellPackName = String($event ?? '')" :label="t('app.instanceName')" :placeholder="t('download.optionalPackName')" />
+  </q-card-section>
+  <q-card-actions align="right">
+   <q-btn flat :label="t('xmcl.add.cancel')" @click="finishShellPack(false)" />
+   <q-btn color="primary" :disable="busy || !connected" :label="t('app.importPack')" @click="finishShellPack(true)" />
+  </q-card-actions>
+ </q-card>
+</q-dialog>
 <NeoDeviceLoginDialog v-model="deviceShown" :is-pcl-shell="isPclShell" :device="device" @open-browser="openDeviceBrowser" @copy-code="copyDeviceCode" @cancel="cancelDeviceLogin" />
 <PclInstanceEditWindow
  v-for="(editWindow, index) in editWindows"
@@ -22,16 +36,19 @@
  @changed="refresh"
 />
 <PclTaskCenter v-if="isPclShell && !isEndfieldShell"  :model-value="taskCenterOpen && !taskPromptOpen" @update:model-value="taskCenterOpen = $event" :execute="call" />
-<PclInstallProgressDialog :model-value="installProgressOpen && !taskPromptOpen" @update:model-value="installProgressOpen = $event" :title="installProgressTitle" :task="installTask" :cancelling="installCancelling" @cancel="cancelInstallProgress" @close="closeInstallProgress" />
+<PclDownloadManager v-if="isPclShell && !isEndfieldShell" :model-value="downloadManagerOpen && !taskPromptOpen" @update:model-value="downloadManagerOpen = $event" :execute="call" :detail-open="installProgressOpen" :suspended="taskPromptOpen" @select-task="inspectDownloadTask" @task-snapshot="onDownloadTaskSnapshot" @active-count="activeDownloadCount = $event" />
+<PclInstallProgressDialog :model-value="installProgressOpen && !taskPromptOpen" @update:model-value="installProgressOpen = $event" :title="installProgressTitle" :task="installTask" :cancelling="installCancelling" @background="backgroundInstallProgress" @cancel="cancelInstallProgress" @close="closeInstallProgress" />
 <PclToastHost />
+<UpdateBackupManager prompt :ready="connected && startupState?.needsSetup === false && !busy && !taskPromptOpen" :execute="call" />
 <TaskInteractionDialog v-if="!editorInstanceId && !resourceDownloadInstance && !isEndfieldShell" :execute="call" :pcl="isPclShell" :legacy="legacyTaskInteraction" @legacy-finished="legacyTaskInteraction = null" @prompt-open="taskPromptOpen = $event" />
 <NeoUiSetupWizard v-if="startupState?.needsSetup && !editorInstanceId && !resourceDownloadInstance" :status="startupState" :execute="call" @changed="refresh" @complete="finishStartupSetup" />
 <NeoUiOverlays v-if="!isEndfieldShell" :add-dialog="addDialog" :suspended="taskPromptOpen" :busy="busy" :execute="catalogExecute" :call="call" :is-pcl-shell="isPclShell" :status="status" :task-snapshot="taskSnapshot" :task-center-open="taskCenterOpen" :search-shown="searchShown" :global-search="globalSearch" :search-results="searchResults" :icons="icons" :dialog="dialog" :prompt="prompt" :answer="answer" :choices="choices" :confirmation="confirmation" :secret="secret" @update:add-dialog="addDialog=$event" @created="refresh" @cancel="cancel" @task-updated="handleTaskUpdate" @update:task-center-open="taskCenterOpen=$event" @update:search-shown="searchShown=$event" @update:global-search="globalSearch=$event" @search-result="openSearchResult" @dialog-finish="finishDialog" @update:answer="answer=$event" />
 </div>
 </template>
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, computed, watch } from 'vue';
+import { provide, nextTick, onMounted, onUnmounted, ref, computed, watch } from 'vue';
 import { useLauncherUpdates } from './composables/useLauncherUpdates';
+import UpdateBackupManager from './components/UpdateBackupManager.vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
 import NeoCreateInstancePage, { type NeoCreationDraft } from './components/NeoCreateInstancePage.vue';
@@ -40,6 +57,7 @@ import NeoDeviceLoginDialog from './components/NeoDeviceLoginDialog.vue';
 import NeoXmclPageHost from './components/NeoXmclPageHost.vue';
 import PclInstallProgressDialog from './themes/pcl/pages/download/PclInstallProgressDialog.vue';
 import PclTaskCenter from './themes/pcl/components/PclTaskCenter.vue';
+import PclDownloadManager from './themes/pcl/components/PclDownloadManager.vue';
 import PclInstanceEditWindow from './themes/pcl/components/PclInstanceEditWindow.vue';
 import StandaloneWindowHost from './components/StandaloneWindowHost.vue';
 import PclToastHost from './themes/pcl/components/PclToastHost.vue';
@@ -51,6 +69,9 @@ import TaskInteractionDialog from './components/TaskInteractionDialog.vue';
 import NeoUiSetupWizard from './components/NeoUiSetupWizard.vue';
 import NeoUiOverlays from './themes/xmcl-port/components/NeoUiOverlays.vue';
 import { useQuasar } from 'quasar';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import PackPreview from './components/PackPreview.vue';
 import { launcher } from './boot/launcher-api';
 import { neoUiPreferences, persistNeoUiPreferences } from './neo-ui-preferences';
 import { useNeoDialogs } from './composables/useNeoDialogs';
@@ -84,7 +105,8 @@ function replaceArrayIfChanged<T>(target: { value: T[] }, next: T[]) {
 async function loadComponents(refreshToken = refreshGeneration){componentError.value='';try{const r=await call('instance.components.list',{instance:selected.value.id});if(refreshToken===refreshGeneration){const next=Array.isArray(r?.components)?r.components:[];if(replaceArrayIfChanged(components,next))recordRuntimeDebug('store','app.components','component list patched',{count:next.length});}}catch(e){if(refreshToken===refreshGeneration)componentError.value=message(e);}}
 async function changeComponentVersion(c:any){const v=await ask(t('app.changeVersion', { name: c.name || c.id }),c.version);if(v!==null && v.trim())await run('instance.component.set-version',{instance:selected.value.id,component:c.id,version:v.trim()});}
 const editWindows=ref<any[]>([]), instanceDetails=ref<any>(null),resourcesLoading=ref(false),resourceError=ref(''),taskSnapshot=ref<any>(null),taskCenterOpen=ref(false),searchShown=ref(false),globalSearch=ref('');
-const installProgressOpen=ref(false),installProgressTitle=ref(t('app.installingPack')),installTask=ref<any>(null),installCancelling=ref(false);
+const installProgressOpen=ref(false),installProgressTitle=ref(t('app.installingPack')),installTask=ref<any>(null),installTaskId=ref(''),installCancelling=ref(false);
+const downloadManagerOpen=ref(false),activeDownloadCount=ref(0);
 const logMode=ref('live'),logFiles=ref<any[]>([]),logFile=ref(''),fileLog=ref('');
 const consoleLines=ref<string[]>([]),consoleState=ref(t('app.disconnected')),followLog=ref(true),consoleElement=ref<HTMLElement|null>(null);
 const launchQueue=ref<any[]>([])
@@ -291,7 +313,7 @@ const legacyTaskInteraction = ref<any>(null);
 const taskPromptOpen = ref(false);
 const readOnlyOperations=new Set([
  'launcher.cache.status','launcher.cache.entries','yggdrasil.cache.status','yggdrasil.cache.entries',
- 'task.status','task.list','task.cancel','neo.task.status','neo.task.list','neo.task.cancel','api.describe','scheduler.status','aria2.downloads','aria2.cancel','aria2.clear-finished','instance.open-folder','instance.folder-path',
+ 'task.status','task.list','task.cancel','neo.task.start','neo.task.status','neo.task.list','neo.task.cancel','api.describe','scheduler.status','aria2.downloads','aria2.cancel','aria2.clear-finished','instance.open-folder','instance.folder-path',
   'settings.list','resource.icon','resource.providers','resource.search','resource.search.v2','resource.project','resource.versions','resource.mirrors','resource.library-patches','runtime.info','runtime.memory','runtime.memory.subscribe','event.unsubscribe','instance.icon-library','account.preset.list','authentication.helper.status',
    'language.list','launcher.update.status','component.catalog','component.versions','special.loader.versions',
    'startup.data-location','instance-store.list','vanilla-instance.list','desktop.open-path','sync.profile.plan',
@@ -461,7 +483,36 @@ async function moveInstanceToGroup(instance: { id: string; group?: string }) {
  }
  await run('instance.group', { instance: instance.id, group: choice });
 }
-async function instanceAction(op:string,field:string|undefined,label:string){const p:any={instance:selected.value.id};if(field==='group'){await moveInstanceToGroup(selected.value);return;}if(field){const v=await ask(label,selected.value.name);if(v===null)return;p[field]=v;}await run('instance.'+op,p);}
+const packQueue = ref<string[]>([]);
+const shellPackName = ref('');
+function finishShellPack(apply:boolean) {
+ const source = packQueue.value.shift();
+ const name = shellPackName.value.trim();
+ shellPackName.value = '';
+ if (apply && source) void run('instance.import', {source, ...(name ? {name} : {})});
+}
+let stopPackListener:(()=>void)|undefined;
+onMounted(async () => {
+ if (!isTauri() || editorInstanceId || resourceDownloadInstance) return;
+ async function drain() {
+  const paths = await invoke<string[]>('take_pack_sources').catch(() => []);
+  packQueue.value.push(...paths);
+ }
+ stopPackListener = await listen('pack-open', drain);
+ await drain();
+});
+onUnmounted(() => stopPackListener?.());
+
+provide('inferInstanceName', inferInstanceName);
+async function inferInstanceName(instance:any) {
+ const id = instance.id;
+ try {
+  const result = await call('instance.inferName', { instance:id });
+  const name = await ask(t('instance.inferName') + ' · ' + result.source + '  (' + (instance.name || id) + ')', result.suggestedName);
+  if (name?.trim() && name.trim() !== instance.name) await run('instance.rename', { instance:id, name:name.trim() });
+ } catch(e) { error.value = message(e); }
+}
+async function instanceAction(op:string,field:string|undefined,label:string){if(op==='inferName')return inferInstanceName(selected.value);const p:any={instance:selected.value.id};if(field==='group'){await moveInstanceToGroup(selected.value);return;}if(field){const v=await ask(label,selected.value.name);if(v===null)return;p[field]=v;}await run('instance.'+op,p);}
 async function workspaceAction(op:string){const labels:Record<string,string>={rename:t('xmcl.instance.rename'),copy:t('xmcl.instance.copy'),group:t('xmcl.instance.group')};if(labels[op]){await instanceAction(op,op==='group'?'group':'name',labels[op]);return;}await instanceAction(op,undefined,op);}
 async function convertInstanceToPrism(instance:any){
  if(!instance?.id)return;
@@ -510,6 +561,7 @@ async function convertInstanceToPrism(instance:any){
 }
 async function instanceSelectionAction(instance:any,op:string){
  if(!instance?.id)return;
+ if(op==='inferName')return inferInstanceName(instance);
  if(op==='convert'){await convertInstanceToPrism(instance);return;}
  if(op==='delete'){if(await ask(t('app.confirmRemove', { name: instance.name }),'',true))await run('instance.delete',{instance:instance.id,confirm:true});return;}
  if(op==='group'){await moveInstanceToGroup(instance);return;}
@@ -548,29 +600,59 @@ async function installComponentVersion(component:any,version:string){
  } catch(exception){error.value=message(exception);}
  finally { endInstallProgress(); }
 }
-function beginInstallProgress(info:any){installProgressTitle.value=info?.title || t('app.installingPack');installTask.value=null;installCancelling.value=false;installProgressOpen.value=true;}
+function beginInstallProgress(info:any){installProgressTitle.value=info?.title || t('app.installingPack');installTask.value=null;installTaskId.value='';installCancelling.value=false;installProgressOpen.value=true;}
+function onInstallProgress(task:any){
+ if(!task)return;
+ if(task.taskId){
+  if(!installTaskId.value)installTaskId.value=String(task.taskId);
+  if(installTaskId.value!==String(task.taskId))return;
+ }
+ installTask.value=task;
+}
+function onDownloadTaskSnapshot(snapshot:any){
+ if(!snapshot?.taskId)return;
+ if(installTaskId.value && String(snapshot.taskId)===installTaskId.value){
+  installTask.value={ ...(installTask.value || {}), ...snapshot };
+ }
+}
+function backgroundInstallProgress(){
+ installProgressOpen.value=false;
+ if(isPclShell.value){
+  showPclToast({type:'info',title:'已转入后台运行',message:'可在右下角「下载与安装管理」中查看进度与详情',timeout:3000});
+ }
+}
+function inspectDownloadTask(task:any){
+ if(!task?.taskId)return;
+ downloadManagerOpen.value=false;
+ installTaskId.value=String(task.taskId);
+ installTask.value=task;
+ installProgressTitle.value=String(task?.name || task?.parameters?.name || task?.parameters?.fileName || t('app.installingPack'));
+ installCancelling.value=false;
+ installProgressOpen.value=true;
+}
 function endInstallProgress(info?:any){
- const task=installTask.value,title=installProgressTitle.value;
+ const task=installTask.value,title=info?.title || installProgressTitle.value;
  const state=String(task?.state||'').toLowerCase();
  const failed=task?.successful===false || ['failed','error'].includes(state) || Boolean(task?.failReason || task?.error || info?.error);
  if(failed){
-  // Keep the terminal task in the dialog so the user can read the backend
-  // failure instead of losing the only useful diagnostic when the child
-  // installer emits its final event.
-  if(info?.error){
+  if(info?.error && (!installTaskId.value || installProgressOpen.value)){
    installTask.value={ ...(task || {}), operation: info.operation || task?.operation, name: info.name || task?.name, state: 'failed', successful: false, status: t('tasks.states.failed'), error: info.error, details: info.error };
   }
   installCancelling.value=false;
+  if(!installProgressOpen.value && isPclShell.value){
+   showPclToast({type:'error',title:t('tasks.states.failed'),message:String(info?.error || task?.error || task?.failReason || title),timeout:4500});
+  }
   return;
  }
  if(state==='succeeded' && isPclShell.value){
-  const completed=title;
-  showPclToast({type:'success',title:t('app.operationDone'),message:t('app.completed', { name: completed }),timeout:3500});
+  showPclToast({type:'success',title:t('app.operationDone'),message:t('app.completed', { name: title }),timeout:3500});
  }
- installProgressOpen.value=false;installCancelling.value=false;installTask.value=null;
+ if(installProgressOpen.value && (!installTaskId.value || !task?.taskId || String(task.taskId)===installTaskId.value)){
+  installProgressOpen.value=false;installCancelling.value=false;installTask.value=null;installTaskId.value='';
+ }
 }
 function closeInstallProgress(){
- installProgressOpen.value=false;installCancelling.value=false;installTask.value=null;
+ installProgressOpen.value=false;installCancelling.value=false;installTask.value=null;installTaskId.value='';
 }
 
 async function exportInstance(payload:any){

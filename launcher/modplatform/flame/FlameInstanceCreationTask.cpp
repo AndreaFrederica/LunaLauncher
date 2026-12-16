@@ -520,7 +520,7 @@ std::unique_ptr<BaseInstance> FlameCreationTask::createInstance()
     if (!m_managedId.isEmpty())
         instance->setManagedPack("flame", m_managedId, m_pack.name, m_managedVersionId, m_pack.version);
     else
-        instance->setManagedPack("flame", "", name(), "", "");
+        instance->setManagedPack("flame", "", m_pack.name, "", m_pack.version);
 
     instance->setName(name());
 

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <template>
+  <PackImportDialog v-model="importOpen" @submit="importInstance" />
   <div class="ef-download">
     <nav v-if="!compact" class="ef-tabs">
       <button type="button" :class="{ current: mode === 'game' }" @click="mode = 'game'"><small>// 01</small>游戏</button>
@@ -16,7 +17,7 @@
           <label>实例名称<EfInput v-model="game.name" placeholder="自动生成" /></label>
         </div>
         <div class="ef-download__actions">
-          <EfButton icon="upload_file" :disabled="installing" @click="importInstance">导入实例包</EfButton>
+          <EfButton icon="upload_file" :disabled="installing" @click="importOpen = true">导入实例包</EfButton>
           <EfButton variant="accent" icon="download" :busy="installing" :disabled="!game.version || (!!game.loader && !game.loaderVersion)" @click="installGame">安装</EfButton>
         </div>
       </EfCard>
@@ -110,6 +111,7 @@
 </template>
 
 <script setup lang="ts">
+import PackImportDialog from '../../../components/PackImportDialog.vue';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import EfButton from '../components/EfButton.vue';
@@ -297,10 +299,11 @@ async function installGame() {
   await runTask('instance.create', parameters, String(parameters.name), 'Minecraft 已安装');
 }
 
-async function importInstance() {
-  const path = window.prompt('整合包或实例压缩包路径');
+const importOpen = ref(false);
+async function importInstance(path:string, name:string) {
+  const parameters = { source: path, ...(name ? { name } : {}) };
   if (!path) return;
-  await runTask('instance.import', { source: path }, path.split(/[\\/]/).pop() || path, '导入完成');
+  await runTask('instance.import', parameters, path.split(/[\\/]/).pop() || path, '导入完成');
 }
 
 async function loadProviders(force = false) {

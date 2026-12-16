@@ -17,6 +17,7 @@
       </MelodyWindowHost>
     </section>
     <TaskInteractionDialog v-if="native && initialKind === 'launcher'" :execute="call" pcl />
+    <UpdateBackupManager v-if="native && initialKind === 'launcher'" prompt :ready="backupPromptReady" :execute="call" />
     <div v-if="menuOpen" class="melody-menu-backdrop" @click.self="menuOpen = false" @keydown.esc="menuOpen = false">
       <nav ref="menuElement" class="melody-menu" aria-label="窗口与主题">
         <button v-for="kind in menuKinds" :key="kind" @click="menuOpen = false; openWindow(kind)">{{ windows[kind].title }}</button>
@@ -45,6 +46,7 @@ import MelodyGamesWindow from './windows/MelodyGamesWindow.vue';
 import MelodyClientsWindow from './windows/MelodyClientsWindow.vue';
 import MelodyClientWindow from './windows/MelodyClientWindow.vue';
 import TaskInteractionDialog from '../../../components/TaskInteractionDialog.vue';
+import UpdateBackupManager from '../../../components/UpdateBackupManager.vue';
 import { useMelodyAppearance } from '../composables/preferences';
 import { useLauncherSessionStore } from '../../../common/launcher-session';
 import { useMelodyWindows } from '../composables/useMelodyWindows';
@@ -58,6 +60,7 @@ useRuntimeLifecycle('theme:melody.app');
 useThemeRuntime('melody', () => true);
 const { appearance, backgroundUrl, footer, footerStyle } = useMelodyAppearance({ randomizeOnMount: initialKind === 'launcher' });
 const settingsReady = ref(!native || initialKind !== 'settings');
+const backupPromptReady = ref(false);
 const menuOpen = ref(false), launchBusy = ref(false), saving = ref(false);
 const menuKinds: MelodyWindowKind[] = native ? ['preferences', 'games', 'clients', 'settings', 'manager'] : ['preferences', 'games', 'clients', 'launcher', 'settings', 'manager', 'download', 'setup', 'components'];
 const storageKey = 'luna-melody.settings';
@@ -172,6 +175,7 @@ onMounted(async () => {
     if (['launcher', 'settings', 'manager'].includes(initialKind)) {
       await session.refresh();
     }
+    if (initialKind === 'launcher') backupPromptReady.value = true;
     if (initialKind === 'settings') {
       const entries = await call<LauncherSettingsEntry[]>('settings.list', { scope: 'launcher' });
       for (const entry of entries) {

@@ -176,14 +176,69 @@ QString variantTypeName(const QVariant& value, const QVariant& fallback)
     return type.isValid() && type.name() ? QString::fromLatin1(type.name()) : QStringLiteral("QVariant");
 }
 
+bool isBooleanApiSetting(const QString& key)
+{
+    static const QSet<QString> keys{ "PclDownloadSmartConcurrency", "LibraryDownloadPatchesEnabled", "CacheDownloadArtifacts",
+                                     "AutomaticJavaSwitch", "AutomaticJavaDownload", "AutomaticJava", "OverrideJavaLocation",
+                                     "IgnoreJavaCompatibility", "IgnoreJavaWizard" };
+    return keys.contains(key);
+}
+
+QVariant settingTypeReference(const std::shared_ptr<Setting>& setting, const QVariant& current)
+{
+    if (setting && isBooleanApiSetting(setting->id()))
+        return QVariant(false);
+    // Prefer the registered default value's type over the current value because
+    // INI persistence reloads saved booleans and numbers as QString.
+    if (setting && setting->defValue().isValid())
+        return setting->defValue();
+    return current;
+}
+
+QVariant normalizeSettingVariant(QVariant value, const QVariant& defaultValue, const QString& key)
+{
+    // INI persistence returns strings for saved settings. Normalize back to the
+    // registered schema type so API callers receive booleans and numbers rather
+    // than stringified values (which breaks JS truthiness and strict equality).
+    if (isBooleanApiSetting(key) || defaultValue.metaType().id() == QMetaType::Bool)
+        return value.toBool();
+    if (!value.isValid() || !defaultValue.isValid())
+        return value;
+
+    const auto targetType = defaultValue.metaType();
+    if (value.metaType() == targetType)
+        return value;
+
+    if (targetType.flags().testFlag(QMetaType::IsEnumeration)) {
+        bool ok = false;
+        const int intVal = value.toInt(&ok);
+        return ok ? QVariant(intVal) : value;
+    }
+
+    switch (targetType.id()) {
+        case QMetaType::Int:
+        case QMetaType::UInt:
+        case QMetaType::LongLong:
+        case QMetaType::ULongLong:
+        case QMetaType::Double:
+        case QMetaType::Float: {
+            QVariant converted = value;
+            if (converted.convert(targetType))
+                return converted;
+            break;
+        }
+        default:
+            break;
+    }
+    return value;
+}
+
 QJsonObject describeSetting(SettingsObject* settings, const std::shared_ptr<Setting>& setting, bool reveal)
 {
-    auto value = settings->get(setting->id());
-    const auto defaultValue = setting->defValue();
-    // INI persistence returns strings. Keep this toggle boolean for both UIs
-    // after restarting, otherwise JavaScript treats the string "false" as true.
-    if (setting->id() == "PclDownloadSmartConcurrency" || setting->id() == "LibraryDownloadPatchesEnabled" || setting->id() == "CacheDownloadArtifacts")
-        value = value.toBool();
+    auto defaultValue = setting->defValue();
+    if (isBooleanApiSetting(setting->id()))
+        defaultValue = defaultValue.toBool();
+    auto value = normalizeSettingVariant(settings->get(setting->id()), defaultValue, setting->id());
     const bool sensitive = isSensitiveSetting(setting->id());
     const bool redacted = sensitive && !reveal;
     return { { "key", setting->id() },
@@ -356,8 +411,7 @@ QJsonObject setSetting(const QJsonObject& parameters, UserInteraction& interacti
         input = *value;
     }
     const auto current = settings->get(key);
-    const auto reference = (key == "PclDownloadSmartConcurrency" || key == "LibraryDownloadPatchesEnabled" || key == "CacheDownloadArtifacts") ? setting->defValue() :
-                           (current.isValid() ? current : setting->defValue());
+    const auto reference = settingTypeReference(setting, current);
     QVariant converted;
     if (!convertSettingValue(input, reference, &converted, &error))
         return ApiResult::failure(error, 2);
@@ -371,6 +425,16 @@ QJsonObject setSetting(const QJsonObject& parameters, UserInteraction& interacti
     }
     if (!settings->set(key, converted))
         return ApiResult::failure(QCoreApplication::translate("OperationService", "Could not set %1.").arg(key));
+    // Compatibility is gated by the Java location override. Preserve the
+    // inherited path and selection mode rather than reviving a stale path.
+    if (instance && key == "IgnoreJavaCompatibility" && settings->contains("OverrideJavaLocation") &&
+        !settings->get("OverrideJavaLocation").toBool()) {
+        const auto inherited = settings->get("JavaPath");
+        settings->set("OverrideJavaLocation", true);
+        settings->set("JavaPath", inherited);
+        if (settings->contains("AutomaticJava"))
+            settings->set("AutomaticJava", APPLICATION->settings()->get("AutomaticJavaSwitch"));
+    }
     if (instance && (key == "MinMemAlloc" || key == "MaxMemAlloc") && settings->contains("OverrideMemory"))
         settings->set("OverrideMemory", true);
     applyRuntimeDownloadSettings(key);
@@ -433,11 +497,14 @@ QJsonObject importSettings(const QJsonObject& parameters, UserInteraction&)
         if (isSensitiveSetting(it.key()) && !allowSensitive) return ApiResult::failure(QCoreApplication::translate("OperationService", "Sensitive setting %1 requires allowSensitive=true.").arg(it.key()), 2);
         const auto current = settings->get(it.key());
         QVariant value;
-        if (!convertSettingValue(it.value(), current.isValid() ? current : setting->defValue(), &value, &error))
+        if (!convertSettingValue(it.value(), settingTypeReference(setting, current), &value, &error))
             return ApiResult::failure(QCoreApplication::translate("OperationService", "%1: %2").arg(it.key(), error), 2);
         converted.append({ it.key(), value });
     }
-    for (const auto& pair : converted) settings->set(pair.first, pair.second);
+    for (const auto& pair : converted) {
+        settings->set(pair.first, pair.second);
+        applyRuntimeDownloadSettings(pair.first);
+    }
     if (instance) instance->saveNow();
     return ApiResult::success(QJsonObject{ { "imported", converted.size() }, { "skippedUnknown", skipped }, { "allowSensitive", allowSensitive } });
 }

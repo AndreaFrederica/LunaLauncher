@@ -82,6 +82,11 @@ private:
     bool findModFile(const QString& modName, QString& pathOut, bool& enabledOut) const;
     QJsonObject getModState(const QString& modName) const;
     QJsonArray listManagedMods(const QString& filter) const;
+    struct KeybindingLanguageSource {
+        QString path;
+        QString resource;  // Empty for an archive that supplies its own resource names.
+    };
+    QList<KeybindingLanguageSource> keybindingLanguageSources(const QJsonArray& resourcePacks) const;
     bool resolveFsPath(const QString& userPath, QString& absolutePathOut) const;
     bool openInstanceFolder(const QString& userPath, bool create);
 

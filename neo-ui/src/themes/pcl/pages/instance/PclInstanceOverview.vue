@@ -5,7 +5,7 @@
         <img :src="icon || fallback" :alt="instance.name" />
         <div class="pcl-overview-copy">
           <div class="pcl-kicker">{{ details?.minecraftVersion || instance.runtime?.minecraft || 'MINECRAFT' }}</div>
-          <h2>{{ instance.name }}</h2>
+          <h2>{{ instance.name?.trim() || instance.id }}</h2>
           <p>{{ instance.type || t('instance.client') }}</p>
         </div>
         <div class="pcl-overview-actions">
@@ -42,6 +42,7 @@
       </div>
       <div class="pcl-actions">
         <PclButton variant="highlight" icon="save" :disabled="busy" @click="emit('save-notes', localNotes)">{{ t('instance.saveNotes') }}</PclButton>
+        <PclButton icon="search" :disabled="busy" @click="emit('action', 'inferName')">{{ t('instance.inferName') }}</PclButton>
         <PclButton icon="pencil" :disabled="busy" @click="emit('action', 'rename')">{{ t('instance.rename') }}</PclButton>
         <PclButton v-if="showFavorite !== false" icon="heart" :disabled="busy" @click="emit('action', 'favorite')">{{ t('instance.favorite') }}</PclButton>
       </div>

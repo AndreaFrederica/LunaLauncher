@@ -47,6 +47,8 @@
 
 #include "QObjectPtr.h"
 #include "archive/ArchiveReader.h"
+#include "PackMetadata.h"
+#include <QCryptographicHash>
 #include "archive/ExtractZipTask.h"
 #include "icons/IconList.h"
 #include "icons/IconUtils.h"
@@ -801,6 +803,28 @@ void InstanceImportTask::extractFinished()
 void InstanceImportTask::extractedFilesPrepared()
 {
     setAbortable(false);
+    // Resolve the name before handing it to the child task: the parent also
+    // supplies the directory name when the staged instance is committed.
+    if (m_instIcon.trimmed().isEmpty()) m_instIcon = "default";
+    if (name().trimmed().isEmpty()) {
+        QString candidate;
+        if (m_modpackType == ModpackType::MultiMC) {
+            INISettingsObject config(FS::PathCombine(m_stagingPath, "instance.cfg"));
+            config.registerSetting("name", QString());
+            candidate = config.get("name").toString().trimmed();
+        } else if (m_modpackType == ModpackType::Flame || m_modpackType == ModpackType::Modrinth) {
+            const auto manifest = m_modpackType == ModpackType::Flame ? "manifest.json" : "modrinth.index.json";
+            QFile file(FS::PathCombine(m_stagingPath, manifest));
+            if (file.open(QIODevice::ReadOnly) && file.size() <= 16 * 1024 * 1024)
+                candidate = PackMetadata::parse(manifest, file.readAll()).value("suggestedName").toString();
+        } else if (m_modpackType == ModpackType::PCLPlain) {
+            candidate = m_pclPlainVersion.trimmed();
+        }
+        if (candidate.isEmpty())
+            candidate = PackMetadata::filename(m_sourceUrl.fileName());
+        if (candidate.isEmpty()) candidate = PackMetadata::filename(m_nestedArchiveName);
+        setName(candidate.isEmpty() ? QStringLiteral("Minecraft Instance") : candidate);
+    }
     switch (m_modpackType) {
         case ModpackType::MultiMC:
             processMultiMC();
@@ -823,13 +847,40 @@ void InstanceImportTask::extractedFilesPrepared()
     }
 }
 
-bool installIcon(QString root, QString instIconKey)
+bool installIcon(QString root, QString& instIconKey, bool pack = false)
 {
     auto importIconPath = IconUtils::findBestIconIn(root, instIconKey);
     if (importIconPath.isNull() || !QFile::exists(importIconPath))
         importIconPath = IconUtils::findBestIconIn(root, "icon.png");
     if (importIconPath.isNull() || !QFile::exists(importIconPath))
         importIconPath = IconUtils::findBestIconIn(FS::PathCombine(root, "overrides"), "icon.png");
+    if (pack) {
+        int best = 0;
+        importIconPath.clear();
+        for (auto prefix : {QString(), QStringLiteral("overrides/"), QStringLiteral("client-overrides/")}) {
+            auto fancy = prefix + "config/fancymenu/minecraftwindow/icons/";
+            QStringList paths{prefix + "icon.png"};
+            for (const auto& file : QDir(QDir(root).filePath(fancy)).entryList(QDir::Files))
+                paths.append(fancy + file);
+            for (const auto& path : paths) {
+                int rank = PackMetadata::iconRank(path);
+                if (!rank) continue;
+                auto absolute = QDir(root).filePath(path);
+                auto data = PackMetadata::read(absolute, 4 * 1024 * 1024);
+                int score = PackMetadata::iconScore(data, rank);
+                if (score <= best) continue;
+                best = score;
+                importIconPath = absolute;
+                instIconKey = "pack_" + QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+            }
+        }
+        if (!best) return false;
+        auto icons = APPLICATION->icons();
+        auto filename = instIconKey + ".png";
+        auto destination = QDir(icons->getDirectory()).filePath(filename);
+        if (!QFile::exists(destination)) icons->installIcon(importIconPath, filename);
+        return QFile::exists(destination);
+    }
     if (!importIconPath.isNull() && QFile::exists(importIconPath)) {
         // import icon
         auto iconList = APPLICATION->icons();
@@ -907,7 +958,7 @@ void InstanceImportTask::processFlame()
     if (m_instIcon == "default") {
         auto iconKey = QString("Flame_%1_Icon").arg(name());
 
-        if (installIcon(m_stagingPath, iconKey)) {
+        if (installIcon(m_stagingPath, iconKey, true)) {
             m_instIcon = iconKey;
         }
     }
@@ -1015,7 +1066,7 @@ void InstanceImportTask::processModrinth()
     if (m_instIcon == "default") {
         auto iconKey = QString("Modrinth_%1_Icon").arg(name());
 
-        if (installIcon(m_stagingPath, iconKey)) {
+        if (installIcon(m_stagingPath, iconKey, true)) {
             m_instIcon = iconKey;
         }
     }

@@ -17,6 +17,7 @@ Windows、Linux AppImage 与 Linux 便携目录包使用各自的更新协议 1�
 - 在同盘临时目录完整校验并解压后，旧目录改名保留；保留 `UserData`、数据路径标记，以及不与新版程序冲突的未知文件（冲突文件留在旧备份），删除旧安装清单中已被新版移除的程序文件。更新安装器、安装记录与 Windows 当前用户的卸载、URL/文件关联注册；不重新建立快捷方式。
 - 便携布局若从程序目录旁的 Setup.exe 启动，更新会在验证新程序后按原文件名替换该入口。旧安装可通过当前或备份中的安装器识别外部入口，识别到唯一匹配时才会替换。外部入口被占用导致替换失败时，恢复原程序目录。
 - 新程序必须在 15 秒内通过 `--version` 检查。替换或验证等可捕获错误会恢复原目录及用户数据；成功后在旁边保留 `.luna-update-backup-*`，路径写入 `.luna-update.json` 与更新日志。
+- 新版首次打开主界面后可多选清理更新备份。Classic 可从「帮助 → 更新备份」再次打开列表，NeoUI 的入口位于更新设置。列表显示目录修改时间和文件大小，删除前会确认。无法根据旧安装清单确认内容的备份可打开文件夹查看。
 - 重启保持发起更新的 Classic/NeoUI 以及原有数据目录（Classic 使用 `--dir`，NeoUI 使用其原生支持的 `LUNA_LAUNCHER_DATA`）。日志为数据目录下的 `logs/prism_launcher_update.log`，失败另写 `.prism_launcher_update.fail`。
 
 ### 发布
@@ -47,7 +48,7 @@ CI 将 `v11.0.2`、`v11.0.2-20261118`、`v11.0.2-20261118r1` 归为正式版本�
 
 Windows 验证入口：`pixi run installer-shell-test`；Meson 的 `WindowsUpdateManifest_test`；`tests/windows_update_smoke.py` 使用真实 Release SFX 在临时便携目录验证替换、校验和回滚；`tests/windows_update_handoff_smoke.py` 在临时安装内使用真实 NeoUI 和 MCP，替换外部更新器为无副作用程序以验证交接响应、原生退出和 CLI 回收。完整在线升级仍需发布带清单的新 Release 后验证。
 
-当前 SHA-256 以 HTTPS GitHub Release 清单为可信来源，尚未引入独立离线签名。`--version` 验证不等于完整 UI 启动健康检查。断电/强制结束工作进程后的自动恢复、备份保留数量及临时目录自动清理仍需后续完善；保留备份可用于人工恢复。成功后的备份只保留旧程序，`UserData` 已移回当前目录，人工恢复时必须保留当前用户数据。旧安装若没有文件清单，会保守保留未知文件。外部游戏/实例数据不会为更新被复制或清理。
+当前 SHA-256 以 HTTPS GitHub Release 清单为可信来源，尚未引入独立离线签名。`--version` 验证不等于完整 UI 启动健康检查。断电/强制结束工作进程后的自动恢复及临时目录自动清理仍需后续完善。保留的备份可用于人工恢复。`UserData` 已移回当前目录，人工恢复时必须保留当前用户数据。备份可能留有更新时发生路径冲突的文件。外部游戏/实例数据不会为更新被复制或清理。
 
 ## Linux AppImage
 

@@ -106,6 +106,14 @@ const fileLog = ref('');
 
 const execute = melodyExecute;
 async function workspaceAction(operation: string) {
+  if (operation === 'inferName') {
+    try {
+      const info:any = await execute('instance.inferName', { instance: props.instanceId });
+      newName.value = info.suggestedName;
+      renameOpen.value = true;
+    } catch (e) { error.value = String(e); }
+    return;
+  }
   if (operation === 'rename') { newName.value = instance.value?.name || ''; renameOpen.value = true; return; }
   if (operation === 'update') { await runTask('instance.update', { instance: props.instanceId }); return; }
   if (operation === 'open-saves' || operation === 'open-mods') { await action('instance.open-folder', { instance: props.instanceId, kind: operation.slice(5) }); return; }

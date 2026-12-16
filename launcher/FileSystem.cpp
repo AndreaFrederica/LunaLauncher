@@ -887,7 +887,13 @@ QString RemoveInvalidPathChars(QString path, QChar replaceWith)
 QString DirNameFromString(QString string, QString inDir)
 {
     int num = 0;
-    QString baseName = RemoveInvalidFilenameChars(string, '-');
+    QString baseName = RemoveInvalidFilenameChars(string.trimmed(), '-');
+    // Empty names resolve to the parent itself, making the first collision
+    // suffix '(1)' the entire directory name. Never use dot entries either.
+    while (baseName.endsWith('.') || baseName.endsWith(' '))
+        baseName.chop(1);
+    if (baseName.isEmpty())
+        baseName = QStringLiteral("Unnamed");
     QString dirName;
     do {
         if (num == 0) {

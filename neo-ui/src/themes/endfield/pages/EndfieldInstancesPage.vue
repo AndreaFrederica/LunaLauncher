@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <template>
+  <PackImportDialog v-model="importOpen" @submit="importInstance" />
   <div class="ef-instances">
     <div class="ef-instances__toolbar">
       <EfSearchBox v-model="query" placeholder="按名称、版本、分组筛选" />
       <EfButton variant="accent" icon="add" @click="openCreate">新建实例</EfButton>
-      <EfButton icon="upload_file" :disabled="busy" @click="importInstance">导入</EfButton>
+      <EfButton icon="upload_file" :disabled="busy" @click="importOpen = true">导入</EfButton>
     </div>
 
     <div v-if="filtered.length" class="ef-instances__table">
@@ -16,11 +17,11 @@
         <span>状态</span>
         <span>操作</span>
       </div>
-      <article v-for="(item, index) in filtered" :key="item.id" class="ef-instance-row" :class="{ current: item.id === selected?.id }">
+      <article v-for="(item, index) in filtered" :key="item.id" class="ef-instance-row" @contextmenu.prevent="openActions(item)" :class="{ current: item.id === selected?.id }">
         <EfField :value="String(index + 1).padStart(3, '0')" />
         <button type="button" class="ef-instance-row__name" @click="emit('select', item)">
           <span class="ef-instance-row__icon"><img v-if="icons?.[item.id]" :src="icons[item.id]" alt="" /><span v-else class="material-icons">inventory_2</span><InstanceFormatBadge :instance="item" /></span>
-          <strong>{{ item.name }}</strong>
+          <strong>{{ item.name?.trim() || item.id }}</strong>
         </button>
         <span class="ef-instance-row__version">{{ instanceVersion(item) }}</span>
         <span class="ef-instance-row__group">{{ item.group || '—' }}</span>
@@ -52,6 +53,7 @@
       <p class="ef-action-copy">{{ actionTarget?.name }}</p>
       <EfInput v-if="actionKind" v-model="actionValue" :placeholder="actionKind === 'group' ? '分组名称' : '新名称'" />
       <div class="ef-action-list">
+        <EfButton variant="ghost" icon="search" @click="inferName">推断实例名称</EfButton>
         <EfButton variant="ghost" icon="edit" @click="startRename('rename')">重命名</EfButton>
         <EfButton variant="ghost" icon="content_copy" @click="startRename('copy')">复制</EfButton>
         <EfButton variant="ghost" icon="folder" @click="startRename('group')">移动分组</EfButton>
@@ -68,6 +70,7 @@
 </template>
 
 <script setup lang="ts">
+import PackImportDialog from '../../../components/PackImportDialog.vue';
 import { useInstanceDraft } from '../../../common/launcher-session';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -219,11 +222,12 @@ async function createInstance() {
   }
 }
 
-async function importInstance() {
+const importOpen = ref(false);
+async function importInstance(path:string, name:string) {
   try {
-    const path = window.prompt('整合包或实例压缩包路径');
+    const parameters = { source: path, ...(name ? { name } : {}) };
     if (!path) return;
-    let task: any = await props.execute('neo.task.start', { operation: 'instance.import', priority: 'high', parameters: { source: path } });
+    let task: any = await props.execute('neo.task.start', { operation: 'instance.import', priority: 'high', parameters });
     while (task && !task.finished) {
       await new Promise(resolve => setTimeout(resolve, 400));
       task = await props.execute('neo.task.status', { taskId: task.taskId });
@@ -245,6 +249,17 @@ function openActions(instance: any) {
   actionKind.value = '';
   actionValue.value = '';
   actionOpen.value = true;
+}
+
+async function inferName() {
+  const id = actionTarget.value?.id;
+  if (!id) return;
+  try {
+    const info:any = await props.execute('instance.inferName', { instance:id });
+    if (!actionOpen.value || actionTarget.value?.id !== id) return;
+    startRename('rename');
+    actionValue.value = info.suggestedName;
+  } catch(e) { emit('toast', 'error', '推断失败', String(e)); }
 }
 
 function startRename(kind: 'rename' | 'copy' | 'group') {

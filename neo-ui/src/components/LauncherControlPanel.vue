@@ -31,6 +31,7 @@
     <div v-else-if="tab==='updates'" class="q-mt-md">
       <q-toggle dark v-model="update.automatic" :label="t('neo.auto2.kf54e16b861')" /><q-toggle dark v-model="update.beta" :label="t('neo.auto2.k414244df13')" class="q-ml-md" /><q-input dark outlined type="number" v-model.number="update.intervalSeconds" :label="t('neo.auto2.k1c03f013bd')" class="q-mt-md" />
       <div class="row q-gutter-sm q-mt-md"><q-btn color="primary" :label="t('neo.auto2.k6de0ba5064')" :disable="busy" @click="saveUpdate" /><q-btn flat :label="t('neo.auto2.ka6df38586d')" :disable="busy" @click="checkUpdates" /><q-btn flat :label="t('neo.auto2.ke1ef0250c0')" :disable="busy" @click="listReleases" /></div>
+      <UpdateBackupManager v-if="backupCleanupSupported" :execute="execute" :busy="busy" class="q-mt-sm" />
       <q-list v-if="releases.length" bordered separator class="q-mt-md"><q-item v-for="release in releases" :key="release.tag || release.versionTag"><q-item-section><q-item-label>{{ release.name || release.tag || release.versionTag }}</q-item-label><q-item-label caption>{{ release.publishedAt || release.date || '' }}</q-item-label></q-item-section><q-item-section side><q-btn flat :label="t('neo.auto2.k087db63ab1')" :disable="busy" @click="applyRelease(release)" /></q-item-section></q-item></q-list>
     </div>
 
@@ -45,8 +46,10 @@
 import { useI18n } from "vue-i18n";
 const { t } = useI18n();
 import { onMounted, ref } from 'vue';
+import UpdateBackupManager from './UpdateBackupManager.vue';
 const props=defineProps<{busy:boolean;execute:(op:string,p?:Record<string,unknown>)=>Promise<any>}>();
 const tab=ref('appearance'),error=ref(''),themes=ref<any[]>([]),iconThemes=ref<any[]>([]),backgrounds=ref<any[]>([]),installedPacks=ref<any[]>([]),languages=ref<any[]>([]),language=ref(''),useSystemLocale=ref(false),appearance=ref<any>({theme:'',icons:'',background:''}),proxy=ref<any>({type:'None',host:'',port:0,username:'',password:''}),proxyResult=ref(''),update=ref<any>({automatic:true,beta:false,intervalSeconds:86400}),releases=ref<any[]>([]),news=ref<any[]>([]);
+const backupCleanupSupported = ref(false);
 async function attempt(action:()=>Promise<any>){error.value='';try{return await action();}catch(e){error.value=String(e);}}
 async function loadAppearance(){await attempt(async()=>{const r=await props.execute('appearance.catalog');themes.value=r.themes||r.applicationThemes||[];iconThemes.value=r.icons||r.iconThemes||[];backgrounds.value=r.backgrounds||[];installedPacks.value=[...themes.value.map((x:any)=>({...x,kind:'theme'})),...iconThemes.value.map((x:any)=>({...x,kind:'icons'})),...backgrounds.value.map((x:any)=>({...x,kind:'background'}))];const current=r.selected||r.current||{};appearance.value={...appearance.value,...current};});}
 async function loadLanguage(){await attempt(async()=>{const r=await props.execute('language.list');languages.value=r.languages||r;language.value=r.current||r.language||language.value;useSystemLocale.value=Boolean(r.useSystemLocale);});}
@@ -57,7 +60,7 @@ async function removePack(pack:any){await attempt(async()=>{await props.execute(
 async function loadProxy(){await attempt(async()=>{proxy.value={...proxy.value,...await props.execute('network.proxy.get')};});}
 async function saveProxy(){await attempt(async()=>{await props.execute('network.proxy.set',proxy.value);await loadProxy();});}
 async function testProxy(){await attempt(async()=>{const r=await props.execute('network.proxy.test',{url:'https://launcher.mojang.com',timeoutMs:10000});proxyResult.value=r.message||t('neo.extra.connectionSucceeded',{status:r.status||'OK'});});}
-async function loadUpdate(){await attempt(async()=>{update.value={...update.value,...await props.execute('launcher.update.status')};});}
+async function loadUpdate(){await attempt(async()=>{const { backupCleanupSupported: supported, ...status } = await props.execute('launcher.update.status');backupCleanupSupported.value = supported === true;update.value={...update.value,...status};});}
 async function saveUpdate(){await attempt(async()=>{await props.execute('launcher.update.configure',update.value);await loadUpdate();});}
 async function checkUpdates(){await attempt(async()=>{const r=await props.execute('launcher.update.check');releases.value=r.available?[r]:[];});}
 async function listReleases(){await attempt(async()=>{const r=await props.execute('launcher.update.releases');releases.value=r.releases||r;});}

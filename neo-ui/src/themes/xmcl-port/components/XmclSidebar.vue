@@ -12,9 +12,14 @@
     <div class="sidebar__divider" />
     <div class="sidebar__instances" role="group" :aria-label="t('nav.instances')">
       <div v-for="instance in instances" :key="instance.id" class="sidebar-instance" :class="{ dragging: dragging === instance.id }">
+        <q-menu context-menu touch-position>
+          <q-list><q-item clickable v-close-popup @click.stop="inferName?.(instance)">
+            <q-item-section>{{ t('instance.inferName') }}</q-item-section>
+          </q-item></q-list>
+        </q-menu>
         <button class="sidebar-item sidebar-instance__button" :class="{ active: selected?.id === instance.id, running: instance.running }" :title="instance.name" draggable="true" @click="emit('select', instance)" @dblclick="emit('launch', instance)" @dragstart="dragging = instance.id" @dragend="dragging = ''" @drop.prevent="onDrop(instance)">
           <span class="sidebar-instance__indicator" />
-          <span class="sidebar-instance__content"><span class="sidebar-instance__icon"><img :src="icons[instance.id] || fallback" :alt="instance.name" draggable="false" /><InstanceFormatBadge :instance="instance" /></span><span class="sidebar-instance__name">{{ instance.name }}</span><span v-if="instance.running" class="sidebar-instance__status"><span class="material-icons">play_arrow</span></span></span>
+          <span class="sidebar-instance__content"><span class="sidebar-instance__icon"><img :src="icons[instance.id] || fallback" :alt="instance.name" draggable="false" /><InstanceFormatBadge :instance="instance" /></span><span class="sidebar-instance__name">{{ instance.name?.trim() || instance.id }}</span><span v-if="instance.running" class="sidebar-instance__status"><span class="material-icons">play_arrow</span></span></span>
         </button>
       </div>
       <button id="create-instance-button" class="sidebar-item sidebar-add" :aria-label="t('nav.addInstance')" @click="emit('add')"><span class="sidebar-item__content"><span class="material-icons">add</span><span class="sidebar-item__label">{{ t('nav.addInstance') }}</span></span></button>
@@ -32,6 +37,9 @@
   </aside>
 </template>
 <script setup lang="ts">
+import { inject as injectAction } from 'vue';
+const inferName = injectAction<(instance:any)=>Promise<void>>('inferInstanceName');
+
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import fallback from '../assets/minecraft.webp';

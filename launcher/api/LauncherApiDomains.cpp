@@ -45,6 +45,7 @@
 #include <QDir>
 #include <QDateTime>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QEventLoop>
 #include "api/LauncherApiSupport.h"
 #include <QFile>
@@ -66,11 +67,16 @@
 #include <QImageReader>
 #include <QBuffer>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSysInfo>
 #include <memory>
 #include "updater/ExternalUpdater.h"
 #include "updater/prismupdater/AppImageUpdate.h"
 #include "updater/prismupdater/LinuxPortable.h"
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 namespace {
 
@@ -826,6 +832,150 @@ QSettings updateSettings()
     return QSettings(QDir(APPLICATION->dataRoot()).filePath("lunalauncher_update.cfg"), QSettings::IniFormat);
 }
 
+#ifdef Q_OS_WIN
+bool plainBackupEntry(const QFileInfo& entry)
+{
+    const auto path = QDir::toNativeSeparators(entry.absoluteFilePath());
+    const auto attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(path.utf16()));
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+QJsonObject backupRecord(const QDir& directory, const QString& name)
+{
+    const QFileInfo entry(directory, name);
+    if (!entry.isFile() || !plainBackupEntry(entry) || entry.size() > 4 * 1024 * 1024)
+        return {};
+    QFile file(entry.absoluteFilePath());
+    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject{};
+}
+
+QString windowsBackupPath(const QString& value)
+{
+    auto path = QDir::fromNativeSeparators(value);
+    // Rust's Windows canonicalize() stores extended-length paths in these records.
+    if (path.startsWith("//?/UNC/", Qt::CaseInsensitive))
+        path = "//" + path.mid(8);
+    else if (path.startsWith("//?/"))
+        path.remove(0, 4);
+    return QDir::isAbsolutePath(path) ? QDir::cleanPath(path) : QString();
+}
+
+QJsonObject inspectWindowsBackup(const QFileInfo& root, const QDir& installation, const QString& recordedBackup,
+                                QFileInfoList* contents = nullptr)
+{
+    if (!root.isDir() || !root.fileName().startsWith(".luna-update-backup-") || !plainBackupEntry(root))
+        return {};
+    const QDir backup(root.absoluteFilePath());
+    const auto record = backupRecord(backup, ".luna-install.json");
+    const auto original = windowsBackupPath(record.value("install_dir").toString());
+    const bool latest = recordedBackup.compare(backup.path(), Qt::CaseInsensitive) == 0;
+    const bool belongsToInstallation = !original.isEmpty() && original.compare(installation.path(), Qt::CaseInsensitive) == 0;
+    if (!belongsToInstallation && (!original.isEmpty() || !latest))
+        return {};
+
+    QSet<QString> files{ ".luna-install.json", ".luna-update.json", "luna-installer-shell.exe" };
+    QSet<QString> folders;
+    const auto manifest = record.value("installed_entries").toArray();
+    for (const auto& value : manifest) {
+        auto name = QDir::fromNativeSeparators(value.toString()).toCaseFolded();
+        if (name.isEmpty() || QDir::isAbsolutePath(name) || name.contains(':') || name.split('/').contains(".."))
+            continue;
+        if (name.endsWith('/')) {
+            name.chop(1);
+            folders.insert(name);
+        } else {
+            files.insert(name);
+        }
+        for (auto slash = name.lastIndexOf('/'); slash > 0; slash = name.lastIndexOf('/', slash - 1))
+            folders.insert(name.left(slash));
+    }
+    // These can be left behind by older updates or when paths collide.
+    const QSet<QString> userEntries{ "userdata", "instances", "accounts.json", "lunalauncher.cfg",
+                                     "portable.txt", "portable.txt.disabled", ".luna-data-dir", ".luna-use-system-data" };
+    const auto data = QFileInfo(APPLICATION->dataRoot()).canonicalFilePath().toCaseFolded();
+    const auto pathKey = backup.path().toCaseFolded();
+    bool removable = belongsToInstallation && files.contains("lunalauncher.exe")
+                     && data != pathKey && !data.startsWith(pathKey + '/');
+    bool completeSize = true;
+    qint64 bytes = 0;
+    QStringList pending{ QString() };
+    while (!pending.isEmpty()) {
+        const auto relative = pending.takeLast();
+        const QDir directory(backup.filePath(relative));
+        const QFileInfo directoryInfo(directory.absolutePath());
+        if (!directoryInfo.isReadable() || !plainBackupEntry(directoryInfo)) {
+            completeSize = false;
+            continue;
+        }
+        for (const auto& entry : directory.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)) {
+            const auto child = relative.isEmpty() ? entry.fileName() : relative + '/' + entry.fileName();
+            const auto key = child.toCaseFolded();
+            if (!plainBackupEntry(entry)) {
+                completeSize = false;
+                continue;
+            }
+            if (entry.isDir()) {
+                pending.append(child);
+                removable &= folders.contains(key);
+            } else if (entry.isFile()) {
+                bytes += entry.size();
+                removable &= files.contains(key);
+            } else {
+                completeSize = false;
+            }
+            removable &= !userEntries.contains(key.section('/', 0, 0));
+            if (contents && key != ".luna-install.json") contents->append(entry);
+        }
+    }
+    return { { "id", root.fileName() }, { "path", backup.path() },
+             { "modified", root.lastModified().toUTC().toString(Qt::ISODate) },
+             { "bytes", completeSize ? QJsonValue(bytes) : QJsonValue(QJsonValue::Null) },
+             { "latest", latest }, { "removable", removable && completeSize } };
+}
+
+bool removeInspectedBackup(const QFileInfo& root, const QFileInfoList& contents)
+{
+    const auto rootPath = root.absoluteFilePath();
+    // Children were enumerated after their parents. Remove them in reverse
+    // order, using rmdir so that a newly added file is never deleted.
+    for (auto it = contents.crbegin(); it != contents.crend(); ++it) {
+        const QFileInfo entry(it->absoluteFilePath());
+        if (!entry.absoluteFilePath().startsWith(rootPath + '/') || !plainBackupEntry(root) ||
+            !plainBackupEntry(entry) || entry.isDir() != it->isDir())
+            return false;
+        auto parent = entry.dir();
+        while (parent.absolutePath() != rootPath) {
+            if (!plainBackupEntry(QFileInfo(parent.absolutePath())) || !parent.cdUp())
+                return false;
+        }
+        if (entry.isDir() ? !entry.dir().rmdir(entry.fileName()) : !QFile::remove(entry.absoluteFilePath()))
+            return false;
+    }
+    const QDir remaining(rootPath);
+    const auto entries = remaining.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    if (entries.size() != 1 || entries.first().compare(".luna-install.json", Qt::CaseInsensitive) != 0 || !plainBackupEntry(root))
+        return false;
+    const QFileInfo record(remaining, entries.first());
+    return plainBackupEntry(record) && QFile::remove(record.absoluteFilePath()) && root.dir().rmdir(root.fileName());
+}
+
+QDir windowsBackupInstallation()
+{
+    return QDir(QFileInfo(QCoreApplication::applicationDirPath()).canonicalFilePath());
+}
+
+QString recordedWindowsBackup(const QDir& installation)
+{
+    const auto state = backupRecord(installation, ".luna-update.json");
+    return windowsBackupPath(state.value("backupDirectory").toString());
+}
+
+QString windowsUpdateLockPath(const QDir& installation)
+{
+    return QFileInfo(installation.absolutePath()).dir().filePath("." + installation.dirName() + ".luna-update.lock");
+}
+#endif
+
 QString packageUpdateReason()
 {
     if (DesktopServices::isFlatpak())
@@ -837,7 +987,9 @@ QJsonObject updateStatus()
 {
 #ifdef Q_OS_WIN
     constexpr bool supported = true;
+    constexpr bool backupCleanupSupported = true;
 #else
+    constexpr bool backupCleanupSupported = false;
     const bool supported = !DesktopServices::isFlatpak() &&
         (!AppImageUpdate::runningImage(QCoreApplication::applicationDirPath()).isEmpty() ||
          !LinuxPortable::runningRoot(QCoreApplication::applicationDirPath()).isEmpty());
@@ -854,6 +1006,7 @@ QJsonObject updateStatus()
         logTail = logFile.read(262144);
     }
     return ApiResult::success(QJsonObject{ { "supported", supported }, { "unsupportedReason", supported ? QString() : packageUpdateReason() },
+                                                   { "backupCleanupSupported", backupCleanupSupported },
                                                    { "managedBy", DesktopServices::isFlatpak() ? "flatpak" : "" },
                                                    { "automatic", settings.value("auto_check", true).toBool() },
                                                    { "intervalSeconds", settings.value("update_interval", 86400).toInt() },
@@ -1342,6 +1495,70 @@ QJsonObject launcherAccountSnapshot()
 
 QJsonObject launcherUpdateSnapshot() { return updateStatus().value("data").toObject(); }
 
+QJsonObject launcherUpdateBackups(bool prompt)
+{
+    QJsonArray backups;
+#ifdef Q_OS_WIN
+    const auto installation = windowsBackupInstallation();
+    const auto recent = recordedWindowsBackup(installation);
+    auto settings = updateSettings();
+    const auto key = QStringLiteral("backup_prompt/") + QString::fromLatin1(
+        QCryptographicHash::hash(installation.path().toCaseFolded().toUtf8(), QCryptographicHash::Sha256).toHex());
+    if (QFileInfo::exists(windowsUpdateLockPath(installation)) ||
+        (prompt && (recent.isEmpty() || settings.value(key).toString() == recent)))
+        return { { "backups", backups } };
+
+    const auto parent = QFileInfo(installation.absolutePath()).dir();
+    for (const auto& entry : parent.entryInfoList({ ".luna-update-backup-*" }, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Time)) {
+        auto backup = inspectWindowsBackup(entry, installation, recent);
+        if (backup.isEmpty()) continue;
+        if (backup.value("latest").toBool())
+            backups.prepend(backup);
+        else
+            backups.append(backup);
+    }
+    if (prompt && !backups.isEmpty()) {
+        settings.setValue(key, recent);
+        settings.sync();
+    }
+#else
+    Q_UNUSED(prompt);
+#endif
+    return { { "backups", backups } };
+}
+
+QJsonObject removeLauncherUpdateBackups(const QJsonArray& ids)
+{
+    QJsonArray removed, failed;
+#ifdef Q_OS_WIN
+    const auto installation = windowsBackupInstallation();
+    QFile lock(windowsUpdateLockPath(installation));
+    if (!lock.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        return ApiResult::failure(QObject::tr("Could not lock this installation for backup cleanup. Check its permissions and retry after the current update."));
+    const auto unlock = qScopeGuard([&] { lock.remove(); });
+    const auto parent = QFileInfo(installation.absolutePath()).dir();
+    const auto recent = recordedWindowsBackup(installation);
+    for (const auto& value : ids) {
+        const auto id = value.toString();
+        if (!id.startsWith(".luna-update-backup-") || id.contains('/') || id.contains('\\') || id.contains(':') ||
+            id.endsWith('.') || id.endsWith(' ') || id.contains(QChar::Null)) {
+            failed.append(value);
+            continue;
+        }
+        const QFileInfo entry(parent, id);
+        QFileInfoList contents;
+        const auto backup = inspectWindowsBackup(entry, installation, recent, &contents);
+        if (backup.value("removable").toBool() && removeInspectedBackup(entry, contents))
+            removed.append(id);
+        else
+            failed.append(id);
+    }
+#else
+    Q_UNUSED(ids);
+#endif
+    return ApiResult::success(QJsonObject{ { "removed", removed }, { "failed", failed } });
+}
+
 void registerLauncherApiDomains(LauncherApi& api)
 {
     api.registerOperation({ "launcher.news", "Load launcher news using the existing feed parser and cache. Content contains HTML to sanitize in the frontend.", objectSchema({}), "launcher" },
@@ -1532,6 +1749,17 @@ void registerLauncherApiDomains(LauncherApi& api)
                            [](const QJsonObject& p, UserInteraction&) { return proxyTest(p); });
     api.registerOperation({ "launcher.update.status", "Read launcher updater state and persisted preferences.", objectSchema({}) },
                            [](const QJsonObject&, UserInteraction&) { return updateStatus(); });
+    api.registerOperation({ "launcher.update.backups", "List Windows update backups for this installation.",
+                            objectSchema({ { "prompt", boolProperty("Return the list only once after an update.") } }), "updates" },
+                           [](const QJsonObject& p, UserInteraction&) {
+                               return ApiResult::success(launcherUpdateBackups(p.value("prompt").toBool()));
+                           });
+    api.registerOperation({ "launcher.update.backups.remove", "Remove selected Windows update backups for this installation.",
+                            objectSchema({ { "ids", QJsonObject{ { "type", "array" }, { "items", stringProperty("Backup ID.") } } } }, { "ids" }),
+                            "updates", true },
+                           [](const QJsonObject& p, UserInteraction&) {
+                               return removeLauncherUpdateBackups(p.value("ids").toArray());
+                           });
     api.registerOperation({ "launcher.update.configure", "Configure automatic, beta, and interval updater preferences.",
                             objectSchema({ { "automatic", boolProperty("Enable automatic update checks.") },
                                            { "intervalSeconds", QJsonObject{ { "type", "integer" } } },

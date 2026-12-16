@@ -141,8 +141,9 @@ async function runTask(operation: string, parameters: Record<string, unknown>, m
 
 async function workspaceAction(operation: string) {
   try {
-    if (operation === 'rename') {
-      const name = window.prompt(t('instance.rename'), instance.value?.name || '');
+    if (operation === 'rename' || operation === 'inferName') {
+      const info:any = operation === 'inferName' ? await execute('instance.inferName', {instance:props.instanceId}) : null;
+      const name = window.prompt(info ? t('instance.inferName') + ' · ' + info.source : t('instance.rename'), info?.suggestedName || instance.value?.name || '');
       if (name?.trim()) { await execute('instance.rename', { instance: props.instanceId, name: name.trim() }); await refresh(); }
       return;
     }

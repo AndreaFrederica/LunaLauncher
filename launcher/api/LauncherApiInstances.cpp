@@ -23,6 +23,7 @@
 #include "cli/HeadlessBlockedMods.h"
 #include "DesktopServices.h"
 #include "InstanceImportTask.h"
+#include "PackMetadata.h"
 #include "InstanceList.h"
 #include "InstanceStore.h"
 #include "InstanceTask.h"
@@ -372,7 +373,7 @@ QJsonObject createInstance(const QJsonObject& parameters, UserInteraction& inter
     const auto type = parameters.value("type").toString().trimmed().toLower();
     const auto name = parameters.value("name").toString().trimmed();
     const auto group = parameters.value("group").toString();
-    const auto icon = parameters.value("icon").toString("default");
+    const auto icon = parameters.value("icon").toString("default").trimmed();
 
     InstanceTask* rawTask = nullptr;
     if (!source.isEmpty()) {
@@ -449,7 +450,7 @@ QJsonObject createInstance(const QJsonObject& parameters, UserInteraction& inter
     if (!name.isEmpty())
         rawTask->setName(name);
     rawTask->setGroup(group);
-    rawTask->setIcon(icon);
+    rawTask->setIcon(icon.isEmpty() ? QStringLiteral("default") : icon);
 
     /* target-store installation is handled by the shared writer below. */
     return installInstanceTaskToStore(api, rawTask, parameters, interaction);
@@ -840,6 +841,48 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
 
 void registerInstanceApiOperations(LauncherApi& api)
 {
+    api.registerOperation({ "instance.inspectImport", "Preview a local pack without installing it.",
+        ApiSupport::schema({ { "source", ApiSupport::string("Local archive path.") } }, { "source" }), "instances" },
+        [](const QJsonObject& p, UserInteraction&) {
+            auto path = p.value("source").toString().trimmed();
+            if (QUrl(path).isLocalFile()) path = QUrl(path).toLocalFile();
+            if (!QFileInfo(path).isFile()) return ApiResult::failure("Archive not found.", 2);
+            return ApiResult::success(PackMetadata::inspect(path));
+        });
+    api.registerOperation({ "instance.inferName", "Suggest a name without modifying the instance.",
+        ApiSupport::schema({ { "instance", ApiSupport::string("Installed instance ID.") } }, { "instance" }), "instances" },
+        [](const QJsonObject& p, UserInteraction&) {
+            auto inst = findInstance(p.value("instance").toString());
+            if (!inst) return ApiResult::failure("Instance not found.", 2);
+            auto answer = [](QString name, QString source) {
+                return ApiResult::success(QJsonObject{{"suggestedName", name}, {"source", source}});
+            };
+            QDir root(inst->instanceRoot());
+            for (auto path : {"flame/manifest.json", "mrpack/modrinth.index.json", "manifest.json", "modrinth.index.json"}) {
+                auto name = PackMetadata::parse(path, PackMetadata::read(root.filePath(path)))["suggestedName"].toString();
+                if (!name.isEmpty()) return answer(name, path);
+            }
+            auto managed = PackMetadata::suggested(inst->getManagedPackName(), inst->getManagedPackVersionName());
+            if (!managed.isEmpty()) return answer(managed, "ManagedPackName");
+            for (auto path : {"config/fancymenu/config.txt", "config/CustomMainMenu/mainmenu.json"}) {
+                auto text = QString::fromUtf8(PackMetadata::read(QDir(inst->gameRoot()).filePath(path), 256 * 1024));
+                auto title = QRegularExpression(R"rx((?im)^\s*"?(?:window_?title|custom_?window_?title)"?\s*[:=]\s*"?([^"\r\n]+))rx").match(text).captured(1).trimmed();
+                if (!title.isEmpty() && title.size() <= 128 && title != "Minecraft") return answer(title, path);
+            }
+            auto folder = root.dirName().trimmed();
+            if (!folder.isEmpty() && !folder.contains(QRegularExpression(R"(^\(\d+\)$)"))) return answer(folder, "Directory");
+            auto components = QJsonDocument::fromJson(PackMetadata::read(root.filePath("mmc-pack.json"))).object()["components"].toArray();
+            QString mc, loader;
+            for (auto item : components) {
+                auto uid = item.toObject()["uid"].toString();
+                auto version = item.toObject()["version"].toString();
+                if (uid == "net.minecraft") mc = version;
+                else if (QStringList{"net.minecraftforge", "net.fabricmc.fabric-loader", "net.neoforged", "org.quiltmc.quilt-loader"}.contains(uid))
+                    loader = uid.section('.', -1) + " " + version;
+            }
+            if (!mc.isEmpty()) return answer(("Minecraft " + mc + " " + loader).trimmed(), "mmc-pack.json");
+            return ApiResult::failure("No usable instance name found.", 2);
+        });
     api.registerOperation({ "instance.get", "Read one complete instance object for frontend adapters.",
                             ApiSupport::schema({ { "instance", ApiSupport::string("Installed instance ID, managed name, or display name.") } }, { "instance" }), "instances" },
                            [](const QJsonObject& p, UserInteraction&) {

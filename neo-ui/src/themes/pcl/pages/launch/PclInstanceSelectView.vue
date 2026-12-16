@@ -61,7 +61,7 @@
             <div class="pcl-instance-card__items">
               <div v-for="item in group.items" :key="item.id" class="pcl-instance-row-wrap" @contextmenu.prevent="openContext(item, $event)">
                 <PclListItem
-                  :title="item.name"
+                  :title="item.name?.trim() || item.id"
                   :info="instanceInfo(item)"
                   :selected="item.id === selected?.id"
                   @click="emit('select', item)"
@@ -91,6 +91,7 @@
     <div v-if="contextOpen" class="pcl-select-menu-backdrop" @click="closeContext" @contextmenu.prevent="closeContext" />
     <div v-if="contextOpen && contextItem" class="pcl-select-menu" :style="{ left: `${contextPos.x}px`, top: `${contextPos.y}px` }" role="menu" @click.stop>
       <div class="pcl-select-menu__head">{{ contextItem.name || t('pcl.instanceSelect.actions') }}</div>
+      <button type="button" @click="runContextAction('inferName')"><PclIcon name="search" :size="15" /><span>{{ t('instance.inferName') }}</span></button>
       <button type="button" @click="runContextAction('rename')"><PclIcon name="pencil" :size="15" /><span>{{ t('instance.rename') }}</span></button>
       <button type="button" @click="runContextAction('group')"><PclIcon name="folder-open" :size="15" /><span>{{ t('app.moveGroup') }}</span></button>
       <button type="button" @click="runContextAction('copy')"><PclIcon name="copy" :size="15" /><span>{{ t('xmcl.instance.copy') }}</span></button>
@@ -159,7 +160,7 @@ const contextPos = ref({ x: 0, y: 0 });
 function openContext(item: any, event?: MouseEvent) {
   contextItem.value = item;
   const menuWidth = 210;
-  const menuHeight = 290;
+  const menuHeight = 334;
   const rawX = event ? event.clientX : Math.round(window.innerWidth / 2);
   const rawY = event ? event.clientY : Math.round(window.innerHeight / 2);
   contextPos.value = {

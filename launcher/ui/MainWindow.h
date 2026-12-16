@@ -141,6 +141,7 @@ class MainWindow : public QMainWindow {
     void refreshInstances();
 
     void checkForUpdates();
+    void manageUpdateBackups(bool prompt);
 
     void on_actionSettings_triggered();
 

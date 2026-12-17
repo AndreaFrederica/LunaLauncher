@@ -68,8 +68,10 @@ class ProgressDialogTest : public QObject {
             auto* button = window.statusBar()->findChild<QToolButton*>();
             QVERIFY(button && button->menu());
             QCOMPARE(button->menu()->actions().size(), 2);
-            a.close();
-            QVERIFY(!a.isVisible() && b.isVisible());
+            QVERIFY(a.windowFlags().testFlag(Qt::WindowMinimizeButtonHint));
+            a.showMinimized();
+            QTRY_VERIFY(!a.isVisible());
+            QVERIFY(b.isVisible());
             button->menu()->actions().first()->trigger();
             QVERIFY(a.isVisible());
             QSignalSpy cancelA(&a, &ProgressDialog::cancelRequested);

@@ -798,7 +798,7 @@ void InstanceImportTask::extractFinished()
             }
         }
         extractedFilesPrepared();
-    });
+    }, Qt::QueuedConnection); // Finish emitting preparation signals before nested installer event loops can release it.
     m_task = preparation;
     preparation->start();
 }

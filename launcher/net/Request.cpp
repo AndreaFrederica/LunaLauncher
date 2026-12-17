@@ -443,6 +443,8 @@ void Request::executeTask()
     if (!isRunning() || m_abortRequested)
         return;
     m_usingQt = true;
+    // No content length is available until the response arrives.
+    setProgress(0, -1);
     m_writeError.clear();
     if (!m_sink) {
         emitFailed(tr("No response sink set for request"));

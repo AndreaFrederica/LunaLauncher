@@ -36,6 +36,7 @@
 #include "ProgressDialog.h"
 #include <QMainWindow>
 #include <QStyle>
+#include <QWindow>
 #include <QPointer>
 #include "CustomMessageBox.h"
 #include <QStatusBar>
@@ -99,11 +100,11 @@ void ProgressDialog::enableBackground(const QString& title)
     setWindowTitle(title);
     setWindowModality(Qt::NonModal);
     showSkipButton();
-    auto* minimize = new QToolButton(this);
-    minimize->setIcon(style()->standardIcon(QStyle::SP_TitleBarMinButton));
-    minimize->setToolTip(tr("Hide"));
-    ui->horizontalLayout->addWidget(minimize);
-    connect(minimize, &QToolButton::clicked, this, &QWidget::hide);
+    setWindowFlag(Qt::WindowMinimizeButtonHint);
+    winId();
+    connect(windowHandle(), &QWindow::windowStateChanged, this, [this](Qt::WindowState state) {
+        if (state == Qt::WindowMinimized) hide();
+    }, Qt::QueuedConnection);
     if (!downloadsButton) {
         auto* window = qobject_cast<QMainWindow*>(parentWidget());
         if (!window) return;
@@ -325,9 +326,9 @@ void ProgressDialog::refreshFromTask(Task* task)
     // Read the same leaf-task snapshot as Neo so nested wrappers cannot hide
     // file names, byte progress or transfer rates from the classic UI.
     changeStatus(task->getStatus());
-    changeProgress(task->getProgress(), task->getTotalProgress());
     const auto snapshot = TaskProgressSnapshot::snapshot(task, 48);
     const auto children = snapshot.value("children").toArray();
+    bool waitingForSize = false;
     QSet<QUuid> visible;
     qint64 transferRate = 0;
     for (const auto& value : children) {
@@ -341,6 +342,8 @@ void ProgressDialog::refreshFromTask(Task* task)
         step.current = child.value("current").toInteger();
         step.total = child.value("total").toInteger(-1);
         step.progressUnit = child.value("progressUnit").toString();
+        if (step.progressUnit == "bytes" && step.total <= 0 && !step.current)
+            waitingForSize = true;
         step.transferRate = child.value("transferRate").toInteger();
         step.state = state == "running" ? TaskStepState::Running : TaskStepState::Waiting;
         if (step.label.isEmpty() && step.status.isEmpty()) continue;
@@ -358,6 +361,7 @@ void ProgressDialog::refreshFromTask(Task* task)
             ++it;
         }
     }
+    changeProgress(task->getProgress(), waitingForSize && !task->getProgress() ? -1 : task->getTotalProgress());
     ui->taskProgressScrollArea->setVisible(!visible.isEmpty());
     transferRate = std::max(transferRate, task->getTransferRate());
     changeTransferRate(transferRate);

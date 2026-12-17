@@ -121,6 +121,7 @@ export const settingMetadata: Record<string, {label:string;group:string;minimum?
     "label": "neo.schema.kd4b0445d28",
     "group": "downloads"
   },
+  "DownloadDiagnostics": {label: "下载诊断日志（logs/downloads.jsonl）", group: "downloads"},
   "CacheDownloadArtifacts": {label: "保留下载文件副本（模组 JAR / 整合包）", group: "downloads"},
   "PclDownloadChunkLimit": {label: "单文件分段连接数", group: "downloads", minimum: 1, maximum: 16},
   "PclDownloadThreadLimit": {label: "同时下载文件数（.NET）", group: "downloads", minimum: 1, maximum: 64},

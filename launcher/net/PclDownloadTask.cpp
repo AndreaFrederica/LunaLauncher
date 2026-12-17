@@ -16,6 +16,7 @@
  */
 
 #include "net/PclDownloadTask.h"
+#include "DownloadDiagnostics.h"
 #include "minecraft/MirrorDownload.h"
 #include <QJsonDocument>
 
@@ -99,6 +100,8 @@ void PclDownloadTask::recordSourceStatus(const QJsonObject& file)
     const auto urls = downloadUrls();
     for (qsizetype i = 0; i < codes.size() && i < urls.size(); ++i) {
         const int code = codes.at(i).toInt();
+        if (DownloadDiagnostics::enabled())
+            DownloadDiagnostics::write(this, "source", {{"http", code}, {"source", DownloadDiagnostics::address(urls.at(i))}});
         if (code <= 0)
             continue;
         m_statusCode = code;
@@ -115,6 +118,8 @@ void PclDownloadTask::startBatchProxy()
 {
     prepareOutput();
     m_batchProxy = true;
+    recordTransfer(".NET", "batch", 0);
+    DownloadDiagnostics::begin(this, ".NET");
     m_finished = false;
     m_error = QNetworkReply::NoError;
     m_errorString.clear();
@@ -248,6 +253,7 @@ void PclDownloadTask::executeTask()
 
     m_usingPcl = true;
     recordTransfer(".NET", "file", 0);
+    DownloadDiagnostics::begin(this, ".NET");
     startStallWatch();
     setStatus(tr("Downloading with PCL.Download: %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
 

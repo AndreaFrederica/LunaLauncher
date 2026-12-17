@@ -59,6 +59,7 @@
 
 #if defined(LAUNCHER_APPLICATION)
 #include "Application.h"
+#include "DownloadDiagnostics.h"
 #include "Aria2Download.h"
 #include "ApiHeaderProxy.h"
 #include "MetaCacheSink.h"
@@ -543,6 +544,9 @@ void Request::executeTask()
         }
         return;
     }
+#if defined(LAUNCHER_APPLICATION)
+    DownloadDiagnostics::begin(this, property("transfer").toJsonObject().value("engine").toString());
+#endif
     m_reply.reset(rep);
     connect(rep, &QNetworkReply::uploadProgress, this, &Request::onProgress);
     connect(rep, &QNetworkReply::downloadProgress, this, &Request::onProgress);
@@ -607,6 +611,10 @@ void Request::downloadFinished()
         return;
     m_lastStatusCode = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     m_lastError = m_reply->error();
+#if defined(LAUNCHER_APPLICATION)
+    if (DownloadDiagnostics::enabled())
+        DownloadDiagnostics::write(this, "response", {{"http", m_lastStatusCode}, {"networkError", int(m_lastError)}});
+#endif
     m_lastErrorString = m_reply->errorString();
     if (m_lastError == QNetworkReply::TimeoutError)
         recordTransfer(property("transfer").toJsonObject().value("engine").toString(), "stall");

@@ -37,6 +37,7 @@
 
             <PclCard :title="t('pcl.auto2.k1758690108')" collapsible>
               <div class="pcl-check-grid">
+                <PclCheckbox :model-value="bool('DownloadDiagnostics')" :label="t('neo.downloadDiagnostics')" @update:model-value="save('DownloadDiagnostics', $event)" />
                 <PclCheckbox :model-value="bool('PclDownloadFallbackToQt')" :label="t('pcl.auto2.k30ad19d3a5')" @update:model-value="save('PclDownloadFallbackToQt', $event)" />
                 <PclCheckbox :model-value="bool('Aria2FallbackToQt')" :label="t('pcl.auto2.ka8ffe0fe9c')" @update:model-value="save('Aria2FallbackToQt', $event)" />
                 <PclCheckbox :model-value="bool('DownloadsDirWatchRecursive')" :label="t('pcl.auto2.kbdd3825058')" @update:model-value="save('DownloadsDirWatchRecursive', $event)" />

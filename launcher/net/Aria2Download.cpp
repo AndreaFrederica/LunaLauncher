@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "net/Aria2Download.h"
+#include "DownloadDiagnostics.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -141,6 +142,7 @@ void Aria2Download::executeTask()
                                  return;
                              }
                              recordTransfer("aria2", "file");
+                             DownloadDiagnostics::begin(this, "aria2");
                              startStallWatch();
                              setStatus(tr("Downloading with aria2: %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
                          });

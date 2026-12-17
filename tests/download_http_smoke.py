@@ -153,15 +153,25 @@ def cli(exe, root, server):
         def buffered():
             return sum(r['count'] for r in client.ok('download.diagnostics')['routes']
                        if r['engine'] == '.NET' and r['route'] == 'buffered')
+        log = profile / 'logs' / 'downloads.jsonl'
+        assert not log.exists()
+        client.ok('settings.set', scope='launcher', key='DownloadDiagnostics', value=True)
         before = buffered()
         result = client.ok('resource.search', provider='modrinth', kind='mods', query='fixture')
         assert result['projects'] == [] and buffered() > before, routes()
         assert any(path.startswith('/search') for path, _ in server.requests)
+        snapshot = log.read_bytes()
+        entries = [json.loads(line) for line in snapshot.splitlines()]
+        assert any(e['event'] == 'start' and e['engine'] == '.NET' and e['modrinthMirror'] == 2 for e in entries), entries
+        assert any(e.get('http') == 200 and 'elapsedMs' in e for e in entries), entries
+        assert b'fixture' not in snapshot and b'?' not in snapshot
+        client.ok('settings.set', scope='launcher', key='DownloadDiagnostics', value=False)
         server.started.clear()
         rid = client.start('component.versions', uid='neo.slow')
         assert server.started.wait(5)
         assert client.call('ping') == {}
         client.send('notifications/cancelled', {'requestId': rid}, notification=True)
+        assert log.read_bytes() == snapshot
         assert not client.response(rid, timeout=2)['result']['ok']
         rid = client.start('component.versions', uid='neo.slow-body')
         assert not client.response(rid, timeout=15)['result']['ok']

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <functional>
 #include <QJsonArray>
 #include <QJsonObject>
 
@@ -21,4 +22,5 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
                                        InstanceTask* task,
                                        const QJsonObject& parameters,
                                        UserInteraction& interaction,
-                                       QJsonArray warnings = {});
+                                       QJsonArray warnings = {},
+                                       std::function<void(InstanceTask*, const QString&)> startPrism = {});

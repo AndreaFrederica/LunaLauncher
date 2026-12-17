@@ -78,38 +78,8 @@ void DataPackPage::downloadDataPacks()
 
 void DataPackPage::downloadDialogFinished(int result)
 {
-    if (result && canModifyResources()) {
-        auto tasks = new ConcurrentTask(tr("Download Data Packs"), APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
-        connect(tasks, &Task::failed, [this, tasks](QString reason) {
-            CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
-            tasks->deleteLater();
-        });
-        connect(tasks, &Task::aborted, [this, tasks]() {
-            CustomMessageBox::selectable(this, tr("Aborted"), tr("Download stopped by user."), QMessageBox::Information)->show();
-            tasks->deleteLater();
-        });
-        connect(tasks, &Task::succeeded, [this, tasks]() {
-            QStringList warnings = tasks->warnings();
-            if (warnings.count())
-                CustomMessageBox::selectable(this, tr("Warnings"), warnings.join('\n'), QMessageBox::Warning)->show();
-
-            tasks->deleteLater();
-        });
-
-        if (m_downloadDialog) {
-            for (auto& task : m_downloadDialog->getTasks()) {
-                tasks->addTask(task);
-            }
-        } else {
-            qWarning() << "ResourceDownloadDialog vanished before we could collect tasks!";
-        }
-
-        ProgressDialog loadDialog(this);
-        loadDialog.showSkipButton();
-        loadDialog.execWithTask(tasks);
-
-        m_model->update();
-    }
+    if (result && m_downloadDialog && canModifyResources())
+        m_downloadDialog->startDownloads();
     if (m_downloadDialog)
         m_downloadDialog->deleteLater();
 }
@@ -163,32 +133,7 @@ void DataPackPage::updateDataPacks()
     }
 
     if (update_dialog.exec() && canModifyResources()) {
-        auto tasks = new ConcurrentTask("Download Data Packs", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
-        connect(tasks, &Task::failed, [this, tasks](QString reason) {
-            CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
-            tasks->deleteLater();
-        });
-        connect(tasks, &Task::aborted, [this, tasks]() {
-            CustomMessageBox::selectable(this, tr("Aborted"), tr("Download stopped by user."), QMessageBox::Information)->show();
-            tasks->deleteLater();
-        });
-        connect(tasks, &Task::succeeded, [this, tasks]() {
-            QStringList warnings = tasks->warnings();
-            if (warnings.count()) {
-                CustomMessageBox::selectable(this, tr("Warnings"), warnings.join('\n'), QMessageBox::Warning)->show();
-            }
-            tasks->deleteLater();
-        });
-
-        for (auto task : update_dialog.getTasks()) {
-            tasks->addTask(task);
-        }
-
-        ProgressDialog loadDialog(this);
-        loadDialog.showSkipButton();
-        loadDialog.execWithTask(tasks);
-
-        m_model->update();
+        update_dialog.startDownloads();
     }
 }
 
@@ -236,32 +181,7 @@ void DataPackPage::changeDataPackVersion()
     ResourceDownload::DataPackDownloadDialog mdownload(this, m_model, m_instance);
     mdownload.setResourceMetadata(resource.metadata());
     if (mdownload.exec() && canModifyResources()) {
-        auto tasks = new ConcurrentTask("Download Data Packs", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
-        connect(tasks, &Task::failed, [this, tasks](QString reason) {
-            CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show();
-            tasks->deleteLater();
-        });
-        connect(tasks, &Task::aborted, [this, tasks]() {
-            CustomMessageBox::selectable(this, tr("Aborted"), tr("Download stopped by user."), QMessageBox::Information)->show();
-            tasks->deleteLater();
-        });
-        connect(tasks, &Task::succeeded, [this, tasks]() {
-            QStringList warnings = tasks->warnings();
-            if (warnings.count())
-                CustomMessageBox::selectable(this, tr("Warnings"), warnings.join('\n'), QMessageBox::Warning)->show();
-
-            tasks->deleteLater();
-        });
-
-        for (auto& task : mdownload.getTasks()) {
-            tasks->addTask(task);
-        }
-
-        ProgressDialog loadDialog(this);
-        loadDialog.showSkipButton();
-        loadDialog.execWithTask(tasks);
-
-        m_model->update();
+        mdownload.startDownloads();
     }
 }
 

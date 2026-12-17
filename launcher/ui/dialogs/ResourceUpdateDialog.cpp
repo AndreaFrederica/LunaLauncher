@@ -1,4 +1,5 @@
 #include "ResourceUpdateDialog.h"
+#include "ResourceDownloadDialog.h"
 #include "ResourceUpdateItem.h"
 #include "Application.h"
 #include "ChooseProviderDialog.h"
@@ -525,6 +526,20 @@ void ResourceUpdateDialog::appendResource(CheckUpdateTask::Update const& info, Q
     changelog_area->setVerticalScrollBarPolicy(Qt::ScrollBarPolicy::ScrollBarAsNeeded);
 
     ui->modTreeWidget->setItemWidget(changelog, 0, changelog_area);
+}
+
+void ResourceUpdateDialog::startDownloads()
+{
+    QList<ResourceDownload::ResourceDownloadDialog::DownloadTaskPtr> selected;
+    for (const auto& task : getTasks()) {
+        const auto download = task.dynamicCast<ResourceDownloadTask>();
+        if (!download) {
+            QMessageBox::warning(this, tr("Update checker"), tr("Unexpected resource update task."));
+            return;
+        }
+        selected.append(download);
+    }
+    ResourceDownload::ResourceDownloadDialog::submitDownloads(parentWidget(), m_resourceModel, selected);
 }
 
 auto ResourceUpdateDialog::getTasks() const -> QList<ResourceDownloadTask::Ptr>

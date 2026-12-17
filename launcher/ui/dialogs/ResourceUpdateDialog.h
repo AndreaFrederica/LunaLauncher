@@ -29,6 +29,7 @@ class ResourceUpdateDialog final : public ReviewMessageBox {
 
     void appendResource(const CheckUpdateTask::Update& info, QStringList requiredBy = {});
 
+    void startDownloads();
     QList<ResourceDownloadTask::Ptr> getTasks() const;
     auto indexDir() const -> QDir { return m_resourceModel->indexDir(); }
 

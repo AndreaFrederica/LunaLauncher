@@ -694,15 +694,15 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
                                        InstanceTask* task,
                                        const QJsonObject& parameters,
                                        UserInteraction& interaction,
-                                       QJsonArray warnings)
+                                       QJsonArray warnings,
+                                       std::function<void(InstanceTask*, const QString&)> startPrism)
 {
     ScopedUserInteraction interactionScope(interaction);
     std::unique_ptr<InstanceTask> pending(task);
     if (!pending)
         return ApiResult::failure(QObject::tr("Could not create an instance task."));
 
-    if (auto* importTask = dynamic_cast<InstanceImportTask*>(task))
-        importTask->setImportInteraction(interaction);
+
 
     // Desktop imports enter here with the dialog's choices already on the task.
     for (const auto key : { "copyTemplateDir", "downloadGameFiles" }) {
@@ -721,6 +721,12 @@ QJsonObject installInstanceTaskToStore(LauncherApi& api,
     if (parameters.value(QStringLiteral("type")).toString().trimmed().compare(QStringLiteral("server"), Qt::CaseInsensitive) == 0 && target->isVanilla())
         return ApiResult::failure(QObject::tr("Server instances can only be installed into a Prism / MMC store."), 2);
 
+    if (startPrism && !target->isVanilla()) {
+        startPrism(pending.release(), target->store.path);
+        return ApiResult::success(QJsonObject{});
+    }
+    if (auto* importTask = dynamic_cast<InstanceImportTask*>(task))
+        importTask->setImportInteraction(interaction);
     const auto requestedName = pending->name();
     const auto requestedGroup = pending->group();
 

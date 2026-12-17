@@ -34,6 +34,15 @@
  */
 
 #include "ProgressDialog.h"
+#include <QMainWindow>
+#include <QStyle>
+#include <QPointer>
+#include "CustomMessageBox.h"
+#include <QStatusBar>
+#include <QMenu>
+#include <QToolButton>
+#include <QTimer>
+#include <QApplication>
 #include <QPoint>
 #include "ui_ProgressDialog.h"
 
@@ -73,6 +82,52 @@ ProgressDialog::ProgressDialog(QWidget* parent) : QDialog(parent), ui(new Ui::Pr
     changeProgress(0, 100);
     updateSize(true);
     hideSkipButton();
+}
+
+namespace {
+QPointer<QToolButton> downloadsButton;
+}
+
+bool ProgressDialog::downloadsActive()
+{
+    return downloadsButton && !downloadsButton->menu()->isEmpty();
+}
+
+void ProgressDialog::enableBackground(const QString& title)
+{
+    m_background = true;
+    setWindowTitle(title);
+    setWindowModality(Qt::NonModal);
+    showSkipButton();
+    auto* minimize = new QToolButton(this);
+    minimize->setIcon(style()->standardIcon(QStyle::SP_TitleBarMinButton));
+    minimize->setToolTip(tr("Hide"));
+    ui->horizontalLayout->addWidget(minimize);
+    connect(minimize, &QToolButton::clicked, this, &QWidget::hide);
+    if (!downloadsButton) {
+        auto* window = qobject_cast<QMainWindow*>(parentWidget());
+        if (!window) return;
+        downloadsButton = new QToolButton(window);
+        downloadsButton->setIcon(style()->standardIcon(QStyle::SP_ArrowDown));
+        downloadsButton->setToolTip(tr("Downloads"));
+        downloadsButton->setPopupMode(QToolButton::InstantPopup);
+        downloadsButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        downloadsButton->setMenu(new QMenu(downloadsButton));
+        window->statusBar()->addPermanentWidget(downloadsButton);
+    }
+    auto* menu = downloadsButton->menu();
+    auto* action = menu->addAction(QString(title).replace("&", "&&"));
+    connect(action, &QAction::triggered, this, [this] { showNormal(); raise(); activateWindow(); });
+    connect(this, &QObject::destroyed, menu, [menu, action] {
+        menu->removeAction(action);
+        action->deleteLater();
+        if (downloadsButton) {
+            downloadsButton->setText(QString::number(menu->actions().size()));
+            downloadsButton->setVisible(!menu->isEmpty());
+        }
+    });
+    downloadsButton->setText(QString::number(menu->actions().size()));
+    downloadsButton->show();
 }
 
 void ProgressDialog::hideSkipButton()
@@ -426,6 +481,7 @@ void ProgressDialog::keyPressEvent(QKeyEvent* e)
 
 void ProgressDialog::closeEvent(QCloseEvent* e)
 {
+    if (m_background) { hide(); e->ignore(); return; }
     if (m_task && m_task->isRunning()) {
         e->ignore();
     } else {

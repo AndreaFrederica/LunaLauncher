@@ -1146,6 +1146,38 @@ void MainWindow::setCatBackground(bool enabled)
     view->viewport()->repaint();
 }
 
+void ProgressDialog::startDownload(Task* task, const QString& title)
+{
+    MainWindow* window = nullptr;
+    for (auto* widget : QApplication::topLevelWidgets())
+        if ((window = qobject_cast<MainWindow*>(widget))) break;
+    if (!window) window = APPLICATION->showMainWindow();
+    auto* progress = new ProgressDialog(window);
+    progress->enableBackground(title);
+    task->setParent(progress);
+    auto* timer = new QTimer(progress);
+    connect(timer, &QTimer::timeout, progress, [progress, task] {
+        if (progress->isVisible() && task->isRunning()) progress->refreshFromTask(task);
+    });
+    connect(progress, &ProgressDialog::cancelRequested, task, [task] { task->abort(); });
+    connect(task, &Task::failed, window, [window, title](const QString& reason) {
+        CustomMessageBox::selectable(window, title, reason, QMessageBox::Critical)->show();
+    });
+    connect(task, &Task::succeeded, window, [window, task, title] {
+        if (!task->warnings().isEmpty())
+            CustomMessageBox::selectable(window, title, task->warnings().join('\n'), QMessageBox::Warning)->show();
+    });
+    connect(task, &Task::finished, progress, [progress, timer] {
+        timer->stop();
+        progress->hide();
+        progress->deleteLater();
+    });
+    progress->refreshFromTask(task);
+    progress->show();
+    timer->start(150);
+    QTimer::singleShot(0, task, [task] { task->start(); });
+}
+
 void MainWindow::runModalTask(Task* task)
 {
     connect(task, &Task::failed,
@@ -1167,6 +1199,19 @@ void MainWindow::runModalTask(Task* task)
 
 void MainWindow::instanceFromInstanceTask(InstanceTask* rawTask, const QString& instanceDirectory)
 {
+    const auto startPrism = [this](InstanceTask* raw, const QString& path) {
+        auto token = std::make_shared<QString>();
+        raw->reserveUpdate = [token](BaseInstance* target) {
+            return InstanceCollaboration::instance().begin(ClassicInstanceAccess::session, "instance.managed-pack.update",
+                {{"instance", LauncherApiModel::InstanceObject::referenceFor(target)}}, *token).isEmpty();
+        };
+        auto* task = APPLICATION->instances()->wrapInstanceTask(raw, path);
+        connect(task, &Task::finished, task, [task, token] {
+            InstanceCollaboration::instance().end(*token, task->wasSuccessful());
+            if (task->wasSuccessful()) APPLICATION->instances()->saveNow();
+        });
+        ProgressDialog::startDownload(task, raw->name().isEmpty() ? tr("Import instance") : raw->name());
+    };
     if (dynamic_cast<InstanceImportTask*>(rawTask)) {
         class ImportInteraction final : public UserInteraction {
         public:
@@ -1191,11 +1236,12 @@ void MainWindow::instanceFromInstanceTask(InstanceTask* rawTask, const QString& 
         LauncherApi api;
         ProgressDialog progress(this);
         progress.setWindowTitle(tr("Import instance"));
-        progress.setWindowModality(Qt::WindowModal);
+        progress.setWindowModality(Qt::NonModal);
         progress.showSkipButton();
         progress.hide();
         connect(&progress, &ProgressDialog::cancelRequested, &api, &LauncherApi::cancelCurrent);
         QTimer progressTimer;
+        bool shown = false;
         connect(&progressTimer, &QTimer::timeout, &progress, [&] {
             auto* current = api.currentTask();
             if (!current || !current->isRunning()) {
@@ -1203,10 +1249,14 @@ void MainWindow::instanceFromInstanceTask(InstanceTask* rawTask, const QString& 
                 return;
             }
             progress.refreshFromTask(current);
-            progress.show();
+            if (!shown) {
+                shown = true;
+                progress.enableBackground(tr("Import instance"));
+                progress.show();
+            }
         });
         progressTimer.start(100);
-        const auto result = installInstanceTaskToStore(api, rawTask, {{"source","directory-pack"}}, interaction);
+        const auto result = installInstanceTaskToStore(api, rawTask, {{"source","directory-pack"}}, interaction, {}, startPrism);
         progressTimer.stop();
         progress.hide();
         statusBar()->clearMessage();
@@ -1231,8 +1281,7 @@ void MainWindow::instanceFromInstanceTask(InstanceTask* rawTask, const QString& 
         QMessageBox::warning(this, tr("Add instance"), tr("Select an enabled writable Prism instance directory."));
         return;
     }
-    unique_qobject_ptr<Task> task(APPLICATION->instances()->wrapInstanceTask(rawTask, target));
-    runModalTask(task.get());
+    startPrism(rawTask, target);
 }
 
 void MainWindow::on_actionCopyInstance_triggered()
@@ -1284,15 +1333,21 @@ void MainWindow::addInstance(const QString& url, const QMap<QString, QString>& e
         groupName = APPLICATION->settings()->get("LastUsedGroupForNewInstance").toString();
     }
 
-    NewInstanceDialog newInstDlg(groupName, url, extra_info, this);
-    if (!newInstDlg.exec())
+    auto* newInstDlg = new NewInstanceDialog(groupName, url, extra_info, this);
+    if (!newInstDlg->exec()) {
+        newInstDlg->deleteLater();
         return;
+    }
 
-    APPLICATION->settings()->set("LastUsedGroupForNewInstance", newInstDlg.instGroup());
+    APPLICATION->settings()->set("LastUsedGroupForNewInstance", newInstDlg->instGroup());
 
-    InstanceTask* creationTask = newInstDlg.extractTask();
+    InstanceTask* creationTask = newInstDlg->extractTask();
     if (creationTask) {
-        instanceFromInstanceTask(creationTask, newInstDlg.targetStorePath());
+        // Provider tasks use widgets from the creation dialog for trust and version prompts.
+        connect(creationTask, &QObject::destroyed, newInstDlg, &QObject::deleteLater);
+        instanceFromInstanceTask(creationTask, newInstDlg->targetStorePath());
+    } else {
+        newInstDlg->deleteLater();
     }
 }
 
@@ -2144,6 +2199,11 @@ void MainWindow::on_actionViewSelectedInstFolder_triggered()
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+    if (ProgressDialog::downloadsActive()) {
+        event->ignore();
+        statusBar()->showMessage(tr("Finish or cancel active downloads before closing."), 5000);
+        return;
+    }
     m_nameLabel->cancelEditing();
     // Save the window state and geometry.
     APPLICATION->settings()->set("MainWindowState", QString::fromUtf8(saveState().toBase64()));

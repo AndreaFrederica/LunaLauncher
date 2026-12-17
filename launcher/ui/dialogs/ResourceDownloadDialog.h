@@ -69,6 +69,8 @@ class ResourceDownloadDialog : public QDialog, public BasePageProvider {
                      const QString& reason = QStringLiteral("standalone"), const QString& dependentOn = {});
     void removeResource(const QString&);
 
+    void startDownloads();
+    static void submitDownloads(QWidget* owner, ResourceFolderModel* model, const QList<DownloadTaskPtr>& selected);
     const QList<DownloadTaskPtr> getTasks();
     ResourceFolderModel* getBaseModel() const { return m_base_model; }
 

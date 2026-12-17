@@ -20,6 +20,10 @@
  */
 
 #include "ResourceDownloadDialog.h"
+#include "tasks/ConcurrentTask.h"
+#include "api/InstanceCollaboration.h"
+#include "ui/ClassicInstanceAccess.h"
+#include <QMessageBox>
 #include <QList>
 
 #include <QPushButton>
@@ -155,6 +159,54 @@ void ResourceDownloadDialog::connectButtons()
 
     auto HelpButton = m_buttons.button(QDialogButtonBox::Help);
     connect(HelpButton, &QPushButton::clicked, m_container, &PageContainer::help);
+}
+
+void ResourceDownloadDialog::startDownloads()
+{
+    submitDownloads(parentWidget(), m_base_model, getTasks());
+}
+
+void ResourceDownloadDialog::submitDownloads(QWidget* owner, ResourceFolderModel* model, const QList<DownloadTaskPtr>& selected)
+{
+    const auto title = tr("Downloads");
+    if (selected.isEmpty()) return;
+    auto* instance = model->instance();
+    if (!instance) return;
+    static QSet<QString> active;
+    QSet<QString> keys;
+    const auto dir = model->dir();
+    for (const auto& item : selected) {
+        const auto project = item->getPack()->addonId.toString();
+        QStringList paths{ QDir::cleanPath(dir.absoluteFilePath(item->getFilename())) };
+        if (!project.isEmpty())
+            paths << dir.absoluteFilePath(QStringLiteral(".index/") + ModPlatform::ProviderCapabilities::name(item->getProvider()) + "/" + project);
+        for (auto path : paths) {
+#ifdef Q_OS_WIN
+            path = path.toCaseFolded();
+#endif
+            if (active.contains(path) || keys.contains(path)) {
+                QMessageBox::warning(owner, title, tr("Conflicting download: %1").arg(item->getFilename()));
+                return;
+            }
+            keys.insert(path);
+        }
+    }
+    QString token;
+    const auto error = InstanceCollaboration::instance().begin(ClassicInstanceAccess::session, "resource.install-version",
+        {{"instance", instance->id()}}, token, true);
+    if (!error.isEmpty()) {
+        QMessageBox::warning(owner, title, error.value("error").toString());
+        return;
+    }
+    active.unite(keys);
+    auto* batch = new ConcurrentTask(title, qMax(1, APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt()));
+    for (const auto& item : selected) batch->addTask(item);
+    connect(batch, &Task::finished, batch, [batch, keys, token] {
+        active.subtract(keys);
+        InstanceCollaboration::instance().end(token, batch->wasSuccessful());
+    });
+    connect(batch, &Task::finished, model, [model] { model->update(); });
+    ProgressDialog::startDownload(batch, instance->name() + " — " + selected.first()->getName());
 }
 
 void ResourceDownloadDialog::confirm()

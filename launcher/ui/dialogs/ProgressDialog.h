@@ -66,6 +66,9 @@ class ProgressDialog : public QDialog {
     int execWithTask(std::unique_ptr<Task>& task);
 
     void hideSkipButton();
+    static void startDownload(Task* task, const QString& title);
+    static bool downloadsActive();
+    void enableBackground(const QString& title);
     void showSkipButton(const QString& label = tr("Abort"));
 
     Task* getTask();
@@ -104,6 +107,7 @@ class ProgressDialog : public QDialog {
 
     Task* m_task = nullptr;
     QMetaObject::Connection m_taskDestroyedConnection;
+    bool m_background = false;
     bool m_observing = false;
     bool m_cancelRequested = false;
 

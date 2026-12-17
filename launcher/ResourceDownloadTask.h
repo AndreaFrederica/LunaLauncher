@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <QPointer>
 #include "net/NetJob.h"
 #include "tasks/SequentialTask.h"
 
@@ -46,7 +47,7 @@ class ResourceDownloadTask : public SequentialTask {
    private:
     ModPlatform::IndexedPack::Ptr m_pack;
     ModPlatform::IndexedVersion m_pack_version;
-    ResourceFolderModel* m_pack_model;
+    QPointer<ResourceFolderModel> m_pack_model;
 
     NetJob::Ptr m_filesNetJob;
     LocalResourceUpdateTask::Ptr m_update_task;

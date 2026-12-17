@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <QDir>
+#include <QMainWindow>
+#include <QMenu>
+#include <QToolButton>
+#include <QStatusBar>
 #include <QFontDatabase>
 #include <QLabel>
 #include <QProgressBar>
@@ -42,6 +46,42 @@ class ProgressDialogTest : public QObject {
         // The offscreen plugin has no native Windows font database.
         QFontDatabase::addApplicationFont(QDir(qEnvironmentVariable("WINDIR")).filePath("Fonts/segoeui.ttf"));
 #endif
+    }
+
+    void backgroundDownloadsStayIndependent()
+    {
+        QMainWindow window;
+        window.show();
+        ObservedProgressTask first, second;
+        first.start();
+        second.start();
+        {
+            ProgressDialog a(&window), b(&window);
+            a.enableBackground("Pack");
+            b.enableBackground("Mod");
+            a.show();
+            b.show();
+            a.refreshFromTask(&first);
+            b.refreshFromTask(&second);
+            QVERIFY(!a.isModal() && !b.isModal());
+            QVERIFY(ProgressDialog::downloadsActive());
+            auto* button = window.statusBar()->findChild<QToolButton*>();
+            QVERIFY(button && button->menu());
+            QCOMPARE(button->menu()->actions().size(), 2);
+            a.close();
+            QVERIFY(!a.isVisible() && b.isVisible());
+            button->menu()->actions().first()->trigger();
+            QVERIFY(a.isVisible());
+            QSignalSpy cancelA(&a, &ProgressDialog::cancelRequested);
+            QSignalSpy cancelB(&b, &ProgressDialog::cancelRequested);
+            auto* cancel = b.findChild<QPushButton*>("skipButton");
+            QVERIFY(cancel);
+            cancel->click();
+            QCOMPARE(cancelA.size(), 0);
+            QCOMPARE(cancelB.size(), 1);
+            QVERIFY(first.isRunning());
+        }
+        QVERIFY(!ProgressDialog::downloadsActive());
     }
 
     void sameNameUpdatesKeepTheirOwnTasks()

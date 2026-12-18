@@ -115,6 +115,10 @@
         </details>
       </q-card-section>
 
+      <details class="q-mx-md">
+        <summary>{{ t('pcl.auto2.kb923b26d33') }}</summary>
+        <pre style="max-height: 25vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text">{{ history.join('\n') }}</pre>
+      </details>
       <q-card-actions align="right" class="pcl-install-progress__actions">
         <PclButton v-if="!finished" variant="ghost" :disabled="cancelling" @click="emit('cancel')">
           {{ cancelling ? t('pcl.installDialog.cancelling') : t('pcl.installDialog.cancel') }}
@@ -189,6 +193,23 @@ const failureMessage = computed(() => {
   const failedItem = [props.task, ...children.value].find(item => item?.successful === false || item?.failReason || item?.error || ['failed', 'error'].includes(taskState(item))) || props.task;
   return formatError(failedItem?.error || failedItem?.failReason || failedItem?.message || failedItem?.details || t('app.operationFailed'));
 });
+const history = ref<string[]>([]);
+const lastStatus = new Map<string, string>();
+watch(() => props.task?.taskId, () => { history.value = []; lastStatus.clear(); });
+watch(() => [props.task, ...children.value].filter(Boolean).map(item => {
+  const label = taskItemLabel(item);
+  const reason = item.error || item.failReason || item.message || item.details;
+  const text = [label, taskState(item), item.status, reason && formatError(reason)].filter(Boolean).join(' · ');
+  return [String(item.id || label), text];
+}), rows => {
+  const time = new Date().toLocaleTimeString();
+  for (const [id, text] of rows) {
+    if (!text || lastStatus.get(id) === text) continue;
+    lastStatus.set(id, text);
+    history.value.push(time + '  ' + text);
+  }
+  history.value = history.value.slice(-300);
+}, { immediate: true });
 const stats = computed(() => taskProgressStats(props.task, children.value));
 const downloads = computed(() => taskDownloadStats(props.task, children.value));
 const fileRows = computed(() => children.value.filter(taskItemIsBytes));

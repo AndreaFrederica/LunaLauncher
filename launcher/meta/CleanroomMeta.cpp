@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "Application.h"
+#include "settings/SettingsObject.h"
 #include "FileSystem.h"
 #include "Json.h"
 #include "archive/ArchiveReader.h"
@@ -642,25 +643,24 @@ bool normalizeInstance(const QString& root)
 
     auto packRoot = packDocument.object();
     auto components = packRoot.value("components").toArray();
-    qsizetype legacyComponentIndex = -1;
+    const bool overwrite = APPLICATION_DYN && APPLICATION->settings()->get("OverwriteForgeUid").toBool();
+    qsizetype index = -1;
+    QString sourceUid;
     for (qsizetype i = 0; i < components.size(); ++i) {
-        const auto component = components.at(i).toObject();
-        const auto componentUid = component.value("uid").toString();
-        if (isUid(componentUid)) {
-            return false;
-        }
-        if (componentUid == QLatin1String(legacyUid)) {
-            legacyComponentIndex = i;
-        }
+        const auto candidate = components.at(i).toObject().value("uid").toString();
+        if (!isUid(candidate) && candidate != QLatin1String(legacyUid))
+            continue;
+        if (index >= 0)
+            return false; // Ambiguous profile, never merge two loader components.
+        sourceUid = candidate;
+        index = i;
     }
-    if (legacyComponentIndex < 0) {
+    if (index < 0 || (overwrite && isUid(sourceUid)))
         return false;
-    }
 
     const auto patchesDir = FS::PathCombine(root, "patches");
-    const auto legacyPatchPath = FS::PathCombine(patchesDir, "net.minecraftforge.json");
-
-    QFile patchFile(legacyPatchPath);
+    const auto sourcePath = FS::PathCombine(patchesDir, sourceUid + ".json");
+    QFile patchFile(sourcePath);
     if (!patchFile.open(QIODevice::ReadOnly)) {
         return false;
     }
@@ -674,10 +674,15 @@ bool normalizeInstance(const QString& root)
     }
 
     auto patchRoot = patchDocument.object();
-    auto component = components.at(legacyComponentIndex).toObject();
+    auto component = components.at(index).toObject();
     const auto componentName = component.value("cachedName").toString();
     const auto patchName = patchRoot.value("name").toString();
-    QString normalizedUid;
+    const auto patchUid = patchRoot.value("uid").toString();
+    if (!patchUid.isEmpty() && patchUid != sourceUid)
+        return false;
+    QString normalizedUid = isUid(sourceUid) ? sourceUid : component.value("lunaLoaderUid").toString();
+    if (!isUid(normalizedUid))
+        normalizedUid.clear();
     const auto identifies = [&](const QString& candidate) {
         return componentName.compare(candidate, Qt::CaseInsensitive) == 0 || patchName.compare(candidate, Qt::CaseInsensitive) == 0;
     };
@@ -697,25 +702,48 @@ bool normalizeInstance(const QString& root)
     if (normalizedUid.isEmpty())
         return false;
 
-    component.insert("uid", normalizedUid);
+    if (isUid(sourceUid))
+        normalizedUid = sourceUid;
+    const QString targetUid = overwrite ? normalizedUid : QString::fromLatin1(legacyUid);
+    if (overwrite)
+        component.remove("lunaLoaderUid");
+    else
+        component.insert("lunaLoaderUid", normalizedUid);
+    if (sourceUid == targetUid) {
+        if (component == components.at(index).toObject())
+            return false;
+        components.replace(index, component);
+        packRoot.insert("components", components);
+        return writeJsonFile(packPath, QJsonDocument(packRoot));
+    }
+
+    component.insert("uid", targetUid);
     component.insert("cachedName", name(normalizedUid));
-    components.replace(legacyComponentIndex, component);
+    components.replace(index, component);
     packRoot.insert("components", components);
-
-    patchRoot.insert("uid", normalizedUid);
-    patchRoot.insert("name", name(normalizedUid));
-    const auto normalizedPatchPath = FS::PathCombine(patchesDir, normalizedUid + ".json");
-
-    // Write the new patch before switching the component UID so the instance
-    // remains loadable if either atomic save fails.
-    if (!writeJsonFile(normalizedPatchPath, QJsonDocument(patchRoot))) {
+    patchRoot.insert("uid", targetUid);
+    if (overwrite)
+        patchRoot.insert("name", name(normalizedUid));
+    const auto targetPath = FS::PathCombine(patchesDir, targetUid + ".json");
+    // Never replace an unrelated patch. An identical one may remain after an interrupted migration.
+    QFile target(targetPath);
+    const bool exists = target.exists();
+    if (exists) {
+        if (!target.open(QIODevice::ReadOnly) || QJsonDocument::fromJson(target.readAll()).object() != patchRoot) {
+            qWarning() << "Loader migration conflict:" << targetPath;
+            return false;
+        }
+        target.close();
+    } else if (!writeJsonFile(targetPath, QJsonDocument(patchRoot))) {
         return false;
     }
     if (!writeJsonFile(packPath, QJsonDocument(packRoot))) {
+        if (!exists)
+            QFile::remove(targetPath);
         return false;
     }
-
-    QFile::remove(legacyPatchPath);
+    if (!QFile::remove(sourcePath))
+        qWarning() << "Could not remove previous loader patch:" << sourcePath;
     return true;
 }
 

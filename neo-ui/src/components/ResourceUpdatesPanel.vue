@@ -2,7 +2,7 @@
 <template>
   <q-expansion-item v-model="expanded" :label="t('neo.auto2.k4f2b231d46')" icon="update" class="q-my-md">
     <q-dialog :model-value="!!candidate" @update:model-value="cancelChoice">
-      <q-card v-if="candidate" class="provider-picker">
+      <q-card v-if="candidate" dark class="provider-picker">
         <q-card-section>
           <div class="row items-center justify-between">
             <strong class="text-h6">{{ t('modProvider.title') }}</strong>
@@ -12,10 +12,10 @@
           <small>{{ candidate.fileName }}</small>
         </q-card-section>
         <q-card-section class="column q-pt-none">
-          <q-radio v-model="provider" val="modrinth" label="Modrinth" />
-          <q-radio v-model="provider" val="curseforge" label="CurseForge" />
-          <q-radio v-model="provider" val="hangar" disable :label="t('modProvider.hangar')" />
-          <q-checkbox v-model="fallback" :label="t('modProvider.fallback')" />
+          <q-radio dark v-model="provider" val="modrinth" label="Modrinth" />
+          <q-radio dark v-model="provider" val="curseforge" label="CurseForge" />
+          <q-radio dark v-model="provider" val="hangar" disable :label="t('modProvider.hangar')" />
+          <q-checkbox dark v-model="fallback" :label="t('modProvider.fallback')" />
         </q-card-section>
         <q-card-actions align="right" class="q-pa-md">
           <q-btn flat :label="t('modProvider.skip')" @click="choose(false, false)" />
@@ -124,7 +124,9 @@ function check() {
   expanded.value = true;
   return run(async token => {
     const scope = { instance: props.instance, kind: props.kind };
-    releasePlan(planId.value);
+    if (planId.value) await props.execute('resource.updates.discard', { planId: planId.value });
+    if (token !== generation) return;
+    let refreshed = false;
     planId.value = message.value = '';
     items.value = [];
     const unresolved: string[] = [];
@@ -144,7 +146,7 @@ function check() {
           const result = await props.execute('resource.metadata.resolve', { instance: scope.instance, ...batch });
           if (token !== generation) return;
           unresolved.push(...result.unresolved);
-          if (result.resolved.length) emit('applied');
+          if (result.resolved.length) refreshed = true;
         }
       }
     }
@@ -155,7 +157,12 @@ function check() {
     selected.value = items.value.map(updateId).filter(Boolean);
     message.value = items.value.length ? t('neo.extra.updatesFound', { count: items.value.length }) : t('neo.auto2.k5f3e4d9f2f');
     if (unresolved.length) message.value += ' · ' + t('modProvider.unresolved', { files: unresolved.join(', ') });
-    if (!items.value.length) { releasePlan(planId.value); planId.value = ''; }
+    if (!items.value.length && planId.value) {
+      await props.execute('resource.updates.discard', { planId: planId.value });
+      if (token !== generation) return;
+      planId.value = '';
+    }
+    if (refreshed) emit('applied');
   });
 }
 function apply() {
@@ -180,7 +187,12 @@ function discard() {
 defineExpose({ check });
 </script>
 <style scoped>
-.provider-picker { width: 530px; max-width: 94vw; overflow-wrap: anywhere; }
+.provider-picker {
+  background: #202832;
+  color: #eef3fa;
+  border: 1px solid #475463;
+  border-radius: 10px;
+  width: 530px; max-width: 94vw; overflow-wrap: anywhere; }
 .provider-picker p { margin: 12px 0 4px; }
 .provider-picker small { opacity: .75; }
 </style>

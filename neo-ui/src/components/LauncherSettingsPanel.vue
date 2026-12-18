@@ -34,6 +34,7 @@
         <h6>{{ t('neo.auto2.k2f85759474') }}</h6>
         <q-select dark outlined emit-value map-options :model-value="value('DownloadBackend')" :options="backends" :label="t('neo.auto2.kd21febb3dc')" @update:model-value="saveKey('DownloadBackend',$event)" />
         <q-toggle dark :model-value="bool('DownloadDiagnostics')" :label="t('neo.downloadDiagnostics')" @update:model-value="saveKey('DownloadDiagnostics',$event)" />
+        <q-toggle dark :model-value="bool('OverwriteForgeUid')" :label="t('neo.overwriteForgeUid')" @update:model-value="saveKey('OverwriteForgeUid',$event)" />
         <q-toggle dark :model-value="bool('PclDownloadFallbackToQt')" :label="t('neo.auto2.k30ad19d3a5')" @update:model-value="saveKey('PclDownloadFallbackToQt',$event)" />
         <q-toggle dark :model-value="bool('PclDownloadSmartConcurrency')" label="智能并发上限" @update:model-value="saveKey('PclDownloadSmartConcurrency',$event)" />
         <p>仅适用于 PCL 下载：小文件（≤256 KiB）优先，总并发最多 32；大文件及大小未知文件最多 8。关闭后恢复手动上限。</p>

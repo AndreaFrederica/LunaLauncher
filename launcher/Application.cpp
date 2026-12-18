@@ -961,6 +961,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
         // Download backend: 0=Qt, 1=Aria2, 2=dotNetDownload (default)
         m_settings->registerSetting("DownloadDiagnostics", false);
+        m_settings->registerSetting("OverwriteForgeUid", false);
         m_settings->registerSetting("DownloadBackend", 2);
         m_settings->registerSetting("PclDownloadFallbackToQt", true);
         m_settings->registerSetting("PclDownloadThreadLimit", 8);

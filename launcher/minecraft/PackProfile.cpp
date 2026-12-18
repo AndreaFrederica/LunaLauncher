@@ -101,7 +101,12 @@ static QJsonObject componentToJsonV1(ComponentPtr component)
 {
     QJsonObject obj;
     // critical
-    obj.insert("uid", component->m_uid);
+    if (component->m_storageUid.isEmpty()) {
+        obj.insert("uid", component->m_uid);
+    } else {
+        obj.insert("uid", component->m_storageUid);
+        obj.insert("lunaLoaderUid", component->m_uid);
+    }
     if (!component->m_version.isEmpty()) {
         obj.insert("version", component->m_version);
     }
@@ -135,6 +140,10 @@ static ComponentPtr componentFromJsonV1(PackProfile* parent, const QString& comp
     // critical
     auto uid = Json::requireString(obj.value("uid"));
     const auto filePath = componentJsonPattern.arg(uid);
+    const auto storageUid = uid;
+    const auto marker = obj.value("lunaLoaderUid").toString();
+    if (uid == QStringLiteral("net.minecraftforge") && Meta::Cleanroom::isUid(marker) && QFileInfo::exists(filePath))
+        uid = marker;
     ComponentPtr component;
     // A generated foreign-instance patch is a complete VersionFile and can
     // be used without requiring the metadata index or a network request.
@@ -154,6 +163,8 @@ static ComponentPtr componentFromJsonV1(PackProfile* parent, const QString& comp
     }
     if (!component)
         component = makeShared<Component>(parent, uid);
+    if (storageUid != uid)
+        component->m_storageUid = storageUid;
     component->m_version = obj.value("version").toString();
     component->m_dependencyOnly = obj.value("dependencyOnly").toBool();
     component->m_important = obj.value("important").toBool();
@@ -349,7 +360,7 @@ bool PackProfile::save_internal()
 PackProfile::Result PackProfile::load()
 {
     if (!d->m_instance->storeReadOnly() && Meta::Cleanroom::normalizeInstance(d->m_instance->componentRoot())) {
-        qCInfo(instanceProfileC) << d->m_instance->name() << "| Migrated legacy loader component UID";
+        qCInfo(instanceProfileC) << d->m_instance->name() << "| Updated loader identity";
     }
 
     auto filename = componentsFilePath();

@@ -130,16 +130,19 @@ void ClassicWorkflowTest::loaderControls()
         QCOMPARE(row.data(Qt::CheckStateRole).toInt(), int(Qt::Checked));
         const auto disk = readObject(pack).value("components").toArray();
         QCOMPARE(disk.size(), 2);
-        QCOMPARE(disk.at(1).toObject().value("uid").toString(), uid);
-        const auto installed = readObject(patch(uid));
-        QCOMPARE(installed.value("uid").toString(), uid);
-        QCOMPARE(installed.value("name").toString(), label);
+        const auto storageUid = legacy ? forgeUid : uid;
+        QCOMPARE(disk.at(1).toObject().value("uid").toString(), storageUid);
+        if (legacy && fork)
+            QCOMPARE(disk.at(1).toObject().value("lunaLoaderUid").toString(), uid);
+        const auto installed = readObject(patch(storageUid));
+        QCOMPARE(installed.value("uid").toString(), storageUid);
+        QCOMPARE(installed.value("name").toString(), legacy ? originalName : label);
         QCOMPARE(installed.value("libraries").toArray(), libraries);
         QVERIFY(!Meta::Cleanroom::normalizeInstance(root)); // already normalized, or genuine Forge
         QCOMPARE(Meta::Cleanroom::isUid(uid), fork);
         if (fork) {
             QCOMPARE(Meta::Cleanroom::name(uid), label);
-            QVERIFY(!profile->getComponent(forgeUid) && !QFile::exists(patch(forgeUid)));
+            QVERIFY(!profile->getComponent(forgeUid) && QFile::exists(patch(forgeUid)) == legacy);
             QVERIFY(loader->knownConflictingComponents().contains(forgeUid));
             QVERIFY(loader->knownConflictingComponents().contains(other));
             QCOMPARE(ModPlatform::getModLoaderFromString(label.toLower()), ModPlatform::Cleanroom);
@@ -216,4 +219,21 @@ void ClassicWorkflowTest::loaderControls()
     QVERIFY(profile->getProfile());
     QCOMPARE(profile->getProfile()->getCompatibleJavaMajors(), QList<int>{ major });
     QCOMPARE(global->get("JvmArgs"), globalArgs);
+
+    const auto previousMode = global->get("OverwriteForgeUid");
+    const auto restoreMode = qScopeGuard([&] { global->set("OverwriteForgeUid", previousMode); });
+    for (bool overwrite : { true, false, true, false }) {
+        global->set("OverwriteForgeUid", overwrite);
+        auto instance = create();
+        auto loaded = instance->getPackProfile();
+        QVERIFY(loaded && loaded->ensureLoaded());
+        QVERIFY(loaded->getComponent(uid));
+        loaded->saveNow();
+        const auto stored = readObject(pack).value("components").toArray().at(1).toObject();
+        const auto diskUid = overwrite ? uid : forgeUid;
+        QCOMPARE(stored.value("uid").toString(), diskUid);
+        QCOMPARE(stored.value("lunaLoaderUid").toString(), fork && !overwrite ? uid : QString());
+        QCOMPARE(readObject(patch(diskUid)).value("libraries").toArray(), libraries);
+        QVERIFY(!Meta::Cleanroom::normalizeInstance(root));
+    }
 }

@@ -327,7 +327,9 @@ Task::Ptr EnsureMetadataTask::modrinthVersionsTask()
         try {
             auto entries = Json::requireObject(doc);
             for (auto& hash : m_resources.keys()) {
-                auto resource = m_resources.find(hash).value();
+                auto* resource = m_resources.value(hash, nullptr);
+                if (!resource)
+                    continue;
                 try {
                     auto entry = Json::requireObject(entries, hash);
 
@@ -557,7 +559,9 @@ Task::Ptr EnsureMetadataTask::flameProjectsTask()
                 continue;
             }
             auto hash = hash_it.value();
-                auto resource = m_resources.find(hash).value();
+                auto* resource = m_resources.value(hash, nullptr);
+                if (!resource)
+                    continue;
 
                 ModPlatform::IndexedPack pack;
                 setStatus(tr("Parsing API response from CurseForge for '%1'...").arg(resource->name()));
@@ -566,7 +570,11 @@ Task::Ptr EnsureMetadataTask::flameProjectsTask()
                     emitFail(resource);
                     continue;
                 }
-                updateMetadata(pack, m_tempVersions.find(hash).value(), resource);
+                if (!m_tempVersions.contains(hash)) {
+                    emitFail(resource);
+                    continue;
+                }
+                updateMetadata(pack, m_tempVersions[hash], resource);
             }
         } catch (Json::JsonException& e) {
             qDebug() << e.cause();

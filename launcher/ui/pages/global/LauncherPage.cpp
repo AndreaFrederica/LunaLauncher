@@ -307,6 +307,7 @@ void LauncherPage::applySettings()
     s->set("MenuBarInsteadOfToolBar", ui->preferMenuBarCheckBox->isChecked());
 
     s->set("DownloadDiagnostics", ui->downloadDiagnostics->isChecked());
+    s->set("OverwriteForgeUid", ui->overwriteForgeUid->isChecked());
     s->set("KeepImportedClientFilename", ui->keepClientFilename->isChecked());
     s->set("FileOperationThreadLimit", ui->fileThreads->value());
     s->set("NumberOfConcurrentTasks", ui->numberOfConcurrentTasksSpinBox->value());
@@ -403,6 +404,7 @@ void LauncherPage::loadSettings()
     ui->showYukariConnectStatusBarCheckBox->setChecked(s->get("ShowYukariConnectStatusBar").toBool());
 
     ui->downloadDiagnostics->setChecked(s->get("DownloadDiagnostics").toBool());
+    ui->overwriteForgeUid->setChecked(s->get("OverwriteForgeUid").toBool());
     ui->keepClientFilename->setChecked(s->get("KeepImportedClientFilename").toBool());
     ui->fileThreads->setValue(s->get("FileOperationThreadLimit").toInt());
     ui->numberOfConcurrentTasksSpinBox->setValue(s->get("NumberOfConcurrentTasks").toInt());

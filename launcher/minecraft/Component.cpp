@@ -34,6 +34,7 @@
  */
 
 #include "Component.h"
+#include "meta/CleanroomMeta.h"
 #include <meta/Index.h>
 #include <meta/VersionList.h>
 
@@ -162,6 +163,8 @@ QString Component::getID()
 
 QString Component::getName()
 {
+    if (!m_storageUid.isEmpty())
+        return Meta::Cleanroom::name(m_uid);
     if (!m_cachedName.isEmpty())
         return m_cachedName;
     // Foreign Mojang/HMCL/PCL profiles intentionally do not have Prism's
@@ -197,7 +200,7 @@ QString Component::getVersion()
 
 QString Component::getFilename()
 {
-    return m_parent->patchFilePathForUid(m_uid);
+    return m_parent->patchFilePathForUid(m_storageUid.isEmpty() ? m_uid : m_storageUid);
 }
 
 QDateTime Component::getReleaseDateTime()

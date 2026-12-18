@@ -79,6 +79,14 @@ void ResourceUpdateDialog::checkCandidates(std::optional<QStringList> releaseTyp
         return;
     }
 
+    for (auto* resource : m_candidates) {
+        auto retained = m_resourceModel->find(resource->internal_id());
+        if (retained.get() != resource) {
+            m_aborted = true;
+            return;
+        }
+        m_retainedResources.append(retained);
+    }
     // Ensure mods have valid metadata
     auto went_well = ensureMetadata();
     if (!went_well) {

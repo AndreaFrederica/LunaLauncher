@@ -53,6 +53,8 @@ class ResourceUpdateDialog final : public ReviewMessageBox {
 
     ResourceFolderModel* m_resourceModel;
 
+    // Index writes can trigger a rescan while a provider request is in flight.
+    QList<Resource::Ptr> m_retainedResources;
     QList<Resource*>& m_candidates;
     QList<Resource*> m_modrinthToUpdate;
     QList<Resource*> m_flameToUpdate;

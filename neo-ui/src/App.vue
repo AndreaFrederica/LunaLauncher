@@ -320,7 +320,7 @@ const readOnlyOperations=new Set([
    'instance.servers.read','server.ping'
 ]);
 async function catalogExecute(op:string,p:Record<string,unknown>){
- if(busy.value && !readOnlyOperations.has(op)){throw new Error(t('app.taskBusy'));}
+ if(busy.value && !readOnlyOperations.has(op)){throw new Error([op, t('app.taskBusy'), taskSnapshot.value?.name || status.value || launchingId].filter(Boolean).join(' · '));}
  if(readOnlyOperations.has(op))return call(op,p);
  busy.value=true;try{return await call(op,p);}finally{busy.value=false;status.value='';taskSnapshot.value=null;taskCenterOpen.value=false;if(op==='account.login'){deviceShown.value=false;device.value=null;}}
 }

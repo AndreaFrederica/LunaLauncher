@@ -122,6 +122,7 @@ export const settingMetadata: Record<string, {label:string;group:string;minimum?
     "group": "downloads"
   },
   "DownloadDiagnostics": {label: "下载诊断日志（logs/downloads.jsonl）", group: "downloads"},
+  "OverwriteForgeUid": {label: "覆写 Outlands 和 Cleanroom 的 Forge 标识（降低 Prism 兼容性）", group: "downloads"},
   "CacheDownloadArtifacts": {label: "保留下载文件副本（模组 JAR / 整合包）", group: "downloads"},
   "PclDownloadChunkLimit": {label: "单文件分段连接数", group: "downloads", minimum: 1, maximum: 16},
   "PclDownloadThreadLimit": {label: "同时下载文件数（.NET）", group: "downloads", minimum: 1, maximum: 64},

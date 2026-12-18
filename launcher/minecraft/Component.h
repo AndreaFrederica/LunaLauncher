@@ -120,6 +120,7 @@ class Component : public QObject, public ProblemProvider {
     // BEGIN: persistent component list properties
     /// ID of the component
     QString m_uid;
+    QString m_storageUid;
     /// version of the component - when there's a custom json override, this is also the version the component reverts to
     QString m_version;
     /// if true, this has been added automatically to satisfy dependencies and may be automatically removed

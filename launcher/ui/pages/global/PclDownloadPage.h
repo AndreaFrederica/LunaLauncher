@@ -47,7 +47,13 @@ class PclDownloadPage : public QWidget, public BasePage {
    private:
     QCheckBox* m_enabled = nullptr;
     QCheckBox* m_fallbackToQt = nullptr;
+    QCheckBox* m_curseForgeModrinthFallback = nullptr;
     QCheckBox* m_smartConcurrency = nullptr;
+    QCheckBox* m_SkipRangeProbe = nullptr;
+    QCheckBox* m_sharedResources = nullptr;
+    QCheckBox* m_SingleSmallFiles = nullptr;
+    QCheckBox* m_slowTakeover = nullptr;
+    QSpinBox* m_slowKiB = nullptr;
     QCheckBox* m_libraryPatches = nullptr;
     QPlainTextEdit* m_patchStatus = nullptr;
     QSpinBox* m_threadLimit = nullptr;

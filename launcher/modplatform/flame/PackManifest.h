@@ -60,6 +60,8 @@ struct File {
     /// True when CurseForge does not serve this file and the download URL was
     /// substituted with the equivalent file found on Modrinth.
     bool fromModrinthFallback = false;
+    /// Optional same-file Modrinth URL, discovered by SHA-1 before download.
+    QString modrinthFallbackUrl;
 };
 
 struct Modloader {

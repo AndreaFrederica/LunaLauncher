@@ -122,9 +122,14 @@ export const settingMetadata: Record<string, {label:string;group:string;minimum?
     "group": "downloads"
   },
   "DownloadDiagnostics": {label: "下载诊断日志（logs/downloads.jsonl）", group: "downloads"},
+  "ShowDownloadEngine": {label: "在进度窗口显示下载核心和回退原因", group: "downloads"},
   "OverwriteForgeUid": {label: "覆写 Outlands 和 Cleanroom 的 Forge 标识（降低 Prism 兼容性）", group: "downloads"},
+  "SharedResourceLibrary": {label: "共享资源库", group: "downloads"},
+  "CurseForgeModrinthFallback": {label: "CF 下载失败时尝试同文件的 Modrinth 地址", group: "downloads"},
   "CacheDownloadArtifacts": {label: "保留下载文件副本（模组 JAR / 整合包）", group: "downloads"},
   "PclDownloadChunkLimit": {label: "单文件分段连接数", group: "downloads", minimum: 1, maximum: 16},
+  "PclDownloadSlowTakeover": {label: "自动接管慢速分片", group: "downloads"},
+  "PclDownloadSlowKiB": {label: "分片低速阈值 (KiB/s)", group: "downloads", minimum: 1, maximum: 1024},
   "PclDownloadThreadLimit": {label: "同时下载文件数（.NET）", group: "downloads", minimum: 1, maximum: 64},
   "AssetCacheExpiryDays": {
     "label": "neo.schema.k921ffa9cc7",

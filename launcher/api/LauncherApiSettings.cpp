@@ -98,12 +98,12 @@ QString settingCategory(const QString& id)
         "NumberOfConcurrentTasks", "FileOperationThreadLimit", "KeepImportedClientFilename", "NumberOfConcurrentDownloads", "NetworkRetryLimit", "NumberOfManualRetries", "AssetCacheExpiryDays",
         "DownloadsDirWatchRecursive", "MoveModsFromDownloadsDir", "ModMetadataDisabled", "ModDependenciesDisabled", "McModSearchEnabled",
         "SkipModpackUpdatePrompt", "GlobalDataPacksEnabled", "ModDownloadLoaders", "OverrideModDownloadLoaders",
-        "AssetVerificationMode", "DownloadBackend", "DownloadDiagnostics", "OverwriteForgeUid", "PclDownloadFallbackToQt", "PclDownloadThreadLimit", "PclDownloadChunkLimit", "CacheDownloadArtifacts",
-        "PclDownloadSpeedLimitKBps", "PclDownloadSmartConcurrency", "LibraryDownloadPatchesEnabled", "Aria2Enabled", "Aria2AutoInstall", "Aria2FallbackToQt",
+        "AssetVerificationMode", "DownloadBackend", "DownloadDiagnostics", "ShowDownloadEngine", "OverwriteForgeUid", "PclDownloadFallbackToQt", "PclDownloadThreadLimit", "PclDownloadChunkLimit", "CacheDownloadArtifacts",
+        "PclDownloadSpeedLimitKBps", "PclDownloadSlowKiB", "PclDownloadSmartConcurrency", "SharedResourceLibrary", "PclDownloadSkipRangeProbe", "PclDownloadSingleSmallFiles", "PclDownloadSlowTakeover", "LibraryDownloadPatchesEnabled", "Aria2Enabled", "Aria2AutoInstall", "Aria2FallbackToQt",
         "Aria2FollowLauncherDownloadLimits", "Aria2MaxConcurrentDownloads", "Aria2MaxConnectionPerServer",
         "Aria2Split", "Aria2MinSplitSize", "Aria2FileAllocation", "Aria2Continue", "Aria2RpcPort",
         "Aria2PollInterval", "Aria2ExtraArgs", "Aria2UseLauncherProxy", "CurseForgeDownloadBrowser",
-        "ShowModIncompat", "FallbackMRBlockedMods", "MetaURLOverride", "LocalServiceCache", "ResourceURLOverride", "DownloadMirrorType",
+        "ShowModIncompat", "FallbackMRBlockedMods", "CurseForgeModrinthFallback", "MetaURLOverride", "LocalServiceCache", "ResourceURLOverride", "DownloadMirrorType",
         "ModrinthMirror", "CurseForgeMirror", "ModrinthMirrorURL", "CurseForgeMirrorURL", "LibrariesURL", "LegacyFMLLibsURLOverride", "MojangDownloadsMirrorURL",
         "ModrinthDownloadMirrorURL",
         "CFKeyOverride", "FlameKeyOverride", "ModrinthToken"
@@ -178,7 +178,7 @@ QString variantTypeName(const QVariant& value, const QVariant& fallback)
 
 bool isBooleanApiSetting(const QString& key)
 {
-    static const QSet<QString> keys{ "PclDownloadSmartConcurrency", "LibraryDownloadPatchesEnabled", "CacheDownloadArtifacts",
+    static const QSet<QString> keys{ "PclDownloadSmartConcurrency", "SharedResourceLibrary", "PclDownloadSkipRangeProbe", "PclDownloadSingleSmallFiles", "PclDownloadSlowTakeover", "LibraryDownloadPatchesEnabled", "CacheDownloadArtifacts",
                                      "AutomaticJavaSwitch", "AutomaticJavaDownload", "AutomaticJava", "OverrideJavaLocation",
                                      "IgnoreJavaCompatibility", "IgnoreJavaWizard" };
     return keys.contains(key);

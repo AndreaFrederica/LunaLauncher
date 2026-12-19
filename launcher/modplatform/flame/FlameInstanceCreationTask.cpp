@@ -52,6 +52,7 @@
 #include "modplatform/flame/PackManifest.h"
 
 #include "Application.h"
+#include "SharedResources.h"
 #include "FileSystem.h"
 #include "InstanceList.h"
 #include "Json.h"
@@ -691,6 +692,7 @@ void FlameCreationTask::setupDownloadJob(QEventLoop& loop)
             if (!local.isEmpty()) {
                 FS::ensureFilePathExists(path);
                 if (FS::copy(local, path)()) {
+                    SharedResources::remember(local, result.version.hash);
                     qDebug() << "Using local copy of" << fileName << "from" << local;
                     continue;
                 }
@@ -705,9 +707,16 @@ void FlameCreationTask::setupDownloadJob(QEventLoop& loop)
         qDebug() << "Will download" << url << "to" << path;
         auto dl = Net::ApiRequest::makeFile(QUrl(url), path);
         MirrorDownload::configureFallbacks(dl.get(), result.version.downloadUrl, mirror);
+        if (!result.modrinthFallbackUrl.isEmpty()) {
+            auto fallbackUrls = dl->downloadUrls();
+            fallbackUrls.removeFirst();
+            fallbackUrls.prepend(QUrl(result.modrinthFallbackUrl));
+            dl->setFallbackUrls(fallbackUrls);
+        }
         if (!result.version.hash.isEmpty())
             dl->setExpectedIntegrity(result.version.hash_type, result.version.hash, result.version.fileSize);
-        m_filesJob->addNetAction(dl);
+        if (!SharedResources::restoreOrTrack(dl.get(), path, result.version.hash))
+            m_filesJob->addNetAction(dl);
     }
 
     connect(m_filesJob.get(), &NetJob::succeeded, this, [this, &loop]() {
@@ -747,6 +756,8 @@ bool FlameCreationTask::isFileAlreadyPresent(const Flame::File& file, const QStr
 QString FlameCreationTask::findLocalCopy(const Flame::File& file) const
 {
     const auto expected = file.version.hash;
+    if (const auto cached = SharedResources::find(expected); !cached.isEmpty())
+        return cached;
     if (expected.isEmpty())
         return {};
 
@@ -922,7 +933,8 @@ void FlameCreationTask::copyBlockedMods(QList<BlockedMod> const& blocked_mods)
 
         qDebug() << "Will try to copy" << mod.localPath << "to" << destPath;
 
-        if (mod.move) {
+        SharedResources::remember(mod.localPath, mod.hash);
+        if (mod.move && mod.localPath != SharedResources::location(mod.hash)) {
             if (!FS::move(mod.localPath, destPath)) {
                 qDebug() << "Move of" << mod.localPath << "to" << destPath << "Failed";
             }

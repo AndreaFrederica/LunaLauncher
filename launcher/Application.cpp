@@ -961,13 +961,19 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
         // Download backend: 0=Qt, 1=Aria2, 2=dotNetDownload (default)
         m_settings->registerSetting("DownloadDiagnostics", false);
+        m_settings->registerSetting("ShowDownloadEngine", false);
         m_settings->registerSetting("OverwriteForgeUid", false);
         m_settings->registerSetting("DownloadBackend", 2);
-        m_settings->registerSetting("PclDownloadFallbackToQt", true);
+        m_settings->registerSetting("PclDownloadFallbackToQt", false);
         m_settings->registerSetting("PclDownloadThreadLimit", 8);
         m_settings->registerSetting("PclDownloadChunkLimit", 4);
         m_settings->registerSetting("CacheDownloadArtifacts", false);
         m_settings->registerSetting("PclDownloadSmartConcurrency", false);
+        m_settings->registerSetting("PclDownloadSkipRangeProbe", false);
+        m_settings->registerSetting("SharedResourceLibrary", false);
+        m_settings->registerSetting("PclDownloadSingleSmallFiles", false);
+        m_settings->registerSetting("PclDownloadSlowTakeover", true);
+        m_settings->registerSetting("PclDownloadSlowKiB", 16);
         m_settings->registerSetting("LibraryDownloadPatchesEnabled", false);
         m_settings->registerSetting("PclDownloadSpeedLimitKBps", 0);
         QString defaultMonospace;
@@ -1287,6 +1293,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             m_settings->reset("CFKeyOverride");
         }
         m_settings->registerSetting("FallbackMRBlockedMods", true);
+        m_settings->registerSetting("CurseForgeModrinthFallback", false);
         m_settings->registerSetting("ModrinthToken", "");
         m_settings->registerSetting("UserAgentOverride", "");
 

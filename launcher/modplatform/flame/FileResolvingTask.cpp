@@ -144,7 +144,7 @@ void Flame::FileResolvingTask::netJobFinished(QByteArray* response)
                 throw JSONValidationError(QString("Unexpected CurseForge file ID: %1").arg(version.fileId.toString()));
             m_manifest.files[fileid].version = version;
             auto url = QUrl(version.downloadUrl, QUrl::TolerantMode);
-            if (!url.isValid() && "sha1" == version.hash_type && !version.hash.isEmpty()) {
+            if ("sha1" == version.hash_type && !version.hash.isEmpty()) {
                 hashes.push_back(version.hash);
             }
         } catch (Json::JsonException& e) {
@@ -167,7 +167,8 @@ void Flame::FileResolvingTask::netJobFinished(QByteArray* response)
                        .arg(missingFiles.join("\n")));
         return;
     }
-    if (hashes.isEmpty()) {
+    if (hashes.isEmpty() || (!APPLICATION->settings()->get("CurseForgeModrinthFallback").toBool() &&
+                            !APPLICATION->settings()->get("FallbackMRBlockedMods").toBool())) {
         getFlameProjects();
         return;
     }
@@ -188,20 +189,29 @@ void Flame::FileResolvingTask::netJobFinished(QByteArray* response)
             getFlameProjects();
             return;
             }
-        if (APPLICATION->settings()->get("FallbackMRBlockedMods").toBool()){ 
+        if (APPLICATION->settings()->get("CurseForgeModrinthFallback").toBool() || APPLICATION->settings()->get("FallbackMRBlockedMods").toBool()) {
             try {
                 auto entries = Json::requireObject(doc);
                 for (auto& out : m_manifest.files) {
                     auto url = QUrl(out.version.downloadUrl, QUrl::TolerantMode);
-                    if (!url.isValid() && "sha1" == out.version.hash_type && !out.version.hash.isEmpty()) {
+                    if ("sha1" == out.version.hash_type && !out.version.hash.isEmpty()) {
                         try {
                             auto entry = Json::requireObject(entries, out.version.hash);
 
-                            auto file = Modrinth::loadIndexedPackVersion(entry);
+                            auto file = Modrinth::loadIndexedPackVersion(entry, QStringLiteral("sha1"));
 
-                            out.version.downloadUrl = file.downloadUrl;
-                            out.fromModrinthFallback = true;
-                            qDebug() << "Found alternative on modrinth" << out.version.fileName;
+                            const auto candidate = QUrl(file.downloadUrl, QUrl::TolerantMode);
+                            if (candidate.isValid() && !file.downloadUrl.isEmpty() && file.hash == out.version.hash &&
+                                (out.version.fileSize <= 0 || file.fileSize <= 0 || out.version.fileSize == file.fileSize)) {
+                                if (url.isValid() && APPLICATION->settings()->get("CurseForgeModrinthFallback").toBool()) {
+                                    out.modrinthFallbackUrl = file.downloadUrl;
+                                    qDebug() << "Found same-file Modrinth fallback" << out.version.fileName;
+                                } else if (!url.isValid() && APPLICATION->settings()->get("FallbackMRBlockedMods").toBool()) {
+                                    out.version.downloadUrl = file.downloadUrl;
+                                    out.fromModrinthFallback = true;
+                                    qDebug() << "Using Modrinth substitute" << out.version.fileName;
+                                }
+                            }
                         } catch (Json::JsonException& e) {
                             qDebug() << e.cause();
                             qDebug() << entries;

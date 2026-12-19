@@ -43,12 +43,15 @@ PclDownloadPage::PclDownloadPage(QWidget* parent) : QWidget(parent)
     auto generalLayout = new QFormLayout(general);
     m_enabled = new QCheckBox(tr("Use PCL.Download for direct file downloads"), general);
     m_fallbackToQt = new QCheckBox(tr("Fall back to the built-in downloader when PCL.Download is unavailable"), general);
+    m_curseForgeModrinthFallback = new QCheckBox(tr("CF 下载失败时尝试同文件的 Modrinth 地址"), general);
+    m_curseForgeModrinthFallback->setToolTip(tr("仅在 SHA-1 和文件大小都匹配时启用，默认关闭。"));
     m_status = new QLabel(general);
     m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_status->setWordWrap(true);
 
     generalLayout->addRow(m_enabled);
     generalLayout->addRow(m_fallbackToQt);
+    generalLayout->addRow(m_curseForgeModrinthFallback);
     generalLayout->addRow(tr("Status:"), m_status);
     root->addWidget(general);
 
@@ -59,6 +62,20 @@ PclDownloadPage::PclDownloadPage(QWidget* parent) : QWidget(parent)
     smartHint->setWordWrap(true);
     transfersLayout->addRow(m_smartConcurrency);
     transfersLayout->addRow(smartHint);
+    m_SkipRangeProbe = new QCheckBox(tr("已知大小时跳过 Range 探测（直接整文件 GET）"), transfers);
+    m_sharedResources = new QCheckBox(tr("共享资源库（校验后从全局 Mod 目录复制）"), transfers);
+    transfersLayout->addRow(m_SkipRangeProbe);
+    transfersLayout->addRow(m_sharedResources);
+    m_SingleSmallFiles = new QCheckBox(tr("小文件强制单连接（≤ 4 MiB）"), transfers);
+    transfersLayout->addRow(m_SingleSmallFiles);
+    m_slowTakeover = new QCheckBox(tr("自动接管慢速分片"), transfers);
+    m_slowTakeover->setToolTip(tr("连续 10 秒低于阈值时尝试接管，15 秒无数据时重连当前分片。"));
+    transfersLayout->addRow(m_slowTakeover);
+    m_slowKiB = new QSpinBox(transfers);
+    m_slowKiB->setRange(1, 1024);
+    m_slowKiB->setSuffix(" KiB/s");
+    transfersLayout->addRow(tr("分片低速阈值："), m_slowKiB);
+    connect(m_slowTakeover, &QCheckBox::toggled, m_slowKiB, &QSpinBox::setEnabled);
     m_threadLimit = new QSpinBox(transfers);
     m_threadLimit->setRange(1, 64);
     m_threadLimit->setToolTip(tr("所有 PCL 下载任务共享的文件并发上限；仅在关闭智能并发时生效。"));
@@ -155,9 +172,16 @@ void PclDownloadPage::loadSettings()
     auto s = APPLICATION->settings();
     m_enabled->setChecked(s->get("DownloadBackend").toInt() == 2);
     m_fallbackToQt->setChecked(s->get("PclDownloadFallbackToQt").toBool());
+    m_curseForgeModrinthFallback->setChecked(s->get("CurseForgeModrinthFallback").toBool());
     m_threadLimit->setValue(s->get("PclDownloadThreadLimit").toInt());
     m_chunkLimit->setValue(s->get("PclDownloadChunkLimit").toInt());
     m_cacheArtifacts->setChecked(s->get("CacheDownloadArtifacts").toBool());
+    m_SkipRangeProbe->setChecked(s->get("PclDownloadSkipRangeProbe").toBool());
+    m_sharedResources->setChecked(s->get("SharedResourceLibrary").toBool());
+    m_SingleSmallFiles->setChecked(s->get("PclDownloadSingleSmallFiles").toBool());
+    m_slowTakeover->setChecked(s->get("PclDownloadSlowTakeover").toBool());
+    m_slowKiB->setValue(s->get("PclDownloadSlowKiB").toInt());
+    m_slowKiB->setEnabled(m_slowTakeover->isChecked());
     m_smartConcurrency->setChecked(s->get("PclDownloadSmartConcurrency").toBool());
     m_libraryPatches->setChecked(s->get("LibraryDownloadPatchesEnabled").toBool());
     m_threadLimit->setDisabled(m_smartConcurrency->isChecked());
@@ -174,9 +198,15 @@ void PclDownloadPage::applySettings()
         s->set("DownloadBackend", 0);
     }
     s->set("PclDownloadFallbackToQt", m_fallbackToQt->isChecked());
+    s->set("CurseForgeModrinthFallback", m_curseForgeModrinthFallback->isChecked());
     s->set("PclDownloadThreadLimit", m_threadLimit->value());
     s->set("PclDownloadChunkLimit", m_chunkLimit->value());
     s->set("CacheDownloadArtifacts", m_cacheArtifacts->isChecked());
+    s->set("PclDownloadSkipRangeProbe", m_SkipRangeProbe->isChecked());
+    s->set("SharedResourceLibrary", m_sharedResources->isChecked());
+    s->set("PclDownloadSingleSmallFiles", m_SingleSmallFiles->isChecked());
+    s->set("PclDownloadSlowTakeover", m_slowTakeover->isChecked());
+    s->set("PclDownloadSlowKiB", m_slowKiB->value());
     s->set("PclDownloadSmartConcurrency", m_smartConcurrency->isChecked());
     s->set("LibraryDownloadPatchesEnabled", m_libraryPatches->isChecked());
     s->set("PclDownloadSpeedLimitKBps", m_speedLimit->value());

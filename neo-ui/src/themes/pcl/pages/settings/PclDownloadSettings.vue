@@ -159,10 +159,21 @@
               <PclCheckbox :model-value="bool('KeepImportedClientFilename')" label="导入时保留客户端 JAR 原文件名（关闭后按哈希命名）" @update:model-value="save('KeepImportedClientFilename', $event)" />
               <PclCheckbox :model-value="bool('CacheDownloadArtifacts')" label="保留下载文件副本（模组 JAR / 整合包，默认关闭）" @update:model-value="save('CacheDownloadArtifacts', $event)" />
               <PclCheckbox :model-value="bool('PclDownloadSmartConcurrency')" label="智能并发上限" @update:model-value="save('PclDownloadSmartConcurrency', $event)" />
+              <PclCheckbox :model-value="bool('PclDownloadSkipRangeProbe')" label="已知大小时跳过 Range 探测（直接整文件 GET）" @update:model-value="save('PclDownloadSkipRangeProbe', $event)" />
+              <PclCheckbox :model-value="bool('SharedResourceLibrary')" label="共享资源库（校验后从全局 Mod 目录复制）" @update:model-value="save('SharedResourceLibrary', $event)" />
+              <PclCheckbox :model-value="bool('PclDownloadSingleSmallFiles')" label="小文件强制单连接（≤ 4 MiB）" @update:model-value="save('PclDownloadSingleSmallFiles', $event)" />
+              <PclCheckbox :model-value="bool('PclDownloadSlowTakeover')" label="自动接管慢速分片" @update:model-value="save('PclDownloadSlowTakeover', $event)" />
+              <div v-if="bool('PclDownloadSlowTakeover')" class="pcl-form-row">
+                <span class="pcl-form-row__label">分片低速阈值 (KiB/s)</span>
+                <div class="pcl-form-row__control"><PclSlider :model-value="draftNumber('PclDownloadSlowKiB', 16)" :min="1" :max="1024" :step="1" @update:model-value="drafts.PclDownloadSlowKiB = $event" @change="save('PclDownloadSlowKiB', $event)" /></div>
+                <span class="pcl-form-row__hint">连续 10 秒低于阈值时尝试接管，15 秒无数据时重连当前分片。</span>
+              </div>
               <PclHint theme="blue">适用于 Luna .NET 下载器（PCL.Download）：小文件（≤256 KiB）优先，总文件并发最多 32；大文件及大小未知文件最多 8。只替代同时下载文件数，不改变单文件分段连接数。</PclHint>
               <PclCheckbox  :model-value="bool('DownloadDiagnostics')" :label="t('neo.downloadDiagnostics')" @update:model-value="save('DownloadDiagnostics', $event)" />
+              <PclCheckbox  :model-value="bool('ShowDownloadEngine')" :label="t('neo.showDownloadEngine')" @update:model-value="save('ShowDownloadEngine', $event)" />
               <PclCheckbox  :model-value="bool('OverwriteForgeUid')" :label="t('neo.overwriteForgeUid')" @update:model-value="save('OverwriteForgeUid', $event)" />
               <PclCheckbox  :model-value="bool('PclDownloadFallbackToQt')" :label="t('pcl.auto2.k9d5b1f1173')" @update:model-value="save('PclDownloadFallbackToQt', $event)" />
+              <PclCheckbox :model-value="bool('CurseForgeModrinthFallback')" label="CF 下载失败时尝试同文件的 Modrinth 地址" @update:model-value="save('CurseForgeModrinthFallback', $event)" />
               <PclCheckbox :model-value="bool('McModSearchEnabled')" :label="t('resource.mcmodSearchEnabled')" @update:model-value="save('McModSearchEnabled', $event)" />
               <PclHint theme="blue">{{ t('resource.mcmodSearchHint') }}</PclHint>
             </PclCard>

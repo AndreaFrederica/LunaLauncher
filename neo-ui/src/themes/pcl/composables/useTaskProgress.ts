@@ -26,7 +26,7 @@ export function taskTransferLabel(row: any): string {
   const { engine, route, activeChunks } = row?.transfer ?? {};
   if (!engine) return '';
   const t = i18n.global.t;
-  const fallback = /^(\.NET|aria2)-(load|bridge|start|submit|stall)$/.exec(route);
+  const fallback = /^(\.NET|aria2)-(load|bridge|start|submit|batch|stall)$/.exec(route);
   if (fallback) return [fallback[1], '→', engine, '·', t('transfer.' + fallback[2])].join(' ');
   if (engine === 'cache') return t('transfer.hit');
   const parts = [engine];
@@ -38,11 +38,20 @@ export function taskTransferLabel(row: any): string {
 }
 
 export function taskTransferSummary(task: any): string {
-  const labels = new Set<string>();
-  for (const row of flattenTaskItems(task)) {
-    if (row.transfer?.engine) labels.add(taskTransferLabel({ transfer: row.transfer }));
+  const counts = task?.summary?.activeEngines ?? {};
+  if (!task?.summary?.activeEngines) {
+    for (const row of flattenTaskItems(task)) {
+      const engine = row.transfer?.engine;
+      if (row.showDownloadEngine && engine && engine !== 'cache' && isTaskItemActive(row))
+        counts[engine] = (counts[engine] || 0) + 1;
+    }
   }
-  return [...labels].join(' / ');
+  return Object.entries(counts).map(([engine, count]) => engine + ' × ' + count).join(' · ');
+}
+
+export function downloadLabel(row: any): string {
+  const engine = row?.showDownloadEngine && taskTransferLabel(row);
+  return engine ? '[' + engine + '] ' + taskItemLabel(row) : taskItemLabel(row);
 }
 
 /** File counts are separate from metadata requests and internal wrapper tasks. */
@@ -84,7 +93,8 @@ export function taskRowsEqual(previous: any, next: any): boolean {
   if (a.length !== b.length) return false;
   const fields = ['id', 'label', 'state', 'current', 'total', 'progressUnit', 'status', 'details', 'transferRate', 'finished'];
   return a.every((row, index) => fields.every(field => row?.[field] === b[index]?.[field]) &&
-    ['engine', 'route', 'activeChunks'].every(field => row?.transfer?.[field] === b[index]?.transfer?.[field]) &&
+    JSON.stringify(row?.transfer?.segments) === JSON.stringify(b[index]?.transfer?.segments) &&
+    row?.showDownloadEngine === b[index]?.showDownloadEngine && ['engine', 'route', 'activeChunks'].every(field => row?.transfer?.[field] === b[index]?.transfer?.[field]) &&
     ['kind', 'fileName', 'url', 'requestUrl', 'requestStartedAt'].every(field => row?.source?.[field] === b[index]?.source?.[field]));
 }
 export function taskActiveItems(input: any, limit = 8): any[] {

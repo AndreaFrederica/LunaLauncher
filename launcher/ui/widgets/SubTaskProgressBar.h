@@ -19,6 +19,7 @@
 #pragma once
 
 #include <QWidget>
+#include <QJsonArray>
 #include "QObjectPtr.h"
 
 namespace Ui {
@@ -39,6 +40,14 @@ class SubTaskProgressBar : public QWidget {
     void setFormat(const QString& format);
     void setStatus(QString status);
     void setDetails(QString details);
+    void setSegments(const QJsonArray& segments, qint64 total);
+
+   protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+   private:
+    QJsonArray m_segments;
+    qint64 m_total = 0;
 
    private:
     Ui::SubTaskProgressBar* ui;

@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QElapsedTimer>
 #include <QTimer>
+#include <QQueue>
 
 #include "net/PclDownloadTask.h"
 
@@ -29,6 +30,8 @@ private:
     QList<PclDownloadTask::Ptr> m_tasks;
     QTimer m_progressTimer;
     QElapsedTimer m_stallClock;
+    QElapsedTimer m_rateClock;
+    QQueue<QPair<qint64, qint64>> m_samples;
     qint64 m_lastDownloaded = 0;
     int m_stallTimeoutMs = 60000;
     int m_batchId = -1;
@@ -36,7 +39,17 @@ private:
     bool m_cancelled = false;
     bool m_done = false;
     bool m_recovering = false;
-    void recoverNext(int index, const QString& error);
+    struct Recovery {
+        int index;
+        int attempt;
+        QString reason;
+    };
+    QQueue<Recovery> m_pending;
+    QSet<int> m_active;
+    int m_retryLimit = 0;
+    int m_parallel = 1;
+    void scheduleRecovery();
+    void startRecovery(Recovery item);
 };
 
 } // namespace Net

@@ -11,6 +11,7 @@
     <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
     <!-- NativeAOT: publish as a native shared library (PCL.Download.dll / libPCL.Download.so / libPCL.Download.dylib) -->
     <PublishAot>true</PublishAot>
+    <EventSourceSupport>true</EventSourceSupport>
     <IsAotCompatible>true</IsAotCompatible>
     <NativeLib>Shared</NativeLib>
     <InvariantGlobalization>true</InvariantGlobalization>

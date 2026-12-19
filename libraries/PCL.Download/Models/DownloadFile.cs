@@ -5,6 +5,18 @@ namespace PCL.Download;
 /// </summary>
 public class DownloadFile
 {
+    internal volatile global::Downloader.Chunk[]? Segments;
+    internal volatile Func<(long Start, long Length, long Position)[]>? RangeSnapshot;
+    internal bool SkipProbe, SingleSmall, Diagnostics;
+    internal bool SlowTakeover = true;
+    internal string? ResumePath;
+    internal int SlowKiB = 16;
+    internal int TimeoutMs = 60000;
+    internal int ReadTimeoutMs => SlowTakeover && (TimeoutMs < 0 || TimeoutMs > 15000) ? 15000 : TimeoutMs;
+    internal string Language = "";
+    internal long DnsStart, ConnectStart;
+    internal long DnsMs = -1, ConnectMs = -1, FirstByteMs = -1, BodyMs = -1;
+    internal int HttpMajor;
     public int Id { get; } = LoaderBase.GetUuid();
     public string LocalPath { get; set; }
     public string LocalName { get; }
@@ -83,35 +95,30 @@ public class DownloadFile
     /// </summary>
     public event Action<DownloadFile>? ProgressChanged;
 
-    private long _lastProgressNotify;
-    private long _progressNotifyStarted;
-    private const long IntermediateProgressMinimumBytes = 1024 * 1024;
+    // Restored ranges and cache hits must not inflate network throughput.
+    private long _transferred;
+    internal long Transferred => Interlocked.Read(ref _transferred);
+    internal void RecordBytes(long count) => Interlocked.Add(ref _transferred, count);
 
-    internal void BeginProgressNotifications()
+    internal Timer BeginProgressNotifications()
     {
-        var now = Environment.TickCount64;
-        Interlocked.Exchange(ref _progressNotifyStarted, now);
-        Interlocked.Exchange(ref _lastProgressNotify, now);
-    }
-
-    internal void NotifyProgress()
-    {
-        var handler = ProgressChanged;
-        if (handler is null) return;
-
-        // Asset-heavy downloads contain thousands of tiny files. Their terminal
-        // event already carries the final byte count, so an intermediate native
-        // callback only adds cross-runtime and UI-thread scheduling overhead.
-        if (!IsUnknownSize && TotalSize >= 0 && TotalSize <= IntermediateProgressMinimumBytes)
-            return;
-
-        var now = Environment.TickCount64;
-        var started = Interlocked.Read(ref _progressNotifyStarted);
-        if (started > 0 && now - started < 250) return;
-        var last = Interlocked.Read(ref _lastProgressNotify);
-        if (now - last < 200) return;
-        if (Interlocked.CompareExchange(ref _lastProgressNotify, now, last) != last) return;
-        try { handler(this); } catch { /* never break the download */ }
+        Speed = 0;
+        var samples = new Queue<(long Time, long Bytes)>();
+        samples.Enqueue((Environment.TickCount64, Interlocked.Read(ref _transferred)));
+        return new Timer(_ =>
+        {
+            lock (samples)
+            {
+                var now = Environment.TickCount64;
+                var bytes = Interlocked.Read(ref _transferred);
+                while (samples.Count > 1 && (samples.Count > 4 || now - samples.Peek().Time > 1150)) samples.Dequeue();
+                var first = samples.Peek();
+                samples.Enqueue((now, bytes));
+                Speed = (bytes - first.Bytes) * 1000 / Math.Max(1, now - first.Time);
+                if (State != NetState.Downloading) return;
+                try { ProgressChanged?.Invoke(this); } catch { /* host callbacks must not interrupt downloads */ }
+            }
+        }, null, 250, 250);
     }
 
     public DownloadFile(IEnumerable<string> urls, string localPath, FileChecker? checker = null,
@@ -121,6 +128,11 @@ public class DownloadFile
         LocalPath = localPath;
         LocalName = Path.GetFileName(localPath);
         Check = checker;
+        if (checker?.ActualSize is >= 0)
+        {
+            TotalSize = checker.ActualSize;
+            IsUnknownSize = false;
+        }
         UseBrowserUserAgent = useBrowserUserAgent;
         CustomUserAgent = customUserAgent;
     }

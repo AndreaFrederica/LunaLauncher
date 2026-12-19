@@ -36,6 +36,7 @@
         <div class="pcl-progress-track pcl-install-progress__track" :class="{ 'is-indeterminate': percent === null }">
           <span :style="percent === null ? undefined : { width: `${percent}%` }" />
         </div>
+        <div v-if="taskTransferSummary(task)" class="text-caption">{{ taskTransferSummary(task) }}</div>
         <div class="pcl-install-progress__status">
           <PclLoading v-if="!finished" inline />
           <span>{{ statusText }}</span>
@@ -60,11 +61,11 @@
         <div v-else-if="activeFiles.length" class="pcl-install-progress__files">
           <div v-for="file in activeFiles" :key="file.id || file.label" class="pcl-install-progress__current">
             <div class="pcl-install-progress__current-head">
-              <span :title="taskItemLabel(file)">{{ taskItemLabel(file) }}</span>
+              <span :title="downloadLabel(file)">{{ downloadLabel(file) }}</span>
               <small>{{ rateText(file) }}</small>
             </div>
             <div class="pcl-progress-track pcl-install-progress__current-track" :class="{ 'is-indeterminate': childPercent(file) === null }">
-              <span :style="childPercent(file) === null ? undefined : { width: `${childPercent(file)}%` }" />
+              <DownloadSegments v-if="file.transfer?.segments?.length > 1 && file.total > 0" :segments="file.transfer.segments" :total="file.total" /><span v-else :style="childPercent(file) === null ? undefined : { width: `${childPercent(file)}%` }" />
             </div>
             <div class="pcl-install-progress__current-meta">
               <span>{{ fileBytesText(file) }}</span>
@@ -107,7 +108,7 @@
           <summary>{{ t('pcl.installDialog.fileList', { count: downloads.total || fileRows.length }) }}</summary>
           <div class="pcl-install-progress__children">
             <div v-for="file in fileRows" :key="file.id" class="pcl-install-progress__file-row">
-              <span :title="taskItemLabel(file)">{{ taskItemLabel(file) }}</span>
+              <span :title="downloadLabel(file)">{{ downloadLabel(file) }}</span>
               <small>{{ fileStatus(file) }}<template v-if="fileBytesText(file)"> · {{ fileBytesText(file) }}</template><template v-if="rateText(file)"> · {{ rateText(file) }}</template></small>
             </div>
           </div>
@@ -130,6 +131,7 @@
 </template>
 
 <script setup lang="ts">
+import DownloadSegments from '../../../../components/DownloadSegments.vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclButton from '../../components/PclButton.vue';
@@ -142,7 +144,7 @@ import {
   taskItemProgressText,
   taskItemPercent,
   taskActiveItems,
-  taskItemLabel,
+  taskItemLabel, downloadLabel, taskTransferSummary,
   taskProgressStats,
   taskState,
   taskDownloadStats,

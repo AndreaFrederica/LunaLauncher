@@ -22,10 +22,11 @@
           <span>{{ stage || (state === 'launching' ? t('pcl.launchDialog.preparing') : state === 'launched' ? t('pcl.launchDialog.processStarted') : t('pcl.launchDialog.ended')) }}</span>
         </div>
         <p v-if="details" class="pcl-launch-dialog__details">{{ details }}</p>
+        <div v-if="taskTransferSummary(rows)" class="text-caption">{{ taskTransferSummary(rows) }}</div>
         <div v-if="failedRows.length" class="pcl-launch-dialog__downloads pcl-launch-dialog__failures">
           <div class="pcl-launch-dialog__downloads-head">{{ t('pcl.launchDialog.failedItems') }}</div>
           <div v-for="row in failedRows" :key="row.id" class="pcl-launch-dialog__download">
-            <span class="pcl-launch-dialog__download-name">{{ taskItemLabel(row) }}</span>
+            <span class="pcl-launch-dialog__download-name">{{ downloadLabel(row) }}</span>
             <span class="pcl-launch-dialog__download-meta">{{ row.details || row.status || t('pcl.launchDialog.verifyFailed') }}</span>
           </div>
         </div>
@@ -36,7 +37,7 @@
             <span class="pcl-launch-dialog__step-mark">{{ row.mark }}</span>
             <span class="pcl-launch-dialog__download-name">{{ row.label }}</span>
             <span class="pcl-launch-dialog__download-meta">{{ row.detail }}<template v-if="row.rate"> · {{ formatRate(row.rate) }}</template></span>
-            <div v-if="row.state === 'running' && row.total > 0" class="pcl-progress-track pcl-launch-dialog__child-track"><span :style="{ width: `${row.percentValue}%` }" /></div>
+            <div v-if="row.state === 'running' && row.total > 0" class="pcl-progress-track pcl-launch-dialog__child-track"><DownloadSegments v-if="row.transfer?.segments?.length > 1 && row.total > 0" :segments="row.transfer.segments" :total="row.total" /><span v-else :style="{ width: `${row.percentValue}%` }" /></div>
           </div>
         </div>
 
@@ -66,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import DownloadSegments from '../../../components/DownloadSegments.vue';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclButton from './PclButton.vue';
@@ -77,7 +79,7 @@ import {
   taskActiveItems,
   taskItemProgressText,
   taskItemCurrent,
-  taskItemLabel,
+  downloadLabel, taskTransferSummary,
   taskItemTotal,
   taskState,
 } from '../composables/useTaskProgress';
@@ -138,7 +140,7 @@ const stepRows = computed(() => {
   return visible.map(row => {
     const state = taskState(row);
     const total = taskItemTotal(row), current = taskItemCurrent(row);
-    return { ...row, state, mark: stateMarks[state] || '○', label: taskItemLabel(row),
+    return { ...row, state, mark: stateMarks[state] || '○', label: downloadLabel(row),
       detail: taskItemProgressText(row), rate: state === 'running' ? Number(row.transferRate || 0) : 0,
       percentValue: total > 0 ? Math.min(100, current / total * 100) : 0, total };
   });

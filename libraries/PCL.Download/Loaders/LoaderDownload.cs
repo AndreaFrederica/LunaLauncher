@@ -66,7 +66,7 @@ public class LoaderDownload : LoaderBase
                     file.AddError(ex);
                     file.State = NetState.Interrupted;
                     exceptions.Enqueue(ex);
-                    source.Cancel();
+                    // Other files still own their slots and must finish independently.
                 }
                 finally
                 {
@@ -118,25 +118,12 @@ public class LoaderDownload : LoaderBase
         // files use one connection; Downloader also checks the actual size and
         // server Range support before splitting unknown or larger files.
         var expectedSize = file.Check?.ActualSize ?? -1;
-        var enableParallelChunks = expectedSize < 0 || expectedSize > DownloadConfig.SmallFileSize;
+        var enableParallelChunks = expectedSize < 0 || expectedSize > (file.SingleSmall ? 4 * 1024 * 1024 : DownloadConfig.SmallFileSize);
 
-        for (var retry = 0; retry < 4; retry++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                await FileDownloader.DownloadAsync(file.Urls, file.LocalPath,
-                    file.UseBrowserUserAgent, file.CustomUserAgent,
-                    cancellationToken, enableParallelChunks, file).ConfigureAwait(false);
-                break;
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex) when (retry < 3)
-            {
-                LogHelper.Log(ex, $"[Download] 重试 {retry + 1}/3：{file.LocalPath}");
-                await Task.Delay(Random.Shared.Next(300, 500 + retry * 300), cancellationToken).ConfigureAwait(false);
-            }
-        }
+        // The launcher schedules retries per file using NetworkRetryLimit.
+        await FileDownloader.DownloadAsync(file.Urls, file.LocalPath,
+            file.UseBrowserUserAgent, file.CustomUserAgent,
+            cancellationToken, enableParallelChunks, file).ConfigureAwait(false);
 
         try { file.TotalSize = new FileInfo(file.LocalPath).Length; }
         catch (IOException) { file.TotalSize = -1; }

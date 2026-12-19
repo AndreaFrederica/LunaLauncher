@@ -20,6 +20,7 @@
 #include "ResourceDownloadTask.h"
 
 #include "Application.h"
+#include "SharedResources.h"
 
 #include "FileSystem.h"
 #include "minecraft/mod/ResourceFolderModel.h"
@@ -84,7 +85,8 @@ ResourceDownloadTask::ResourceDownloadTask(ModPlatform::IndexedPack::Ptr pack,
                 break;
         }
     }
-    m_filesNetJob->addNetAction(action);
+    if (!SharedResources::restoreOrTrack(action.get(), m_pack_model->dir().absoluteFilePath(getFilename()), m_pack_version.hash))
+        m_filesNetJob->addNetAction(action);
     if (!is_indexed) connect(m_filesNetJob.get(), &NetJob::succeeded, this, &ResourceDownloadTask::downloadSucceeded);
     connect(m_filesNetJob.get(), &NetJob::progress, this, &ResourceDownloadTask::downloadProgressChanged);
     connect(m_filesNetJob.get(), &Task::transferRate, this, &Task::setTransferRate);

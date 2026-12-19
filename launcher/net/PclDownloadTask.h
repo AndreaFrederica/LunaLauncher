@@ -38,6 +38,7 @@ class PclDownloadTask : public Request {
     using Ptr = shared_qobject_ptr<PclDownloadTask>;
 
     explicit PclDownloadTask(QString path);
+    ~PclDownloadTask() override;
 
     static bool shouldUseFor(const QUrl& url);
     static Request::Ptr makeCached(QUrl url, MetaEntryPtr entry, Options options = Option::NoOptions);
@@ -47,8 +48,9 @@ class PclDownloadTask : public Request {
     QString targetPath() const { return m_targetPath; }
     QJsonObject fileDescriptor() const;
     void recordSourceStatus(const QJsonObject& file);
+    void recordNativeError(const QJsonObject& file);
     void startBatchProxy();
-    void recoverBatchFile(const QString& reason);
+    void recoverBatchFile(bool useQt, int sourceOffset);
     bool finishBatchProxy();
     void failBatchProxy(const QString& reason);
     int replyStatusCode() const override { return m_usingQt ? Request::replyStatusCode() : m_statusCode; }
@@ -78,6 +80,7 @@ class PclDownloadTask : public Request {
    private:
     QString m_targetPath;
     QString m_outputPath;
+    QString m_resumeId;
     int m_taskId = -1;
     MetaEntryPtr m_cacheEntry;
     bool m_isEternal = false;
@@ -85,6 +88,10 @@ class PclDownloadTask : public Request {
     bool m_stalled = false;
     bool m_finished = false;
     bool m_batchProxy = false;
+    bool m_recovery = false;
+    bool m_recoveryQt = false;
+    int m_sourceOffset = 0;
+    QList<QUrl> orderedSources() const;
     int m_statusCode = -1;
     QNetworkReply::NetworkError m_error = QNetworkReply::NoError;
     QString m_errorString;

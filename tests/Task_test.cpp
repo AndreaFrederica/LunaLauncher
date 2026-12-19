@@ -282,6 +282,11 @@ class TaskTest : public QObject {
         const auto transfer = rows.first().toObject().value("transfer").toObject();
         QCOMPARE(transfer.value("engine").toString(), QString(".NET"));
         QCOMPARE(transfer.value("activeChunks").toInt(), 2);
+        QVERIFY(!rows.first().toObject().contains("showDownloadEngine"));
+        QVERIFY(snapshot.value("summary").toObject().value("activeEngines").toObject().isEmpty());
+        const auto shown = TaskProgressSnapshot::snapshot(&proxies.front(), 1, true);
+        QVERIFY(shown.value("children").toArray().first().toObject().value("showDownloadEngine").toBool());
+        QCOMPARE(shown.value("summary").toObject().value("activeEngines").toObject().value(".NET").toInt(), 1);
         QVERIFY(snapshot.value("childrenTruncated").toBool());
         QCOMPARE(rows.first().toObject().value("id").toString(), active->getUid().toString(QUuid::WithoutBraces));
         QCOMPARE(rows.first().toObject().value("progressUnit").toString(), QString("bytes"));

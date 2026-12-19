@@ -16,6 +16,8 @@
  */
 
 #include "net/PclDownloadTask.h"
+#include <QDir>
+#include <QLocale>
 #include "DownloadDiagnostics.h"
 #include "minecraft/MirrorDownload.h"
 #include <QJsonDocument>
@@ -48,12 +50,22 @@ constexpr qint64 kPclDefaultCacheMaxAge = 1 * 7 * 24 * 60 * 60;
 
 }  // namespace
 
+#include <algorithm>
+
 namespace Net {
 
 PclDownloadTask::PclDownloadTask(QString path) : Request(), m_targetPath(std::move(path))
 {
     logCat = taskDownloadLogC;
+    m_resumeId = QUuid::createUuid().toString(QUuid::Id128);
     connect(&m_stallTimer, &QTimer::timeout, this, &PclDownloadTask::checkStall);
+}
+
+PclDownloadTask::~PclDownloadTask()
+{
+    const auto partial = QFileInfo(m_targetPath).dir().filePath(m_resumeId + ".luna-part");
+    QFile::remove(partial);
+    QFile::remove(partial + ".map");
 }
 
 void PclDownloadTask::prepareOutput()
@@ -74,7 +86,7 @@ void PclDownloadTask::discardStagedOutput()
 QJsonObject PclDownloadTask::fileDescriptor() const
 {
     QJsonArray sources;
-    for (const auto& url : downloadUrls()) {
+    for (const auto& url : orderedSources()) {
         QNetworkRequest request(url);
 #if defined(LAUNCHER_APPLICATION)
         request.setHeader(QNetworkRequest::UserAgentHeader, APPLICATION->getUserAgent().toUtf8());
@@ -89,6 +101,17 @@ QJsonObject PclDownloadTask::fileDescriptor() const
         sources.append(QJsonObject{ { "url", url.toString(QUrl::FullyEncoded) }, { "headers", headers } });
     }
     QJsonObject object{ { "sources", sources }, { "localPath", m_outputPath }, { "expectedSize", expectedSize() } };
+    object.insert("resumeId", m_resumeId);
+#if defined(LAUNCHER_APPLICATION)
+    const auto settings = APPLICATION->settings();
+    object.insert("skipProbe", settings->get("PclDownloadSkipRangeProbe").toBool());
+    object.insert("singleSmall", settings->get("PclDownloadSingleSmallFiles").toBool());
+    object.insert("slowTakeover", settings->get("PclDownloadSlowTakeover").toBool());
+    object.insert("slowKiB", qBound(1, settings->get("PclDownloadSlowKiB").toInt(), 1024));
+    object.insert("timeoutSeconds", settings->get("RequestTimeout").toInt());
+    object.insert("diagnostics", DownloadDiagnostics::enabled());
+    object.insert("language", QLocale::system().name().replace('_', '-') + ",en,*");
+#endif
     if (!expectedHash().isEmpty())
         object.insert("hash", expectedHash());
     return object;
@@ -96,8 +119,10 @@ QJsonObject PclDownloadTask::fileDescriptor() const
 
 void PclDownloadTask::recordSourceStatus(const QJsonObject& file)
 {
+    if (DownloadDiagnostics::enabled() && file.contains("timing"))
+        DownloadDiagnostics::write(this, "timing", file.value("timing").toObject());
     const auto codes = file.value("sourceStatus").toArray();
-    const auto urls = downloadUrls();
+    const auto urls = orderedSources();
     for (qsizetype i = 0; i < codes.size() && i < urls.size(); ++i) {
         const int code = codes.at(i).toInt();
         if (DownloadDiagnostics::enabled())
@@ -114,10 +139,19 @@ void PclDownloadTask::recordSourceStatus(const QJsonObject& file)
     }
 }
 
+void PclDownloadTask::recordNativeError(const QJsonObject& file)
+{
+    const auto error = file.value("error").toString().trimmed();
+    if (!error.isEmpty())
+        m_errorString = error;
+}
+
 void PclDownloadTask::startBatchProxy()
 {
     prepareOutput();
     m_batchProxy = true;
+    m_recovery = m_recoveryQt = false;
+    m_sourceOffset = 0;
     recordTransfer(".NET", "batch", 0);
     DownloadDiagnostics::begin(this, ".NET");
     m_finished = false;
@@ -142,16 +176,25 @@ bool PclDownloadTask::finishBatchProxy()
     return wasSuccessful();
 }
 
-void PclDownloadTask::recoverBatchFile(const QString& reason)
+void PclDownloadTask::recoverBatchFile(bool useQt, int sourceOffset)
 {
-    if (!m_batchProxy || m_finished || m_abortRequested) {
-        failBatchProxy(reason);
-        return;
-    }
     m_batchProxy = false;
-    m_usingPcl = false;
+    m_recovery = true;
+    m_recoveryQt = useQt;
+    m_sourceOffset = sourceOffset;
     discardStagedOutput();
-    startQtFallback(reason, ".NET-batch");
+    if (isRunning())
+        executeTask();
+    else
+        start();
+}
+
+QList<QUrl> PclDownloadTask::orderedSources() const
+{
+    auto urls = downloadUrls();
+    if (urls.size() > 1)
+        std::rotate(urls.begin(), urls.begin() + m_sourceOffset % urls.size(), urls.end());
+    return urls;
 }
 
 void PclDownloadTask::failBatchProxy(const QString& reason)
@@ -213,7 +256,11 @@ void PclDownloadTask::executeTask()
     m_error = QNetworkReply::NoError;
     m_errorString.clear();
 
-    if (!shouldUseFor(m_url)) {
+    if (m_recoveryQt) {
+        startQtFallback(tr("Native retries exhausted"), ".NET-batch");
+        return;
+    }
+    if (!m_recovery && !shouldUseFor(m_url)) {
         Request::executeTask();
         return;
     }
@@ -286,6 +333,14 @@ void PclDownloadTask::onTaskEvent(int taskId, int eventType, qint64 downloaded, 
             if (downloaded != m_lastKnownBytes) {
                 m_lastKnownBytes = downloaded;
                 m_stallClock.restart();
+            }
+            if (total > 0 && downloaded > 0) {
+                const auto files = QJsonDocument::fromJson(lib.taskProgressDetailJson(taskId)).object().value("files").toArray();
+                if (!files.isEmpty()) {
+                    auto info = property("transfer").toJsonObject();
+                    info.insert("segments", files.first().toObject().value("segments"));
+                    setProperty("transfer", info);
+                }
             }
             setTransferRate(speed);
             if (total > 0) {
@@ -415,7 +470,7 @@ void PclDownloadTask::failOrAbort(const QString& reason)
 
 void PclDownloadTask::startQtFallback(const QString& reason, const QString& route)
 {
-    if (!APPLICATION->settings()->get("PclDownloadFallbackToQt").toBool()) {
+    if ((m_recovery && !m_recoveryQt) || !APPLICATION->settings()->get("PclDownloadFallbackToQt").toBool()) {
         m_error = QNetworkReply::UnknownNetworkError;
         m_errorString = reason;
         emitFailed(reason);

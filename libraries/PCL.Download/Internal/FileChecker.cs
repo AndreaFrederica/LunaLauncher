@@ -41,6 +41,7 @@ public class FileChecker
                 {
                     < 35 => GetFileMD5(localPath),
                     64 => GetFileSHA256(localPath),
+                    128 => GetFileSHA512(localPath),
                     _ => GetFileSHA1(localPath)
                 };
 
@@ -74,6 +75,12 @@ public class FileChecker
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexStringLower(SHA1.HashData(stream));
+    }
+
+    private static string GetFileSHA512(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA512.HashData(stream));
     }
 
     private static string GetFileSHA256(string path)

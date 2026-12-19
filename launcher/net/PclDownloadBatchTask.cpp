@@ -1,4 +1,5 @@
 #include "net/PclDownloadBatchTask.h"
+#include <algorithm>
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -32,10 +33,29 @@ void PclDownloadBatchTask::executeTask()
 {
     m_done = false;
     m_recovering = false;
+    m_pending.clear();
+    m_active.clear();
     m_cancelled = false;
     m_stopReason.clear();
     m_batchId = -1;
     m_lastDownloaded = 0;
+    // NetJob restarts the batch object on manual Retry. Keep committed siblings.
+    if (std::any_of(m_tasks.cbegin(), m_tasks.cend(), [](const auto& task) { return task->isFinished(); })) {
+        m_recovering = true;
+        auto* settings = APPLICATION->settings();
+        m_retryLimit = qBound(0, settings->get("NetworkRetryLimit").toInt(), 99);
+        m_parallel = qMax(1, settings->get("NumberOfConcurrentDownloads").toInt());
+        for (int i = 0; i < m_tasks.size(); ++i) {
+            const auto& task = m_tasks.at(i);
+            if (task->wasSuccessful() && QFileInfo::exists(task->targetPath()))
+                continue;
+            m_step_progress.at(i)->state = TaskStepState::Waiting;
+            m_pending.enqueue({i, 0, tr("Retrying incomplete download")});
+        }
+        setProgress(m_tasks.size() - m_pending.size(), m_tasks.size());
+        scheduleRecovery();
+        return;
+    }
     for (const auto& task : m_tasks)
         task->startBatchProxy();
     for (const auto& step : m_step_progress) {
@@ -88,6 +108,9 @@ void PclDownloadBatchTask::executeTask()
     TransferDiagnostics::instance().record(".NET", "batch", files.size());
     qCInfo(taskDownloadLogC) << "Transfer .NET batch" << m_batchId << "files" << files.size();
     m_progressTimer.start(250);
+    m_rateClock.start();
+    m_samples.clear();
+    m_samples.enqueue({0, 0});
     m_stallClock.start();
 }
 
@@ -133,7 +156,7 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
         return;
     const auto batchId = m_batchId;
     qint64 downloaded = 0;
-    qint64 speed = 0;
+    qint64 transferred = 0;
     int completed = 0;
     for (qsizetype i = 0; i < files.size() && i < m_tasks.size(); ++i) {
         const auto file = files.at(i).toObject();
@@ -141,6 +164,8 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
         const auto total = file.value("totalSize").toInteger(-1);
         const int nativeState = file.value("state").toInt(-1);
         const auto& task = m_tasks.at(i);
+        if (nativeState == 6)
+            task->recordNativeError(file);
         // Validate each finished file before marking it successful. When one
         // download fails, keep successful files out of the manual recovery list.
         if (!m_cancelled && !task->isFinished() && (nativeState == 5 || (nativeState == 6 && !m_stallClock.isValid())))
@@ -166,7 +191,9 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
         const auto details = state == TaskStepState::Failed ? task->errorString() :
             tr("%1 / %2").arg(StringUtils::humanReadableFileSize(current), total > 0 ? StringUtils::humanReadableFileSize(total) : tr("Size unknown"));
         const int chunks = state == TaskStepState::Running ? qMax(0, file.value("threads").toInt()) : 0;
-        if (step.transfer.value("activeChunks").toInt() != chunks || step.current != current || step.total != total || step.state != state || step.transferRate != rate || step.status != status || step.details != details) {
+        const auto segments = state == TaskStepState::Running ? file.value("segments") : QJsonValue(QJsonValue::Undefined);
+        if (step.transfer.value("segments") != segments || step.transfer.value("activeChunks").toInt() != chunks || step.current != current || step.total != total || step.state != state || step.transferRate != rate || step.status != status || step.details != details) {
+            step.transfer.insert("segments", segments);
             step.transfer.insert("activeChunks", chunks);
             step.current = current;
             step.total = total;
@@ -185,7 +212,7 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
         if (m_done || batchId != m_batchId)
             return;
         downloaded += current;
-        speed += rate;
+        transferred += file.value("transferred").toInteger(current);
         completed += state == TaskStepState::Succeeded;
     }
     if (downloaded != m_lastDownloaded) {
@@ -198,47 +225,91 @@ void PclDownloadBatchTask::updateFiles(const QJsonArray& files)
         return;
     }
     setProgress(completed, m_tasks.size());
-    if (!m_done && batchId == m_batchId)
-        setTransferRate(speed);
+    if (!m_done && batchId == m_batchId && m_rateClock.isValid()) {
+        // Count transfers that finished between two polls as well as active files.
+        const auto now = m_rateClock.elapsed();
+        while (m_samples.size() > 1 && (m_samples.size() > 4 || now - m_samples.head().first > 1150))
+            m_samples.dequeue();
+        const auto [time, bytes] = m_samples.head();
+        m_samples.enqueue({now, transferred});
+        setTransferRate((transferred - bytes) * 1000 / qMax<qint64>(1, now - time));
+    }
 }
 
-void PclDownloadBatchTask::recoverNext(int index, const QString& error)
+void PclDownloadBatchTask::scheduleRecovery()
 {
-    while (index < m_tasks.size() && m_tasks.at(index)->isFinished())
-        ++index;
-    if (m_cancelled || index == m_tasks.size()) {
-        complete(!m_cancelled, error);
-        return;
-    }
+    while (!m_cancelled && !m_pending.isEmpty() && m_active.size() < m_parallel)
+        startRecovery(m_pending.dequeue());
+    if (m_active.isEmpty())
+        complete(!m_cancelled, m_stopReason);
+}
+
+void PclDownloadBatchTask::startRecovery(Recovery item)
+{
+    const int index = item.index;
     const auto& task = m_tasks.at(index);
+    const bool qt = item.attempt > m_retryLimit;
     auto& step = *m_step_progress.at(index);
     step.state = TaskStepState::Running;
-    step.status = tr("Retrying with Qt");
-    step.details.clear();
-    step.transfer = QJsonObject{{"engine", "Qt"}, {"route", ".NET-batch"}};
-    emit stepProgress(step);
-    if (m_cancelled) {
-        complete(false, m_stopReason);
-        return;
-    }
-    const auto progress = connect(task.get(), &Task::progress, this, [this, index](qint64 current, qint64 total) {
+    if (qt) step.current = 0;
+    step.transferRate = 0;
+    step.status = qt ? tr("Retrying with Qt after %1 retries").arg(m_retryLimit)
+        : item.attempt == 0 ? tr("Resuming with .NET")
+        : tr(".NET retry %1/%2").arg(item.attempt).arg(m_retryLimit);
+    step.details = item.reason;
+    step.transfer = QJsonObject{{"engine", qt ? "Qt" : ".NET"}, {"route", qt ? ".NET-batch" : "file"}};
+    qCInfo(taskDownloadLogC) << task->getUid() << step.status << item.reason;
+    m_active.insert(index);
+    const auto refresh = [this, index](qint64 current, qint64 total) {
         auto& row = *m_step_progress.at(index);
         row.current = current;
         row.total = total;
         row.transferRate = m_tasks.at(index)->getTransferRate();
+        const auto transfer = m_tasks.at(index)->property("transfer").toJsonObject();
+        row.transfer.insert("segments", transfer.value("segments"));
+        row.transfer.insert("activeChunks", transfer.value("activeChunks"));
+        qint64 rate = 0;
+        for (int active : std::as_const(m_active))
+            rate += m_step_progress.at(active)->transferRate;
+        setTransferRate(rate);
         emit stepProgress(row);
+    };
+    const auto progress = connect(task.get(), &Task::progress, this, refresh);
+    const auto rateChanged = connect(task.get(), &Task::transferRate, this, [this, index, refresh](qint64) {
+        const auto& file = m_tasks.at(index);
+        refresh(file->getProgress(), file->getTotalProgress());
     });
-    connect(task.get(), &Task::finished, this, [this, index, error, progress]() {
+    connect(task.get(), &Task::finished, this, [this, item, qt, progress, rateChanged]() {
         disconnect(progress);
-        auto& row = *m_step_progress.at(index);
-        row.state = m_tasks.at(index)->wasSuccessful() ? TaskStepState::Succeeded : TaskStepState::Failed;
+        disconnect(rateChanged);
+        const auto& file = m_tasks.at(item.index);
+        m_active.remove(item.index);
+        auto& row = *m_step_progress.at(item.index);
         row.transferRate = 0;
-        row.status = m_tasks.at(index)->wasSuccessful() ? tr("Downloaded") : tr("Download failed");
-        row.details = m_tasks.at(index)->errorString();
+        row.transfer.remove("segments");
+        row.transfer.remove("activeChunks");
+        const int code = file->replyStatusCode();
+        const bool terminal = code == 401 || code == 403 || code == 404 || code == 429;
+        if (!m_cancelled && !qt && !file->wasSuccessful() && !terminal &&
+            (item.attempt < m_retryLimit || APPLICATION->settings()->get("PclDownloadFallbackToQt").toBool())) {
+            const auto reason = !file->errorString().isEmpty() ? file->errorString() :
+                code >= 400 ? tr("HTTP %1").arg(code) :
+                file->error() == QNetworkReply::TimeoutError ? tr("Transfer timed out") : tr("Native transfer failed");
+            m_pending.enqueue({item.index, item.attempt + 1, reason});
+            row.state = TaskStepState::Waiting;
+            row.status = tr("Waiting to retry");
+            row.details = reason;
+        } else {
+            row.state = file->wasSuccessful() ? TaskStepState::Succeeded : TaskStepState::Failed;
+            row.status = file->wasSuccessful() ? tr("Downloaded") : tr("Download failed");
+            row.details = file->errorString();
+        }
         emit stepProgress(row);
-        recoverNext(index + 1, error);
+        setProgress(m_tasks.size() - m_pending.size() - m_active.size(), m_tasks.size());
+        scheduleRecovery();
     }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
-    task->recoverBatchFile(error);
+    task->recoverBatchFile(qt, item.attempt);
+    emit stepProgress(step);
 }
 
 void PclDownloadBatchTask::complete(bool success, const QString& error)
@@ -247,16 +318,57 @@ void PclDownloadBatchTask::complete(bool success, const QString& error)
         return;
     m_done = true;
     m_progressTimer.stop();
-    disconnect(PclDownloadLibrary::instance().bridge(), nullptr, this, nullptr);
-    if (!success && !m_cancelled && !m_recovering && APPLICATION_DYN &&
-        APPLICATION->settings()->get("PclDownloadFallbackToQt").toBool()) {
+    if (auto* bridge = PclDownloadLibrary::instance().bridge())
+        disconnect(bridge, nullptr, this, nullptr);
+    if (!success && !m_cancelled && !m_recovering && APPLICATION_DYN) {
+        // The native callback has stopped all writes. Never restart a committed file.
         m_recovering = true;
         m_done = false;
-        if (m_batchId >= 0) {
+        const bool started = m_batchId >= 0;
+        if (started) {
             PclDownloadLibrary::instance().releaseTask(m_batchId);
             m_batchId = -1;
         }
-        recoverNext(0, error);
+        auto* settings = APPLICATION->settings();
+        m_retryLimit = qBound(0, settings->get("NetworkRetryLimit").toInt(), 99);
+        m_parallel = qMax(1, settings->get("NumberOfConcurrentDownloads").toInt());
+        const bool allowQt = settings->get("PclDownloadFallbackToQt").toBool();
+        const auto reason = !m_stopReason.isEmpty() ? m_stopReason :
+            started ? tr("Native batch interrupted") : tr("Native batch could not start");
+        m_stopReason = error.isEmpty() ? reason : error;
+        for (int i = 0; i < m_tasks.size(); ++i) {
+            auto& row = *m_step_progress.at(i);
+            const auto& file = m_tasks.at(i);
+            if (file->isFinished())
+                continue;
+            // Queued siblings have not consumed a single attempt yet.
+            const int attempt = started && row.state == TaskStepState::Waiting ? 0 : 1;
+            if (attempt > m_retryLimit && !allowQt) {
+                file->failBatchProxy(m_stopReason);
+                continue;
+            }
+            const int code = file->replyStatusCode();
+            const auto fileReason = !file->errorString().isEmpty() ? file->errorString() :
+                code >= 400 ? tr("HTTP %1").arg(code) : reason;
+            m_pending.enqueue({i, attempt, fileReason});
+            row.state = TaskStepState::Waiting;
+            row.status = tr("Waiting to retry");
+            row.details = fileReason;
+            row.transferRate = 0;
+        row.transfer.remove("segments");
+        row.transfer.remove("activeChunks");
+            row.transfer = {};
+        }
+        if (m_stopReason == reason) {
+            for (const auto& task : m_tasks) {
+                if (!task->errorString().isEmpty()) {
+                    m_stopReason = task->errorString();
+                    break;
+                }
+            }
+        }
+        qCWarning(taskDownloadLogC) << m_stopReason << "remaining" << m_pending.size() << "retry limit" << m_retryLimit;
+        scheduleRecovery();
         return;
     }
     bool allSucceeded = success;

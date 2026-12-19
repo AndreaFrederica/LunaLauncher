@@ -74,7 +74,7 @@ inline void collect(Task* task, QHash<QString, QJsonObject>& rows, QSet<Task*>& 
     }
 }
 
-inline QJsonObject snapshot(Task* task, int limit = 96)
+inline QJsonObject snapshot(Task* task, int limit = 96, bool showEngines = false)
 {
     QHash<QString, QJsonObject> unique;
     QSet<Task*> visited;
@@ -91,8 +91,14 @@ inline QJsonObject snapshot(Task* task, int limit = 96)
     qint64 currentBytes = 0, totalBytes = 0;
     bool hasBytes = false;
     int downloadCount = 0, downloadSucceeded = 0, downloadFailed = 0, downloadRunning = 0, downloadWaiting = 0;
+    QJsonObject activeEngines;
     for (const auto& row : rows) {
         const auto state = row.value("state").toString();
+        if (showEngines && state == "running") {
+            const auto engine = row.value("transfer").toObject().value("engine").toString();
+            if (!engine.isEmpty() && engine != "cache")
+                activeEngines.insert(engine, activeEngines.value(engine).toInt() + 1);
+        }
         succeeded += state == "succeeded";
         failed += state == "failed";
         cancelled += state == "cancelled";
@@ -114,12 +120,17 @@ inline QJsonObject snapshot(Task* task, int limit = 96)
         else ++unknownBytes;
     }
     QJsonArray visible;
-    for (int i = 0; i < std::min(limit, static_cast<int>(rows.size())); ++i) visible.append(rows[i]);
+    for (int i = 0; i < std::min(limit, static_cast<int>(rows.size())); ++i) {
+        auto row = rows[i];
+        if (showEngines && !row.value("transfer").toObject().isEmpty())
+            row.insert("showDownloadEngine", true);
+        visible.append(row);
+    }
     return { { "children", visible }, { "childrenTruncated", rows.size() > limit },
         { "summary", QJsonObject{ { "total", rows.size() }, { "succeeded", succeeded }, { "failed", failed },
             { "cancelled", cancelled }, { "running", running }, { "waiting", waiting },
             { "hasBytes", hasBytes }, { "currentBytes", currentBytes }, { "totalBytes", totalBytes },
-            { "unknownByteTotals", unknownBytes },
+            { "activeEngines", activeEngines }, { "unknownByteTotals", unknownBytes },
             { "downloads", QJsonObject{ { "total", downloadCount }, { "succeeded", downloadSucceeded },
                 { "failed", downloadFailed }, { "running", downloadRunning }, { "waiting", downloadWaiting } } } } } };
 }

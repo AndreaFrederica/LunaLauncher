@@ -189,7 +189,7 @@ void NetJob::executeNextSubTask()
 {
     if (!isRunning() || isStopping())
         return;
-    if (m_queue.isEmpty() && m_doing.isEmpty() && !m_failed.isEmpty() && m_try <= m_retryLimit) {
+    if (m_queue.isEmpty() && m_doing.isEmpty() && !m_failed.isEmpty() && m_try <= m_retryLimit && (!m_pclDelegated || m_try == 0)) {
         const bool manual = m_try == 0;
         ++m_try;
         for (auto it = m_failed.begin(); it != m_failed.end();) {

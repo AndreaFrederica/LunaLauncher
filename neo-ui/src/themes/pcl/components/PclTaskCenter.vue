@@ -25,7 +25,7 @@
           <div v-for="row in activeDownloads" :key="row.id" class="pcl-task-downloads__row">
             <span class="pcl-task-downloads__name">{{ row.label }}</span>
             <span class="pcl-task-downloads__meta"><template v-if="row.engine">{{ row.engine }} · </template>{{ row.percent }}<template v-if="row.rate"> · {{ formatRate(row.rate) }}</template></span>
-            <div class="pcl-progress-track pcl-task-downloads__track"><span :style="{ width: `${row.value}%` }" /></div>
+            <div class="pcl-progress-track pcl-task-downloads__track"><DownloadSegments v-if="row.transfer?.segments?.length > 1 && row.total > 0" :segments="row.transfer.segments" :total="row.total" /><span v-else :style="{ width: `${row.value}%` }" /></div>
           </div>
         </div>
         <div v-show="tasks.length" class="pcl-task-list">
@@ -60,6 +60,7 @@
 </template>
 
 <script setup lang="ts">
+import DownloadSegments from '../../../components/DownloadSegments.vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclButton from './PclButton.vue';
@@ -141,7 +142,7 @@ const activeDownloads = computed(() => tasks.value.filter(task => !isTaskItemFin
   .map((row: any) => {
     const total = taskItemTotal(row), current = taskItemCurrent(row);
     const value = total > 0 ? Math.max(0, Math.min(100, Math.round(current / total * 100))) : 0;
-    return { id: `${task.taskId}:${row.id}`, label: taskItemLabel(row), engine: taskTransferLabel(row), value, percent: taskItemProgressText(row), rate: Number(row.transferRate || 0) };
+    return { id: `${task.taskId}:${row.id}`, transfer: row.transfer, total: row.total, label: taskItemLabel(row), engine: row.showDownloadEngine ? taskTransferLabel(row) : '', value, percent: taskItemProgressText(row), rate: Number(row.transferRate || 0) };
   })).slice(0, 12));
 
 async function cancel(task: any) {

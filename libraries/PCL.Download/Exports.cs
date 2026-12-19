@@ -147,7 +147,17 @@ public static class Exports
                 if (urls.Count == 0) return -1;
                 var checker = !string.IsNullOrEmpty(hash) || size >= 0 ? new FileChecker(actualSize: size, hash: hash) : null;
                 var file = new DownloadFile(urls, path, checker);
+                if (entry.TryGetProperty("resumeId", out var resumeNode) && Guid.TryParseExact(resumeNode.GetString(), "N", out var resumeId))
+                    file.ResumePath = Path.Combine(Path.GetDirectoryName(path)!, resumeId.ToString("N") + ".luna-part");
                 foreach (var pair in headers) file.SourceHeaders.Add(pair.Key, pair.Value);
+                file.SkipProbe = entry.TryGetProperty("skipProbe", out var skip) && skip.GetBoolean();
+                file.SingleSmall = entry.TryGetProperty("singleSmall", out var single) && single.GetBoolean();
+                file.SlowTakeover = !entry.TryGetProperty("slowTakeover", out var takeover) || takeover.GetBoolean();
+                if (entry.TryGetProperty("slowKiB", out var threshold)) file.SlowKiB = Math.Clamp(threshold.GetInt32(), 1, 1024);
+                file.Diagnostics = entry.TryGetProperty("diagnostics", out var diag) && diag.GetBoolean();
+                if (entry.TryGetProperty("language", out var language)) file.Language = language.GetString() ?? "";
+                if (entry.TryGetProperty("timeoutSeconds", out var seconds))
+                    file.TimeoutMs = seconds.GetInt32() <= 0 ? Timeout.Infinite : Math.Min(seconds.GetInt32(), 2147483) * 1000;
                 files.Add(file);
             }
             if (files.Count == 0) return -1;
@@ -421,8 +431,31 @@ public static class Exports
                 sb.Append(",\"progress\":").Append(file.Progress.ToString("R", CultureInfo.InvariantCulture));
                 sb.Append(",\"totalSize\":").Append(file.TotalSize);
                 sb.Append(",\"downloaded\":").Append(file.DownloadedBytes);
+                sb.Append(",\"transferred\":").Append(file.Transferred);
                 sb.Append(",\"speed\":").Append(file.Speed);
                 sb.Append(",\"threads\":").Append(file.ActiveThreads);
+                // Snapshot the boundaries together so a split cannot leave a gap in the UI.
+                if (file.State == NetState.Downloading &&
+                    (file.RangeSnapshot?.Invoke() ?? file.Segments?.Where(s => s != null && s.Length > 0)
+                        .Select(s => (s.Start, s.Length, s.Position)).ToArray()) is { Length: > 1 } segments)
+                {
+                    sb.Append(",\"segments\":[");
+                    var firstSegment = true;
+                    foreach (var segment in segments)
+                    {
+                        if (!firstSegment) sb.Append(',');
+                        firstSegment = false;
+                        sb.Append('[').Append(segment.Start).Append(',').Append(segment.Length)
+                          .Append(',').Append(Math.Clamp(segment.Position, 0L, segment.Length)).Append(']');
+                    }
+                    sb.Append(']');
+                }
+                if (file.Diagnostics)
+                    sb.Append(",\"timing\":{\"dnsMs\":").Append(file.DnsMs)
+                      .Append(",\"connectMs\":").Append(file.ConnectMs)
+                      .Append(",\"firstByteMs\":").Append(file.FirstByteMs)
+                      .Append(",\"bodyMs\":").Append(file.BodyMs)
+                      .Append(",\"httpMajor\":").Append(file.HttpMajor).Append('}');
                 // Match the descriptor order without exposing URLs or headers.
                 sb.Append(",\"sourceStatus\":[");
                 for (var i = 0; i < file.Urls.Count; ++i)
@@ -432,6 +465,8 @@ public static class Exports
                 }
                 sb.Append(']');
                 sb.Append(",\"hasError\":").Append(file.Errors.Count > 0 ? "true" : "false");
+                if (file.Errors.Count > 0)
+                    sb.Append(",\"error\":\"").Append(EscapeJson(file.Errors[0].Message)).Append('"');
                 sb.Append('}');
             }
             sb.Append("]}");

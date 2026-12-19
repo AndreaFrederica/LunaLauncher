@@ -20,6 +20,7 @@
             <span class="ef-task__state" :class="stateOf(task)">{{ stateLabel(task) }}</span>
           </div>
           <p v-if="task.status || task.message" class="ef-task__message">{{ task.status || task.message }}</p>
+          <div v-for="row in flattenTaskItems(task).filter(r => r.showDownloadEngine && isTaskItemActive(r))" :key="row.id" class="ef-task__details">{{ downloadLabel(row) }}</div>
           <p v-if="taskTransferSummary(task)" class="ef-task__details">{{ taskTransferSummary(task) }}</p>
           <p v-if="task.details" class="ef-task__details">{{ task.details }}</p>
           <div class="ef-task__bar" :class="{ 'ef-task__bar--indeterminate': !finished(task) && progressOf(task) === null }" role="progressbar" :aria-label="task.status || task.operation" :aria-valuenow="progressOf(task) ?? undefined" :aria-valuemin="0" :aria-valuemax="100">
@@ -40,7 +41,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue';
 import EfIconButton from '../controls/EfIconButton.vue';
 import EfField from '../data/EfField.vue';
-import { taskTransferSummary, flattenTaskItems, isTaskItemActive, taskItemProgressText } from '../../../pcl/composables/useTaskProgress';
+import { downloadLabel, taskTransferSummary, flattenTaskItems, isTaskItemActive, taskItemProgressText } from '../../../pcl/composables/useTaskProgress';
 
 const props = defineProps<{ modelValue: boolean; execute: (op: string, p?: Record<string, unknown>) => Promise<any> }>();
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>();

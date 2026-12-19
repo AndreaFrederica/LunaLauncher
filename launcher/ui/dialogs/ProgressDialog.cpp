@@ -34,6 +34,8 @@
  */
 
 #include "ProgressDialog.h"
+#include "Application.h"
+#include "settings/SettingsObject.h"
 #include <QMainWindow>
 #include <QStyle>
 #include <QWindow>
@@ -66,6 +68,15 @@ static std::tuple<int, int> mapProgress(qint64 current, qint64 total)
         return { int(current), int(total) };
     constexpr int scale = 1'000'000;
     return { int(static_cast<long double>(current) * scale / total), scale };
+}
+
+static bool showDownloadEngineEnabled()
+{
+#ifdef LAUNCHER_APPLICATION
+    return APPLICATION_DYN && APPLICATION->settings()->get("ShowDownloadEngine").toBool();
+#else
+    return false;
+#endif
 }
 
 ProgressDialog::ProgressDialog(QWidget* parent) : QDialog(parent), ui(new Ui::ProgressDialog)
@@ -306,6 +317,7 @@ void ProgressDialog::observeTask(Task* task)
 {
     if (m_task == task) return;
     disconnect(m_taskDestroyedConnection);
+    m_activeEngines.clear();
     m_task = task;
     if (task) {
         m_taskDestroyedConnection = connect(task, &QObject::destroyed, this, [this] {
@@ -326,7 +338,14 @@ void ProgressDialog::refreshFromTask(Task* task)
     // Read the same leaf-task snapshot as Neo so nested wrappers cannot hide
     // file names, byte progress or transfer rates from the classic UI.
     changeStatus(task->getStatus());
-    const auto snapshot = TaskProgressSnapshot::snapshot(task, 48);
+    const bool showEngines = showDownloadEngineEnabled();
+    const auto snapshot = TaskProgressSnapshot::snapshot(task, 48, showEngines);
+    const auto engines = snapshot.value("summary").toObject().value("activeEngines").toObject();
+    QStringList counts;
+    for (auto it = engines.begin(); it != engines.end(); ++it)
+        counts << tr("%1 × %2").arg(it.key()).arg(it.value().toInt());
+    if (!counts.isEmpty())
+        ui->globalStatusDetailsLabel->setText(counts.join(" · ") + "  " + task->getDetails());
     const auto children = snapshot.value("children").toArray();
     bool waitingForSize = false;
     QSet<QUuid> visible;
@@ -344,12 +363,17 @@ void ProgressDialog::refreshFromTask(Task* task)
         step.progressUnit = child.value("progressUnit").toString();
         if (step.progressUnit == "bytes" && step.total <= 0 && !step.current)
             waitingForSize = true;
+        step.transfer = child.value("transfer").toObject();
         step.transferRate = child.value("transferRate").toInteger();
         step.state = state == "running" ? TaskStepState::Running : TaskStepState::Waiting;
         if (step.label.isEmpty() && step.status.isEmpty()) continue;
         visible.insert(step.uid);
         transferRate += step.transferRate;
         changeStepProgress(step);
+        const auto index = visible.size() - 1;
+        auto* bar = taskProgress.value(step.uid);
+        if (bar && ui->taskProgressLayout->indexOf(bar) != index)
+            ui->taskProgressLayout->insertWidget(index, bar);
     }
     // Retire rows when the underlying phase or batch changes. Keep the dialog's
     // widget count bounded even for imports containing thousands of downloads.
@@ -412,6 +436,8 @@ void ProgressDialog::changeStepProgress(TaskStepProgress const& task_progress)
     if (!taskProgress.contains(task_progress.uid))
         addTaskProgress(task_progress);
     auto task_bar = taskProgress.value(task_progress.uid);
+    task_bar->setSegments(task_progress.state == TaskStepState::Running ?
+                          task_progress.transfer.value("segments").toArray() : QJsonArray{}, task_progress.total);
 
     if (task_progress.total <= 0) {
         task_bar->setRange(0, 0);
@@ -428,15 +454,51 @@ void ProgressDialog::changeStepProgress(TaskStepProgress const& task_progress)
         status += QStringLiteral(" — ") + task_progress.status;
     task_bar->setStatus(status);
     QStringList details;
+    const bool showEngine = showDownloadEngineEnabled();
+    const auto engine = task_progress.transfer.value("engine").toString();
+    if (showEngine && !engine.isEmpty()) {
+        const auto route = task_progress.transfer.value("route").toString();
+        const auto origin = route.section('-', 0, 0);
+        if (route.contains('-') && (origin == ".NET" || origin == "aria2")) {
+            static const QMap<QString, QString> reasons{
+                { "load", tr("Load failed") }, { "bridge", tr("Event bridge unavailable") },
+                { "start", tr("Start failed") }, { "submit", tr("Submission failed") },
+                { "stall", tr("Transfer timed out") }, { "batch", tr("Batch fallback") }
+            };
+            details << tr("%1 → %2 (%3)").arg(origin, engine, reasons.value(route.section('-', 1), route));
+        } else {
+            details << (engine == "cache" ? tr("Cache hit") : engine);
+        }
+    }
+    if (!m_observing && (showEngine || !m_activeEngines.isEmpty())) {
+        if (showEngine && !engine.isEmpty() && engine != "cache" && task_progress.state == TaskStepState::Running)
+            m_activeEngines.insert(task_progress.uid, engine);
+        else
+            m_activeEngines.remove(task_progress.uid);
+        QMap<QString, int> counts;
+        for (const auto& active : std::as_const(m_activeEngines))
+            ++counts[active];
+        QStringList labels;
+        for (auto it = counts.begin(); it != counts.end(); ++it)
+            labels << tr("%1 × %2").arg(it.key()).arg(it.value());
+        if (m_task)
+            ui->globalStatusDetailsLabel->setText(labels.join(" · ") + "  " + m_task->getDetails());
+    }
     if (!task_progress.details.isEmpty()) details.append(task_progress.details);
     if (task_progress.progressUnit == "bytes") {
         const auto current = StringUtils::humanReadableFileSize(std::max<qint64>(0, task_progress.current));
         const auto total = task_progress.total > 0 ? StringUtils::humanReadableFileSize(task_progress.total) : tr("Unknown");
-        details.append(tr("%1 / %2").arg(current, total));
-        task_bar->setFormat(task_progress.total > 0 ? tr("%1 / %2 (%p%)").arg(current, total) : "%p%");
+        const auto sizes = tr("%1 / %2").arg(current, total);
+        if (!details.contains(sizes))
+            details.append(sizes);
+        task_bar->setFormat(QStringLiteral("%p%"));
+        const auto chunks = task_progress.transfer.value("activeChunks").toInt();
+        task_bar->setToolTip(task_progress.state == TaskStepState::Running && chunks > 0
+                                 ? tr("活跃分片 × %1").arg(chunks) : QString());
         if (task_progress.transferRate > 0)
             details.append(tr("%1/s").arg(StringUtils::humanReadableFileSize(task_progress.transferRate)));
     } else {
+        task_bar->setToolTip({});
         task_bar->setFormat(task_progress.progressUnit == "files" && task_progress.total > 0
             ? tr("%1 / %2 (%p%)").arg(task_progress.current).arg(task_progress.total) : "%p%");
     }

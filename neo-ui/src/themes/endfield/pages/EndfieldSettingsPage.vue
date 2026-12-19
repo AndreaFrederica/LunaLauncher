@@ -421,6 +421,11 @@ const keyGroups: Record<string, string> = {
   ShowModIncompat: 'game',
   FallbackMRBlockedMods: 'game',
   PclDownloadFallbackToQt: 'misc',
+  PclDownloadSkipRangeProbe: 'misc',
+  SharedResourceLibrary: 'misc',
+  PclDownloadSingleSmallFiles: 'misc',
+  PclDownloadSlowTakeover: 'misc',
+  PclDownloadSlowKiB: 'misc',
   Aria2FallbackToQt: 'misc',
   DownloadsDirWatchRecursive: 'misc',
 };

@@ -3,6 +3,7 @@
 #include "cli/ScopedUserInteraction.h"
 
 #include "Application.h"
+#include "SharedResources.h"
 #include "FileSystem.h"
 #include "InstanceList.h"
 #include "Json.h"
@@ -298,8 +299,9 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
         qDebug() << "Will try to download" << file.downloads.front() << "to" << file_path;
         auto dl = Net::ApiRequest::makeFile(file.downloads.first(), file_path, Net::Request::Option::NoOptions, meta);
         dl->setFallbackUrls(file.downloads.mid(1));
-        dl->addValidator(new Net::ChecksumValidator(file.hashAlgorithm, file.hash));
-        downloadMods->addNetAction(dl);
+        dl->setExpectedIntegrity("sha512", QString::fromLatin1(file.hash.toHex()), file.fileSize);
+        if (!SharedResources::restoreOrTrack(dl.get(), file_path, QString::fromLatin1(file.hash.toHex())))
+            downloadMods->addNetAction(dl);
     }
 
     connect(downloadMods.get(), &NetJob::finished, &loop, &QEventLoop::quit);
@@ -429,6 +431,7 @@ bool ModrinthCreationTask::parseManifest(const QString& index_path,
 
                 QJsonObject hashes = Json::requireObject(modInfo, "hashes");
                 file.hash = QByteArray::fromHex(Json::requireString(hashes, "sha512").toLatin1());
+                file.fileSize = modInfo.value("fileSize").toInteger(-1);
                 file.hashAlgorithm = QCryptographicHash::Sha512;
 
                 // Do not use requireUrl, which uses StrictMode, instead use QUrl's default TolerantMode

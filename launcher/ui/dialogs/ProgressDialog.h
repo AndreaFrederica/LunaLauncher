@@ -109,6 +109,7 @@ class ProgressDialog : public QDialog {
     QMetaObject::Connection m_taskDestroyedConnection;
     bool m_background = false;
     bool m_observing = false;
+    QHash<QUuid, QString> m_activeEngines;
     bool m_cancelRequested = false;
 
     QList<QMetaObject::Connection> m_taskConnections;

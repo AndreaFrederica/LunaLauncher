@@ -11,7 +11,7 @@ globalThis.__taskProgressI18n = createI18n({ legacy: false, locale: 'zh-CN', mes
 const source = readFileSync(new URL('../src/themes/pcl/composables/useTaskProgress.ts', import.meta.url), 'utf8')
   .replace("import { i18n } from '../../../i18n';", 'const i18n = globalThis.__taskProgressI18n;');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { taskTransferLabel, taskTransferSummary, flattenTaskItems, taskActiveItems, taskProgressStats, taskItemProgressText, isTaskItemFinished, taskDownloadStats, taskRowsEqual } =
+const { downloadLabel, taskTransferLabel, taskTransferSummary, flattenTaskItems, taskActiveItems, taskProgressStats, taskItemProgressText, isTaskItemFinished, taskDownloadStats, taskRowsEqual } =
   await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
 test('root count progress agrees with Qt even when visible file bytes have a different ratio', () => {
@@ -121,6 +121,11 @@ test('actual transport distinguishes native chunks, cache hits and fallback with
   assert.equal(taskTransferLabel(retry), '.NET → Qt · 传输超时');
   assert.equal(taskTransferLabel({ transfer: { engine: 'cache', route: 'hit' } }), '缓存命中');
   assert.equal(taskTransferLabel({}), '');
-  assert.equal(taskTransferSummary({ children: [batch, batch, retry] }), '.NET · 批量下载 / .NET → Qt · 传输超时');
+  assert.equal(taskTransferSummary({ children: [batch, batch, retry] }), '');
+  assert.equal(downloadLabel({ ...retry, label: 'mod.jar' }), 'mod.jar');
+  const enabled = { ...retry, label: 'mod.jar', state: 'running', showDownloadEngine: true };
+  assert.equal(downloadLabel(enabled), '[.NET → Qt · 传输超时] mod.jar');
+  assert.equal(taskTransferSummary([{ ...batch, showDownloadEngine: true }, enabled]), '.NET × 1 · Qt × 1');
+  assert.equal(taskTransferSummary({ summary: { activeEngines: { aria2: 7 } } }), 'aria2 × 7');
   assert.equal(taskRowsEqual([batch], [{ ...batch, transfer: { ...batch.transfer, activeChunks: 1 } }]), false);
 });

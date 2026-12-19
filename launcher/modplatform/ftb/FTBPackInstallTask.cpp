@@ -53,6 +53,7 @@
 #include "settings/INISettingsObject.h"
 
 #include "Application.h"
+#include "SharedResources.h"
 #include "BuildConfig.h"
 #include "ui/dialogs/BlockedModsDialog.h"
 #include "cli/HeadlessBlockedMods.h"
@@ -242,9 +243,10 @@ void PackInstallTask::onResolveModsSucceeded()
             blocked_mod.localPath = "";
             blocked_mod.targetFolder = resultsFile.targetFolder;
 
+            blocked_mod.localPath = SharedResources::find(blocked_mod.hash);
+            blocked_mod.matched = !blocked_mod.localPath.isEmpty();
+            anyBlocked |= !blocked_mod.matched;
             m_blockedMods.append(blocked_mod);
-
-            anyBlocked = true;
         } else {
             localFile.url = resultsFile.version.downloadUrl;
         }
@@ -370,7 +372,8 @@ void PackInstallTask::downloadPack()
             dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha1, file.sha1));
         }
 
-        jobPtr->addNetAction(dl);
+        if (!SharedResources::restoreOrTrack(dl.get(), path, file.sha1))
+            jobPtr->addNetAction(dl);
     }
 
     jobPtr->setMaxConcurrent(1);  // FTB blocks multiple requests at a time
@@ -438,6 +441,7 @@ void PackInstallTask::copyBlockedMods()
             emitFailed(tr("Invalid FTB blocked mod destination: %1/%2").arg(mod.targetFolder, mod.name));
             return;
         }
+        SharedResources::remember(mod.localPath, mod.hash);
         if (!QFileInfo(mod.localPath).isFile() || !FS::ensureFilePathExists(destination) || !QFile::copy(mod.localPath, destination)) {
             emitFailed(tr("Failed to copy blocked mod %1.").arg(mod.name));
             return;

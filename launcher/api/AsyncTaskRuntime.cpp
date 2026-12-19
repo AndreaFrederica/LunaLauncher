@@ -880,7 +880,7 @@ QJsonObject AsyncTaskRuntime::snapshot(const Record& record, const QString& sess
     };
     if (sessionId.isEmpty() || sessionId != record.owner) return result;
     if (!record.loginAccountId.isEmpty()) result.insert("loginAccountId", record.loginAccountId);
-    const auto progress = record.task ? TaskProgressSnapshot::snapshot(record.task.get()) : QJsonObject{};
+    const auto progress = record.task ? TaskProgressSnapshot::snapshot(record.task.get(), 96, APPLICATION_DYN && APPLICATION->settings()->get("ShowDownloadEngine").toBool()) : QJsonObject{};
     const auto* adapter = dynamic_cast<ApiOperationTask*>(record.task.get());
     const bool interactive = !record.finished && record.stopReason == StopReason::NotRequested;
     result.insert("status", record.status);

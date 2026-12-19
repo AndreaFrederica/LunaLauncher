@@ -64,6 +64,9 @@ const draft = ref<any>('');
 const meta = computed(() => settingMetadata[props.setting.key]);
 const label = computed(() => {
   if (props.setting.key === 'PclDownloadSmartConcurrency') return '智能并发上限';
+  if (props.setting.key === 'PclDownloadSkipRangeProbe') return '已知大小时跳过 Range 探测（直接整文件 GET）';
+  if (props.setting.key === 'SharedResourceLibrary') return '共享资源库（校验后从全局 Mod 目录复制）';
+  if (props.setting.key === 'PclDownloadSingleSmallFiles') return '小文件强制单连接（≤ 4 MiB）';
   const key = meta.value?.label;
   return key && te(key) ? t(key) : props.setting.key;
 });

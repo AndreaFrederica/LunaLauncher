@@ -17,6 +17,7 @@ class ModrinthCreationTask final : public InstanceCreationTask {
     struct File {
         QString path;
 
+        qint64 fileSize = -1;
         QCryptographicHash::Algorithm hashAlgorithm;
         QByteArray hash;
         QQueue<QUrl> downloads;

@@ -8,6 +8,7 @@
         <div v-if="taskCountLabel" class="task-count">{{ taskCountLabel }}</div>
         <div v-if="task?.details && task.details !== taskCountLabel" class="task-details">{{ task.details }}</div>
         <q-banner v-if="task?.failReason" dense class="task-error q-mb-sm">{{ task.failReason }}</q-banner>
+        <div v-if="taskTransferSummary(task)" class="text-caption">{{ taskTransferSummary(task) }}</div>
         <div v-if="stepRows.length" class="task-section-label">{{ t('xmcl.task.details') }}</div>
         <q-list v-if="stepRows.length" dense class="task-steps">
           <q-item v-for="step in stepRows" :key="step.id">
@@ -20,7 +21,7 @@
         <q-list v-if="activeRows.length" dense class="task-children">
           <q-item v-for="row in activeRows" :key="row.id">
             <q-item-section avatar><q-icon name="sync" color="primary" /></q-item-section>
-            <q-item-section><q-item-label>{{ taskLabel(row.item) }}</q-item-label><q-item-label v-if="row.item.details || row.item.status" caption class="task-detail-line">{{ row.item.details || row.item.status }}</q-item-label><q-linear-progress v-if="childTotal(row.item) > 0" :value="ratio(childCurrent(row.item), childTotal(row.item))" color="primary" track-color="grey-8" rounded class="task-step-progress" /></q-item-section>
+            <q-item-section><q-item-label>{{ taskLabel(row.item) }}</q-item-label><q-item-label v-if="row.item.details || row.item.status" caption class="task-detail-line">{{ row.item.details || row.item.status }}</q-item-label><DownloadSegments class="task-step-progress" v-if="row.item.transfer?.segments?.length > 1 && row.item.total > 0" :segments="row.item.transfer.segments" :total="row.item.total" /><q-linear-progress v-else-if="childTotal(row.item) > 0" :value="ratio(childCurrent(row.item), childTotal(row.item))" color="primary" track-color="grey-8" rounded class="task-step-progress" /></q-item-section>
             <q-item-section side><span v-if="childTotal(row.item) > 0">{{ taskItemProgressText(row.item) }}</span><span v-if="row.item.transferRate > 0" class="task-step-rate">{{ formatRate(row.item.transferRate) }}</span></q-item-section>
           </q-item>
         </q-list>
@@ -30,10 +31,11 @@
   </q-dialog>
 </template>
 <script setup lang="ts">
+import DownloadSegments from '../../../components/DownloadSegments.vue';
 import { computed, ref, watch } from 'vue';
 import { launcher } from '../../../boot/launcher-api';
 import { useI18n } from 'vue-i18n';
-import { taskTransferLabel, flattenTaskItems, taskProgressStats, taskItemProgressText, taskItemLabel, taskItemCurrent, taskItemTotal, isTaskItemActive, isTaskItemFinished, taskState } from '../../pcl/composables/useTaskProgress';
+import { taskTransferSummary, downloadLabel, flattenTaskItems, taskProgressStats, taskItemProgressText, taskItemLabel, taskItemCurrent, taskItemTotal, isTaskItemActive, isTaskItemFinished, taskState } from '../../pcl/composables/useTaskProgress';
 import { useThemeResource } from '../../../common/runtime/theme-runtime';
 const props = defineProps<{ busy: boolean; suspended?: boolean; execute: (op: string, p?: Record<string, unknown>) => Promise<any>; title?: string; status?: string; snapshot?: any; open?: boolean }>();
 const { t } = useI18n();
@@ -52,7 +54,7 @@ const taskCountLabel = computed(() => [stats.value.summary, stats.value.byteSumm
 const eta = computed(() => stats.value.hasBytes && !stats.value.unknownByteTotals && effectiveRate.value > 0 && stats.value.totalBytes > stats.value.currentBytes
   ? formatDuration((stats.value.totalBytes - stats.value.currentBytes) / effectiveRate.value) : '');
 const isFinished = isTaskItemFinished;
-const taskLabel = (item: any) => [taskItemLabel(item), taskTransferLabel(item)].filter(Boolean).join(' · ');
+const taskLabel = downloadLabel;
 const childCurrent = taskItemCurrent;
 const childTotal = taskItemTotal;
 function ratio(current:any, total:any) { const c = Number(current), t = Number(total); return t > 0 ? Math.max(0, Math.min(1, c / t)) : 0; }

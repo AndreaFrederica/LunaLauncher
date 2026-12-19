@@ -34,9 +34,15 @@
         <h6>{{ t('neo.auto2.k2f85759474') }}</h6>
         <q-select dark outlined emit-value map-options :model-value="value('DownloadBackend')" :options="backends" :label="t('neo.auto2.kd21febb3dc')" @update:model-value="saveKey('DownloadBackend',$event)" />
         <q-toggle dark :model-value="bool('DownloadDiagnostics')" :label="t('neo.downloadDiagnostics')" @update:model-value="saveKey('DownloadDiagnostics',$event)" />
+        <q-toggle dark :model-value="bool('ShowDownloadEngine')" :label="t('neo.showDownloadEngine')" @update:model-value="saveKey('ShowDownloadEngine',$event)" />
         <q-toggle dark :model-value="bool('OverwriteForgeUid')" :label="t('neo.overwriteForgeUid')" @update:model-value="saveKey('OverwriteForgeUid',$event)" />
         <q-toggle dark :model-value="bool('PclDownloadFallbackToQt')" :label="t('neo.auto2.k30ad19d3a5')" @update:model-value="saveKey('PclDownloadFallbackToQt',$event)" />
         <q-toggle dark :model-value="bool('PclDownloadSmartConcurrency')" label="智能并发上限" @update:model-value="saveKey('PclDownloadSmartConcurrency',$event)" />
+        <q-toggle dark :model-value="bool('PclDownloadSkipRangeProbe')" label="已知大小时跳过 Range 探测（直接整文件 GET）" @update:model-value="saveKey('PclDownloadSkipRangeProbe',$event)" />
+        <q-toggle dark :model-value="bool('SharedResourceLibrary')" label="共享资源库（校验后从全局 Mod 目录复制）" @update:model-value="saveKey('SharedResourceLibrary',$event)" />
+        <q-toggle dark :model-value="bool('PclDownloadSingleSmallFiles')" label="小文件强制单连接（≤ 4 MiB）" @update:model-value="saveKey('PclDownloadSingleSmallFiles',$event)" />
+        <q-toggle dark :model-value="bool('PclDownloadSlowTakeover')" label="自动接管慢速分片" @update:model-value="saveKey('PclDownloadSlowTakeover',$event)" />
+        <q-input dark outlined type="number" min="1" max="1024" :disable="!bool('PclDownloadSlowTakeover')" :model-value="number('PclDownloadSlowKiB')" label="分片低速阈值 (KiB/s)" @change="saveKey('PclDownloadSlowKiB',Math.min(1024,Math.max(1,Number($event))))" />
         <p>仅适用于 PCL 下载：小文件（≤256 KiB）优先，总并发最多 32；大文件及大小未知文件最多 8。关闭后恢复手动上限。</p>
         <div class="row q-col-gutter-md"><q-input class="col" dark outlined type="number" :disable="bool('PclDownloadSmartConcurrency')" :model-value="number('PclDownloadThreadLimit')" :label="t('neo.auto2.kb0279be358')" @update:model-value="saveKey('PclDownloadThreadLimit',Number($event))" /><q-input class="col" dark outlined type="number" :model-value="number('PclDownloadSpeedLimitKBps')" :label="t('neo.auto2.k25d6c7e35d')" @update:model-value="saveKey('PclDownloadSpeedLimitKBps',Number($event))" /></div>
       </section>

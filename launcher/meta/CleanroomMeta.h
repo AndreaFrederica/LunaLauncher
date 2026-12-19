@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QString>
+#include <QJsonObject>
 
 #include "net/Mode.h"
 #include "tasks/Task.h"
@@ -15,6 +16,7 @@ namespace Cleanroom {
 constexpr auto uid = "com.cleanroommc.cleanroom";
 constexpr auto outlandsUid = "top.outlands.outlands";
 
+QString effectiveUid(const QJsonObject& component, const QString& patchPath);
 bool isUid(const QString& uid);
 QString name(const QString& componentUid);
 Task::Ptr downloadPackageTask(const QString& componentUid, const QString& version, QString& archivePath);

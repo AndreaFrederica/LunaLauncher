@@ -138,12 +138,9 @@ static QJsonObject componentToJsonV1(ComponentPtr component)
 static ComponentPtr componentFromJsonV1(PackProfile* parent, const QString& componentJsonPattern, const QJsonObject& obj)
 {
     // critical
-    auto uid = Json::requireString(obj.value("uid"));
-    const auto filePath = componentJsonPattern.arg(uid);
-    const auto storageUid = uid;
-    const auto marker = obj.value("lunaLoaderUid").toString();
-    if (uid == QStringLiteral("net.minecraftforge") && Meta::Cleanroom::isUid(marker) && QFileInfo::exists(filePath))
-        uid = marker;
+    const auto storageUid = Json::requireString(obj.value("uid"));
+    const auto filePath = componentJsonPattern.arg(storageUid);
+    const auto uid = Meta::Cleanroom::effectiveUid(obj, filePath);
     ComponentPtr component;
     // A generated foreign-instance patch is a complete VersionFile and can
     // be used without requiring the metadata index or a network request.

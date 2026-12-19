@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "Application.h"
+#include <QFileInfo>
 #include "settings/SettingsObject.h"
 #include "FileSystem.h"
 #include "Json.h"
@@ -454,6 +455,7 @@ Result<> applyCleanroomPackage(const QString& instanceRoot, const QString& loade
 
     const auto conflicts = Component::KNOWN_MODLOADERS.value(loaderUid).knownConflictingComponents;
     QJsonArray mergedComponents;
+    auto patches = package.patches;
     QSet<QString> replacedComponents;
     for (const auto& componentValue : currentComponentValue.toArray()) {
         if (!componentValue.isObject()) {
@@ -461,7 +463,8 @@ Result<> applyCleanroomPackage(const QString& instanceRoot, const QString& loade
         }
 
         const auto currentComponent = componentValue.toObject();
-        const auto currentUid = currentComponent.value("uid").toString();
+        const auto storedUid = currentComponent.value("uid").toString();
+        const auto currentUid = Meta::Cleanroom::effectiveUid(currentComponent, FS::PathCombine(instanceRoot, "patches", storedUid + ".json"));
         if (currentUid == QLatin1String("net.minecraft") && currentComponent.value("version").toString() != CLEANROOM_MINECRAFT_VERSION)
             return std::unexpected(QObject::tr("%1 requires Minecraft %2.").arg(Meta::Cleanroom::name(loaderUid), CLEANROOM_MINECRAFT_VERSION));
         if (conflicts.contains(currentUid) && !currentComponent.value("disabled").toBool())
@@ -472,6 +475,16 @@ Result<> applyCleanroomPackage(const QString& instanceRoot, const QString& loade
 
         if (incomingComponents.contains(currentUid)) {
             auto replacement = incomingComponents.value(currentUid);
+            if (currentUid != storedUid) {
+                // Match by loader identity but update the original Prism-compatible patch in place.
+                if (!patches.contains(currentUid) || patches.contains(storedUid))
+                    return std::unexpected(QObject::tr("Ambiguous loader patch for %1.").arg(currentUid));
+                auto patch = patches.take(currentUid);
+                patch.insert("uid", storedUid);
+                patches.insert(storedUid, patch);
+                replacement.insert("uid", storedUid);
+                replacement.insert("lunaLoaderUid", currentUid);
+            }
             if (currentUid == loaderUid && currentComponent.value("disabled").toBool()) {
                 replacement.insert("disabled", true);
             }
@@ -492,18 +505,18 @@ Result<> applyCleanroomPackage(const QString& instanceRoot, const QString& loade
 
     QList<FileBackup> backups;
     backups.append(FileBackup{ packPath, true, packData });
-    for (auto it = package.patches.cbegin(); it != package.patches.cend(); ++it) {
+    for (auto it = patches.cbegin(); it != patches.cend(); ++it) {
         TRY_INTO(const auto& backup, backupFile(FS::PathCombine(instanceRoot, "patches", it.key() + ".json")))
         backups.append(backup);
     }
     const auto legacyLwjglPatch = FS::PathCombine(instanceRoot, "patches", "org.lwjgl.json");
-    if (!package.patches.contains(QStringLiteral("org.lwjgl"))) {
+    if (!patches.contains(QStringLiteral("org.lwjgl"))) {
         TRY_INTO(const auto& backup, backupFile(legacyLwjglPatch))
         backups.append(backup);
     }
 
     auto writeChanges = [&]() -> Result<> {
-        for (auto it = package.patches.cbegin(); it != package.patches.cend(); ++it) {
+        for (auto it = patches.cbegin(); it != patches.cend(); ++it) {
             const auto path = FS::PathCombine(instanceRoot, "patches", it.key() + ".json");
             if (!writeJsonFile(path, QJsonDocument(it.value()))) {
                 return std::unexpected(QObject::tr("Failed to write %1.").arg(path));
@@ -613,6 +626,15 @@ bool isUid(const QString& componentUid)
     return componentUid == QLatin1String(uid) || componentUid == QLatin1String(outlandsUid);
 }
 
+QString effectiveUid(const QJsonObject& component, const QString& patchPath)
+{
+    const auto stored = component.value("uid").toString();
+    const auto marker = component.value("lunaLoaderUid").toString();
+    if (stored == QLatin1String("net.minecraftforge") && isUid(marker) && QFileInfo::exists(patchPath))
+        return marker;
+    return stored;
+}
+
 QString name(const QString& componentUid)
 {
     return componentUid == QLatin1String(outlandsUid) ? QStringLiteral("Outlands") : QStringLiteral("Cleanroom");
@@ -680,7 +702,7 @@ bool normalizeInstance(const QString& root)
     const auto patchUid = patchRoot.value("uid").toString();
     if (!patchUid.isEmpty() && patchUid != sourceUid)
         return false;
-    QString normalizedUid = isUid(sourceUid) ? sourceUid : component.value("lunaLoaderUid").toString();
+    QString normalizedUid = effectiveUid(component, sourcePath);
     if (!isUid(normalizedUid))
         normalizedUid.clear();
     const auto identifies = [&](const QString& candidate) {

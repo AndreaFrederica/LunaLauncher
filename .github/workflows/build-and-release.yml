@@ -190,6 +190,15 @@ jobs:
           path: third_party/qt
           key: qt-${{ matrix.target }}-${{ hashFiles('scripts/pixi_meson.py') }}
 
+      - name: Cache patched Qt6Gui overlay
+        if: runner.os == 'Windows'
+        uses: actions/cache@v5.0.4
+        with:
+          path: |
+            .cache/qtfont/build/bin/Qt6Gui.dll
+            .cache/qtfont/verified.txt
+          key: qtfont-${{ matrix.target }}-${{ hashFiles('scripts/qt_font_patch.py', 'scripts/qt/qtbase-*.patch', 'scripts/pixi_meson.py') }}
+
       - name: Cache compiler output
         uses: actions/cache@v5.0.4
         with:

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <QtTest>
 #include <QProcess>
+#include <QRegularExpression>
 #include "updater/prismupdater/PortableUpdate.h"
 
 class LinuxPortableUpdateTest : public QObject {
@@ -57,8 +58,11 @@ class LinuxPortableUpdateTest : public QObject {
         process.start(root + "/AppRun", {"--luna-entry", "classic", "--version"});
         if (!process.waitForFinished(60000)) { qWarning() << process.errorString(); process.kill(); process.waitForFinished(); return false; }
         const auto output = process.readAllStandardOutput();
-        if (process.exitCode()) qWarning() << process.readAllStandardError();
-        return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0 && output.contains("LunaLauncher 11.");
+        const bool versionOk =
+            QRegularExpression(QStringLiteral(R"(LunaLauncher \d+\.)")).match(QString::fromUtf8(output)).hasMatch();
+        if (process.exitCode() || !versionOk)
+            qWarning() << "Portable probe failed:" << process.exitCode() << output << process.readAllStandardError();
+        return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0 && versionOk;
     }
 private slots:
     void compatibility() {

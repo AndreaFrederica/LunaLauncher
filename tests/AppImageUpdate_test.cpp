@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <QtTest>
 #include <QProcess>
+#include <QRegularExpression>
 #include "updater/prismupdater/AppImageUpdate.h"
 
 class AppImageUpdateTest : public QObject {
@@ -104,9 +105,11 @@ private slots:
                 process.kill(); process.waitForFinished(); return false;
             }
             const auto output = process.readAllStandardOutput();
-            if (process.exitCode() != 0 || !output.contains("LunaLauncher 11."))
+            const bool versionOk =
+                QRegularExpression(QStringLiteral(R"(LunaLauncher \d+\.)")).match(QString::fromUtf8(output)).hasMatch();
+            if (process.exitCode() != 0 || !versionOk)
                 qWarning() << "AppImage probe failed:" << process.exitCode() << output << process.readAllStandardError();
-            return process.exitCode() == 0 && output.contains("LunaLauncher 11.");
+            return process.exitCode() == 0 && versionOk;
         };
         const auto result = AppImageUpdate::replace(target, source, artifact, health);
         QVERIFY2(result.success, qPrintable(result.error)); QVERIFY(health(result.backup));

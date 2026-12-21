@@ -392,7 +392,7 @@ async function savePreferences() {
     await saveSetting('PastebinCustomAPIBase', pasteBase.value.trim());
     await props.execute('settings.reset', { scope: 'launcher', key: 'PastebinURL' });
     await props.execute('language.select', { language: language.value, useSystemLocale: useSystemLocale.value });
-    setNeoLocale(useSystemLocale.value ? navigator.language : language.value);
+    setNeoLocale(useSystemLocale.value ? navigator.language : language.value, props.execute);
     if (theme.value || icons.value) await props.execute('appearance.select', { ...(theme.value ? { theme: theme.value } : {}), ...(icons.value ? { icons: icons.value } : {}) });
     emit('changed');
 }

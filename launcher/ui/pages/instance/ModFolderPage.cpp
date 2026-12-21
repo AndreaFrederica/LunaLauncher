@@ -46,6 +46,8 @@
 #include <QAction>
 #include <QEvent>
 #include <QKeyEvent>
+#include <QInputDialog>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QSortFilterProxyModel>
@@ -61,6 +63,7 @@
 #include "minecraft/PackProfile.h"
 #include "minecraft/VersionFilterData.h"
 #include "minecraft/mod/Mod.h"
+#include "minecraft/mod/ModAutoCategorize.h"
 #include "minecraft/mod/ModFolderModel.h"
 #include "minecraft/mod/tasks/ModPreflightTask.h"
 
@@ -115,6 +118,16 @@ ModFolderPage::ModFolderPage(BaseInstance* inst, ModFolderModel* model, QWidget*
     ui->actionsToolbar->insertActionAfter(ui->actionChangeVersion, ui->actionLockUpdates);
     ui->actionsToolbar->insertActionAfter(ui->actionLockUpdates, ui->actionUnlockUpdates);
 
+    auto* setCategoryAction = new QAction(tr("Set Category…"), this);
+    setCategoryAction->setToolTip(tr("Assign a category/section to the selected mods."));
+    connect(setCategoryAction, &QAction::triggered, this, &ModFolderPage::setModCategory);
+    ui->actionsToolbar->insertActionAfter(ui->actionUnlockUpdates, setCategoryAction);
+
+    auto* autoCategoryAction = new QAction(tr("Auto Categorize"), this);
+    autoCategoryAction->setToolTip(tr("Automatically categorize mods from Modrinth/CurseForge metadata (keeps manual categories by default)."));
+    connect(autoCategoryAction, &QAction::triggered, this, &ModFolderPage::autoCategorizeMods);
+    ui->actionsToolbar->insertActionAfter(setCategoryAction, autoCategoryAction);
+
     // Mod preflight: statically check installed mods for conflicts / missing /
     // mismatched dependencies before launching, and show the dependency tree.
     ui->actionValidateMods->setText(tr("Validate Mods"));
@@ -142,6 +155,100 @@ void ModFolderPage::updateFrame(const QModelIndex& current, [[maybe_unused]] con
     int row = sourceCurrent.row();
     const Mod& mod = m_model->at(row);
     ui->frame->updateWithMod(mod);
+}
+
+void ModFolderPage::setModCategory()
+{
+    auto selection = m_filterModel->mapSelectionToSource(ui->treeView->selectionModel()->selection());
+    auto mods_list = m_model->selectedResources(selection.indexes());
+    if (mods_list.isEmpty()) {
+        CustomMessageBox::selectable(this, tr("Set Category"), tr("Please select one or more mods first."), QMessageBox::Information)->exec();
+        return;
+    }
+
+    QStringList choices;
+    choices << QString();
+    choices << m_model->categories();
+    const QString current = m_model->categoryForResource(*mods_list.first());
+    int currentIdx = qMax(0, choices.indexOf(current));
+
+    bool ok = false;
+    const QString chosen = QInputDialog::getItem(
+        this,
+        tr("Set Mod Category"),
+        tr("Choose or type a category for %n selected mod(s) (leave empty to clear):", "", mods_list.size()),
+        choices,
+        currentIdx,
+        true,
+        &ok);
+    if (!ok)
+        return;
+
+    QStringList fileNames;
+    for (const auto* mod : mods_list)
+        fileNames.append(mod->fileinfo().fileName());
+    m_model->setCategoryFor(fileNames, chosen.trimmed());
+}
+
+void ModFolderPage::autoCategorizeMods()
+{
+    if (m_model->empty()) {
+        CustomMessageBox::selectable(this, tr("Auto Categorize"), tr("No mods installed in this instance."), QMessageBox::Information)->exec();
+        return;
+    }
+
+    auto selection = m_filterModel->mapSelectionToSource(ui->treeView->selectionModel()->selection());
+    auto selected = m_model->selectedResources(selection.indexes());
+
+    QList<ModAutoCategorize::Item> items;
+    int alreadyCategorized = 0;
+    if (!selected.isEmpty()) {
+        for (const auto* res : selected) {
+            if (const auto* mod = dynamic_cast<const Mod*>(res)) {
+                if (!m_model->categoryForResource(*mod).isEmpty())
+                    alreadyCategorized++;
+                items.append(ModAutoCategorize::Item::fromMod(*mod));
+            }
+        }
+    } else {
+        for (int i = 0; i < m_model->size(); ++i) {
+            const auto& mod = m_model->at(i);
+            if (!m_model->categoryForResource(mod).isEmpty())
+                alreadyCategorized++;
+            items.append(ModAutoCategorize::Item::fromMod(mod));
+        }
+    }
+
+    bool overwrite = false;
+    if (alreadyCategorized > 0 && alreadyCategorized == items.size()) {
+        auto answer = CustomMessageBox::selectable(
+                          this, tr("Auto Categorize"),
+                          tr("All %n target mod(s) already have categories. Overwrite existing categories with online metadata?", "", items.size()),
+                          QMessageBox::Question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                          ->exec();
+        if (answer != QMessageBox::Yes)
+            return;
+        overwrite = true;
+    }
+
+    const bool preferChinese = QLocale().name().startsWith(QStringLiteral("zh"), Qt::CaseInsensitive);
+    auto result = std::make_shared<ModAutoCategorize::Result>();
+    auto task = makeShared<ModAutoCategorize::AutoCategorizeTask>(m_model->dir(), items, overwrite, preferChinese, result);
+
+    ProgressDialog dlg(this);
+    dlg.setWindowTitle(tr("Auto Categorize Mods"));
+    if (dlg.execWithTask(task.get()) != QDialog::Accepted)
+        return;
+
+    m_model->reloadCategories();
+    CustomMessageBox::selectable(
+        this, tr("Auto Categorize"),
+        tr("Categorized %1 mod(s). Skipped %2 already categorized, %3 unresolved.")
+            .arg(result->categorized)
+            .arg(result->skippedExisting)
+            .arg(result->unresolved),
+        QMessageBox::Information)
+        ->exec();
 }
 
 void ModFolderPage::removeItems(const QItemSelection& selection)

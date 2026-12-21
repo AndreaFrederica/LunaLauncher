@@ -875,6 +875,22 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
             releases.append(type);
         }
     }
+    const bool hasFileFilter = p.contains("files");
+    QSet<QString> requestedFiles;
+    if (hasFileFilter) {
+        if (!p.value("files").isArray()) return ApiResult::failure("Files must be an array.", 2);
+        for (const auto& value : p.value("files").toArray()) {
+            const auto name = value.toString().trimmed();
+            if (name.isEmpty()) continue;
+            if (!safeFilename(name)) return ApiResult::failure("Invalid resource filename in files filter.", 2);
+            requestedFiles.insert(name);
+        }
+    }
+    const auto matchesRequested = [&](const QString& name) {
+        if (!hasFileFilter) return true;
+        if (requestedFiles.contains(name)) return true;
+        return name.endsWith(".disabled") ? requestedFiles.contains(name.chopped(9)) : requestedFiles.contains(name + ".disabled");
+    };
     const auto entries = model->indexDir().entryInfoList({ "*.pw.toml" }, QDir::Files, QDir::Name);
     UpdatePlan plan;
     plan.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -917,6 +933,10 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
             skip("both-enabled-and-disabled-files-exist"); continue;
         }
         if (!QFileInfo::exists(model->dir().filePath(item.oldName))) item.oldName += ".disabled";
+        if (hasFileFilter && !matchesRequested(item.oldName) && !matchesRequested(meta.filename)) {
+            indexedFiles.insert(item.oldName);
+            continue;
+        }
         if (meta.lockUpdate) {
             indexedFiles.insert(item.oldName);
             skip("update-locked");
@@ -977,8 +997,10 @@ QJsonObject checkUpdates(LauncherApi& api, UpdatePlans& state, QJsonObject p, Us
             { "currentVersion", meta.version_number }, { "target", versionJson(item.version) } });
     }
     if (api.isCancellationRequested()) return ApiResult::failure("Update check cancelled; no plan was created.");
-    for (const auto& file : model->dir().entryInfoList(QDir::Files, QDir::Name))
+    for (const auto& file : model->dir().entryInfoList(QDir::Files, QDir::Name)) {
+        if (hasFileFilter && !matchesRequested(file.fileName())) continue;
         if (!indexedFiles.contains(file.fileName())) skipped.append(QJsonObject{ { "fileName", file.fileName() }, { "reason", "no-supported-metadata" } });
+    }
     plan.expires = QDateTime::currentDateTimeUtc().addSecs(600);
     state.plans.insert(plan.id, plan);
     return ApiResult::success(QJsonObject{ { "planId", plan.id }, { "instance", plan.instance }, { "instanceReference", plan.instanceReference }, { "kind", kind },
@@ -1230,7 +1252,7 @@ void registerLauncherApiCatalogOperations(LauncherApi& api)
     api.registerOperation({ "resource.updates.check", "Check indexed resources and create a session update plan valid for ten minutes. Defaults to the launcher release-channel preference and instance compatibility filters. An explicit empty releaseTypes array allows all channels.",
         schema({ { "instance", string("Installed instance ID.") }, { "kind", string("mods, plugins, resourcepacks, shaderpacks, or datapacks.") },
             { "world", string("Optional world folder for datapacks.") }, { "minecraftVersion", string("Override the instance Minecraft version filter.") }, { "loaders", strings() },
-            { "pluginLoaders", strings() }, { "releaseTypes", strings() } }, { "instance", "kind" }), "catalog" },
+            { "pluginLoaders", strings() }, { "releaseTypes", strings() }, { "files", strings() } }, { "instance", "kind" }), "catalog" },
         [&api, plans](const QJsonObject& p, UserInteraction& i) { return checkUpdates(api, *plans, p, i); });
     api.registerOperation({ "resource.updates.apply", "Apply selected plan items after stale-file checks, preserving disabled state. Inspect complete and per-item results; this is not a batch transaction.",
         schema({ { "planId", string("Session update plan ID.") }, { "items", strings() } }, { "planId", "items" }), "catalog", true },

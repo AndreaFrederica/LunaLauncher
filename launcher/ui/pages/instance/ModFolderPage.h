@@ -75,6 +75,8 @@ class ModFolderPage : public ExternalResourcesPage {
     void exportModMetadata();
     void changeModVersion();
     void validateMods();
+    void setModCategory();
+    void autoCategorizeMods();
 
    protected:
     ModFolderModel* m_model;

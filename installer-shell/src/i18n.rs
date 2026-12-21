@@ -1,22 +1,79 @@
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/installer_i18n.rs"));
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
     SimplifiedChinese,
     English,
+    Bundled(&'static str),
 }
 
 impl Language {
-    fn from_locale(value: &str) -> Option<Self> {
-        match value
-            .trim()
-            .split(['-', '_', '.', ':'])
-            .next()?
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "zh" => Some(Self::SimplifiedChinese),
-            "en" => Some(Self::English),
-            _ => None,
+    pub fn available() -> Vec<Self> {
+        let mut languages = vec![Self::SimplifiedChinese, Self::English];
+        for locale in generated::BUNDLED_LOCALES {
+            if !locale.code.eq_ignore_ascii_case("zh-CN")
+                && !locale.code.eq_ignore_ascii_case("en-US")
+            {
+                languages.push(Self::Bundled(locale.code));
+            }
         }
+        languages
+    }
+
+    pub fn next(self) -> Self {
+        let all = Self::available();
+        let pos = all.iter().position(|&item| item == self).unwrap_or(0);
+        all[(pos + 1) % all.len()]
+    }
+
+    fn canonical_code(self) -> &'static str {
+        match self {
+            Self::SimplifiedChinese => "zh-CN",
+            Self::English => "en-US",
+            Self::Bundled(code) => code,
+        }
+    }
+
+    fn from_locale(value: &str) -> Option<Self> {
+        let cleaned = value
+            .trim()
+            .split(['.', ':', '@'])
+            .next()?
+            .replace('_', "-");
+        if cleaned.is_empty() {
+            return None;
+        }
+        for locale in generated::BUNDLED_LOCALES {
+            if locale.code.eq_ignore_ascii_case(&cleaned) {
+                return Some(if locale.code.eq_ignore_ascii_case("zh-CN") {
+                    Self::SimplifiedChinese
+                } else if locale.code.eq_ignore_ascii_case("en-US") {
+                    Self::English
+                } else {
+                    Self::Bundled(locale.code)
+                });
+            }
+        }
+        let primary = cleaned.split('-').next()?.to_ascii_lowercase();
+        if primary == "zh" {
+            return Some(Self::SimplifiedChinese);
+        }
+        if primary == "en" {
+            return Some(Self::English);
+        }
+        for locale in generated::BUNDLED_LOCALES {
+            if locale
+                .code
+                .split('-')
+                .next()
+                .is_some_and(|code| code.eq_ignore_ascii_case(&primary))
+            {
+                return Some(Self::Bundled(locale.code));
+            }
+        }
+        None
     }
 
     pub fn detect() -> Self {
@@ -31,7 +88,17 @@ impl Language {
         {
             #[link(name = "kernel32")]
             unsafe extern "system" {
+                fn GetUserDefaultLocaleName(lp_locale_name: *mut u16, cch_locale_name: i32) -> i32;
                 fn GetUserDefaultUILanguage() -> u16;
+            }
+            let mut buf = [0u16; 85];
+            // SAFETY: buf is a valid writable UTF-16 buffer of length 85 (LOCALE_NAME_MAX_LENGTH).
+            let len = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+            if len > 1 {
+                let name = String::from_utf16_lossy(&buf[..(len as usize - 1)]);
+                if let Some(language) = Self::from_locale(&name) {
+                    return language;
+                }
             }
             // SAFETY: This parameterless query has no caller preconditions.
             let lang_id = unsafe { GetUserDefaultUILanguage() };
@@ -54,18 +121,49 @@ impl Language {
         match self {
             Self::SimplifiedChinese => "zh",
             Self::English => "en",
+            Self::Bundled(code) => code,
         }
     }
 
     pub fn name(self) -> &'static str {
-        match self {
-            Self::SimplifiedChinese => "简体中文",
-            Self::English => "English",
+        match self.canonical_code() {
+            "zh-CN" => "简体中文",
+            "zh-TW" => "繁體中文",
+            "zh-HK" => "繁體中文（香港）",
+            "en-US" => "English",
+            "ja-JP" => "日本語",
+            "ru-RU" => "Русский",
+            "ko-KR" => "한국어",
+            "de-DE" => "Deutsch",
+            "es-ES" => "Español",
+            "fr-FR" => "Français",
+            "it-IT" => "Italiano",
+            "pl-PL" => "Polski",
+            "pt-BR" => "Português (Brasil)",
+            "tr-TR" => "Türkçe",
+            "uk-UA" => "Українська",
+            "vi-VN" => "Tiếng Việt",
+            other => other,
         }
     }
 }
 
+fn bundled_text(language: Language, key: &str) -> Option<&'static str> {
+    let target = language.canonical_code();
+    let locale = generated::BUNDLED_LOCALES
+        .iter()
+        .find(|locale| locale.code.eq_ignore_ascii_case(target))?;
+    locale
+        .entries
+        .binary_search_by_key(&key, |(entry_key, _)| *entry_key)
+        .ok()
+        .map(|idx| locale.entries[idx].1)
+}
+
 pub fn text(language: Language, key: &str) -> &'static str {
+    if let Some(value) = bundled_text(language, key) {
+        return value;
+    }
     let (zh, en) = match key {
         "archive.back" => ("返回", "Back"),
         "archive.destination" => ("目标文件夹：", "Destination:"),
@@ -391,7 +489,7 @@ pub fn text(language: Language, key: &str) -> &'static str {
     };
     match language {
         Language::SimplifiedChinese => zh,
-        Language::English => en,
+        Language::English | Language::Bundled(_) => en,
     }
 }
 
@@ -410,6 +508,13 @@ mod tests {
             Some(Language::SimplifiedChinese)
         );
         assert_eq!(Language::from_locale("EN-us"), Some(Language::English));
-        assert_eq!(Language::from_locale("fr-FR"), None);
+        assert_eq!(Language::from_locale("xx-XX"), None);
+        let available = Language::available();
+        assert!(available.len() >= 2);
+        let mut cur = available[0];
+        for _ in 0..available.len() {
+            cur = cur.next();
+        }
+        assert_eq!(cur, available[0]);
     }
 }

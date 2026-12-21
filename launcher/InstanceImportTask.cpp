@@ -991,6 +991,7 @@ void InstanceImportTask::processFlame()
     connect(inst_creation_task.get(), &Task::warningLogged, this, [this](const QString& line) { m_Warnings.append(line); });
 
     m_task.reset(inst_creation_task);
+    setDetails({});
     setAbortable(true);
     m_task->start();
 }
@@ -1103,6 +1104,7 @@ void InstanceImportTask::processModrinth()
     connect(inst_creation_task.get(), &Task::warningLogged, this, [this](const QString& line) { m_Warnings.append(line); });
 
     m_task.reset(inst_creation_task);
+    setDetails({});
     setAbortable(true);
     m_task->start();
 }

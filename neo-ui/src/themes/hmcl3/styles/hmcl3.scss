@@ -2352,6 +2352,102 @@
     color: var(--hmcl-text-secondary);
   }
 
+  .resource-updates-panel {
+    background: color-mix(in srgb, var(--hmcl-surface) 86%, transparent);
+    border: 1px solid var(--hmcl-border);
+    border-radius: 4px;
+    box-shadow: var(--hmcl-elevation-1);
+    color: var(--hmcl-text);
+  }
+
+  .resource-updates-panel__header {
+    min-height: 44px;
+    color: var(--hmcl-text);
+    font-weight: 500;
+  }
+
+  .resource-updates-panel__header:hover {
+    background: var(--hmcl-surface-hover);
+  }
+
+  .resource-updates-panel__banner {
+    background: var(--hmcl-surface-raised);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+    color: var(--hmcl-text);
+  }
+
+  .resource-updates-panel__unresolved {
+    color: var(--hmcl-text-secondary);
+  }
+
+  .resource-updates-panel__list {
+    background: var(--hmcl-surface);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+  }
+
+  .resource-updates-panel__list .q-item + .q-item {
+    border-top-color: var(--hmcl-divider);
+  }
+
+  .resource-updates-panel__row:hover {
+    background: var(--hmcl-surface-hover);
+  }
+
+  .resource-updates-panel__row--selected {
+    background: color-mix(in srgb, var(--hmcl-accent) 10%, transparent);
+  }
+
+  .resource-updates-panel__title {
+    color: var(--hmcl-text);
+  }
+
+  .resource-updates-panel__version {
+    color: var(--hmcl-text-secondary) !important;
+  }
+
+  .resource-updates-panel__target {
+    color: var(--hmcl-accent-light);
+  }
+
+  &[data-neo-theme="light"] .resource-updates-panel__target {
+    color: var(--hmcl-accent-dark);
+  }
+
+  .resource-updates-panel__provider {
+    background: var(--hmcl-surface-raised);
+    border-color: var(--hmcl-border);
+    color: var(--hmcl-text-secondary);
+    border-radius: 4px;
+  }
+
+  .resource-updates-panel__search .q-field__control {
+    background: var(--hmcl-surface-raised);
+    color: var(--hmcl-text);
+    border-radius: 4px;
+  }
+
+  .resource-updates-panel__search .q-field__native,
+  .resource-updates-panel__search .q-field__prepend,
+  .resource-updates-panel__search .q-field__append {
+    color: var(--hmcl-text);
+  }
+
+  .resource-updates-panel__search .q-field__control:before {
+    border-color: var(--hmcl-border);
+  }
+
+  .resource-updates-panel .q-checkbox__bg {
+    border-color: var(--hmcl-text-muted);
+  }
+
+  .resource-updates-panel__error {
+    background: rgba(211, 47, 47, 0.16);
+    border-color: rgba(239, 83, 80, 0.45);
+    color: var(--hmcl-text);
+  }
+
   .pcl-resource-card {
     background: var(--hmcl-surface);
     border: 1px solid var(--hmcl-border);

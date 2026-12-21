@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLocale>
 #include <QMap>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -27,6 +28,7 @@
 #include "java/JavaInstall.h"
 #include "java/JavaInstallList.h"
 #include "minecraft/MinecraftInstance.h"
+#include "minecraft/mod/ModAutoCategorize.h"
 #include "minecraft/mod/ModFolderModel.h"
 #include "minecraft/mod/PluginFolderModel.h"
 #include "minecraft/mod/Resource.h"
@@ -108,11 +110,142 @@ QJsonObject listResources(const QJsonObject& parameters)
 
     const bool includeIcons = parameters.value("includeIcons").toBool(true);
     ApiSupport::ensureResourceModelReady(model, includeIcons);
+    auto* modModel = dynamic_cast<ModFolderModel*>(model.get());
+    if (modModel)
+        modModel->reloadCategories();
     const auto instancePath = model->instDirPath();
     QJsonArray resources;
-    for (const auto* resource : model->allResources())
-        resources.append(ApiSupport::resourceSnapshot(*resource, instancePath, includeIcons));
+    for (const auto* resource : model->allResources()) {
+        auto snapshot = ApiSupport::resourceSnapshot(*resource, instancePath, includeIcons);
+        if (modModel) {
+            const auto category = modModel->categoryForResource(*resource);
+            if (!category.isEmpty())
+                snapshot.insert("category", category);
+        }
+        resources.append(snapshot);
+    }
     return ApiResult::success(resources);
+}
+
+QJsonObject getCategories(const QJsonObject& parameters)
+{
+    const auto reference = parameters.value("instance").toString();
+    const auto instance = findInstance(reference);
+    if (!instance)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Minecraft instance not found: %1").arg(reference), 2);
+    const auto kind = parameters.value("kind").toString("mods");
+    const auto model = findResourceModel(instance, kind, parameters.value("world").toString());
+    auto* modModel = dynamic_cast<ModFolderModel*>(model.get());
+    if (!modModel)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Categories are only supported for mod folders."), 2);
+    modModel->reloadCategories();
+    return ApiResult::success(modModel->categoriesJson());
+}
+
+QJsonObject setCategories(const QJsonObject& parameters)
+{
+    const auto reference = parameters.value("instance").toString();
+    const auto instance = findInstance(reference);
+    if (!instance)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Minecraft instance not found: %1").arg(reference), 2);
+    const auto kind = parameters.value("kind").toString("mods");
+    const auto model = findResourceModel(instance, kind, parameters.value("world").toString());
+    auto* modModel = dynamic_cast<ModFolderModel*>(model.get());
+    if (!modModel)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Categories are only supported for mod folders."), 2);
+    if (!parameters.value("resources").isArray())
+        return ApiResult::failure("resources must be an array of filenames.", 2);
+    QStringList fileNames;
+    for (const auto& item : parameters.value("resources").toArray()) {
+        const auto name = item.toString().trimmed();
+        if (!name.isEmpty())
+            fileNames.append(name);
+    }
+    if (fileNames.isEmpty())
+        return ApiResult::failure("At least one resource filename is required.", 2);
+    modModel->reloadCategories();
+    if (!modModel->setCategoryFor(fileNames, parameters.value("category").toString().trimmed()))
+        return ApiResult::failure("Failed to save mod categories.");
+    return ApiResult::success(modModel->categoriesJson());
+}
+
+QJsonObject manageCategory(const QJsonObject& parameters)
+{
+    const auto reference = parameters.value("instance").toString();
+    const auto instance = findInstance(reference);
+    if (!instance)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Minecraft instance not found: %1").arg(reference), 2);
+    const auto kind = parameters.value("kind").toString("mods");
+    const auto model = findResourceModel(instance, kind, parameters.value("world").toString());
+    auto* modModel = dynamic_cast<ModFolderModel*>(model.get());
+    if (!modModel)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Categories are only supported for mod folders."), 2);
+    const auto action = parameters.value("action").toString().trimmed();
+    const auto category = parameters.value("category").toString().trimmed();
+    modModel->reloadCategories();
+    bool ok = false;
+    if (action == "add")
+        ok = !category.isEmpty() && modModel->addCategory(category);
+    else if (action == "rename")
+        ok = modModel->renameCategory(category, parameters.value("newName").toString().trimmed());
+    else if (action == "remove")
+        ok = modModel->removeCategory(category);
+    else
+        return ApiResult::failure("action must be add, rename, or remove.", 2);
+    if (!ok)
+        return ApiResult::failure("Failed to update category.");
+    return ApiResult::success(modModel->categoriesJson());
+}
+
+QJsonObject autoCategorizeMods(LauncherApi& api, const QJsonObject& parameters, UserInteraction& interaction)
+{
+    const auto reference = parameters.value("instance").toString();
+    const auto instance = findInstance(reference);
+    if (!instance)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Minecraft instance not found: %1").arg(reference), 2);
+    const auto kind = parameters.value("kind").toString("mods");
+    const auto model = findResourceModel(instance, kind, parameters.value("world").toString());
+    auto* modModel = dynamic_cast<ModFolderModel*>(model.get());
+    if (!modModel)
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Categories are only supported for mod folders."), 2);
+
+    QSet<QString> filterFiles;
+    if (parameters.value("resources").isArray()) {
+        for (const auto& entry : parameters.value("resources").toArray()) {
+            const QString key = ModCategoryStore::normalizeKey(entry.toString());
+            if (!key.isEmpty())
+                filterFiles.insert(key);
+        }
+    }
+
+    QList<ModAutoCategorize::Item> items;
+    for (int i = 0; i < modModel->size(); ++i) {
+        const auto& mod = modModel->at(i);
+        const QString key = ModCategoryStore::normalizeKey(mod.fileinfo().fileName());
+        if (!filterFiles.isEmpty() && !filterFiles.contains(key))
+            continue;
+        items.append(ModAutoCategorize::Item::fromMod(mod));
+    }
+
+    const bool overwrite = parameters.value("overwrite").toBool(false);
+    const QString localeParam = parameters.value("locale").toString().trimmed();
+    const bool preferChinese = !localeParam.isEmpty()
+                                   ? localeParam.startsWith(QStringLiteral("zh"), Qt::CaseInsensitive)
+                                   : QLocale().name().startsWith(QStringLiteral("zh"), Qt::CaseInsensitive);
+
+    auto result = std::make_shared<ModAutoCategorize::Result>();
+    auto task = makeShared<ModAutoCategorize::AutoCategorizeTask>(modModel->dir(), items, overwrite, preferChinese, result);
+    QString error;
+    if (!ApiSupport::wait(api, task.get(), interaction, error))
+        return ApiResult::failure(error);
+
+    modModel->reloadCategories();
+    QJsonObject payload = modModel->categoriesJson();
+    payload.insert("totalConsidered", result->totalConsidered);
+    payload.insert("categorized", result->categorized);
+    payload.insert("skippedExisting", result->skippedExisting);
+    payload.insert("unresolved", result->unresolved);
+    return ApiResult::success(payload);
 }
 
 QJsonObject installResource(LauncherApi& api, const QTemporaryDir& downloads, const QJsonObject& parameters, UserInteraction& interaction)
@@ -276,6 +409,38 @@ void registerLauncherApiInstalledResources(LauncherApi& api)
     api.registerOperation({ "resource.remove", "Remove an installed resource.",
                             objectSchema(resource, { "instance", "kind", "resource", "confirm" }), {}, true },
                           [](const QJsonObject& parameters, UserInteraction&) { return removeResource(parameters); });
+
+    api.registerOperation({ "resource.categories.get", "Get logical mod categories and assignments for an instance.",
+                            objectSchema(common, { "instance" }) },
+                          [](const QJsonObject& parameters, UserInteraction&) { return getCategories(parameters); });
+
+    auto setCat = common;
+    setCat.insert("resources", QJsonObject{ { "type", "array" }, { "items", QJsonObject{ { "type", "string" } } },
+                                            { "description", "List of mod filenames to categorize." } });
+    setCat.insert("category", stringProperty("Category name, or empty string to unassign."));
+    api.registerOperation({ "resource.categories.set", "Assign or clear a logical category for one or more mods.",
+                            objectSchema(setCat, { "instance", "resources" }), {}, true },
+                          [](const QJsonObject& parameters, UserInteraction&) { return setCategories(parameters); });
+
+    auto manageCat = common;
+    manageCat.insert("action", stringProperty("add, rename, or remove."));
+    manageCat.insert("category", stringProperty("Target category name."));
+    manageCat.insert("newName", stringProperty("New category name when action is rename."));
+    api.registerOperation({ "resource.categories.manage", "Add, rename, or remove a mod category.",
+                            objectSchema(manageCat, { "instance", "action", "category" }), {}, true },
+                          [](const QJsonObject& parameters, UserInteraction&) { return manageCategory(parameters); });
+
+    auto autoCat = common;
+    autoCat.insert("resources", QJsonObject{ { "type", "array" }, { "items", QJsonObject{ { "type", "string" } } },
+                                             { "description", "Optional list of mod filenames to auto-categorize; defaults to all mods." } });
+    autoCat.insert("overwrite", boolProperty("Overwrite existing manual categories.", false));
+    autoCat.insert("locale", stringProperty("Optional UI locale for category labels (e.g. zh-CN or en-US)."));
+    api.registerOperation({ "resource.categories.auto", "Auto-categorize installed mods using Modrinth and CurseForge metadata.",
+                            objectSchema(autoCat, { "instance" }), {}, true },
+                          [&api](const QJsonObject& parameters, UserInteraction& interaction) {
+                              return autoCategorizeMods(api, parameters, interaction);
+                          });
+
     api.registerOperation({ "java.list", "List available Java installations.", objectSchema({}) },
                           [&api](const QJsonObject&, UserInteraction& interaction) { return listJava(api, interaction); });
 }

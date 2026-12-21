@@ -14,20 +14,33 @@
 #include "net/ApiRequest.h"
 #include "net/NetJob.h"
 
+namespace {
+QJsonArray toNumericJsonArray(const QStringList& ids)
+{
+    QJsonArray arr;
+    for (const auto& id : ids) {
+        bool ok = false;
+        const qint64 value = id.trimmed().toLongLong(&ok);
+        arr.append(ok ? QJsonValue(value) : QJsonValue(id));
+    }
+    return arr;
+}
+}  // namespace
+
 std::pair<Task::Ptr, QByteArray*> FlameAPI::matchFingerprints(const QList<uint>& fingerprints)
 {
     auto netJob = makeShared<NetJob>(QString("Flame::MatchFingerprints"), APPLICATION->network());
 
     QJsonObject body_obj;
     QJsonArray fingerprints_arr;
-    for (auto& fp : fingerprints) {
-        fingerprints_arr.append(QString("%1").arg(fp));
+    for (auto fp : fingerprints) {
+        fingerprints_arr.append(static_cast<qint64>(fp));
     }
 
     body_obj["fingerprints"] = fingerprints_arr;
 
     QJsonDocument body(body_obj);
-    auto body_raw = body.toJson();
+    auto body_raw = body.toJson(QJsonDocument::Compact);
     auto [action, response] = Net::ApiRequest::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/fingerprints"), body_raw);
     netJob->addNetAction(action);
 
@@ -106,15 +119,10 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::getProjects(QStringList addonIds) co
     auto netJob = makeShared<NetJob>(QString("Flame::GetProjects"), APPLICATION->network());
 
     QJsonObject body_obj;
-    QJsonArray addons_arr;
-    for (auto& addonId : addonIds) {
-        addons_arr.append(addonId);
-    }
-
-    body_obj["modIds"] = addons_arr;
+    body_obj["modIds"] = toNumericJsonArray(addonIds);
 
     QJsonDocument body(body_obj);
-    auto body_raw = body.toJson();
+    auto body_raw = body.toJson(QJsonDocument::Compact);
     auto [action, response] = Net::ApiRequest::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/mods"), body_raw);
     netJob->addNetAction(action);
 
@@ -137,15 +145,10 @@ std::pair<Task::Ptr, QByteArray*> FlameAPI::getFiles(const QStringList& fileIds)
     auto netJob = makeShared<NetJob>(QString("Flame::GetFiles"), APPLICATION->network());
 
     QJsonObject body_obj;
-    QJsonArray files_arr;
-    for (auto& fileId : fileIds) {
-        files_arr.append(fileId);
-    }
-
-    body_obj["fileIds"] = files_arr;
+    body_obj["fileIds"] = toNumericJsonArray(fileIds);
 
     QJsonDocument body(body_obj);
-    auto body_raw = body.toJson();
+    auto body_raw = body.toJson(QJsonDocument::Compact);
 
     auto [action, response] = Net::ApiRequest::makeByteArray(QString(ModApiMirror::curseForgeBaseUrl() + "/mods/files"), body_raw);
     netJob->addNetAction(action);

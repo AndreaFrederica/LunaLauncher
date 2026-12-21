@@ -250,6 +250,9 @@ async function createInstance() {
       parameters.loader = form.value.loader;
       parameters.loaderVersion = form.value.loaderVersion;
     }
+    if (form.value.loader && !['forge', 'neoforge', 'fabric', 'quilt'].includes(form.value.loader)) {
+      parameters.targetFormat = 'prism';
+    }
     let task: any = await props.execute('neo.task.start', { operation: 'instance.create', priority: 'high', parameters });
     while (task && !task.finished) {
       await new Promise(resolve => setTimeout(resolve, 350));

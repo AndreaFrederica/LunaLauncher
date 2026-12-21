@@ -55,18 +55,11 @@ fn header(ui: &mut Ui, language: &mut Language) {
     ui.row().w_fill().gap(12).children(|ui| {
         ui.title("LunaLauncher");
         ui.spacer();
-        let lang = *language;
-        if ui
-            .button(i18n::text(lang, "language.switch"))
-            .outline()
-            .clicked()
-        {
-            *language = if lang == Language::SimplifiedChinese {
-                Language::English
-            } else {
-                Language::SimplifiedChinese
-            };
-        }
+        let options: Vec<(Language, &'static str)> = Language::available()
+            .into_iter()
+            .map(|lang| (lang, lang.name()))
+            .collect();
+        ui.select(language, &options).w(150);
     });
     ui.separator();
 }

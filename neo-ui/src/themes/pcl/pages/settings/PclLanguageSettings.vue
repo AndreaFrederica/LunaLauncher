@@ -95,7 +95,7 @@
             }}
           </p>
           <div class="luna-lang-tile__meta">
-            <span>{{ isEn ? `Built-in: ${supportedLocales.length}` : `内置语言：${supportedLocales.length} 种（zh-CN / en-US）` }}</span>
+            <span>{{ isEn ? `Available: ${availableNeoLocales.length} (Built-in: ${supportedLocales.length})` : `可用语言：${availableNeoLocales.length} 种（内置 ${supportedLocales.length} 种）` }}</span>
           </div>
         </article>
       </div>
@@ -106,13 +106,13 @@
           <span>
             {{
               isEn
-                ? 'You can improve either the C++ core .po files or NeoUI locale dictionaries via Pull Request.'
-                : '欢迎补充 C++ 核心翻译文件或新增 NeoUI 前端语言词条，提交前请确认界面无截断或错位。'
+                ? 'You can improve either Classic UI or NeoUI translations directly in the Luna Translations workbench.'
+                : '欢迎在 Luna 翻译工作台完善 Classic UI 或 NeoUI 语言词条，提交前请确认界面无截断或错位。'
             }}
           </span>
         </div>
         <div class="pcl-actions">
-          <PclButton variant="highlight" icon="upload" @click="openUrl(projectUrl + '/pulls')">
+          <PclButton variant="highlight" icon="upload" @click="openUrl(translationsWorkbenchUrl)">
             {{ t('pcl.auto2.k5927da4a31') }}
           </PclButton>
           <PclButton icon="book-marked" @click="openUrl(docsUrl)">
@@ -125,9 +125,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject } from 'vue';
+import { computed, inject, onMounted } from 'vue';
 import { PclSetupContextKey } from './PclSetupContext';
-import { i18n, setNeoLocale, supportedLocales } from '../../../../i18n';
+import {
+  availableNeoLocales,
+  i18n,
+  loadNeoLocalePack,
+  setNeoLocale,
+  supportedLocales,
+  syncNeoTranslationIndex,
+  translationsWorkbenchUrl,
+} from '../../../../i18n';
 import PclButton from '../../components/PclButton.vue';
 import PclCard from '../../components/PclCard.vue';
 import PclCheckbox from '../../components/PclCheckbox.vue';
@@ -140,12 +148,12 @@ if (!context) throw new Error('PclSetupContext is missing');
 const {
   t,
   busy,
+  execute,
   languages,
   languageId,
   useSystemLocale,
   languagesLoading,
   languageOptions,
-  projectUrl,
   docsUrl,
   loadLanguages,
   selectLanguage,
@@ -153,13 +161,12 @@ const {
   openUrl,
 } = context;
 
-const neoLocale = computed(() => String(i18n.global.locale.value || 'zh-CN'));
-const isEn = computed(() => neoLocale.value.startsWith('en'));
+const neoLocale = computed(() => String(i18n.global.locale.value || 'en-US'));
+const isEn = computed(() => !neoLocale.value.toLowerCase().startsWith('zh'));
 
-const neoLocaleOptions = [
-  { label: '简体中文 (zh-CN)', value: 'zh-CN' },
-  { label: 'English (en-US)', value: 'en-US' },
-];
+const neoLocaleOptions = computed(() =>
+  availableNeoLocales.value.map(entry => ({ label: entry.label, value: entry.code }))
+);
 
 const currentCoreLabel = computed(() => {
   const matched = languageOptions.value.find((item: any) => String(item.value) === String(languageId.value));
@@ -167,12 +174,23 @@ const currentCoreLabel = computed(() => {
 });
 
 const currentNeoLabel = computed(() => (
-  neoLocaleOptions.find(item => item.value === neoLocale.value)?.label || neoLocale.value
+  neoLocaleOptions.value.find(item => item.value === neoLocale.value)?.label || neoLocale.value
 ));
 
 function onSelectNeoLocale(value: unknown) {
-  setNeoLocale(value);
+  const target = String(value || '');
+  if (!target) return;
+  const entry = availableNeoLocales.value.find(item => item.code === target);
+  if (entry && !entry.builtin) {
+    void loadNeoLocalePack(execute, target);
+  } else {
+    setNeoLocale(target, execute);
+  }
 }
+
+onMounted(() => {
+  void syncNeoTranslationIndex(execute);
+});
 </script>
 
 <style scoped>

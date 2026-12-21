@@ -79,16 +79,34 @@
     <section v-else-if="section === 'resources'">
       <div class="ef-section-bar">
         <EfSelect v-model="resourceKind" :options="resourceKinds" />
+        <EfSelect v-if="resourceKind === 'mods' && resourceCategoryOptions.length > 2" v-model="resourceCategoryFilter" :options="resourceCategoryOptions" />
+        <EfButton v-if="resourceKind === 'mods' && selectedResourceFiles.length" size="sm" :disabled="busy || locking || autoCategorizing" @click="promptResourceCategory">{{ t('resource.setCategory') }}</EfButton>
+        <EfButton v-if="resourceKind === 'mods' && resources.length" size="sm" :disabled="busy || locking || autoCategorizing" @click="autoCategorizeResources">{{ autoCategorizing ? t('resource.autoCategorizing') : t('resource.autoCategorize') }}</EfButton>
         <EfButton size="sm" icon="download" :disabled="busy" @click="openResourceDownload(resourceKind)">下载</EfButton>
         <EfButton size="sm" icon="refresh" :disabled="busy || locking" @click="refreshResources">刷新</EfButton>
       </div>
       <p v-if="lockError" role="alert">{{ lockError }}</p>
+      <ResourceUpdatesPanel
+        v-if="resourceKind === 'mods'"
+        :instance="instance.id"
+        :kind="resourceKind"
+        :busy="busy || locking"
+        :selected-files="selectedResourceFiles"
+        :execute="execute"
+        @applied="loadResources"
+      />
       <ResourceFileDrop :instance="instance.id" :kind="resourceKind" :busy="busy || locking" :execute="execute" @installed="loadResources">
-      <div v-if="resources.length" class="ef-rows">
-        <article v-for="resource in resources" :key="resource.id || resource.fileName || resource.name" class="ef-row">
+      <div v-if="filteredResources.length" class="ef-rows">
+        <article v-for="resource in filteredResources" :key="resource.id || resource.fileName || resource.name" class="ef-row">
+          <EfCheckbox
+            v-if="resourceKind === 'mods' && resource.fileName"
+            :model-value="selectedResourceFiles.includes(String(resource.fileName))"
+            :disabled="busy || locking"
+            @update:model-value="value => toggleSelectedResource(String(resource.fileName), value)"
+          />
           <div class="ef-row__main">
             <strong><ResourceDecorations :resource="resource" />{{ resource.name || resource.fileName }}</strong>
-            <small>{{ resource.version || resource.fileName || '—' }}</small>
+            <small>{{ resource.version || resource.fileName || '—' }}<template v-if="resource.category"> · {{ resource.category }}</template></small>
           </div>
           <span class="ef-row__state">{{ resource.enabled === false ? '禁用' : '启用' }}</span>
           <EfButton v-if="canLock(resource)" size="sm" :disabled="busy || locking || resourceLoading" @click="setLock([resource], !resource.lockUpdate)">
@@ -169,6 +187,7 @@ import { onResourceChanged } from '../../../common/runtime/resource-events';
 import { useI18n } from 'vue-i18n';
 import { canLock, matchesLock, useUpdateLock } from '../../../common/runtime/resource-update-lock';
 import ResourceFileDrop from '../../../components/ResourceFileDrop.vue';
+import ResourceUpdatesPanel from '../../../components/ResourceUpdatesPanel.vue';
 
 const props = defineProps<{
   instance: any;
@@ -204,7 +223,7 @@ const notes = ref('');
 const components = ref<any[]>([]);
 const resources = ref<any[]>([]);
 const resourceKind = ref('mods');
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { locking, lockError, setLock } = useUpdateLock(() => props.instance?.id || '', () => resourceKind.value, props.execute);
 let resourceRequest = 0;
 const resourceLoading = ref(false);
@@ -272,13 +291,98 @@ async function refreshResources() {
   }
 }
 
+const selectedResourceFiles = ref<string[]>([]);
+const resourceCategoryFilter = ref<string>('__all__');
+const resourceCategoryOptions = computed(() => {
+  const cats = Array.from(new Set(resources.value.map(item => String(item?.category || '').trim()).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b));
+  return [
+    { label: t('resource.allCategories'), value: '__all__' },
+    { label: t('resource.uncategorized'), value: '__uncategorized__' },
+    ...cats.map(cat => ({ label: cat, value: cat })),
+  ];
+});
+const filteredResources = computed(() => {
+  if (resourceKind.value !== 'mods') return resources.value;
+  return resources.value.filter(item => {
+    const cat = String(item?.category || '').trim();
+    if (resourceCategoryFilter.value === '__uncategorized__') return !cat;
+    if (resourceCategoryFilter.value !== '__all__') return cat === resourceCategoryFilter.value;
+    return true;
+  });
+});
+async function promptResourceCategory() {
+  if (!selectedResourceFiles.value.length) return;
+  const current = resources.value.find(item => selectedResourceFiles.value.includes(String(item?.fileName || '')))?.category || '';
+  const input = window.prompt(t('resource.categoryPrompt'), String(current));
+  if (input === null) return;
+  try {
+    await props.execute('resource.categories.set', {
+      instance: props.instance.id,
+      kind: resourceKind.value,
+      resources: [...selectedResourceFiles.value],
+      category: input.trim(),
+    });
+    await loadResources();
+  } catch (error) {
+    emit('toast', 'error', String(error));
+  }
+}
+const autoCategorizing = ref(false);
+async function autoCategorizeResources() {
+  if (resourceKind.value !== 'mods' || !resources.value.length || autoCategorizing.value) return;
+  const files = [...selectedResourceFiles.value];
+  const targets = files.length
+    ? resources.value.filter(item => files.includes(String(item?.fileName || '')))
+    : resources.value;
+  const allCategorized = targets.length > 0 && targets.every(item => Boolean(String(item?.category || '').trim()));
+  let overwrite = false;
+  if (allCategorized) {
+    if (!window.confirm(t('resource.autoCategorizeOverwrite'))) return;
+    overwrite = true;
+  }
+  autoCategorizing.value = true;
+  try {
+    const payload: Record<string, unknown> = {
+      instance: props.instance.id,
+      kind: resourceKind.value,
+      overwrite,
+      locale: locale.value,
+    };
+    if (files.length) payload.resources = files;
+    const res: any = await props.execute('resource.categories.auto', payload);
+    await loadResources();
+    emit('toast', 'info', t('resource.autoCategorizeDone', {
+      categorized: Number(res?.categorized ?? 0),
+      skipped: Number(res?.skippedExisting ?? 0),
+      unresolved: Number(res?.unresolved ?? 0),
+    }));
+  } catch (error) {
+    emit('toast', 'error', String(error));
+  } finally {
+    autoCategorizing.value = false;
+  }
+}
+function toggleSelectedResource(fileName: string, checked: boolean) {
+  if (!fileName) return;
+  const next = new Set(selectedResourceFiles.value);
+  if (checked) next.add(fileName);
+  else next.delete(fileName);
+  selectedResourceFiles.value = Array.from(next);
+}
+
 async function loadResources() {
   const token = ++resourceRequest;
   resourceLoading.value = !!props.instance?.id;
   if (!props.instance?.id) return;
   try {
     const result: any = await props.execute('resource.list', { instance: props.instance.id, kind: resourceKind.value, includeIcons: false });
-    if (token === resourceRequest) resources.value = Array.isArray(result) ? result : [];
+    if (token === resourceRequest) {
+      const list = Array.isArray(result) ? result : [];
+      resources.value = list;
+      const valid = new Set(list.map((item: any) => String(item.fileName || '')));
+      selectedResourceFiles.value = selectedResourceFiles.value.filter(file => valid.has(file));
+    }
   } catch { if (token === resourceRequest) resources.value = []; }
   finally { if (token === resourceRequest) resourceLoading.value = false; }
 }
@@ -339,7 +443,7 @@ async function pingServer(server: any) {
   }
 }
 
-watch([() => props.instance?.id, resourceKind], () => { resourceRequest++; resources.value = []; }, { flush: 'sync' });
+watch([() => props.instance?.id, resourceKind], () => { resourceRequest++; resources.value = []; selectedResourceFiles.value = []; resourceCategoryFilter.value = '__all__'; }, { flush: 'sync' });
 watch(() => props.instance?.id, () => { void reloadAll(); }, { immediate: true });
 watch(resourceKind, () => { void loadResources(); });
 const stopResourceEvents = onResourceChanged(payload => {

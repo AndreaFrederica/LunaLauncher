@@ -5,7 +5,7 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue
 import { refreshInstance, instanceLock, useLauncherSessionStore } from './common/launcher-session';
 import { Notify } from 'quasar';
 import { launcher } from './boot/launcher-api';
-import { i18n } from './i18n';
+import { i18n, syncNeoTranslationIndex } from './i18n';
 import { isTauri } from '@tauri-apps/api/core';
 import { neoUiPreferences, useNeoUiPreferencesStore } from './neo-ui-preferences';
 import RuntimeDebugWindow from './common/components/RuntimeDebugWindow.vue';
@@ -57,7 +57,15 @@ function onContextMenu(event: MouseEvent) {
   if (!neoUiPreferences.debugMode) event.preventDefault();
 }
 document.addEventListener('contextmenu', onContextMenu, true);
-onMounted(async () => { await preferencesStore.hydrate(); ready.value = true; });
+onMounted(async () => {
+  await preferencesStore.hydrate();
+  ready.value = true;
+  void syncNeoTranslationIndex(async (operation, parameters = {}) => {
+    const result = await launcher.execute(operation, parameters);
+    if (result && result.ok === false) throw new Error(result.error || operation);
+    return result?.data ?? result;
+  });
+});
 const updateHash = () => { hash.value = location.hash; };
 window.addEventListener('hashchange', updateHash);
 window.addEventListener('keydown', showEditingLock);

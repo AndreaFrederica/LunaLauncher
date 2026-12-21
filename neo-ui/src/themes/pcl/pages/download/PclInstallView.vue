@@ -116,6 +116,8 @@ const nameError = computed(() => {
   if ((props.instances || []).some(instance => String(instance.name || '').trim().toLowerCase() === value.toLowerCase())) return t('pcl.installPage.nameDuplicate');
   return '';
 });
+const vanillaCompatibleLoaders = new Set(['forge', 'neoforge', 'fabric', 'quilt']);
+const prismOnlyLoader = computed(() => Boolean(selectedLoader.value && !vanillaCompatibleLoaders.has(selectedLoader.value.id)));
 const canInstall = computed(() => Boolean(selectedVersion.value) && !nameError.value && !installing.value && !props.busy);
 
 watch([() => selectedVersion.value?.version, () => selectedLoader.value?.id, () => selectedLoader.value?.version], () => {
@@ -293,6 +295,9 @@ async function install() {
       parameters.loader = selectedLoader.value.id;
       parameters.loaderVersion = selectedLoader.value.version;
     }
+    if (prismOnlyLoader.value) {
+      parameters.targetFormat = 'prism';
+    }
     let task: any = await props.execute('neo.task.start', {
       operation: 'instance.create',
       priority: 'high',
@@ -340,7 +345,7 @@ async function install() {
 onMounted(() => { if (props.active !== false) loadMinecraft(); });
 watch(() => props.active, active => { if (active && !versions.value.length) void loadMinecraft(); });
 
-provide(PclInstallContextKey, { t, props, emit, busy: toRef(props, 'busy'), execute: props.execute, instances: props.instances, preset: props.preset, initialMinecraftVersion: props.initialMinecraftVersion, step, loading, loadError, loadErrorContext, installing, error, versions, selectedVersion, selectedLoader, openLoader, instanceName, nameTouched, categoryOpen, loaderState, loaderCards, sortedVersions, releaseVersions, snapshotVersions, oldVersions, latestVersions, versionCategories, nameError, canInstall, groupOf, versionInfo, generatedName, isLoaderCompatible, isLoaderDisabled, loaderStateLabel, clearLoaderState, loadMinecraft, selectMinecraft, backToVersions, toggleLoader, selectLoader, clearLoader, install });
+provide(PclInstallContextKey, { t, props, emit, busy: toRef(props, 'busy'), execute: props.execute, instances: props.instances, preset: props.preset, initialMinecraftVersion: props.initialMinecraftVersion, step, loading, loadError, loadErrorContext, installing, error, versions, selectedVersion, selectedLoader, prismOnlyLoader, openLoader, instanceName, nameTouched, categoryOpen, loaderState, loaderCards, sortedVersions, releaseVersions, snapshotVersions, oldVersions, latestVersions, versionCategories, nameError, canInstall, groupOf, versionInfo, generatedName, isLoaderCompatible, isLoaderDisabled, loaderStateLabel, clearLoaderState, loadMinecraft, selectMinecraft, backToVersions, toggleLoader, selectLoader, clearLoader, install });
 </script>
 
 <style>

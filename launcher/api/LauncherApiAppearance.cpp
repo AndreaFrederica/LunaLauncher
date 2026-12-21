@@ -6,13 +6,16 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QUrl>
 #include "Application.h"
+#include "BuildConfig.h"
 #include "api/LauncherApiSupport.h"
 #include "archive/ArchiveReader.h"
 #include "api/ApiTypes.h"
+#include "net/HttpMetaCache.h"
 #include "net/Request.h"
 #include "net/NetJob.h"
 #include "settings/SettingsObject.h"
@@ -278,7 +281,54 @@ QJsonObject languages()
     }
     return { { "languages", entries },
              { "selected", model->selectedLanguage() },
-             { "useSystemLocale", APPLICATION->settings()->get("UseSystemLocale").toBool() } };
+             { "useSystemLocale", APPLICATION->settings()->get("UseSystemLocale").toBool() },
+             { "translationsUrl", BuildConfig.TRANSLATIONS_URL },
+             { "translationFilesUrl", BuildConfig.TRANSLATION_FILES_URL } };
+}
+
+bool validNeoLocaleCode(const QString& locale)
+{
+    static const QRegularExpression pattern(QStringLiteral("^[A-Za-z0-9_-]{2,32}$"));
+    return pattern.match(locale).hasMatch();
+}
+
+bool fetchCachedTranslationJson(LauncherApi& api,
+                                UserInteraction& interaction,
+                                const QString& relativePath,
+                                bool forceRefresh,
+                                QJsonObject& out,
+                                QString& error)
+{
+    auto entry = APPLICATION->metacache()->resolveEntry("translations", relativePath);
+    if (!entry) {
+        error = QStringLiteral("Failed to resolve translation cache entry.");
+        return false;
+    }
+    if (forceRefresh)
+        entry->setStale(true);
+    const QString base = BuildConfig.TRANSLATION_FILES_URL.endsWith('/')
+                             ? BuildConfig.TRANSLATION_FILES_URL
+                             : BuildConfig.TRANSLATION_FILES_URL + '/';
+    auto job = makeShared<NetJob>("NeoUI translation pack", APPLICATION->network());
+    job->addNetAction(Net::Request::makeCached(QUrl(base + relativePath), entry, Net::Request::Option::AcceptLocalFiles));
+    if (!wait(api, job, interaction, error)) {
+        // Fall back to existing cached file if offline and cache exists.
+        if (!QFile::exists(entry->getFullPath()))
+            return false;
+    }
+    QFile file(entry->getFullPath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        error = QStringLiteral("Unable to read cached translation file.");
+        return false;
+    }
+    QJsonParseError parseError{};
+    const auto doc = QJsonDocument::fromJson(file.readAll(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        error = QStringLiteral("Invalid translation JSON: %1").arg(parseError.errorString());
+        return false;
+    }
+    out = doc.object();
+    return true;
 }
 }  // namespace
 
@@ -542,5 +592,37 @@ void registerLauncherApiAppearanceOperations(LauncherApi& api)
             } else
                 APPLICATION->translations()->downloadIndex();
             return ApiResult::success(QJsonObject{ { "requested", true }, { "completed", false } });
+        });
+    api.registerOperation(
+        { "language.neo.index", "Fetch or read the cached NeoUI translation index from the configured translation host.",
+          schema({ { "refresh", boolean() } }), "appearance" },
+        [&api](const QJsonObject& p, UserInteraction& interaction) {
+            QJsonObject doc;
+            QString error;
+            if (!fetchCachedTranslationJson(api, interaction, QStringLiteral("neo/index.json"), p.value("refresh").toBool(false), doc, error))
+                return ApiResult::failure(error);
+            return ApiResult::success(QJsonObject{
+                { "baseUrl", BuildConfig.TRANSLATION_FILES_URL },
+                { "translationsUrl", BuildConfig.TRANSLATIONS_URL },
+                { "version", doc.value("version").toInt(1) },
+                { "languages", doc.value("languages").toObject() },
+            });
+        });
+    api.registerOperation(
+        { "language.neo.pack", "Fetch or read a cached NeoUI translation JSON file for a specific locale.",
+          schema({ { "locale", string("Locale code from language.neo.index, e.g. ru-RU.") }, { "refresh", boolean() } }, { "locale" }),
+          "appearance" },
+        [&api](const QJsonObject& p, UserInteraction& interaction) {
+            const auto locale = p.value("locale").toString().trimmed();
+            if (!validNeoLocaleCode(locale))
+                return ApiResult::failure("Invalid NeoUI locale code.", 2);
+            QJsonObject messages;
+            QString error;
+            if (!fetchCachedTranslationJson(api, interaction, QStringLiteral("neo/%1.json").arg(locale), p.value("refresh").toBool(false), messages, error))
+                return ApiResult::failure(error);
+            return ApiResult::success(QJsonObject{
+                { "locale", locale },
+                { "messages", messages },
+            });
         });
 }

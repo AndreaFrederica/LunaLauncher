@@ -25,6 +25,9 @@
         <PclHint v-if="selectedLoader?.id === 'forge'" theme="yellow">
           {{ t('pcl.installPage.forgeHint') }}
         </PclHint>
+        <PclHint v-if="prismOnlyLoader" theme="yellow">
+          {{ t('pcl.installPage.prismOnlyHint', { loader: selectedLoader?.label || '' }) }}
+        </PclHint>
         <PclHint theme="blue">
           {{ t('pcl.installPage.loaderHint') }}
         </PclHint>
@@ -88,5 +91,5 @@ import PclButton from '../../components/PclButton.vue'; import PclCard from '../
 import PclIconButton from '../../components/PclIconButton.vue';
 
 const context = inject(PclInstallContextKey); if (!context) throw new Error('PclInstallContext is missing');
-const { t, props, emit, busy, execute, instances, preset, initialMinecraftVersion, step, loading, loadError, installing, error, versions, selectedVersion, selectedLoader, openLoader, instanceName, nameTouched, categoryOpen, loaderState, loaderCards, sortedVersions, releaseVersions, snapshotVersions, oldVersions, latestVersions, versionCategories, nameError, canInstall, groupOf, versionInfo, generatedName, isLoaderCompatible, isLoaderDisabled, loaderStateLabel, clearLoaderState, loadMinecraft, selectMinecraft, backToVersions, toggleLoader, selectLoader, clearLoader, install } = context;
+const { t, props, emit, busy, execute, instances, preset, initialMinecraftVersion, step, loading, loadError, installing, error, versions, selectedVersion, selectedLoader, prismOnlyLoader, openLoader, instanceName, nameTouched, categoryOpen, loaderState, loaderCards, sortedVersions, releaseVersions, snapshotVersions, oldVersions, latestVersions, versionCategories, nameError, canInstall, groupOf, versionInfo, generatedName, isLoaderCompatible, isLoaderDisabled, loaderStateLabel, clearLoaderState, loadMinecraft, selectMinecraft, backToVersions, toggleLoader, selectLoader, clearLoader, install } = context;
 </script>

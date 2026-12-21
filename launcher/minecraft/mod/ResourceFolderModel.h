@@ -187,6 +187,7 @@ class ResourceFolderModel : public QAbstractListModel {
 
     SortType columnToSortKey(size_t column) const;
     QList<QHeaderView::ResizeMode> columnResizeModes() const { return m_column_resize_modes; }
+    virtual QString categoryForResource(const Resource&) const { return {}; }
 
     class ProxyModel : public QSortFilterProxyModel {
        public:

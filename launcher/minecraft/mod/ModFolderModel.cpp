@@ -64,21 +64,24 @@ ModFolderModel::ModFolderModel(const QString& id, const QDir& dir, BaseInstance*
     : ResourceFolderModel(dir, instance, is_indexed, create_dir, parent), m_id(id)
 {
     m_column_names = QStringList({ "Enable", "Name", "Version", "Last Modified", "Provider", "Size", "Side", "Loaders",
-                                   "Minecraft Versions", "Release Type", "Requires", "Required By", "File Name" });
+                                   "Minecraft Versions", "Release Type", "Requires", "Required By", "Category", "File Name" });
     m_column_names_translated =
         QStringList({ tr("Enable"), tr("Name"), tr("Version"), tr("Last Modified"), tr("Provider"), tr("Size"), tr("Side"),
-                      tr("Loaders"), tr("Minecraft Versions"), tr("Release Type"), tr("Requires"), tr("Required By"), tr("File Name") });
+                      tr("Loaders"), tr("Minecraft Versions"), tr("Release Type"), tr("Requires"), tr("Required By"), tr("Category"), tr("File Name") });
     m_column_sort_keys = { SortType::ENABLED, SortType::NAME,       SortType::VERSION, SortType::DATE,
                            SortType::PROVIDER,     SortType::SIZE,     SortType::SIDE,       SortType::LOADERS, SortType::MC_VERSIONS,
-                           SortType::RELEASE_TYPE, SortType::REQUIRES, SortType::REQUIRED_BY, SortType::FILENAME };
+                           SortType::RELEASE_TYPE, SortType::REQUIRES, SortType::REQUIRED_BY, SortType::CATEGORY, SortType::FILENAME };
     m_column_resize_modes = { QHeaderView::Fixed, QHeaderView::Stretch,     QHeaderView::Interactive,
                               QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive,
                               QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive,
-                              QHeaderView::Interactive, QHeaderView::Interactive };
-    m_columnsHideable = { false, false, true, true, true, true, true, true, true, true, true, true, true };
+                              QHeaderView::Interactive, QHeaderView::Interactive, QHeaderView::Interactive };
+    m_columnsHideable = { false, false, true, true, true, true, true, true, true, true, true, true, true, true };
+
+    m_categoryStore.load(dir);
 
     connect(this, &ModFolderModel::parseFinished, this, &ModFolderModel::onParseFinished);
     connect(this, &ModFolderModel::updateFinished, this, &ModFolderModel::onParseFinished);
+    connect(this, &ModFolderModel::updateFinished, this, &ModFolderModel::reloadCategories);
 }
 
 namespace {
@@ -147,6 +150,9 @@ QVariant ModFolderModel::data(const QModelIndex& index, int role) const
                 case RequiresColumn: {
                     return at(row).requiresCount();
                 }
+                case CategoryColumn: {
+                    return categoryForResource(at(row));
+                }
             }
             break;
         case ThumbnailRole: {
@@ -194,6 +200,53 @@ QVariant ModFolderModel::data(const QModelIndex& index, int role) const
     }
 
     return {};
+}
+
+QString ModFolderModel::categoryForResource(const Resource& resource) const
+{
+    return m_categoryStore.categoryFor(resource.fileinfo().fileName());
+}
+
+void ModFolderModel::reloadCategories()
+{
+    m_categoryStore.load(dir());
+    if (rowCount() > 0)
+        emit dataChanged(index(0, CategoryColumn), index(rowCount() - 1, CategoryColumn), { Qt::DisplayRole });
+}
+
+bool ModFolderModel::setCategoryFor(const QStringList& fileNames, const QString& category)
+{
+    m_categoryStore.setCategory(fileNames, category);
+    const bool ok = m_categoryStore.save(dir());
+    if (rowCount() > 0)
+        emit dataChanged(index(0, CategoryColumn), index(rowCount() - 1, CategoryColumn), { Qt::DisplayRole });
+    return ok;
+}
+
+bool ModFolderModel::addCategory(const QString& category)
+{
+    m_categoryStore.addCategory(category);
+    return m_categoryStore.save(dir());
+}
+
+bool ModFolderModel::renameCategory(const QString& oldName, const QString& newName)
+{
+    if (!m_categoryStore.renameCategory(oldName, newName))
+        return false;
+    const bool ok = m_categoryStore.save(dir());
+    if (rowCount() > 0)
+        emit dataChanged(index(0, CategoryColumn), index(rowCount() - 1, CategoryColumn), { Qt::DisplayRole });
+    return ok;
+}
+
+bool ModFolderModel::removeCategory(const QString& category)
+{
+    if (!m_categoryStore.removeCategory(category))
+        return false;
+    const bool ok = m_categoryStore.save(dir());
+    if (rowCount() > 0)
+        emit dataChanged(index(0, CategoryColumn), index(rowCount() - 1, CategoryColumn), { Qt::DisplayRole });
+    return ok;
 }
 
 QVariant ModFolderModel::headerData(int section, [[maybe_unused]] Qt::Orientation orientation, int role) const

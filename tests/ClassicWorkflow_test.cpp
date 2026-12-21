@@ -104,6 +104,8 @@
 #include "minecraft/auth/MinecraftAccount.h"
 #include "minecraft/auth/Parsers.h"
 #include "minecraft/auth/steps/GetSkinStep.h"
+#include "minecraft/mod/ModAutoCategorize.h"
+#include "minecraft/mod/ModCategoryStore.h"
 #include "minecraft/mod/ModFolderModel.h"
 #include "minecraft/skins/SkinList.h"
 #include "minecraft/skins/SkinRequests.h"
@@ -124,6 +126,7 @@
 #include "ui/dialogs/NewInstanceDialog.h"
 #include "ui/dialogs/ProgressDialog.h"
 #include "ui/dialogs/ResourceUpdateDialog.h"
+#include "ui/dialogs/ReviewMessageBox.h"
 #include "ui/dialogs/skins/SkinManageDialog.h"
 #include "ui/instanceview/InstanceView.h"
 #include "ui/pages/global/AppearancePage.h"
@@ -151,8 +154,10 @@
 #include "minecraft/mod/MetadataHandler.h"
 #include "minecraft/mod/Resource.h"
 #include "modplatform/ModApiMirror.h"
+#include "modplatform/flame/FileResolvingTask.h"
 #include "modplatform/flame/FlameAPI.h"
 #include "modplatform/flame/FlameCheckUpdate.h"
+#include "net/ApiRequest.h"
 
 class ClassicWorkflowTest : public QObject {
     Q_OBJECT
@@ -213,6 +218,10 @@ class ClassicWorkflowTest : public QObject {
     void flameChannelLoaderPriority();
     void flameChannelUpdates_data();
     void flameChannelUpdates();
+    void flamePostPayloadsUseIntegerIds();
+    void reviewMessageBoxFilterAndSelection();
+    void modCategoryStorePersistence();
+    void modAutoCategorizeMapping();
     void staleUpdateCannotRebind();
     void templateSafety_data();
     void templateSafety();

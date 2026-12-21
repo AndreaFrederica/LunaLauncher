@@ -47,6 +47,7 @@
 #include <QString>
 
 #include "Mod.h"
+#include "ModCategoryStore.h"
 #include "ResourceFolderModel.h"
 #include "minecraft/Component.h"
 #include "minecraft/mod/Resource.h"
@@ -75,6 +76,7 @@ class ModFolderModel : public ResourceFolderModel {
         ReleaseTypeColumn,
         RequiresColumn,
         RequiredByColumn,
+        CategoryColumn,
         FileNameColumn, NUM_COLUMNS
     };
     ModFolderModel(const QString& id, const QDir& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent = nullptr);
@@ -102,6 +104,14 @@ class ModFolderModel : public ResourceFolderModel {
    public:
     QStringList requiresList(QString id);
     QStringList requiredByList(QString id);
+    QString categoryForResource(const Resource& resource) const override;
+    QStringList categories() const { return m_categoryStore.categories(); }
+    QJsonObject categoriesJson() const { return m_categoryStore.toJson(); }
+    void reloadCategories();
+    bool setCategoryFor(const QStringList& fileNames, const QString& category);
+    bool addCategory(const QString& category);
+    bool renameCategory(const QString& oldName, const QString& newName);
+    bool removeCategory(const QString& category);
 
    private slots:
     void onParseSucceeded(int ticket, QString resource_id) override;
@@ -112,6 +122,7 @@ class ModFolderModel : public ResourceFolderModel {
     using Relations = QHash<QString, QList<QPointer<Mod>>>;
     Relations m_requiredBy;
     Relations m_requires;
+    ModCategoryStore m_categoryStore;
     int currentRow(Mod* mod) const;
     QSet<Mod*> collectMods(const QSet<Mod*>& roots, const Relations& edges, bool enable) const;
     QStringList dependencyNames(const Relations& edges, const QString& id) const;

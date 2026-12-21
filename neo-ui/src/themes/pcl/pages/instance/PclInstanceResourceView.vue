@@ -10,6 +10,9 @@
       <PclButton v-if="catalogKind" variant="highlight" icon="download" :disabled="busy" @click="openDownload">{{ t('resource.download', { kind: kindLabel }) }}</PclButton>
       <PclButton icon="refresh-cw" :disabled="busy || loading || localBusy" @click="update">{{ t('resource.refresh') }}</PclButton>
       <PclButton icon="rotate-ccw" :disabled="busy || loading || localBusy" @click="update">{{ t('resource.rescan') }}</PclButton>
+      <PclButton v-if="props.kind === 'mods'" icon="sparkles" :disabled="busy || loading || localBusy || !resources.length" @click="autoCategorize">
+        {{ autoCategorizing ? t('resource.autoCategorizing') : t('resource.autoCategorize') }}
+      </PclButton>
       <PclButton icon="folder-open" :disabled="busy" @click="openFolder">{{ t('resource.openFolder') }}</PclButton>
     </div>
 
@@ -22,15 +25,37 @@
 
     <ResourceUpdatesPanel
       v-if="props.kind === 'mods'"
+      ref="updatesPanel"
       :instance="props.instance"
       :kind="props.kind"
       :busy="busy || localBusy"
+      :selected-files="selectedFileNames"
       :execute="execute"
       @applied="load"
     />
 
+    <div v-if="props.kind === 'mods' && availableCategories.length" class="pcl-resource-batch">
+      <PclButton size="sm" :variant="categoryFilter === '__all__' ? 'highlight' : 'ghost'" @click="categoryFilter = '__all__'">
+        {{ t('resource.allCategories') }}
+      </PclButton>
+      <PclButton size="sm" :variant="categoryFilter === '__uncategorized__' ? 'highlight' : 'ghost'" @click="categoryFilter = '__uncategorized__'">
+        {{ t('resource.uncategorized') }}
+      </PclButton>
+      <PclButton
+        v-for="cat in availableCategories"
+        :key="cat"
+        size="sm"
+        :variant="categoryFilter === cat ? 'highlight' : 'ghost'"
+        @click="categoryFilter = cat"
+      >
+        {{ cat }}
+      </PclButton>
+    </div>
+
     <div v-if="selectedCount" class="pcl-resource-batch">
       <span>{{ t('resource.selected', { count: selectedCount }) }}</span>
+      <PclButton v-if="props.kind === 'mods'" size="sm" :disabled="busy || localBusy || loading" @click="updatesPanel?.check(selectedFileNames)">{{ t('xmcl.resource.checkUpdates') }}</PclButton>
+      <PclButton v-if="props.kind === 'mods'" size="sm" :disabled="busy || localBusy || loading" @click="promptCategoryForSelected">{{ t('resource.setCategory') }}</PclButton>
       <PclButton size="sm" :disabled="busy || localBusy" @click="setSelected(true)">{{ t('resource.enable') }}</PclButton>
       <PclButton size="sm" :disabled="busy || localBusy" @click="setSelected(false)">{{ t('resource.disable') }}</PclButton>
       <PclButton v-if="lockTargets(true).length" size="sm" :disabled="busy || localBusy || loading" @click="setSelectedLock(true)">{{ t('resource.lockUpdates') }}</PclButton>
@@ -138,7 +163,7 @@ import PclResourceListView from './PclResourceListView.vue';
 
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
 const props = defineProps<{ instance: string; kind: string; busy: boolean; execute: Execute }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const emit = defineEmits<{ 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any] }>();
 const query = ref<any>(''), installSource = ref<any>(''), resources = ref<any[]>([]), loading = ref(false), working = ref(false), error = ref<any>('');
 const { locking, lockError, resetLock, setLock } = useUpdateLock(() => props.instance, () => props.kind, props.execute);
@@ -210,6 +235,78 @@ function setView(mode: ResourceView) {
   try { localStorage.setItem('pcl-resource-view', mode); } catch { /* storage may be unavailable */ }
 }
 const selected = ref(new Set<string>()), detailOpen = ref(false), detail = ref<any>(null), detailLoading = ref(false), detailError = ref<any>('');
+const updatesPanel = ref<InstanceType<typeof ResourceUpdatesPanel> | null>(null);
+const categoryFilter = ref<string>('__all__');
+const availableCategories = computed(() => {
+  const set = new Set<string>();
+  for (const item of resources.value) {
+    const cat = String(item?.category || '').trim();
+    if (cat) set.add(cat);
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b));
+});
+const selectedFileNames = computed(() =>
+  resources.value
+    .filter(item => selected.value.has(resourceRef(item)))
+    .map(item => String(item.fileName || item.path || ''))
+    .filter(Boolean)
+);
+async function promptCategoryForSelected() {
+  const files = selectedFileNames.value;
+  if (!files.length) return;
+  const current = resources.value.find(item => selected.value.has(resourceRef(item)))?.category || '';
+  const input = window.prompt(t('resource.categoryPrompt'), String(current));
+  if (input === null) return;
+  localBusy.value = true;
+  error.value = '';
+  try {
+    await props.execute('resource.categories.set', {
+      instance: props.instance,
+      kind: props.kind,
+      resources: files,
+      category: input.trim(),
+    });
+    await load();
+  } catch (exception) {
+    error.value = exception instanceof Error ? exception.message : String(exception);
+  } finally {
+    localBusy.value = false;
+  }
+}
+
+const autoCategorizing = ref(false);
+async function autoCategorize() {
+  if (props.kind !== 'mods' || !resources.value.length || autoCategorizing.value) return;
+  const files = selectedFileNames.value;
+  const targets = files.length
+    ? resources.value.filter(item => selected.value.has(resourceRef(item)))
+    : resources.value;
+  const allCategorized = targets.length > 0 && targets.every(item => Boolean(String(item?.category || '').trim()));
+  let overwrite = false;
+  if (allCategorized) {
+    if (!window.confirm(t('resource.autoCategorizeOverwrite'))) return;
+    overwrite = true;
+  }
+  autoCategorizing.value = true;
+  localBusy.value = true;
+  error.value = '';
+  try {
+    const payload: Record<string, unknown> = {
+      instance: props.instance,
+      kind: props.kind,
+      overwrite,
+      locale: locale.value,
+    };
+    if (files.length) payload.resources = files;
+    await props.execute('resource.categories.auto', payload);
+    await load();
+  } catch (exception) {
+    error.value = exception instanceof Error ? exception.message : String(exception);
+  } finally {
+    autoCategorizing.value = false;
+    localBusy.value = false;
+  }
+}
 
 const labels: Record<string, string> = {
   mods: 'mods', coremods: 'coremods', nilmods: 'nilmods', resourcepacks: 'resourcepacks', texturepacks: 'texturepacks',
@@ -228,7 +325,14 @@ const kindLabel = computed(() => {
 const icon = computed(() => icons[props.kind] || 'package');
 const filtered = computed(() => {
   const value = query.value.trim().toLowerCase();
-  return resources.value.filter(item => !value || `${item.name || ''} ${item.path || ''} ${item.fileName || ''} ${item.version || ''}`.toLowerCase().includes(value));
+  return resources.value.filter(item => {
+    if (props.kind === 'mods') {
+      const cat = String(item?.category || '').trim();
+      if (categoryFilter.value === '__uncategorized__' && cat) return false;
+      if (categoryFilter.value !== '__all__' && categoryFilter.value !== '__uncategorized__' && cat !== categoryFilter.value) return false;
+    }
+    return !value || `${item.name || ''} ${item.path || ''} ${item.fileName || ''} ${item.version || ''} ${item.category || ''}`.toLowerCase().includes(value);
+  });
 });
 const selectedCount = computed(() => selected.value.size);
 const detailEntries = computed(() => {

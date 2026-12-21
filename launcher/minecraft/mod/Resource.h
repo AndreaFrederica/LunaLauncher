@@ -73,6 +73,7 @@ enum class SortType {
     PROVIDER,
     SIZE,
     SIDE,
+    CATEGORY,
     MC_VERSIONS,
     LOADERS,
     RELEASE_TYPE,

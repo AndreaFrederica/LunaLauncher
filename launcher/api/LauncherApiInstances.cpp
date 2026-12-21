@@ -132,6 +132,40 @@ struct InstanceStoreTarget {
     bool isVanilla() const { return store.isVanillaCompatible(); }
 };
 
+bool loaderRequiresPrismStore(const QString& rawLoader)
+{
+    const QString loader = rawLoader.trimmed().toLower();
+    if (loader.isEmpty())
+        return false;
+    static const QSet<QString> vanillaCompatibleLoaders{
+        QStringLiteral("forge"),
+        QStringLiteral("net.minecraftforge"),
+        QStringLiteral("neoforge"),
+        QStringLiteral("net.neoforged"),
+        QStringLiteral("fabric"),
+        QStringLiteral("net.fabricmc.fabric-loader"),
+        QStringLiteral("quilt"),
+        QStringLiteral("org.quiltmc.quilt-loader"),
+    };
+    return !vanillaCompatibleLoaders.contains(loader);
+}
+
+bool requestRequiresPrismStore(const QJsonObject& parameters, QString* reason = nullptr)
+{
+    if (parameters.value(QStringLiteral("type")).toString().trimmed().compare(QStringLiteral("server"), Qt::CaseInsensitive) == 0) {
+        if (reason)
+            *reason = QObject::tr("Server instances can only be installed into a Prism / MMC store.");
+        return true;
+    }
+    const QString loader = parameters.value(QStringLiteral("loader")).toString().trimmed();
+    if (loaderRequiresPrismStore(loader)) {
+        if (reason)
+            *reason = QObject::tr("The selected loader (%1) requires a Prism / MMC format instance store and cannot be installed into a vanilla-compatible store.").arg(loader);
+        return true;
+    }
+    return false;
+}
+
 std::optional<InstanceStoreTarget> chooseInstanceStoreTarget(const QJsonObject& parameters,
                                                               UserInteraction& interaction,
                                                               QString* error)
@@ -141,6 +175,15 @@ std::optional<InstanceStoreTarget> chooseInstanceStoreTarget(const QJsonObject& 
     if (!format.isEmpty() && format != "prism" && format != "vanilla-compatible") {
         if (error) *error = QObject::tr("targetFormat must be prism or vanilla-compatible.");
         return std::nullopt;
+    }
+    QString prismOnlyReason;
+    const bool prismOnly = requestRequiresPrismStore(parameters, &prismOnlyReason);
+    if (prismOnly) {
+        if (format == QStringLiteral("vanilla-compatible")) {
+            if (error) *error = prismOnlyReason;
+            return std::nullopt;
+        }
+        format = QStringLiteral("prism");
     }
     if (format.isEmpty() && requestedId.isEmpty() && !parameters.value("source").toString().isEmpty()) {
         const auto selected = interaction.select(QObject::tr("请选择导入后的实例格式"), QJsonArray{
@@ -163,7 +206,11 @@ std::optional<InstanceStoreTarget> chooseInstanceStoreTarget(const QJsonObject& 
     if (!requestedId.isEmpty()) {
         const auto* store = registry->find(requestedId);
         if (!store || !store->enabled || !store->writable || !matches(*store)) {
-            if (error) *error = QObject::tr("The selected instance store is not enabled, writable, or compatible with the selected format.");
+            if (error) {
+                *error = (prismOnly && store && store->isVanillaCompatible())
+                             ? prismOnlyReason
+                             : QObject::tr("The selected instance store is not enabled, writable, or compatible with the selected format.");
+            }
             return std::nullopt;
         }
         return InstanceStoreTarget{ *store };
@@ -175,7 +222,11 @@ std::optional<InstanceStoreTarget> chooseInstanceStoreTarget(const QJsonObject& 
             candidates.append(store);
     }
     if (candidates.isEmpty()) {
-        if (error) *error = QObject::tr("No enabled writable instance store matches the selected format. Configure a matching storage location first.");
+        if (error) {
+            *error = prismOnly
+                         ? prismOnlyReason + QLatin1Char(' ') + QObject::tr("Please enable or add a Prism / MMC instance store first.")
+                         : QObject::tr("No enabled writable instance store matches the selected format. Configure a matching storage location first.");
+        }
         return std::nullopt;
     }
     if (candidates.size() == 1) {

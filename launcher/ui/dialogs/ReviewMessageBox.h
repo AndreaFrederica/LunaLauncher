@@ -31,9 +31,13 @@ class ReviewMessageBox : public QDialog {
 
    protected slots:
     void on_toggleDepsButton_clicked();
+    void on_selectAllButton_clicked();
+    void on_deselectAllButton_clicked();
+    void on_searchEdit_textChanged(const QString& text);
 
    protected:
     ReviewMessageBox(QWidget* parent, const QString& title, const QString& icon);
+    void setVisibleCheckState(Qt::CheckState state);
 
     Ui::ReviewMessageBox* ui;
 

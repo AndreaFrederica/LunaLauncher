@@ -295,6 +295,9 @@ async function installGame() {
   if (game.value.loader) {
     parameters.loader = game.value.loader;
     parameters.loaderVersion = game.value.loaderVersion;
+    if (!['forge', 'neoforge', 'fabric', 'quilt'].includes(game.value.loader)) {
+      parameters.targetFormat = 'prism';
+    }
   }
   await runTask('instance.create', parameters, String(parameters.name), 'Minecraft 已安装');
 }

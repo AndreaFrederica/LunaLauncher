@@ -66,7 +66,7 @@
   <url type="faq">https://lunalauncher.org/wiki/overview/faq/</url>
   <url type="help">https://lunalauncher.org/wiki/</url>
   <url type="donation">https://opencollective.com/lunalauncher</url>
-  <url type="translate">https://hosted.weblate.org/projects/lunalauncher/launcher</url>
+  <url type="translate">https://i18n.sirrus.cc/</url>
   <url type="contact">https://lunalauncher.org/discord</url>
   <url type="vcs-browser">https://github.com/AndreaFrederica/LunaLauncher</url>
   <url type="contribute">https://github.com/AndreaFrederica/LunaLauncher/blob/develop/CONTRIBUTING.md</url>

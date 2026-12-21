@@ -72,7 +72,7 @@ import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, toRef, wa
 import { useI18n } from 'vue-i18n';
 import { launcher } from '../../../../boot/launcher-api';
 import lunaLogo from '../../../../assets/luna-launcher.png';
-import { localeFromLauncherLanguage, setNeoLocale } from '../../../../i18n';
+import { localeFromLauncherLanguage, setNeoLocale, syncNeoTranslationIndex } from '../../../../i18n';
 import PclPageNav from '../../components/PclPageNav.vue';
 import PclCard from '../../components/PclCard.vue';
 import PclButton from '../../components/PclButton.vue';
@@ -647,7 +647,8 @@ async function loadLanguages(force = false) {
     languages.value = result?.languages || [];
     languageId.value = result?.selected || '';
     useSystemLocale.value = Boolean(result?.useSystemLocale);
-    if (languageId.value) setNeoLocale(localeFromLauncherLanguage(languageId.value));
+    void syncNeoTranslationIndex(props.execute, force);
+    if (languageId.value) setNeoLocale(localeFromLauncherLanguage(languageId.value), props.execute);
   } catch (exception) {
     error.value = message(exception);
   } finally {
@@ -659,7 +660,7 @@ async function selectLanguage(id: string | number) {
   try {
     const result = await props.execute('language.select', { language: String(id) });
     languageId.value = result?.selected || String(id);
-    setNeoLocale(localeFromLauncherLanguage(languageId.value));
+    setNeoLocale(localeFromLauncherLanguage(languageId.value), props.execute);
     notice.value = t('pcl.auto2.k2b01d892c2');
     emit('changed');
   } catch (exception) {
@@ -668,8 +669,8 @@ async function selectLanguage(id: string | number) {
 }
 async function setSystemLocale(value: boolean) {
   useSystemLocale.value = value;
-  if (value && typeof navigator !== 'undefined') setNeoLocale(navigator.language);
-  else if (languageId.value) setNeoLocale(localeFromLauncherLanguage(languageId.value));
+  if (value && typeof navigator !== 'undefined') setNeoLocale(navigator.language, props.execute);
+  else if (languageId.value) setNeoLocale(localeFromLauncherLanguage(languageId.value), props.execute);
   if (!languageId.value) return;
   try {
     await props.execute('language.select', { language: languageId.value, useSystemLocale: value });

@@ -41,7 +41,8 @@ async function create() {
   error.value = '';
   try {
     if (mode.value === 'config') {
-      await props.execute('instance.create', { name, group, type: 'vanilla', version, ...(loader ? { loader, loaderVersion } : {}) });
+      const prismOnly = Boolean(loader && !['forge', 'neoforge', 'fabric', 'quilt'].includes(loader));
+      await props.execute('instance.create', { name, group, type: 'vanilla', version, ...(loader ? { loader, loaderVersion } : {}), ...(prismOnly ? { targetFormat: 'prism' } : {}) });
     } else if (mode.value === 'import') {
       await props.execute('instance.import', { name, group, type: 'import', source });
     } else {

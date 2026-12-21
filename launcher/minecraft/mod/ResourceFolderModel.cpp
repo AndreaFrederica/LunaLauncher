@@ -1005,8 +1005,11 @@ bool ResourceFolderModel::ProxyModel::filterAcceptsRow(int source_row, [[maybe_u
         return true;
 
     const auto& resource = model->at(source_row);
-
-    return resource.applyFilter(filterRegularExpression());
+    const auto regex = filterRegularExpression();
+    if (resource.applyFilter(regex))
+        return true;
+    const auto category = model->categoryForResource(resource);
+    return !category.isEmpty() && category.contains(regex);
 }
 
 bool ResourceFolderModel::ProxyModel::lessThan(const QModelIndex& source_left, const QModelIndex& source_right) const
@@ -1016,10 +1019,10 @@ bool ResourceFolderModel::ProxyModel::lessThan(const QModelIndex& source_left, c
         return QSortFilterProxyModel::lessThan(source_left, source_right);
     }
 
-    // we are now guaranteed to have two valid indexes in the same column... we love the provided invariants unconditionally and
-    // proceed.
-
     auto column_sort_key = model->columnToSortKey(source_left.column());
+    if (column_sort_key == SortType::CATEGORY) {
+        return QSortFilterProxyModel::lessThan(source_left, source_right);
+    }
     auto const& resource_left = model->at(source_left.row());
     auto const& resource_right = model->at(source_right.row());
 

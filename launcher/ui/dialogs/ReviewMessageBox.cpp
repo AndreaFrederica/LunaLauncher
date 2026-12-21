@@ -126,4 +126,50 @@ void ReviewMessageBox::on_toggleDepsButton_clicked()
     auto state = m_deps_checked ? Qt::Checked : Qt::Unchecked;
     for (auto dep : m_deps)
         dep->setCheckState(0, state);
-};
+}
+
+void ReviewMessageBox::setVisibleCheckState(Qt::CheckState state)
+{
+    for (int i = 0; i < ui->modTreeWidget->topLevelItemCount(); ++i) {
+        auto* item = ui->modTreeWidget->topLevelItem(i);
+        if (item && !item->isHidden())
+            item->setCheckState(0, state);
+    }
+}
+
+void ReviewMessageBox::on_selectAllButton_clicked()
+{
+    setVisibleCheckState(Qt::Checked);
+}
+
+void ReviewMessageBox::on_deselectAllButton_clicked()
+{
+    setVisibleCheckState(Qt::Unchecked);
+}
+
+void ReviewMessageBox::on_searchEdit_textChanged(const QString& text)
+{
+    const QString query = text.trimmed();
+    for (int i = 0; i < ui->modTreeWidget->topLevelItemCount(); ++i) {
+        auto* item = ui->modTreeWidget->topLevelItem(i);
+        if (!item)
+            continue;
+        if (query.isEmpty()) {
+            item->setHidden(false);
+            continue;
+        }
+        bool matched = item->text(0).contains(query, Qt::CaseInsensitive);
+        if (!matched) {
+            for (int c = 0; c < item->childCount(); ++c) {
+                if (auto* child = item->child(c)) {
+                    const QString data = child->data(0, Qt::UserRole).toString();
+                    if (!data.isEmpty() && data.contains(query, Qt::CaseInsensitive)) {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+        }
+        item->setHidden(!matched);
+    }
+}

@@ -15,6 +15,8 @@ def main():
     parser.add_argument("profile", choices=["debug", "release"])
     parser.add_argument("output")
     args = parser.parse_args()
+    if os.environ.get("LUNA_CARGO_TARGET_ROOT"):
+        args.target_dir = str(Path(os.environ["LUNA_CARGO_TARGET_ROOT"]).resolve() / "yggdrasil")
     command = [args.cargo, "build", "--locked", "--manifest-path", args.manifest,
                "--target-dir", args.target_dir, "-p", "yggdrasil-server"]
     if args.profile == "release":

@@ -139,6 +139,12 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 4G
+      CCACHE_COMPRESS: "true"
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+      CARGO_HOME: ${{ github.workspace }}/.cargo
+      LUNA_CARGO_TARGET_ROOT: ${{ github.workspace }}/.cargo-targets
+      LUNA_PNPM_STORE_DIR: ${{ github.workspace }}/.pnpm-store
       # Linux needs conservative parallelism for its WebKit/Qt build footprint.
       # Keep Windows builds parallel instead of applying that limit globally.
       CARGO_BUILD_JOBS: ${{ matrix.target == 'windows-x64' && '2' || '1' }}
@@ -189,6 +195,37 @@ jobs:
             ccache-${{ matrix.target }}-${{ github.ref_name }}-
             ccache-${{ matrix.target }}-
 
+      - name: Cache Cargo registry
+        uses: actions/cache@v5.0.4
+        with:
+          path: |
+            .cargo/registry/index
+            .cargo/registry/cache
+            .cargo/git/db
+          key: cargo-registry-${{ matrix.target }}-${{ hashFiles('neo-ui/src-tauri/Cargo.lock', 'tools/curseforge-webview/Cargo.lock', 'yggdrasil/Cargo.lock', 'installer-shell/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-${{ matrix.target }}-
+
+      - name: Cache Rust build targets
+        uses: actions/cache@v5.0.4
+        with:
+          path: |
+            .cargo-targets
+            installer-shell/target
+          key: rust-targets-${{ matrix.target }}-${{ hashFiles('neo-ui/src-tauri/Cargo.lock', 'tools/curseforge-webview/Cargo.lock', 'yggdrasil/Cargo.lock', 'installer-shell/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            rust-targets-${{ matrix.target }}-${{ hashFiles('neo-ui/src-tauri/Cargo.lock', 'tools/curseforge-webview/Cargo.lock', 'yggdrasil/Cargo.lock', 'installer-shell/Cargo.lock') }}-
+            rust-targets-${{ matrix.target }}-
+
+      - name: Cache pnpm store
+        if: env.LUNA_NEO_UI == 'enabled'
+        uses: actions/cache@v5.0.4
+        with:
+          path: .pnpm-store
+          key: pnpm-store-${{ matrix.target }}-${{ hashFiles('neo-ui/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ matrix.target }}-
+
       - name: Set up Pixi
         uses: prefix-dev/setup-pixi@v0.9.3
         with:
@@ -208,6 +245,8 @@ jobs:
         shell: pwsh
         run: |
           pixi run webui-check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pixi run pnpm --dir neo-ui typecheck:strict
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pixi run node --test neo-ui/tests/export-selection.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

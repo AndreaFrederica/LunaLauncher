@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import os
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,8 @@ def main() -> None:
         )
 
     cargo, manifest, target_dir, profile, output = sys.argv[1:]
+    if os.environ.get("LUNA_CARGO_TARGET_ROOT"):
+        target_dir = str(Path(os.environ["LUNA_CARGO_TARGET_ROOT"]).resolve() / "curseforge-webview")
     arguments = [
         "--locked",
         "--manifest-path",

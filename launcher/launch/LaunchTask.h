@@ -102,6 +102,7 @@ class LaunchTask : public Task {
    protected: /* methods */
     virtual void emitFailed(QString reason) override;
     virtual void emitSucceeded() override;
+    virtual void emitAborted() override;
 
    signals:
     /**

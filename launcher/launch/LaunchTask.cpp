@@ -315,3 +315,9 @@ void LaunchTask::emitFailed(QString reason)
     m_instance->setCrashed(!m_userAborted);
     Task::emitFailed(reason);
 }
+
+void LaunchTask::emitAborted()
+{
+    m_instance->setRunning(false);
+    Task::emitAborted();
+}

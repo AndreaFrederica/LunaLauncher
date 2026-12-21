@@ -152,7 +152,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ applied: [] }>();
 const items = ref<any[]>([]), selected = ref<string[]>([]), planId = ref('');
-const searchQuery = ref('');
+const searchQuery = ref<string | number | null>('');
 const unresolvedFiles = ref<string[]>([]);
 const message = ref(''), error = ref(''), pending = ref(false);
 const expanded = ref(false);

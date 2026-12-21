@@ -152,6 +152,9 @@ function receiveStream(batch:any){
   else if(event.kind==='instance.state'){
    consoleState.value=event.running?t('app.clientRunning'):t('app.clientStopped');
    updateRunning(Boolean(event.running));
+   if(!event.running && !launchInFlight && !preparingLaunch && ['launched','failed','cancelled'].includes(launchUiState.value)){
+    setLaunchState(selected.value ? 'launch' : (instances.value.length ? 'disabled' : 'download'));
+   }
    void appendConsole(`[${consoleState.value}]`);
   }else if(event.kind==='console.reset')consoleState.value=event.available?t('app.consoleConnected'):t('app.waitingLaunch');
  }
@@ -182,7 +185,7 @@ function startLaunchProgressAnimation(){
 }
 function stopLaunchProgressAnimation(){if(launchProgressTimer){clearInterval(launchProgressTimer);launchProgressTimer=undefined;}}
 function setLaunchState(state:LaunchUiState){launchUiState.value=state;if(state==='launching'||state==='launched')startLaunchProgressAnimation();else stopLaunchProgressAnimation();}
-function resetLaunchUiSoon(){if(launchUiResetTimer)clearTimeout(launchUiResetTimer);launchUiResetTimer=setTimeout(()=>{if(launchUiState.value==='launched' || launchUiState.value==='cancelled'){setLaunchState(selected.value ? 'launch' : (instances.value.length ? 'disabled' : 'download'));launchError.value='';}},2200);}
+function resetLaunchUiSoon(){if(launchUiResetTimer)clearTimeout(launchUiResetTimer);launchUiResetTimer=setTimeout(()=>{if(launchUiState.value==='launched' || launchUiState.value==='cancelled' || launchUiState.value==='failed'){setLaunchState(selected.value ? 'launch' : (instances.value.length ? 'disabled' : 'download'));launchError.value='';}},2200);}
 function updateLaunchProgress(value:any){
  if(!value)return;
  if(launchTaskId.value && value.taskId !== launchTaskId.value)return;
@@ -203,18 +206,18 @@ async function launch(i:any, accountId:string = launchAccountId.value, serverAdd
  if(busy.value){if(i.id!==launchingId&&!launchQueue.value.some(x=>x.id===i.id))launchQueue.value.push({id:i.id,name:i.name,instance:i,accountId,serverAddress,restoreSelectionId});return;}
  if(launchUiResetTimer)clearTimeout(launchUiResetTimer);
   launchProgress.value=0;launchTargetProgress.value=0;launchStage.value=t('app.initializing');launchSpeed.value=0;launchError.value='';launchDetails.value='';launchChildren.value=[];setLaunchState('launching');
- busy.value=true;launchingId=i.id;preparingLaunch=true;
- await openInstance(i,true,true);if(neoUiPreferences.pclClearLaunchLogOnStart)clearConsole();if(isPclShell.value)page.value='instances';logMode.value='live';await connectConsole(i);preparingLaunch=false;
- if(!consoleSubscription){busy.value=false;launchingId='';setLaunchState('failed');launchError.value=t('app.consoleUnavailable');resetLaunchUiSoon();return;}
- busy.value=true;launchInFlight=true;error.value='';notice.value='';
+ busy.value=true;launchingId=i.id;preparingLaunch=true;error.value='';notice.value='';
  try{
+  await openInstance(i,true,true);if(neoUiPreferences.pclClearLaunchLogOnStart)clearConsole();if(isPclShell.value)page.value='instances';logMode.value='live';await connectConsole(i);preparingLaunch=false;
+  if(!consoleSubscription){setLaunchState('failed');launchError.value=t('app.consoleUnavailable');resetLaunchUiSoon();return;}
+  launchInFlight=true;
   const parameters:any={instance:i.id};
   // Preserve the clicked identity across refreshes. The backend rejects missing IDs.
   if(accountId) parameters.account=accountId;
   if(serverAddress)parameters.server=serverAddress;
   let task:any=await call('neo.task.start',{operation:'instance.launch',priority:'high',parameters});
   launchTaskId.value=task?.taskId || '';
-  while(task && !task.finished){
+  while(task && !isTaskFinished(task)){
     handleTaskUpdate(task);
     syncLaunchLogin(task);
     await new Promise(resolve=>setTimeout(resolve,350));
@@ -225,7 +228,7 @@ async function launch(i:any, accountId:string = launchAccountId.value, serverAdd
   launchTargetProgress.value=1;launchProgress.value=1;launchStage.value=t('app.waitingGameWindow');setLaunchState('launched');
   notice.value=t('app.launchReturned', { pid: task.pid });resetLaunchUiSoon();
  }catch(e){error.value=message(e);if(launchUiState.value!=='cancelled'){launchError.value=error.value;setLaunchState('failed');}void appendConsole(`[${t('app.launchFailed')}] `+error.value,launchingId);resetLaunchUiSoon();}
- finally{busy.value=false;launchInFlight=false;launchingId='';launchTaskId.value='';clearLaunchLogin();status.value='';taskSnapshot.value=null;taskCenterOpen.value=false;if(restoreSelectionId&&restoreSelectionId!==i.id){const previous=launcherSession.findInstance(restoreSelectionId);if(previous){selected.value=previous;rememberInstance(previous);void call('instance.info',{instance:previous.id}).then((info:any)=>{if(selected.value?.id===previous.id){instanceDetails.value=info;notes.value=info.notes||'';}}).catch(()=>{});}}}
+ finally{busy.value=false;preparingLaunch=false;launchInFlight=false;launchingId='';launchTaskId.value='';clearLaunchLogin();status.value='';taskSnapshot.value=null;taskCenterOpen.value=false;if(restoreSelectionId&&restoreSelectionId!==i.id){const previous=launcherSession.findInstance(restoreSelectionId);if(previous){selected.value=previous;rememberInstance(previous);void call('instance.info',{instance:previous.id}).then((info:any)=>{if(selected.value?.id===previous.id){instanceDetails.value=info;notes.value=info.notes||'';}}).catch(()=>{});}}}
 }
 function quickLaunchHome(instance:any, switchSelected:boolean){
  if(!instance?.id)return;

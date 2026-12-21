@@ -146,8 +146,9 @@ const hasAccount = computed(() => Boolean(activeAccount.value));
 const loginMethodLabel = computed(() => props.launchLoginMethod || accountTypeLabel(activeAccount.value));
 const launchButtonLabel = computed(() => launchState.value === 'loading' ? t('pcl.launchPage.loading') : launchState.value === 'download' ? t('pcl.launchPage.downloadMinecraft') : !hasAccount.value ? t('account.add') : t('launch.launch'));
 const launchButtonDisabled = computed(() => {
+  if (props.busy) return true;
   if (launchState.value === 'download') return false;
-  if (launchState.value !== 'launch') return true;
+  if (launchState.value !== 'launch' && launchState.value !== 'failed' && launchState.value !== 'cancelled') return true;
   return !props.selected || Boolean(props.selected.running);
 });
 const progressPercent = computed(() => Math.max(0, Math.min(100, Number(props.launchProgress || 0) * 100)));

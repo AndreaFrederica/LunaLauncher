@@ -88,8 +88,8 @@ async function copyPrompt() {
 </script>
 
 <style scoped>
-.diagnostic-export { width: 720px; max-width: 94vw; background: var(--neo-panel, #202733); color: var(--neo-text, #eef4ff); overflow-wrap: anywhere; }
-.diagnostic-export--pcl { background: var(--pcl-white); color: var(--pcl-text); border-radius: var(--pcl-radius); }
+.diagnostic-export { width: 720px; max-width: 94vw; background: var(--neo-panel, #202733); color: var(--neo-text, #eef4ff); border: 1px solid var(--pcl-border, rgba(128, 128, 128, 0.25)); overflow-wrap: anywhere; }
+.diagnostic-export--pcl { background: var(--pcl-card, var(--pcl-menu-bg, var(--neo-panel, #202733))); color: var(--pcl-text, var(--neo-text, #eef4ff)); border-radius: var(--pcl-radius); }
 h2 { margin: 0 0 12px; font-size: 19px; }
 p { line-height: 1.6; }
 textarea { width: 100%; height: 240px; resize: vertical; padding: 10px; border: 1px solid var(--pcl-border, #64748b); background: transparent; color: inherit; font: 12px/1.5 Consolas, monospace; }

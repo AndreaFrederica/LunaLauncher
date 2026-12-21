@@ -91,11 +91,11 @@ async function openLink() {
 </script>
 
 <style scoped>
-.log-upload-dialog { width: 560px; max-width: 92vw; background: #202733; color: #eef4ff; overflow-wrap: anywhere; }
-.log-upload-dialog--pcl { background: var(--pcl-c7); color: var(--pcl-text); border-radius: var(--pcl-radius); }
+.log-upload-dialog { width: 560px; max-width: 92vw; background: var(--neo-panel, #202733); color: var(--neo-text, #eef4ff); border: 1px solid var(--pcl-border, rgba(128, 128, 128, 0.25)); overflow-wrap: anywhere; }
+.log-upload-dialog--pcl { background: var(--pcl-card, var(--pcl-c7)); color: var(--pcl-text); border-radius: var(--pcl-radius); }
 h2 { margin: 0 0 12px; font-size: 19px; }
 p { margin: 8px 0; line-height: 1.6; }
-.log-upload-error { color: #f08080; }
-.log-upload-url { width: 100%; padding: 10px; border: 1px solid #64748b; border-radius: 4px; background: transparent; color: inherit; user-select: text; }
+.log-upload-error { color: var(--q-negative, #f08080); }
+.log-upload-url { width: 100%; padding: 10px; border: 1px solid var(--pcl-border, #64748b); border-radius: 4px; background: transparent; color: inherit; user-select: text; }
 .log-upload-option { display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; line-height: 1.6; }
 </style>

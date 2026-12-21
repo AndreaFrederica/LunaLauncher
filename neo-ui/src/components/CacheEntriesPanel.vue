@@ -108,14 +108,15 @@ async function remove(entry?: Entry) {
 </script>
 
 <style scoped>
-.cache-browser { margin-top: 16px; min-width: 0; color: inherit; }
-.cache-browser button { color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+.cache-browser { margin-top: 16px; min-width: 0; color: var(--pcl-text, inherit); }
+.cache-browser button { color: inherit; background: transparent; border: 1px solid var(--pcl-border, color-mix(in srgb, currentColor 28%, transparent)); border-radius: 4px; padding: 6px 10px; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; }
+.cache-browser button:hover:not(:disabled) { background: var(--pcl-hover, color-mix(in srgb, currentColor 8%, transparent)); border-color: var(--pcl-c3, currentColor); }
 .cache-browser button:disabled { opacity: .5; cursor: wait; }
-.cache-browser button[aria-pressed="true"] { font-weight: 700; background: color-mix(in srgb, currentColor 12%, transparent); }
+.cache-browser button[aria-pressed="true"] { font-weight: 700; background: var(--pcl-selected, color-mix(in srgb, currentColor 12%, transparent)); border-color: var(--pcl-c3, currentColor); }
 .cache-browser__toggle { font-weight: 700; }
 .cache-browser__actions, .cache-browser__confirm, .cache-browser__row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .cache-browser__search { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
-.cache-browser input { min-width: 0; width: min(320px, 100%); color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 4px; padding: 7px; }
+.cache-browser input { min-width: 0; width: min(320px, 100%); color: inherit; background: var(--pcl-menu-bg, transparent); border: 1px solid var(--pcl-border, color-mix(in srgb, currentColor 28%, transparent)); border-radius: 4px; padding: 7px; }
 .cache-browser__policy { display: flex; align-items: center; gap: 8px; margin-block: 8px; }
 .cache-browser__policy input { width: auto; }
 .cache-browser__info { user-select: text; }

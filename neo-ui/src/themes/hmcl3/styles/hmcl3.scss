@@ -2856,6 +2856,255 @@
     background: color-mix(in srgb, var(--hmcl-accent) 14%, transparent);
     color: var(--hmcl-accent);
   }
+
+  /* ---------- Shared components & remaining PCL panels in HMCL 3 ---------- */
+
+  .component-panel.pcl-section-card {
+    background: var(--hmcl-surface);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+    box-shadow: var(--hmcl-elevation-1);
+    color: var(--hmcl-text);
+  }
+
+  .component-list {
+    background: var(--hmcl-surface);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+  }
+
+  .component-row + .component-row {
+    border-top-color: var(--hmcl-divider);
+  }
+
+  .component-row-head:hover {
+    background: var(--hmcl-surface-hover);
+  }
+
+  .component-loader {
+    color: var(--hmcl-accent-light);
+  }
+
+  &[data-neo-theme="light"] .component-loader {
+    color: var(--hmcl-accent-dark);
+  }
+
+  .component-dialog,
+  .backup-card,
+  .log-upload-dialog,
+  .log-upload-dialog--pcl,
+  .diagnostic-export,
+  .diagnostic-export--pcl {
+    background: var(--hmcl-surface-raised) !important;
+    color: var(--hmcl-text) !important;
+    border: 1px solid var(--hmcl-border);
+    border-radius: 4px;
+    box-shadow: var(--hmcl-elevation-3);
+  }
+
+  .component-version-list {
+    --version-accent: var(--hmcl-accent);
+    background: var(--hmcl-surface);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+    color: var(--hmcl-text);
+  }
+
+  .instance-store-workspace.is-pcl {
+    --instance-store-accent: var(--hmcl-accent);
+    --instance-store-card-bg: var(--hmcl-surface);
+    --instance-store-row-bg: var(--hmcl-surface-active);
+    --instance-store-fg: var(--hmcl-text);
+    --instance-store-muted: var(--hmcl-text-secondary);
+    --instance-store-border: var(--hmcl-border);
+    --instance-store-input-bg: var(--hmcl-surface-raised);
+  }
+
+  .ls-panel {
+    background: var(--hmcl-surface);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+    box-shadow: var(--hmcl-elevation-1);
+    color: var(--hmcl-text);
+  }
+
+  .ls-panel :is(button, input, select) {
+    background: var(--hmcl-surface-raised);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+    color: var(--hmcl-text);
+  }
+
+  .ls-panel button[aria-pressed="true"] {
+    background: var(--hmcl-surface-active);
+    border-color: var(--hmcl-accent);
+    color: var(--hmcl-text);
+  }
+
+  .library-patches {
+    color: var(--hmcl-text);
+  }
+
+  .library-patches__paths pre {
+    padding: 8px 10px;
+    border: 1px solid var(--hmcl-border);
+    border-radius: 4px;
+    background: var(--hmcl-canvas);
+    color: var(--hmcl-text-secondary);
+  }
+
+  .cache-browser {
+    color: var(--hmcl-text);
+  }
+
+  .cache-browser button,
+  .cache-browser input {
+    background: var(--hmcl-surface-raised);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+    color: var(--hmcl-text);
+  }
+
+  .cache-browser button:hover:not(:disabled) {
+    background: var(--hmcl-surface-hover);
+    border-color: var(--hmcl-accent);
+  }
+
+  .cache-browser button[aria-pressed="true"] {
+    background: var(--hmcl-surface-active);
+    border-color: var(--hmcl-accent);
+    color: var(--hmcl-accent-light);
+  }
+
+  &[data-neo-theme="light"] .cache-browser button[aria-pressed="true"] {
+    color: var(--hmcl-accent-dark);
+  }
+
+  .cache-browser__list {
+    border-color: var(--hmcl-border);
+    background: var(--hmcl-surface);
+    border-radius: 4px;
+  }
+
+  .cache-browser__entry {
+    border-bottom-color: var(--hmcl-divider);
+  }
+
+  .instance-logs--pcl {
+    --log-panel: var(--hmcl-surface);
+    --log-bg: var(--hmcl-canvas);
+    --log-text: var(--hmcl-text);
+    --log-muted: var(--hmcl-text-secondary);
+    --log-border: var(--hmcl-border);
+    --log-accent: var(--hmcl-accent);
+  }
+
+  .pcl-download-pill {
+    border: 1px solid var(--hmcl-border);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--hmcl-surface-raised) 92%, transparent);
+    color: var(--hmcl-text);
+    box-shadow: var(--hmcl-elevation-2);
+  }
+
+  .pcl-download-pill:hover {
+    border-color: var(--hmcl-accent);
+    box-shadow: var(--hmcl-elevation-3);
+  }
+
+  .pcl-download-drawer,
+  .pcl-download-popover {
+    border: 1px solid var(--hmcl-border);
+    border-radius: 4px;
+    background: var(--hmcl-surface-raised);
+    color: var(--hmcl-text);
+    box-shadow: var(--hmcl-elevation-3);
+  }
+
+  .binding-device {
+    background: var(--hmcl-surface-raised);
+    border: 1px solid var(--hmcl-border);
+    border-radius: 4px;
+  }
+
+  .binding-device button[aria-pressed="true"],
+  .binding-filter {
+    background: var(--hmcl-surface-active);
+    border-color: var(--hmcl-accent);
+    color: var(--hmcl-text);
+  }
+
+  .binding-board,
+  .binding-edit,
+  .binding-group {
+    background: var(--hmcl-surface);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+  }
+
+  .binding-key,
+  .binding-row__key {
+    background: var(--hmcl-surface-raised);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+    color: var(--hmcl-text);
+  }
+
+  .binding-key--used {
+    color: var(--hmcl-accent-light);
+    border-bottom-color: var(--hmcl-accent);
+  }
+
+  &[data-neo-theme="light"] .binding-key--used {
+    color: var(--hmcl-accent-dark);
+  }
+
+  .binding-key:hover,
+  .binding-key[aria-pressed="true"],
+  .binding-row__key:hover:not(:disabled) {
+    border-color: var(--hmcl-accent);
+    background: var(--hmcl-surface-active);
+  }
+
+  .provenance-copy {
+    color: var(--hmcl-text-secondary);
+  }
+
+  .provenance-row {
+    border-top-color: var(--hmcl-divider);
+  }
+
+  .pcl-catalog-batch-bar,
+  .pcl-batch-confirm,
+  .pcl-batch-confirm__row {
+    background: var(--hmcl-surface);
+    border-color: var(--hmcl-border);
+    border-radius: 4px;
+    color: var(--hmcl-text);
+  }
+
+  .pcl-result-list {
+    border-top-color: var(--hmcl-divider);
+  }
+
+  .pcl-result-row {
+    border-bottom-color: var(--hmcl-divider);
+    color: var(--hmcl-text);
+  }
+
+  .pcl-result-row:hover {
+    background: var(--hmcl-surface-hover);
+  }
+
+  .neo-error-details {
+    border-radius: 4px;
+    background: color-mix(in srgb, #d14343 14%, var(--hmcl-surface));
+    color: var(--hmcl-text);
+  }
+
+  &[data-neo-theme="light"] .neo-error-details {
+    background: color-mix(in srgb, #d14343 8%, #ffffff);
+  }
 }
 
 @media (max-width: 720px) {

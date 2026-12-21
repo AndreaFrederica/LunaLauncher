@@ -125,7 +125,7 @@ async function openFolder(path: string) {
 </script>
 
 <style scoped>
-.backup-card { width: 620px; max-width: 94vw; background: var(--pcl-card-bg, var(--neo-panel, #252529)); color: var(--pcl-text, #f0f0f1); }
+.backup-card { width: 620px; max-width: 94vw; background: var(--pcl-card, var(--pcl-card-bg, var(--neo-panel, #252529))); color: var(--pcl-text, #f0f0f1); border: 1px solid var(--pcl-border, rgba(128, 128, 128, 0.25)); }
 .backup-list { max-height: min(55vh, 460px); overflow-y: auto; }
 .backup-path { overflow-wrap: anywhere; user-select: text; }
 </style>

@@ -145,6 +145,10 @@ jobs:
       CARGO_HOME: ${{ github.workspace }}/.cargo
       LUNA_CARGO_TARGET_ROOT: ${{ github.workspace }}/.cargo-targets
       LUNA_PNPM_STORE_DIR: ${{ github.workspace }}/.pnpm-store
+      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+      LUNA_DOTNET_CACHE_DIR: ${{ github.workspace }}/.dotnet-cache
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
       # Linux needs conservative parallelism for its WebKit/Qt build footprint.
       # Keep Windows builds parallel instead of applying that limit globally.
       CARGO_BUILD_JOBS: ${{ matrix.target == 'windows-x64' && '2' || '1' }}
@@ -225,6 +229,20 @@ jobs:
           key: pnpm-store-${{ matrix.target }}-${{ hashFiles('neo-ui/pnpm-lock.yaml') }}
           restore-keys: |
             pnpm-store-${{ matrix.target }}-
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v5.0.4
+        with:
+          path: .nuget/packages
+          key: nuget-${{ matrix.target }}-${{ hashFiles('libraries/PCL.Download/PCL.Download.csproj') }}
+          restore-keys: |
+            nuget-${{ matrix.target }}-
+
+      - name: Cache PCL.Download NativeAOT build
+        uses: actions/cache@v5.0.4
+        with:
+          path: .dotnet-cache
+          key: pcl-download-${{ matrix.target }}-${{ hashFiles('libraries/PCL.Download/PCL.Download.csproj', 'libraries/PCL.Download/**/*.cs') }}
 
       - name: Set up Pixi
         uses: prefix-dev/setup-pixi@v0.9.3

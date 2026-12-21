@@ -72,23 +72,21 @@ else
     check: true,
   ).stdout().strip().split('\n')
 
-  # NativeAOT publish: dotnet writes the shared library directly into the
-  # current build dir so that it matches the custom_target output.
+  # NativeAOT publish: builds or restores from LUNA_DOTNET_CACHE_DIR and writes
+  # the shared library directly into the current build dir.
   pcl_download_lib = custom_target(
     'PCL.Download',
     input: pcl_download_sources,
     output: pcl_download_lib_name,
     command: [
+      python_prog,
+      meson.project_source_root() / 'scripts' / 'build_pcl_download.py',
       dotnet_prog,
-      'publish',
-      pcl_download_source_root / 'PCL.Download.csproj',
-      '-c', dotnet_config,
-      '-r', dotnet_rid,
-      '--self-contained', 'true',
-      '-p:TargetName=' + pcl_download_target_name,
-      '-o', meson.current_build_dir(),
-      '--nologo',
-      '-v', 'quiet',
+      pcl_download_source_root,
+      dotnet_config,
+      dotnet_rid,
+      pcl_download_target_name,
+      '@OUTPUT@',
     ],
     install: true,
     install_dir: library_dest_dir,

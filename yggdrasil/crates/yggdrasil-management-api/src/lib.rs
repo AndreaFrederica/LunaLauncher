@@ -454,8 +454,18 @@ impl Management {
         let (_, s) = self.service.repo.load().await?;
         match (method.as_str(), path) {
             ("POST", "launcher/device") => {
-                return self.service.local_device(&text(&b, "operation")?, &text(&b, "userId")?,
-                    text(&b, "proof")?, b.get("value").and_then(Value::as_str).unwrap_or_default().to_owned()).await;
+                return self
+                    .service
+                    .local_device(
+                        &text(&b, "operation")?,
+                        &text(&b, "userId")?,
+                        text(&b, "proof")?,
+                        b.get("value")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                    )
+                    .await;
             }
             ("PUT", "launcher/cache") => return self.configure_launcher_cache(b).await,
             ("GET", "status") => {

@@ -285,7 +285,8 @@ compiler_target_processor = host_machine.cpu_family()
 if is_linux
   binary_dest_dir = 'bin'
   exresource_dest_dir = join_paths('share', launcher_name, 'resources')
-  library_dest_dir = '.'
+  # PclDownloadLibrary loads libPCL.Download.so from the executable directory.
+  library_dest_dir = 'bin'
   plugin_dest_dir = '.'
   resources_dest_dir = '.'
   jars_dest_dir = 'jars'

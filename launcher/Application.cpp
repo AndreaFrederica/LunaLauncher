@@ -631,6 +631,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         const QJsonObject context{ { "dataRoot", m_dataPath },
                                    { "instanceId", appID.toString() },
                                    { "developerBuild", DeveloperMode::isEnabled() },
+                                   { "developerFullAccess", DeveloperMode::hasFullAccess(m_dataPath) },
                                    { "systemLocale", QLocale::system().uiLanguages().value(0) } };
         std::cout << QJsonDocument(context).toJson(QJsonDocument::Compact).constData() << std::endl;
         if (!m_cliOptions.mcp) {

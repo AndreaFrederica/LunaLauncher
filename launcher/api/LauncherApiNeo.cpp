@@ -34,8 +34,11 @@ void registerLauncherApiNeoOperations(LauncherApi& api)
     api.registerOperation({ "neo.task.list", "List recent asynchronous Neo tasks.", ApiSupport::schema({}), "neo" },
         [&api](const QJsonObject&, UserInteraction&) { return AsyncTaskRuntime::instance().list(api.sessionId()); });
 
-    api.registerOperation({ "neo.task.cancel", "Cancel one asynchronous Neo task.", ApiSupport::schema({ { "taskId", ApiSupport::string("Neo task id.") } }, { "taskId" }), "neo", true },
-        [&api](const QJsonObject& p, UserInteraction&) { return AsyncTaskRuntime::instance().cancel(p.value("taskId").toString(), api.sessionId()); });
+    api.registerOperation({ "neo.task.cancel", "Cancel one asynchronous Neo task or skip optional game downloads during a pack update.",
+        ApiSupport::schema({ { "taskId", ApiSupport::string("Neo task id.") }, { "skipGameFiles", ApiSupport::boolean() } }, { "taskId" }), "neo", true },
+        [&api](const QJsonObject& p, UserInteraction&) {
+            return AsyncTaskRuntime::instance().cancel(p.value("taskId").toString(), api.sessionId(), p.value("skipGameFiles").toBool());
+        });
 
     api.registerOperation({ "neo.task.respond", "Answer a pending task interaction.",
         ApiSupport::schema({ { "taskId", ApiSupport::string("Neo task id.") }, { "interactionId", ApiSupport::string("Pending interaction id.") },

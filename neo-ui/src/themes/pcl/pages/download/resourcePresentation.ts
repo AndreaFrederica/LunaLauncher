@@ -40,7 +40,11 @@ function copyDescription(source: Node, output: HTMLElement) {
       output.append(child.getAttribute('alt') || '');
       continue;
     }
-    const url = tag === 'a' ? resourceUrl(child.getAttribute('href')) : '';
+    // CurseForge changelogs sometimes wrap external links in a relative linkout URL.
+    let href = tag === 'a' ? child.getAttribute('href') : null;
+    if (href && /^\/?linkout\?/i.test(href))
+      href = new URLSearchParams(href.slice(href.indexOf('?') + 1)).get('remoteUrl');
+    const url = resourceUrl(href);
     const safe = url ? anchor(url) : formatting.has(tag) ? document.createElement(tag) : output;
     if (safe !== output) output.append(safe);
     copyDescription(child, safe);

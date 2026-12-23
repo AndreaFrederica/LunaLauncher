@@ -130,6 +130,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../../common/confirm-action';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclCard from '../../components/PclCard.vue';
@@ -291,7 +292,7 @@ function addCustom() {
 }
 
 async function removeCustom(runtime: any) {
-  if (!window.confirm(`从自定义 Java 列表中移除 ${runtime.version || runtime.path}？（不会删除磁盘文件）`)) return;
+  if (!await confirmAction(`从自定义 Java 列表中移除 ${runtime.version || runtime.path}？（不会删除磁盘文件）`)) return;
   await perform(async () => {
     const result = await props.execute('java.custom.remove', { path: runtime.path });
     if (Array.isArray(result?.runtimes)) {
@@ -314,7 +315,7 @@ function applyManual() {
   return select(path, true);
 }
 async function remove(runtime: any) {
-  if (!window.confirm(t('java.confirmRemove', { name: runtime.version || runtime.path }))) return;
+  if (!await confirmAction(t('java.confirmRemove', { name: runtime.version || runtime.path }))) return;
   await perform(async () => {
     await props.execute('java.remove', { name: runtime.path, path: runtime.path, confirm: true });
     await fetchInstalled();

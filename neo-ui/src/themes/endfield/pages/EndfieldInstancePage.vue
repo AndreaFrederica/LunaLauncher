@@ -56,6 +56,9 @@
       </EfCard>
     </section>
 
+    <ManagedPackPanel v-else-if="section === 'pack' && packTarget" :key="packTarget"
+      :instance="packTarget" :name="instance.name" :execute="execute" :busy="busy"
+      :running="instance.running || details?.running" @updated="reloadAll(); emit('changed')" />
     <section v-else-if="section === 'components'">
       <div class="ef-section-bar">
         <span>{{ components.length }} 个组件</span>
@@ -171,7 +174,10 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../common/confirm-action';
 import ResourceDecorations from '../../../components/ResourceDecorations.vue';
+import ManagedPackPanel from '../../../components/ManagedPackPanel.vue';
+import { managedPackTarget } from '../../../common/managed-pack';
 import { useInstanceEditorChanges, useInstanceRefresh, useInstanceDraft } from '../../../common/launcher-session';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import EfButton from '../components/EfButton.vue';
@@ -212,13 +218,16 @@ const tabs = [
   { id: 'settings', label: '设置', code: '06' },
   { id: 'provenance', label: '来源痕迹', code: '07' },
 ];
-const visibleTabs = computed(() => tabs.filter(tab =>
-  tab.id !== 'provenance' ||
-  props.instance?.format === 'vanilla-compatible' ||
-  props.instance?.vanillaCompatible,
-));
+const visibleTabs = computed(() => {
+  const result = tabs.filter(tab => tab.id !== 'provenance' ||
+    props.instance?.format === 'vanilla-compatible' || props.instance?.vanillaCompatible);
+  if (packTarget.value) result.push({ id: 'pack', label: t('managedPack.title'), code: String(result.length + 1).padStart(2, '0') });
+  return result;
+});
 const section = ref('overview');
 const details = ref<any>(null);
+const packTarget = computed(() => managedPackTarget(props.instance, details.value));
+watch(packTarget, target => { if (!target && section.value === 'pack') section.value = 'overview'; });
 const notes = ref('');
 const components = ref<any[]>([]);
 const resources = ref<any[]>([]);
@@ -338,7 +347,7 @@ async function autoCategorizeResources() {
   const allCategorized = targets.length > 0 && targets.every(item => Boolean(String(item?.category || '').trim()));
   let overwrite = false;
   if (allCategorized) {
-    if (!window.confirm(t('resource.autoCategorizeOverwrite'))) return;
+    if (!await confirmAction(t('resource.autoCategorizeOverwrite'), () => resourceRequest)) return;
     overwrite = true;
   }
   autoCategorizing.value = true;
@@ -516,7 +525,7 @@ async function exportInstance() {
   }
 }
 async function removeInstance() {
-  if (!window.confirm(`删除实例“${props.instance.name}”？此操作不可撤销。`)) return;
+  if (!await confirmAction(`删除实例“${props.instance.name}”？此操作不可撤销。`, () => props.instance.id)) return;
   try {
     await props.execute('instance.delete', { instance: props.instance.id, confirm: true });
     emit('toast', 'success', '实例已删除');
@@ -539,9 +548,12 @@ async function changeVersion(component: any) {
   } catch { /* shell toast */ }
 }
 async function removeResource(resource: any) {
-  if (!window.confirm(`删除“${resource.name || resource.fileName}”？`)) return;
+  const instance = props.instance.id, kind = resourceKind.value;
+  const file = resource.id || resource.fileName || resource.name;
+  if (!file || !await confirmAction(t('resource.confirmDelete', { name: resource.name || file }), () => resourceRequest)) return;
+  if (instance !== props.instance.id || kind !== resourceKind.value || props.busy || locking.value) return;
   try {
-    await props.execute('resource.remove', { instance: props.instance.id, kind: resourceKind.value, resource: resource.id || resource.fileName || resource.name, confirm: true });
+    await props.execute('resource.remove', { instance, kind, resource: file, confirm: true });
     emit('toast', 'success', '已删除');
     await loadResources();
   } catch { /* shell toast */ }
@@ -606,6 +618,7 @@ async function resetSetting(key: string) {
 .ef-instance__actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .ef-tabs {
   display: flex;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--ef-ink);
 }
 .ef-tabs button {

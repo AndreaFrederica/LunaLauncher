@@ -1,4 +1,16 @@
 export default {
+  managedPack: {
+    skip: 'Skip game downloads',
+    title: 'Update modpack', description: 'Review versions and changes or update this instance from a file.',
+    current: 'Current version', project: 'Project ID', versionId: 'Version ID', target: 'Update to',
+    url: 'Update URL', reload: 'Reload', file: 'Update from file', changelog: 'Changelog',
+    local: 'This is a local pack. Use the same {provider} format and only trusted files or URLs. The URL is saved for this instance.',
+    loading: 'Loading…', empty: 'No versions available', noLog: 'No changelog for this version.',
+    running: 'Stop the instance before updating.', unavailable: 'Modpack updates are unavailable for this instance.',
+    confirm: 'Update “{name}”?', backup: 'Updates may overwrite settings and saves. Back up important data first.',
+    apply: 'Confirm update', cancel: 'Cancel', cancelled: 'Update cancelled.', updating: 'Updating modpack…',
+    success: 'Modpack updated', failed: 'Modpack update failed',
+  },
   updateBackups: {
     title: 'Update backups', empty: 'No update backups for this installation.',
     latest: 'Most recent backup', inspect: 'Open the folder to review its contents before cleaning it up.',

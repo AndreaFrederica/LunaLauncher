@@ -282,6 +282,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../common/confirm-action';
 import { useInstanceEditorChanges } from '../../../common/launcher-session';
 import CacheEntriesPanel from '../../../components/CacheEntriesPanel.vue';
 import UpdateBackupManager from '../../../components/UpdateBackupManager.vue';
@@ -587,7 +588,7 @@ async function loadCache() {
     ? [`${index === 0 ? 'HTTP 元数据缓存' : '资源缓存'}：${formatError(result.reason)}`] : []).join('；');
 }
 async function clearCache() {
-  if (!window.confirm('清理 HTTP 元数据与资源缓存？')) return;
+  if (!await confirmAction('清理 HTTP 元数据与资源缓存？')) return;
   try {
     await props.execute('launcher.cache.clear', { confirm: true });
     await props.execute('yggdrasil.cache.purge', { confirm: true });

@@ -1,4 +1,16 @@
 export default {
+  managedPack: {
+    skip: '跳过游戏文件下载',
+    title: '更新整合包', description: '查看版本和更新日志，或从文件更新当前实例。',
+    current: '当前版本', project: '项目 ID', versionId: '版本 ID', target: '更新至',
+    url: '更新网址', reload: '重新加载', file: '从文件更新', changelog: '更新日志',
+    local: '这是本地整合包。请使用相同的 {provider} 格式，且仅使用可信的文件或网址。网址会保存在此实例中。',
+    loading: '正在加载…', empty: '没有可用版本', noLog: '此版本暂无更新日志。',
+    running: '请先停止实例再更新。', unavailable: '此实例不支持整合包更新。',
+    confirm: '确认更新“{name}”？', backup: '更新可能覆盖配置和存档，请先备份重要数据。',
+    apply: '确认更新', cancel: '取消', cancelled: '已取消更新。', updating: '正在更新整合包…',
+    success: '整合包更新成功', failed: '整合包更新失败',
+  },
   updateBackups: {
     title: '更新备份', empty: '此安装没有更新备份。',
     latest: '最近一份备份', inspect: '请先打开文件夹查看内容，再手动清理。',

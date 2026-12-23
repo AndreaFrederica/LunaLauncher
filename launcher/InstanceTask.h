@@ -54,6 +54,7 @@ class InstanceTask : public Task, public InstanceName {
 
     void setDownloadGameFiles(bool enabled) { m_downloadGameFiles = enabled; }
     void setSkipDownloadOnAbort(bool skip) { m_skipDownloadOnAbort = skip; }
+    bool canSkipGameFiles() const { return m_skipDownloadOnAbort && m_gameFilesTask && m_gameFilesTask->isRunning() && !m_downloadAbortRequested; }
     UserInteraction* installChannel = nullptr;
     std::function<bool()> installCancelled;
     std::function<bool(BaseInstance*)> reserveUpdate;

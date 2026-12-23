@@ -69,6 +69,9 @@ test('inert HTML/Markdown rendering and delegated clicks in Chromium', { skip: !
         const event = new MouseEvent('click', { bubbles: true, cancelable: true });
         link.querySelector('b').dispatchEvent(event);
         check(event.defaultPrevented && opened.length === 1 && opened[0] === 'https://example.org/old?a=1&b=2', 'opener');
+        root.innerHTML = render('<a href="/linkout?remoteUrl=https%3A%2F%2Fexample.org%2Fnotes">Changes</a>' +
+          '<a href="linkout?remoteUrl=file%3A%2F%2F%2Fx">Local</a>');
+        check(root.querySelectorAll('a').length === 1 && root.querySelector('a').href === 'https://example.org/notes', 'CurseForge linkout');
         root.innerHTML = render('<section><p class="hack" id="attack" style="color:red" onmouseover="bad()">ok &amp; safe</p></section>' +
           '<script>bad()<\\/script><style>bad()</style><img src="https://invalid.example/pixel" onerror="bad()"><iframe srcdoc="bad()"></iframe>' +
           '<svg><a href="https://invalid.example">bad()</a></svg><math><mi>bad()</mi></math><form><input></form>' +

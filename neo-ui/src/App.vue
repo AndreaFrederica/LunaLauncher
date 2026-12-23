@@ -315,6 +315,8 @@ const { dialog, prompt, answer, choices, secret, confirmation, ask, finishDialog
 const legacyTaskInteraction = ref<any>(null);
 const taskPromptOpen = ref(false);
 const readOnlyOperations=new Set([
+ 'resource.list','resource.inspect',
+ 'instance.managed-pack.info','instance.managed-pack.versions','instance.managed-pack.changelog',
  'launcher.cache.status','launcher.cache.entries','yggdrasil.cache.status','yggdrasil.cache.entries',
  'task.status','task.list','task.cancel','neo.task.start','neo.task.status','neo.task.list','neo.task.cancel','api.describe','scheduler.status','aria2.downloads','aria2.cancel','aria2.clear-finished','instance.open-folder','instance.folder-path',
   'settings.list','resource.icon','resource.providers','resource.search','resource.search.v2','resource.project','resource.versions','resource.mirrors','resource.library-patches','runtime.info','runtime.memory','runtime.memory.subscribe','event.unsubscribe','instance.icon-library','account.preset.list','authentication.helper.status',
@@ -592,6 +594,8 @@ async function askDelete(op:string,p:any,name:string){if(await ask(t('app.confir
 async function editSetting(s:any){const value=await ask(t('app.editSetting', { key: s.key }),JSON.stringify(s.value));if(value===null)return;try{await run('settings.set',{...settingScope(),key:s.key,value:JSON.parse(value)});}catch(e){error.value=t('app.invalidJson');}}
 function isTaskFinished(value:any){return Boolean(value?.finished) || value?.running === false || ['succeeded','failed','aborted','finished','completed','cancelled','canceled'].includes(String(value?.state || value?.status || '').toLowerCase());}
 function handleTaskUpdate(value:any){
+ // The managed pack panel follows its own task and exposes Skip during game downloads.
+ if(value?.operation==='instance.managed-pack.update')return;
  if(!value)return;
  if(launchTaskId.value && value.taskId!==launchTaskId.value)return;
  if(installProgressOpen.value && installTask.value?.taskId && value.taskId!==installTask.value.taskId)return;

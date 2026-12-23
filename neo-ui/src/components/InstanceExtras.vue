@@ -71,6 +71,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../common/confirm-action';
 import { useI18n } from "vue-i18n";
 const { t } = useI18n();
 import { useInstanceEditorChanges } from '../common/launcher-session';
@@ -150,7 +151,7 @@ async function copyWorld(world: any) {
 }
 
 async function deleteWorld(world: any) {
-  if (!window.confirm(t('neo.extra.deleteWorld', { name: world.name || world.folder }))) return;
+  if (!await confirmAction(t('neo.extra.deleteWorld', { name: world.name || world.folder }), () => props.instance)) return;
   await props.execute('instance.world.delete', { instance: props.instance, world: world.folder, confirm: true }); emit('changed'); await loadWorlds();
 }
 
@@ -166,7 +167,7 @@ async function exportWorld(world: any) {
 }
 
 async function resetWorldIcon(world: any) {
-  if (!window.confirm(t('neo.extra.removeWorldIcon', { name: world.name || world.folder }))) return;
+  if (!await confirmAction(t('neo.extra.removeWorldIcon', { name: world.name || world.folder }), () => props.instance)) return;
   await props.execute('instance.world.reset-icon', { instance: props.instance, world: world.folder });
   emit('changed'); await loadWorlds();
 }
@@ -193,7 +194,7 @@ async function renameScreenshot(shot: any) {
   emit('changed'); await loadScreenshots();
 }
 async function deleteScreenshot(shot: any) {
-  if (!window.confirm(t('neo.extra.deleteScreenshot', { name: shot.name }))) return;
+  if (!await confirmAction(t('neo.extra.deleteScreenshot', { name: shot.name }), () => props.instance)) return;
   await props.execute('instance.screenshot.delete', { instance: props.instance, file: shot.name, confirm: true });
   emit('changed'); await loadScreenshots();
 }

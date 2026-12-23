@@ -55,6 +55,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../../common/confirm-action';
 import { useI18n } from "vue-i18n";
 const { t } = useI18n();
 import { computed, onMounted, onUnmounted, ref, toRef, watch } from 'vue';
@@ -356,7 +357,7 @@ async function stopBackend() {
 }
 
 async function forceStopBackend() {
-  if (!window.confirm(t('pcl.tools.forceStopBackendConfirm'))) return;
+  if (!await confirmAction(t('pcl.tools.forceStopBackendConfirm'), () => backend.value)) return;
   backendBusy.value = true;
   backendError.value = '';
   try {
@@ -523,7 +524,7 @@ async function installHelper(helper: string) {
   finally { helperBusy.value = false; }
 }
 async function removeHelper(helper: string) {
-  if (!window.confirm(t('pcl.tools.confirmDelete', { name: helper }))) return;
+  if (!await confirmAction(t('pcl.tools.confirmDelete', { name: helper }))) return;
   helperBusy.value = true;
   try { helperStatus.value[helper] = await props.execute('authentication.helper.remove', { helper, confirm: true }); }
   catch (exception) { helperStatus.value[helper] = { error: message(exception) }; }

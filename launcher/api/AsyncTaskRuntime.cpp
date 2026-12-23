@@ -42,6 +42,7 @@
 #include "api/LauncherApiObjects.h"
 #include "api/InstanceCollaboration.h"
 #include "InstanceList.h"
+#include "InstanceTask.h"
 #include "minecraft/auth/AccountList.h"
 #include "minecraft/auth/MinecraftAccount.h"
 #include "minecraft/auth/AuthFlow.h"
@@ -219,6 +220,20 @@ class ApiOperationTask final : public Task {
     QString resultReference() const { return m_resultReference; }
     QString resultId() const { return m_resultId; }
     QString resultErrorCode() const { return m_resultErrorCode; }
+    QJsonArray resultWarnings() const { return m_response.value("data").toObject().value("warnings").toArray(); }
+    Task* skippableDownload() const
+    {
+        if (m_operation != "instance.managed-pack.update") return nullptr;
+        // Follow the staging wrapper and import task to the active pack creation task.
+        auto* root = m_api.currentTask();
+        for (auto* step = root; step && step->canAbort();) {
+            if (auto* pack = dynamic_cast<InstanceTask*>(step); pack && pack->canSkipGameFiles()) return root;
+            const auto children = step->getSubTasks();
+            if (children.size() != 1) break;
+            step = children.first();
+        }
+        return nullptr;
+    }
     QString resultRoot() const { return m_resultRoot; }
 
     QJsonObject respond(const QJsonObject& parameters)
@@ -478,6 +493,7 @@ const QStringList& AsyncTaskRuntime::operations()
         "instance.world.import", "instance.world.create", "instance.world.copy", "instance.world.copy-to",
         "instance.world.delete", "instance.world.rename", "instance.world.reset-icon",
         "instance.import", "instance.create", "instance.special-loader.install", "instance.launch", "modpack.install",
+        "instance.managed-pack.update",
         "resource.install-version", "resource.install-with-dependencies", "instance-store.add", "instance-store.update",
         "instance-store.remove", "instance.store-transfer", "startup.set-data-location", "startup.migrate", "startup.dismiss-migration",
         "startup.complete", "vanilla.loader.install", "sync.profile.save", "sync.profile.remove", "sync.profile.plan",
@@ -614,6 +630,7 @@ int AsyncTaskRuntime::deadlineFor(const QString& operation) const
     if (operation == "instance.launch") return 10 * 60 * 1000;
     if (operation == "instance.export") return 30 * 60 * 1000;
     if (operation == "server.start") return 5 * 60 * 1000;
+    if (operation == "instance.managed-pack.update") return 30 * 60 * 1000;
     if (operation == "instance.update") return 20 * 60 * 1000;
     if (operation == "startup.migrate") return 0;
     if (operation == "startup.set-data-location") return 30 * 60 * 1000;
@@ -883,8 +900,10 @@ QJsonObject AsyncTaskRuntime::snapshot(const Record& record, const QString& sess
     const auto progress = record.task ? TaskProgressSnapshot::snapshot(record.task.get(), 96, APPLICATION_DYN && APPLICATION->settings()->get("ShowDownloadEngine").toBool()) : QJsonObject{};
     const auto* adapter = dynamic_cast<ApiOperationTask*>(record.task.get());
     const bool interactive = !record.finished && record.stopReason == StopReason::NotRequested;
+    if (interactive && adapter && adapter->skippableDownload()) result.insert("canSkipGameFiles", true);
     result.insert("status", record.status);
     result.insert("error", record.error);
+    if (!record.warnings.isEmpty()) result.insert("warnings", record.warnings);
     if (!record.errorCode.isEmpty()) result.insert("errorCode", record.errorCode);
     result.insert("name", record.parameters.value("name").toString());
     result.insert("details", record.task ? record.task->getDetails() : QString());
@@ -933,10 +952,19 @@ QJsonObject AsyncTaskRuntime::respond(const QJsonObject& parameters, const QStri
     return task->respond(parameters);
 }
 
-QJsonObject AsyncTaskRuntime::cancel(const QString& taskId, const QString& sessionId)
+QJsonObject AsyncTaskRuntime::cancel(const QString& taskId, const QString& sessionId, bool skipGameFiles)
 {
     if (sessionId.isEmpty() || sessionId != m_records.value(taskId).owner)
         return ApiResult::failure("Task is not owned by this session.", 2);
+    const auto task = m_records.value(taskId).task;
+    const auto* adapter = dynamic_cast<ApiOperationTask*>(task.get());
+    auto* download = adapter ? adapter->skippableDownload() : nullptr;
+    if (skipGameFiles) {
+        // Classic's Skip stops only the optional downloads. The pack still commits.
+        if (!download || !download->abort()) return ApiResult::failure(tr("No optional download to skip."));
+        return status(taskId, sessionId);
+    }
+    if (download) return ApiResult::failure(tr("Only optional game downloads can be skipped at this stage."));
     return stop(taskId, StopReason::User, sessionId);
 }
 
@@ -1240,6 +1268,8 @@ void AsyncTaskRuntime::startRecord(const Record& record)
             if (!m_records.contains(id) || m_records[id].finished) return;
             const bool success = task->wasSuccessful();
             if (!success) m_records[id].errorCode = task->resultErrorCode();
+            if (success && m_records[id].operation == "instance.managed-pack.update")
+                m_records[id].warnings = task->resultWarnings();
             if (success && m_records[id].operation == "account.login") m_records[id].loginAccountId = task->resultId();
             if (success && producesInstance) {
                 auto* list = APPLICATION->instances();

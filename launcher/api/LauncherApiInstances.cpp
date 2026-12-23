@@ -48,6 +48,7 @@
 #include "meta/Index.h"
 #include "meta/Version.h"
 #include "modplatform/ModApiMirror.h"
+#include "modplatform/flame/FlameAPI.h"
 #include "net/ApiRequest.h"
 #include "net/NetJob.h"
 #include "server/ServerInstance.h"
@@ -988,6 +989,17 @@ void registerInstanceApiOperations(LauncherApi& api)
             return api.execute("resource.versions", { { "provider", type == "flame" ? "curseforge" : "modrinth" }, { "kind", "modpacks" },
                 { "projectId", inst->getManagedPackID() }, { "includeChangelog", true } }, i);
         });
+    api.registerOperation({ "instance.managed-pack.changelog", "Read the CurseForge changelog for a managed pack file.",
+        ApiSupport::schema({ { "instance", ApiSupport::string("Installed instance ID.") },
+            { "versionId", ApiSupport::string("CurseForge file ID.") } }, { "instance", "versionId" }), "instances" },
+        [](const QJsonObject& p, UserInteraction&) {
+            auto* inst = findInstance(p.value("instance").toString());
+            const auto file = p.value("versionId").toString().toInt();
+            if (!inst || !inst->isManagedPack() || inst->getManagedPackType() != "flame" || inst->getManagedPackID().toInt() <= 0 || file <= 0)
+                return ApiResult::failure("Invalid CurseForge pack or file ID.", 2);
+            const auto log = FlameAPI().getModFileChangelog(inst->getManagedPackID().toInt(), file);
+            return ApiResult::success(QJsonObject{ { "changelog", log } });
+        });
     api.registerOperation({ "instance.managed-pack.update", "Update an existing managed pack from a selected pack URL or local archive through the existing staged import workflow.",
         ApiSupport::schema({ { "instance", ApiSupport::string("Installed instance ID.") }, { "source", ApiSupport::string("Selected version download URL or local pack file.") },
             { "versionId", ApiSupport::string("Selected provider version ID; resolves the archive when source is omitted.") }, { "confirm", ApiSupport::boolean() } }, { "instance", "confirm" }), "instances", true },
@@ -995,6 +1007,7 @@ void registerInstanceApiOperations(LauncherApi& api)
             QPointer<BaseInstance> inst = findInstance(p.value("instance").toString());
             if (!inst || !inst->isManagedPack()) return ApiResult::failure("Managed instance not found.", 2);
             if (inst->isRunning() || !p.value("confirm").toBool()) return ApiResult::failure("Stop the instance and confirm the pack update.", 2);
+            QString versionName;
             auto source = p.value("source").toString();
             if (source.isEmpty()) {
                 const auto versionId = p.value("versionId").toString();
@@ -1007,6 +1020,7 @@ void registerInstanceApiOperations(LauncherApi& api)
                 for (const auto& value : versions.value("data").toArray())
                     if (value.toObject().value("versionId").toString() == versionId) { selected = value.toObject(); break; }
                 if (selected.isEmpty()) return ApiResult::failure("Pack version not found.", 2);
+                if (type == "modrinth") versionName = selected.value("name").toString();
                 source = selected.value("downloadUrl").toString();
                 if (source.isEmpty() && type == "flame") {
                     if (!inst) return ApiResult::failure("Managed instance was removed.", 2);
@@ -1028,15 +1042,25 @@ void registerInstanceApiOperations(LauncherApi& api)
             const auto id = inst->id();
             const auto targetReference = LauncherApiModel::InstanceObject::referenceFor(inst);
             auto raw = new InstanceImportTask(url, nullptr, { { "pack_id", inst->getManagedPackID() },
+                { "update_pack_type", inst->getManagedPackType() },
                 { "pack_version_id", p.value("versionId").toString() }, { "original_instance_id", id } });
-            raw->setName(inst->name()); raw->setGroup(APPLICATION->instances()->getInstanceGroup(id)); raw->setIcon(inst->iconKey());
+            // Preserve the provider display version separately from the MRPACK manifest ID, as in ManagedPackPage.
+            InstanceName name(inst->getManagedPackName(), versionName);
+            auto displayName = inst->name();
+            if (!versionName.isEmpty() && !inst->getManagedPackVersionName().isEmpty())
+                displayName.replace(inst->getManagedPackVersionName(), versionName);
+            name.setName(displayName);
+            raw->setName(name);
+            raw->setGroup(APPLICATION->instances()->getInstanceGroup(id));
+            raw->setIcon(inst->iconKey());
             raw->setImportInteraction(interaction);
             raw->setConfirmUpdate(false);
             auto task = APPLICATION->instances()->wrapInstanceTask(raw, QFileInfo(inst->instanceRoot()).absolutePath());
             QString error;
             if (!ApiSupport::wait(api, task, interaction, error)) return ApiResult::failure(error);
             APPLICATION->instances()->saveNow();
-            return ApiResult::success(QJsonObject{ { "instance", id }, { "instanceReference", targetReference }, { "updated", true } });
+            return ApiResult::success(QJsonObject{ { "instance", id }, { "instanceReference", targetReference }, { "updated", true },
+                { "warnings", QJsonArray::fromStringList(task->warnings()) } });
         });
     const auto instance = stringProperty("Instance ID, managed name, or display name.");
     api.registerOperation({ "instance.create", "Create a vanilla, server, or imported instance.",

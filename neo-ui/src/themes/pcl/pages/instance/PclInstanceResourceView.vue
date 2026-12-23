@@ -136,6 +136,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../../common/confirm-action';
 import { useInstanceRefresh } from '../../../../common/launcher-session';
 import { computed, inject, provide, ref, toRef, watch } from 'vue';
 import { resourceWindowHostKey } from '../../composables/resource-window-host';
@@ -284,7 +285,7 @@ async function autoCategorize() {
   const allCategorized = targets.length > 0 && targets.every(item => Boolean(String(item?.category || '').trim()));
   let overwrite = false;
   if (allCategorized) {
-    if (!window.confirm(t('resource.autoCategorizeOverwrite'))) return;
+    if (!await confirmAction(t('resource.autoCategorizeOverwrite'), () => resourceRequestToken)) return;
     overwrite = true;
   }
   autoCategorizing.value = true;
@@ -546,11 +547,20 @@ async function setEnabled(item: any, enabled: boolean) {
   }
 }
 async function remove(item: any) {
-  if (!window.confirm(t('resource.confirmDelete', { name: item.name || item.fileName || item.path }))) return;
+  const name = item.name || item.fileName || item.path;
+  await removeResources([resourceRef(item)], t('resource.confirmDelete', { name }));
+}
+async function removeResources(files: string[], message: string) {
+  if (props.busy || localBusy.value || !files.length || files.some(file => !file)) return;
+  const { instance, kind } = props;
+  if (!await confirmAction(message, () => resourceRequestToken)) return;
+  if (props.instance !== instance || props.kind !== kind || props.busy || localBusy.value) return;
   localBusy.value = true;
   error.value = '';
   try {
-    await props.execute('resource.remove', { instance: props.instance, kind: props.kind, resource: resourceRef(item), confirm: true });
+    for (const resource of files) {
+      await props.execute('resource.remove', { instance, kind, resource, confirm: true });
+    }
     await load();
   } catch (exception) {
     error.value = exception instanceof Error ? exception.message : String(exception);
@@ -587,17 +597,8 @@ function clearSelected() {
   selected.value = new Set<string>();
 }
 async function removeSelected() {
-  const items = resources.value.filter(item => selected.value.has(resourceRef(item)));
-  if (!items.length || !window.confirm(t('resource.confirmDeleteSelected', { count: items.length }))) return;
-  localBusy.value = true;
-  try {
-    for (const item of items) await props.execute('resource.remove', { instance: props.instance, kind: props.kind, resource: resourceRef(item), confirm: true });
-    await load();
-  } catch (exception) {
-    error.value = exception instanceof Error ? exception.message : String(exception);
-  } finally {
-    localBusy.value = false;
-  }
+  const files = resources.value.map(resourceRef).filter(file => selected.value.has(file));
+  await removeResources(files, t('resource.confirmDeleteSelected', { count: files.length }));
 }
 function resetResources() {
   resourceRequestToken++;

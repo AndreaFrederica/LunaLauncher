@@ -1,10 +1,10 @@
 <template>
-  <XmclDashboard v-show="page === 'instances'" v-on="$attrs" :instances="instances" :icons="icons" :busy="busy" />
+  <XmclDashboard v-show="page === 'instances'" v-bind="$attrs" :instances="instances" :icons="icons" :busy="busy" />
   <q-banner v-show="launchQueue?.length" class="bg-grey-9 q-mb-md">
     {{ t('app.queueWaiting', { names: launchQueue.map((item: any) => item.name).join('、') }) }}
     <template #action><q-btn flat :label="t('app.clearQueue')" @click="emit('clear-queue')" /></template>
   </q-banner>
-  <XmclInstanceWorkspace v-if="selected && selected.type !== 'server' && selected.managedType !== 'server'" v-show="page === 'manage'" v-on="$attrs" :instance="selected" :details="details" :icon="icon" :components="components" :component-error="componentError" :notes="notes" :busy="busy" :execute="execute" :console-lines="consoleLines" :console-state="consoleState" :log-files="logFiles" :file-log="fileLog" />
+  <XmclInstanceWorkspace v-if="selected && selected.type !== 'server' && selected.managedType !== 'server'" v-show="page === 'manage'" v-bind="$attrs" :instance="selected" :details="details" :icon="icon" :components="components" :component-error="componentError" :notes="notes" :busy="busy" :execute="execute" :console-lines="consoleLines" :console-state="consoleState" :log-files="logFiles" :file-log="fileLog" />
   <NeoCreateInstancePage v-show="page === 'create'" v-on="$attrs" v-model="creation" v-model:mode="createMode" :busy="busy" :execute="execute" />
   <XmclAccountWorkspace v-show="page === 'accounts'" v-on="$attrs" :accounts="accounts" :busy="busy" :execute="execute" :pcl="false" />
   <XmclStoreWorkspace v-show="page === 'store'" v-on="$attrs" :busy="busy" :execute="execute" />

@@ -45,7 +45,7 @@
             <div v-if="task.details && task.details !== task.status" class="pcl-task-row__details">{{ task.details }}</div>
             <div class="pcl-task-row__meta">
               <span>{{ taskStats(task).summary }}</span>
-              <PclButton v-if="!isTaskItemFinished(task)" size="sm" variant="ghost" icon="x" @click="cancel(task)">{{ t('common.cancel') }}</PclButton>
+              <PclButton v-if="!isTaskItemFinished(task)" size="sm" variant="ghost" icon="x" @click="cancel(task)">{{ task.canSkipGameFiles ? t('managedPack.skip') : t('common.cancel') }}</PclButton>
             </div>
           </div>
         </div>
@@ -147,7 +147,7 @@ const activeDownloads = computed(() => tasks.value.filter(task => !isTaskItemFin
 
 async function cancel(task: any) {
   try {
-    await props.execute('neo.task.cancel', { taskId: task.taskId });
+    await props.execute('neo.task.cancel', { taskId: task.taskId, skipGameFiles: !!task.canSkipGameFiles });
     await load();
   } catch {
     // The task may already be terminal.
@@ -166,6 +166,7 @@ function operationLabel(operation: string) {
     'instance.import': t('tasks.operations.instanceImport'),
     'instance.create': t('tasks.operations.instanceCreate'),
     'instance.update': t('tasks.operations.instanceUpdate'),
+    'instance.managed-pack.update': t('managedPack.title'),
     'instance.special-loader.install': t('tasks.operations.specialLoader'),
     'resource.install': t('tasks.operations.resourceInstall'),
     'resource.install-version': t('tasks.operations.resourceInstall'),

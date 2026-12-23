@@ -27,6 +27,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { confirmAction } from '../../../../common/confirm-action';
 import { canAddOfflineAccount } from '../../../../common/accountAvailability';
 import { unifiedPassLogin } from '../../../../unifiedPass';
 import { littleSkinLogin, isLittleSkinPasswordLogin } from '../../../../littleSkinLogin';
@@ -162,7 +163,7 @@ async function createLocalUser() {
   }
 }
 async function removeLocalUser(user: any) {
-  if (!window.confirm(t('pcl.accountPage.deleteLocalUser', { name: user.username }))) return;
+  if (!await confirmAction(t('pcl.accountPage.deleteLocalUser', { name: user.username }))) return;
   try {
     await props.execute('local.yggdrasil.users.remove', { id: user.id, confirm: true });
     await loadLocalServiceStatus();

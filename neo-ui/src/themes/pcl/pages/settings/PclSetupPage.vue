@@ -67,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../../common/confirm-action';
 import { useInstanceDraft } from '../../../../common/launcher-session';
 import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, toRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -614,7 +615,7 @@ async function loadCache(force = false) {
   }
 }
 async function purgeYggdrasilCache() {
-  if (!window.confirm(t('pcl.auto2.k8680dc4e80'))) return;
+  if (!await confirmAction(t('pcl.auto2.k8680dc4e80'))) return;
   cacheBusy.value = true;
   try {
     await props.execute('yggdrasil.cache.purge', { confirm: true });
@@ -627,7 +628,7 @@ async function purgeYggdrasilCache() {
   }
 }
 async function clearMetadataCache() {
-  if (!window.confirm(t('pcl.auto2.k0c2737f9ba'))) return;
+  if (!await confirmAction(t('pcl.auto2.k0c2737f9ba'))) return;
   try {
     await props.execute('launcher.cache.clear', { confirm: true });
     notice.value = t('pcl.auto2.kdc0ba46d10');

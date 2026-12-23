@@ -35,7 +35,7 @@ class AsyncTaskRuntime final : public QObject {
     QJsonObject status(const QString& taskId, const QString& sessionId = {}) const;
     QJsonArray snapshots(const QString& sessionId = {}) const;
     QJsonObject list(const QString& sessionId = {}) const;
-    QJsonObject cancel(const QString& taskId, const QString& sessionId);
+    QJsonObject cancel(const QString& taskId, const QString& sessionId, bool skipGameFiles = false);
     QJsonObject respond(const QJsonObject& parameters, const QString& sessionId);
     void disconnectSession(const QString& sessionId);
     static const QStringList& operations();
@@ -69,6 +69,7 @@ class AsyncTaskRuntime final : public QObject {
         QString status;
         QString error;
         QString errorCode;
+        QJsonArray warnings;
         bool requiresInstance = false;
         QPointer<BaseInstance> target;
         QPointer<BaseInstance> worldSource;

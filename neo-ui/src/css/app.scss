@@ -73,6 +73,10 @@ body { margin: 0; min-width: 320px; background: var(--neo-bg); color: var(--neo-
 :root[data-neo-theme="light"] .xmcl-market-empty { color: #64748b !important; }
 :root[data-neo-theme="light"] .dashboard-toolbar,
 :root[data-neo-theme="light"] .workspace-toolbar { background: rgba(255,255,255,.72); border-color: rgba(15,23,42,.12); }
+:root[data-neo-theme="light"] .instance-workspace :is(.workspace-toolbar, .instance-hero-actions) .q-btn--flat:not(.text-primary) {
+  color: var(--neo-text);
+}
+:root[data-neo-theme="light"] .instance-hero .eyebrow { color: #475569; }
 :root[data-neo-theme="light"] .q-field--dark .q-field__native,
 :root[data-neo-theme="light"] .q-field--dark .q-field__input,
 :root[data-neo-theme="light"] .q-field--dark .q-field__prefix,

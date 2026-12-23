@@ -2,10 +2,10 @@
   <aside v-if="tasks.length || error" class="melody-task-panel" aria-label="任务进度">
     <p v-if="error" class="melody-error" role="alert">{{ error }}</p>
     <div v-for="task in tasks" :key="task.taskId" class="melody-task-row">
-      <span>{{ task.message || task.stage || task.operation }}{{ task.error ? '：' + task.error : '' }}</span>
+      <span>{{ task.message || task.stage || (task.operation === 'instance.managed-pack.update' ? '更新整合包' : task.operation) }}{{ task.error ? '：' + task.error : '' }}</span>
       <progress v-if="!task.finished" :value="progress(task)" max="100" />
       <span v-else>{{ task.state === 'succeeded' ? '已完成' : task.state === 'cancelled' ? '已取消' : '失败' }}</span>
-      <MelodyButton v-if="!task.finished" @click="cancel(task.taskId)">取消</MelodyButton>
+      <MelodyButton v-if="!task.finished" @click="cancel(task.taskId, !!task.canSkipGameFiles)">{{ task.canSkipGameFiles ? '跳过游戏文件下载' : '取消' }}</MelodyButton>
     </div>
   </aside>
 </template>
@@ -24,7 +24,7 @@ async function refresh() {
   catch (e) { if (!stopped) error.value = String(e); }
   if (!stopped) timer = setTimeout(refresh, 800);
 }
-async function cancel(taskId: string) { try { await melodyExecute('neo.task.cancel', { taskId }); error.value = ''; } catch (e) { error.value = String(e); } }
+async function cancel(taskId: string, skipGameFiles: boolean) { try { await melodyExecute('neo.task.cancel', { taskId, skipGameFiles }); error.value = ''; } catch (e) { error.value = String(e); } }
 function stopPolling() {
   stopped = true;
   clearTimeout(timer);

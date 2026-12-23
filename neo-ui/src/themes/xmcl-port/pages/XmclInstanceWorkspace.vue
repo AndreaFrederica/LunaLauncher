@@ -7,6 +7,9 @@
     </div>
     <div v-if="!hideToolbar" class="workspace-toolbar"><q-btn-toggle v-model="section" flat toggle-color="primary" :options="workspaceSections" /><q-space/><q-btn flat icon="more_horiz" :label="t('xmcl.instance.moreActions')" @click="moreShown=true" /></div>
         <XmclInstanceOverviewSection v-show="section === 'overview'" />
+        <ManagedPackPanel v-if="section === 'pack' && packTarget" :key="packTarget"
+          :instance="packTarget" :name="instance.name" :execute="execute" :busy="busy"
+          :running="instance.running || details?.running" @updated="emit('refresh')" />
         <XmclInstanceResourcesSection v-show="section === 'resources'" />
         <XmclInstanceComponentsSection v-show="section === 'components'" />
         <XmclInstanceConsoleSection v-show="section === 'console'" />
@@ -30,6 +33,8 @@ import { XmclInstanceContextKey } from './XmclInstanceContext';
 import XmclInstanceActionsDialog from './XmclInstanceActionsDialog.vue';
 import XmclInstanceVersionDialog from './XmclInstanceVersionDialog.vue';
 import XmclInstanceOverviewSection from './XmclInstanceOverviewSection.vue';
+import ManagedPackPanel from '../../../components/ManagedPackPanel.vue';
+import { managedPackTarget } from '../../../common/managed-pack';
 import XmclInstanceResourcesSection from './XmclInstanceResourcesSection.vue';
 import XmclInstanceComponentsSection from './XmclInstanceComponentsSection.vue';
 import XmclInstanceConsoleSection from './XmclInstanceConsoleSection.vue';
@@ -39,6 +44,8 @@ const { t } = useI18n();
 const emit=defineEmits<{launch:[];'open-folder':[];settings:[];delete:[];'change-icon':[iconKey?:string];'save-notes':[notes:string];refresh:[];'connect-console':[];'clear-console':[];'read-log':[file:string];'component-enabled':[component:any,enabled:boolean];'component-version':[component:any,version:string];action:[op:string]}>();
 const section=ref(props.initialSection || 'overview'), resourceKind=ref(props.initialResourceKind || 'mods'), localNotes=ref(props.notes), follow=ref(true), moreShown=ref(false), versionShown=ref(false), editing=ref<any>(null), version=ref('');
 const isExternal = computed(() => props.instance?.format === 'vanilla-compatible' || props.instance?.vanillaCompatible === true);
+const packTarget = computed(() => managedPackTarget(props.instance, props.details));
+watch(packTarget, target => { if (!target && section.value === 'pack') section.value = 'overview'; });
 const workspaceSections = computed(() => {
   const sections = [
     { label: t('xmcl.instance.overview'), value: 'overview' },
@@ -46,6 +53,7 @@ const workspaceSections = computed(() => {
     { label: t('xmcl.instance.components'), value: 'components' },
     { label: t('xmcl.instance.console'), value: 'console' },
   ];
+  if (packTarget.value) sections.push({ label: t('managedPack.title'), value: 'pack' });
   if (isExternal.value) sections.push({ label: '来源痕迹', value: 'provenance' });
   return sections;
 });

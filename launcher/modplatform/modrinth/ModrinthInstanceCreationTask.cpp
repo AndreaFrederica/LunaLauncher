@@ -249,7 +249,8 @@ std::unique_ptr<BaseInstance> ModrinthCreationTask::createInstance()
 
     // Don't add managed info to packs without an ID (most likely imported from ZIP)
     if (!m_managed_id.isEmpty())
-        instance->setManagedPack("modrinth", m_managed_id, m_managed_name, m_managed_version_id, version());
+        instance->setManagedPack("modrinth", m_managed_id, m_managed_name, m_managed_version_id,
+                                 version().isEmpty() ? m_managed_version_id : version());
     else
         instance->setManagedPack("modrinth", "", m_managed_name, "", m_managed_version_id);
 

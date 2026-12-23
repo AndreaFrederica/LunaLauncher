@@ -97,6 +97,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../common/confirm-action';
 import { useLauncherSessionStore } from '../../../common/launcher-session';
 const launcherSession = useLauncherSessionStore();
 import { computed, ref, watch } from 'vue';
@@ -255,7 +256,7 @@ async function setDefault(account: any) {
   } catch { /* shell toast */ }
 }
 async function remove(account: any) {
-  if (!window.confirm(`删除账户“${account.profileName || account.displayName || '未命名'}”？`)) return;
+  if (!await confirmAction(`删除账户“${account.profileName || account.displayName || '未命名'}”？`)) return;
   try {
     await props.execute('account.remove', { account: accountRef(account), confirm: true });
     emit('toast', 'success', '账户已删除');

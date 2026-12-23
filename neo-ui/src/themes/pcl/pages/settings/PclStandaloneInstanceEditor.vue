@@ -50,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../../common/confirm-action';
 import { useLauncherSessionStore } from '../../../../common/launcher-session';
 import { useInstanceEditorChanges } from '../../../../common/launcher-session';
 import { useI18n } from 'vue-i18n';
@@ -318,7 +319,7 @@ async function changeIcon(iconKey?: string) {
 }
 
 async function removeInstance() {
-  if (!window.confirm(t('pcl.standalone.confirmRemove'))) return;
+  if (!await confirmAction(t('pcl.standalone.confirmRemove'), () => props.instanceId)) return;
   try {
     await execute('instance.delete', { instance: props.instanceId, confirm: true });
     try { await getCurrentWindow().close(); } catch { window.close(); }

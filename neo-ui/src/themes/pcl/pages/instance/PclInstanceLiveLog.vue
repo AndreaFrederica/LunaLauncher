@@ -41,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../../common/confirm-action';
 import { useLauncherSessionStore } from '../../../../common/launcher-session';
 import { computed, nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -197,7 +198,7 @@ async function cancelLaunch() {
 }
 
 async function forceStop() {
-  if (!window.confirm(t('liveLog.forceStopConfirm'))) return;
+  if (!await confirmAction(t('liveLog.forceStopConfirm'), () => props.instance.id)) return;
   try {
     await props.execute('instance.kill', { instance: props.instance.id });
     running.value = false;

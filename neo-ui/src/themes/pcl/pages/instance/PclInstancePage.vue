@@ -70,6 +70,11 @@
             @action="emit('action', $event)"
           />
 
+          <ManagedPackPanel
+            v-else-if="section === 'pack' && packTarget"
+            :key="packTarget" :instance="packTarget" :name="instance.name" :execute="execute"
+            :busy="busy" :running="instance.running || details?.running" @updated="emit('refresh')"
+          />
           <PclExternalProvenancePanel
             v-else-if="section === 'provenance'"
             :instance="instance"
@@ -172,6 +177,8 @@ import PclNavResizeHandle from '../../components/PclNavResizeHandle.vue';
 import PclInput from '../../components/PclInput.vue';
 import PclMemoryPanel from '../../features/memory/PclMemoryPanel.vue';
 import PclInstanceOverview from './PclInstanceOverview.vue';
+import ManagedPackPanel from '../../../../components/ManagedPackPanel.vue';
+import { managedPackTarget } from '../../../../common/managed-pack';
 import PclExternalProvenancePanel from './PclExternalProvenancePanel.vue';
 import PclInstanceSections from './PclInstanceSections.vue';
 import PclInstanceResourceView from './PclInstanceResourceView.vue';
@@ -199,6 +206,7 @@ const navGroups = [
     label: t('pcl.auto2.kd6c5da9c81'),
     items: [
       { id: 'overall', label: t('pcl.auto2.k5060421d15'), icon: 'layout-dashboard', description: t('pcl.auto2.k2daee9496a') },
+      { id: 'pack', label: t('managedPack.title'), icon: 'package', description: t('managedPack.description') },
       { id: 'provenance', label: '来源与修改痕迹', icon: 'fact-check', description: '查看外部启动器和目录格式的识别证据' },
       { id: 'live', label: t('pcl.auto2.k8ad868abbc'), icon: 'scroll-text', description: t('pcl.auto2.kc7b9dd7040') },
       { id: 'memory', label: t('pcl.auto2.kd014ab7703'), icon: 'gauge', description: t('pcl.auto2.k37a994a735') },
@@ -248,10 +256,14 @@ const navGroups = [
 const allItems = navGroups.flatMap(group => group.items);
 const isServer = computed(() => /server/i.test(String(props.instance?.type || props.details?.type || '')));
 const isExternal = computed(() => props.instance?.format === 'vanilla-compatible' || props.instance?.vanillaCompatible === true);
+const packTarget = computed(() => managedPackTarget(props.instance, props.details));
 const visibleGroups = computed(() => navGroups
-  .map(group => ({ ...group, items: group.items.filter(item => (item.id !== 'server' || isServer.value) && (!['servers', 'keybindings'].includes(item.id) || !isServer.value) && (item.id !== 'provenance' || isExternal.value)) }))
+  .map(group => ({ ...group, items: group.items.filter(item =>
+    (item.id !== 'pack' || packTarget.value) && (item.id !== 'server' || isServer.value) &&
+    (!['servers', 'keybindings'].includes(item.id) || !isServer.value) && (item.id !== 'provenance' || isExternal.value)) }))
   .filter(group => group.items.length));
 const section = ref<any>('overall');
+watch(packTarget, target => { if (!target && section.value === 'pack') section.value = 'overall'; });
 const current = computed(() => allItems.find(item => item.id === section.value) || allItems[0]);
 const resourceKind = computed(() => ({
   mods: 'mods', coremods: 'coremods', nilmods: 'nilmods', resourcepacks: 'resourcepacks',

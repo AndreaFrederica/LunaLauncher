@@ -117,6 +117,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../common/confirm-action';
 import CacheEntriesPanel from '../../../components/CacheEntriesPanel.vue';
 import { readCacheStatus, formatCacheSize } from '../../../common/cacheStatus';
 import { formatError } from '../../../common/formatError';
@@ -184,7 +185,7 @@ async function selectJava(path: string) {
   } catch { /* shell toast */ }
 }
 async function removeJava(runtime: any) {
-  if (!window.confirm(`删除 Java“${runtime.version || runtime.path}”？`)) return;
+  if (!await confirmAction(`删除 Java“${runtime.version || runtime.path}”？`)) return;
   try {
     await props.execute('java.remove', { name: runtime.path, path: runtime.path, confirm: true });
     await loadJava();
@@ -259,7 +260,7 @@ async function loadCache() {
     ? [`${index === 0 ? 'HTTP 元数据缓存' : '资源缓存'}：${formatError(result.reason)}`] : []).join('；');
 }
 async function clearCache() {
-  if (!window.confirm('清理 HTTP 元数据与资源缓存？')) return;
+  if (!await confirmAction('清理 HTTP 元数据与资源缓存？')) return;
   try {
     await props.execute('launcher.cache.clear', { confirm: true });
     await props.execute('yggdrasil.cache.purge', { confirm: true });

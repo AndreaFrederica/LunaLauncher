@@ -73,6 +73,7 @@ useThemeResource('xmcl', () => {
       const unlisten = await launcher.onEvent((event: any) => {
         if (!resourceActive || generation !== resourceGeneration || event?.kind !== 'task' || (!event.task && !event.data)) return;
         const value = event.task || event.data;
+        if (value.operation === 'instance.managed-pack.update') return;
         if (props.snapshot?.taskId && value.taskId !== props.snapshot.taskId) return;
         if (!isFinished(value)) { polled.value = value; shown.value = true; emit('updated', value); }
         else { polled.value = null; shown.value = false; emit('updated', value); }

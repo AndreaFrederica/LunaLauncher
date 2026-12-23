@@ -16,7 +16,7 @@
         </div>
         <article v-for="task in tasks" :key="task.taskId || task.id" class="ef-task">
           <div class="ef-task__head">
-            <strong>{{ task.title || task.operation || task.name || '任务' }}</strong>
+            <strong>{{ task.title || (task.operation === 'instance.managed-pack.update' ? '更新整合包' : task.operation) || task.name || '任务' }}</strong>
             <span class="ef-task__state" :class="stateOf(task)">{{ stateLabel(task) }}</span>
           </div>
           <p v-if="task.status || task.message" class="ef-task__message">{{ task.status || task.message }}</p>
@@ -29,7 +29,7 @@
           <div class="ef-task__meta">
             <EfField label="进度" :value="progressOf(task) === null ? '处理中' : `${progressOf(task)}%`" />
             <EfField v-if="stageCounter(task)" label="已处理" :value="stageCounter(task)" />
-            <button v-if="!finished(task)" type="button" class="ef-task__cancel" @click="cancel(task)">取消</button>
+            <button v-if="!finished(task)" type="button" class="ef-task__cancel" @click="cancel(task)">{{ task.canSkipGameFiles ? '跳过游戏文件下载' : '取消' }}</button>
           </div>
         </article>
       </div>
@@ -82,7 +82,7 @@ async function load() {
 async function cancel(task: any) {
   const id = task?.taskId || task?.id;
   if (!id) return;
-  try { await props.execute('neo.task.cancel', { taskId: id }); } catch { /* ignore */ }
+  try { await props.execute('neo.task.cancel', { taskId: id, skipGameFiles: !!task.canSkipGameFiles }); } catch { /* ignore */ }
   await load();
 }
 watch(() => props.modelValue, value => {

@@ -136,6 +136,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../common/confirm-action';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import PclButton from '../themes/pcl/components/PclButton.vue';
 import PclCheckbox from '../themes/pcl/components/PclCheckbox.vue';
@@ -231,8 +232,8 @@ function openStore(store: any) {
   });
 }
 
-function removeStore(store: any) {
-  if (!window.confirm(`从注册表移除「${store.name || store.id}」？目录文件不会被删除。`)) return;
+async function removeStore(store: any) {
+  if (!await confirmAction(`从注册表移除「${store.name || store.id}」？目录文件不会被删除。`)) return;
   return perform(async () => {
     await waitForTask('instance-store.remove', { id: store.id });
     await loadLocation();

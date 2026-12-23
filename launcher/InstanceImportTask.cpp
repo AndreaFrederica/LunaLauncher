@@ -806,6 +806,14 @@ void InstanceImportTask::extractFinished()
 void InstanceImportTask::extractedFilesPrepared()
 {
     setAbortable(false);
+    // A .zip may be a different pack format, or even a full instance export.
+    // Never let a targeted update fall through to the new-instance importer.
+    const auto expected = m_extra_info.value("update_pack_type");
+    if ((expected == "modrinth" && m_modpackType != ModpackType::Modrinth) ||
+        (expected == "flame" && m_modpackType != ModpackType::Flame)) {
+        emitFailed(tr("The archive format does not match the installed modpack."));
+        return;
+    }
     // Resolve the name before handing it to the child task: the parent also
     // supplies the directory name when the staged instance is committed.
     if (m_instIcon.trimmed().isEmpty()) m_instIcon = "default";

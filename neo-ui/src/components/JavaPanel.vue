@@ -15,6 +15,7 @@
  </q-expansion-item>
 </template>
 <script setup lang="ts">
+import { confirmAction } from '../common/confirm-action';
 import PinnedJavaPaths from './PinnedJavaPaths.vue';
 import { useI18n } from "vue-i18n";
 const { t } = useI18n();
@@ -35,7 +36,7 @@ function select(path:string){return perform(async()=>{await props.execute('java.
 function loadVersions(){return perform(async()=>{const r=await props.execute('component.versions',{uid:provider.value});versions.value=r.versions.map((v:any)=>v.version);});}
 function loadPackages(){return perform(async()=>{packages.value=await props.execute('java.versions',{uid:provider.value,version:version.value});});}
 function install(metadata:any){return perform(async()=>{await props.execute('java.install',{metadata});installed.value=await props.execute('java.refresh',{});});}
-function remove(runtime:any){return perform(async()=>{if(!window.confirm(t('neo.extra.deleteJava',{name:runtime.version || runtime.path})))return;await props.execute('java.remove',{name:runtime.name,path:runtime.path,confirm:true});installed.value=await props.execute('java.refresh',{});});}
+function remove(runtime:any){return perform(async()=>{if(!await confirmAction(t('neo.extra.deleteJava',{name:runtime.version || runtime.path})))return;await props.execute('java.remove',{name:runtime.name,path:runtime.path,confirm:true});installed.value=await props.execute('java.refresh',{});});}
 </script>
 <style scoped>
 .java-panel-body{padding:18px;color:#4b6578}.java-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid #dce6ec}.java-runtime-list{margin-top:16px;border-color:#d7e2e9}.runtime-actions{display:flex;align-items:center;gap:3px}.java-diagnostic{margin:14px 0;border:1px solid #e0c995;background:#fff9e8!important;color:#785e27}.java-diagnostic.ok{border-color:#b9dcc5;background:#effaf2!important;color:#3f7950}.java-diagnostic pre{max-height:140px;margin:8px 0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 Consolas,monospace}.java-error{margin-top:14px;border:1px solid #efc5c5;background:#fff1f1!important;color:#aa5b5b}.java-panel-body :deep(.q-item__label--caption){color:#899aa6}.java-panel-body :deep(.q-field--dark .q-field__control){background:#fff}.java-panel-body :deep(.q-field--dark .q-field__native),.java-panel-body :deep(.q-field--dark .q-field__label){color:#526a7b}

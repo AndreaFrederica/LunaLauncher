@@ -88,6 +88,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../common/confirm-action';
 import PackImportDialog from '../../../components/PackImportDialog.vue';
 import { useInstanceDraft } from '../../../common/launcher-session';
 import { computed, ref, watch } from 'vue';
@@ -340,7 +341,7 @@ async function runAction(op: string) {
 
 async function removeInstance() {
   if (!actionTarget.value) return;
-  if (!window.confirm(`删除实例“${actionTarget.value.name}”？此操作不可撤销。`)) return;
+  if (!await confirmAction(`删除实例“${actionTarget.value.name}”？此操作不可撤销。`, () => actionTarget.value?.id)) return;
   try {
     await props.execute('instance.delete', { instance: actionTarget.value.id, confirm: true });
     emit('toast', 'success', '实例已删除');

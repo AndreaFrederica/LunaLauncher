@@ -114,7 +114,7 @@
                   icon="x"
                   @click.stop="cancel(task)"
                 >
-                  取消
+                  {{ task.canSkipGameFiles ? '跳过游戏文件下载' : '取消' }}
                 </PclButton>
               </div>
             </div>
@@ -145,6 +145,7 @@ import {
 const DOWNLOAD_INSTALL_OPERATIONS = new Set([
   'instance.create',
   'instance.import',
+  'instance.managed-pack.update',
   'modpack.install',
   'resource.install',
   'resource.install-version',
@@ -278,6 +279,7 @@ function operationLabel(operation: string): string {
   const labels: Record<string, string> = {
     'instance.create': '游戏安装',
     'instance.import': '整合包导入',
+    'instance.managed-pack.update': '更新整合包',
     'modpack.install': '整合包安装',
     'resource.install': '资源下载',
     'resource.install-version': '资源下载',
@@ -339,7 +341,7 @@ function inspectTask(task: any) {
 async function cancel(task: any) {
   if (!task?.taskId) return;
   try {
-    await props.execute('neo.task.cancel', { taskId: task.taskId });
+    await props.execute('neo.task.cancel', { taskId: task.taskId, skipGameFiles: !!task.canSkipGameFiles });
   } catch {
     // Task may already be finished.
   }

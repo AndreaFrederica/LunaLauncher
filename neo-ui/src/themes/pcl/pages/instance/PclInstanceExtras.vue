@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '../../../../common/confirm-action';
 import { useInstanceEditorChanges } from '../../../../common/launcher-session';
 import { onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -189,7 +190,7 @@ async function copyWorld(world: any) {
 }
 
 async function deleteWorld(world: any) {
-  if (!window.confirm(t('extras.confirmDeleteWorld', { name: world.name || world.folder }))) return;
+  if (!await confirmAction(t('extras.confirmDeleteWorld', { name: world.name || world.folder }), () => props.instance)) return;
   await props.execute('instance.world.delete', { instance: props.instance, world: world.folder, confirm: true }); emit('changed'); await loadWorlds();
 }
 
@@ -220,7 +221,7 @@ async function exportWorld(world: any) {
 }
 
 async function resetWorldIcon(world: any) {
-  if (!window.confirm(t('extras.confirmResetIcon', { name: world.name || world.folder }))) return;
+  if (!await confirmAction(t('extras.confirmResetIcon', { name: world.name || world.folder }), () => props.instance)) return;
   await props.execute('instance.world.reset-icon', { instance: props.instance, world: world.folder });
   emit('changed'); await loadWorlds();
 }
@@ -247,7 +248,7 @@ async function renameScreenshot(shot: any) {
   emit('changed'); await loadScreenshots();
 }
 async function deleteScreenshot(shot: any) {
-  if (!window.confirm(t('extras.confirmDeleteScreenshot', { name: shot.name }))) return;
+  if (!await confirmAction(t('extras.confirmDeleteScreenshot', { name: shot.name }), () => props.instance)) return;
   await props.execute('instance.screenshot.delete', { instance: props.instance, file: shot.name, confirm: true });
   emit('changed'); await loadScreenshots();
 }

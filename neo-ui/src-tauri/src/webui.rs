@@ -667,6 +667,20 @@ pub fn webui_open_folder(state: State<'_, WebUiState>, source: String) -> Result
 }
 
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // GTK's show_all() can reveal a hidden menu bar when the window is shown
+    // again. On Linux the injected Web UI bridge handles Ctrl+Shift+U instead.
+    #[cfg(not(target_os = "linux"))]
+    setup_menu(app)?;
+    if let Some(window) = app.get_webview_window("main") {
+        if std::env::var("LUNA_NEO_DEVTOOLS").ok().as_deref() == Some("1") {
+            window.open_devtools();
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn setup_menu(app: &tauri::App) -> tauri::Result<()> {
     let manage = tauri::menu::MenuItem::with_id(
         app,
         "webui-manager",
@@ -677,12 +691,9 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let submenu = tauri::menu::Submenu::with_items(app, "Web UI", true, &[&manage])?;
     let menu = tauri::menu::Menu::with_items(app, &[&submenu])?;
     app.set_menu(menu)?;
+    #[cfg(not(target_os = "macos"))]
     if let Some(window) = app.get_webview_window("main") {
-        #[cfg(not(target_os = "macos"))]
         window.hide_menu()?;
-        if std::env::var("LUNA_NEO_DEVTOOLS").ok().as_deref() == Some("1") {
-            window.open_devtools();
-        }
     }
     app.on_menu_event(|app, event| {
         if event.id().as_ref() == "webui-manager" {

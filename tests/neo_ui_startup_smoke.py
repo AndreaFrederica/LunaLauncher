@@ -138,6 +138,21 @@ def main():
                 config = {'tag':tag, 'profile':profile.as_posix(), 'url':f'http://127.0.0.1:{server.server_port}/'}
                 (ui / 'probe.js').write_text(PROBE.replace('__CONFIG__', json.dumps(config)), encoding='utf-8')
 
+            # Check the native marker lookup, then exercise real NeoUI startup
+            # without dismissing a warning on either marked test profile.
+            marker_name = 'debug/__debug_type_0__'
+            first_marker = profiles['first'] / marker_name
+            first_marker.mkdir(parents=True)
+            assert context(profiles['first'])['developerFullAccess'] is False
+            first_marker.rmdir()
+            assert context(profiles['first'])['developerFullAccess'] is False
+            for profile in profiles.values():
+                marker = profile / marker_name
+                marker.parent.mkdir(exist_ok=True)
+                marker.touch()
+                marked = context(profile)
+                assert marked['developerFullAccess'] == marked['developerBuild']
+
             first_context = context(profiles['first'])
             alias = context(environment=dict(env, LUNALAUNCHER_DATA_DIR=str(profiles['first'])))
             assert first_context == alias
@@ -238,6 +253,8 @@ with subprocess.Popen([os.environ['TEST_CLI'], *sys.argv[1:]], stdin=subprocess.
 
             first = start('first', from_marker=os.name == 'nt')
             stage(first, 'first', 'ready')
+            if first_context['developerBuild']:
+                print('PASS: developer marker allows NeoUI startup without a warning', flush=True)
             # The query must remain available while MCP owns the profile.
             assert context(profiles['first']) == first_context
             for native_env in (False, True):

@@ -18,6 +18,8 @@ pub struct LauncherContext {
     #[serde(default)]
     pub developer_build: bool,
     #[serde(default)]
+    pub developer_full_access: bool,
+    #[serde(default)]
     pub system_locale: String,
 }
 
@@ -110,7 +112,8 @@ pub fn prepare(context: &mut tauri::Context<tauri::Wry>) -> Startup {
     if let Ok(native) = &launcher {
         config.identifier = format!("{}.{}", config.identifier, native.instance_id);
     }
-    let developer_warning_pending = launcher.as_ref().is_ok_and(|native| native.developer_build);
+    let developer_warning_pending = launcher.as_ref()
+        .is_ok_and(|native| native.developer_build && !native.developer_full_access);
     for window in &mut config.app.windows {
         if window.data_directory.is_none() {
             window.data_directory = webview_data_dir.clone();

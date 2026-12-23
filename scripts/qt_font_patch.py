@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import urllib.request
 import zipfile
 
@@ -28,6 +29,7 @@ def digest(path):
 def fetch(name, url, expected):
     archive = CACHE / name
     if not archive.exists() or digest(archive) != expected:
+        print(f'Downloading {name}', flush=True)
         urllib.request.urlretrieve(url, archive)
     if digest(archive) != expected:
         raise SystemExit(f'Invalid SHA-256 for {archive}')
@@ -61,7 +63,11 @@ def build():
         prepared.unlink(missing_ok=True)
         with zipfile.ZipFile(headers) as z:
             z.extractall(CACHE)
-        subprocess.run(['tar.exe', 'xf', archive, '-C', CACHE], check=True)
+        # Avoid resolving tar.exe through PATH: Pixi and Windows ship different tar implementations.
+        print(f'Extracting {archive} into {CACHE}', flush=True)
+        with tarfile.open(archive, 'r:xz') as qtbase:
+            qtbase.extractall(CACHE, filter='data')
+        print(f'Applying {PATCH.name}', flush=True)
         # Run outside the enclosing Git worktree so paths are relative to qtbase.
         subprocess.run(['git', '-C', SOURCE, 'apply', '--no-index', '--whitespace=error', PATCH],
                        check=True, env=dict(env, GIT_CEILING_DIRECTORIES=str(CACHE)))

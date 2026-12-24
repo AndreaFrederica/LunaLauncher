@@ -183,6 +183,8 @@ class InstanceList : public QAbstractListModel {
    signals:
     void dataIsInvalid();
     void instancesChanged();
+    void instanceRemovalStarting(BaseInstance* instance);
+    void instanceRemovalFailed(BaseInstance* instance);
     void instanceSelectRequest(QString instanceId);
     void groupsChanged(QSet<QString> groups);
 
@@ -201,6 +203,7 @@ class InstanceList : public QAbstractListModel {
     void resumeWatch();
     void add(std::vector<std::unique_ptr<BaseInstance>>& list);
     bool writableRoot(const QString& root) const;
+    bool removeInstanceFiles(BaseInstance* instance, QString* trashPath);
     QString groupRoot(const QString& id) const;
     QString groupMember(const QString& id) const;
     void loadGroupList();

@@ -435,6 +435,28 @@ bool InstanceList::isGroupCollapsed(const QString& group)
     return m_collapsedGroups.contains(group);
 }
 
+bool InstanceList::removeInstanceFiles(BaseInstance* instance, QString* trashPath)
+{
+    // Windows cannot move a directory while a watcher holds a child directory open.
+    const auto root = instance->instanceRoot();
+    const auto config = m_configOwners.key(instance->id());
+    if (!config.isEmpty()) {
+        m_pendingConfigs.remove(config);
+        m_configOwners.remove(config);
+        m_configWatcher->removePath(config);
+    }
+    emit instanceRemovalStarting(instance);
+    if (trashPath ? FS::trash(root, trashPath) : FS::deletePath(root))
+        return true;
+
+    if (!config.isEmpty()) {
+        m_configOwners.insert(config, instance->id());
+        m_configWatcher->addPath(config);
+    }
+    emit instanceRemovalFailed(instance);
+    return false;
+}
+
 bool InstanceList::trashInstance(const InstanceId& id)
 {
     auto inst = getInstanceById(id);
@@ -448,7 +470,7 @@ bool InstanceList::trashInstance(const InstanceId& id)
     qDebug() << "Will trash instance" << id;
     QString trashedLoc;
 
-    if (!FS::trash(inst->instanceRoot(), &trashedLoc)) {
+    if (!removeInstanceFiles(inst, &trashedLoc)) {
         qWarning() << "Trash of instance" << id << "has not been completely successful...";
         return false;
     }
@@ -493,7 +515,7 @@ bool InstanceList::undoTrashInstance()
         return true;
     }
 
-    if (!writableRoot(QFileInfo(m_trashHistory.top().path).canonicalPath()))
+    if (!writableRoot(QFileInfo(m_trashHistory.top().path).absoluteDir().canonicalPath()))
         return false;
     auto top = m_trashHistory.pop();
 
@@ -550,7 +572,7 @@ void InstanceList::deleteInstance(const InstanceId& id)
     const auto cachedGroupId = m_instanceGroupIndex.value(id);
 
     qDebug() << "Will delete instance" << id;
-    if (!FS::deletePath(inst->instanceRoot())) {
+    if (!removeInstanceFiles(inst, nullptr)) {
         qWarning() << "Deletion of instance" << id << "has not been completely successful...";
         return;
     }

@@ -317,7 +317,7 @@ QJsonObject deleteInstance(const QJsonObject& parameters)
         if (QFileInfo::exists(root))
             return ApiResult::failure(QCoreApplication::translate("OperationService", "The instance could not be completely deleted."));
     } else if (!APPLICATION->instances()->trashInstance(id)) {
-        return ApiResult::failure(QCoreApplication::translate("OperationService", "The instance could not be moved to the trash. Use permanent=true to delete it permanently."));
+        return ApiResult::failure(QCoreApplication::translate("OperationService", "Could not move the instance to the trash. Close programs using its files and check folder permissions and trash availability."));
     }
     // A subsequent request may immediately reuse this folder. Do not wait for
     // the debounced filesystem notification to retire its old UUID and ID.

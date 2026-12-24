@@ -8,6 +8,7 @@ from pathlib import Path
 import socket
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -145,6 +146,44 @@ class ApiMigrationSmoke(unittest.TestCase):
         self.reject('instance.delete', instance=INSTANCE, confirm=False)
         self.assertEqual(self.ok('instance.info', instance=INSTANCE)['group'], 'Group One')
         self.assertEqual(self.ok('instance.group', instance=INSTANCE, group='-')['group'], '')
+
+    def test_delete_with_active_subscriptions(self):
+        (self.client / '.minecraft' / 'mods').mkdir()
+        self.ok('instance.changes.subscribe')
+        self.ok('instance.resources.subscribe', instance=INSTANCE)
+        self.ok('instance.delete', instance=INSTANCE, confirm=True, permanent=True)
+        self.assertFalse(self.client.exists())
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows directory sharing and recycle bin')
+    def test_trash_with_active_subscriptions(self):
+        mods = self.client / '.minecraft' / 'mods'
+        mods.mkdir()
+        marker = mods / 'fixture.txt'
+        marker.write_text('preserved')
+        changes = self.ok('instance.changes.subscribe')['subscriptionId']
+        resources = self.ok('instance.resources.subscribe', instance=INSTANCE)['subscriptionId']
+        with marker.open('rb'):
+            result = self.sidecar.execute('instance.delete', instance=INSTANCE, confirm=True)
+            self.assertFalse(result['ok'], result)
+            self.assertEqual(result['exitCode'], 1)
+        self.assertEqual(marker.read_text(), 'preserved')
+
+        # A failed move must restore both watches without resubscribing.
+        (mods / 'after-failure.txt').touch()
+        deadline = time.monotonic() + 5
+        while True:
+            events = self.ok('event.poll', subscriptionId=changes, after=0)['events']
+            direct = self.ok('event.poll', subscriptionId=resources, after=0)['events']
+            if (any('resources' in event['fields'] for event in events)
+                    and any(event['kind'] == 'resource.changed' for event in direct)):
+                break
+            self.assertLess(time.monotonic(), deadline, (events, direct))
+            time.sleep(0.05)
+
+        self.ok('instance.delete', instance=INSTANCE, confirm=True)
+        self.assertFalse(self.client.exists())
+        self.ok('instance.undo-delete')
+        self.assertEqual(marker.read_text(), 'preserved')
 
     def test_reference_after_restart_and_world_copy(self):
         original = self.ok('instance.info', instance=INSTANCE)['reference']

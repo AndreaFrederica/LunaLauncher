@@ -251,6 +251,18 @@ class InstanceFileChanges final : public QObject {
             connect(list, &QAbstractItemModel::rowsInserted, this, schedule);
             connect(list, &QAbstractItemModel::rowsRemoved, this, schedule);
             connect(list, &QAbstractItemModel::modelReset, this, schedule);
+            connect(list, &InstanceList::instanceRemovalStarting, this, [this](BaseInstance* instance) {
+                const auto id = InstanceObject::referenceFor(instance);
+                updatePaths(id, {});
+                refresh.remove(id);
+                pending.remove(id);
+                published.remove(id);
+            });
+            connect(list, &InstanceList::instanceRemovalFailed, this, [this](BaseInstance* instance) {
+                const auto id = InstanceObject::referenceFor(instance);
+                if (models.value(id) == instance)
+                    updatePaths(id, pathsFor(instance));
+            });
         }
         connect(&watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString& path) {
             if (!QFileInfo::exists(path)) rearm.insert(path);
@@ -579,6 +591,17 @@ QJsonObject LauncherApiStreams::subscribeResources(const QJsonObject& p)
                 watcher->addPath(path);
     };
     const auto weak = std::weak_ptr<Subscription>(sub);
+    QObject::connect(APPLICATION->instances(), &InstanceList::instanceRemovalStarting, watcher,
+        [watcher, instance](BaseInstance* target) {
+            if (target != instance) return;
+            const auto paths = watcher->directories();
+            if (!paths.isEmpty()) watcher->removePaths(paths);
+        });
+    QObject::connect(APPLICATION->instances(), &InstanceList::instanceRemovalFailed, watcher,
+        [weak, watchDirectories](BaseInstance* target) {
+            const auto sub = weak.lock();
+            if (sub && sub->model == target && sub->current()) watchDirectories();
+        });
     QObject::connect(watcher, &QFileSystemWatcher::directoryChanged, &sub->context,
         [this, weak, watchDirectories, roots](const QString& path) {
             const auto sub = weak.lock();

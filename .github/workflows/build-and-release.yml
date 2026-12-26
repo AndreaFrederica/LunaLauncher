@@ -348,6 +348,8 @@ jobs:
         shell: bash
         env:
           LUNA_BUILD_TESTING: 'true'
+          # Keep translation and metadata preloads out of short-lived MCP sessions.
+          LUNA_DISABLE_BACKGROUND_DOWNLOADS: '1'
         run: |
           set -euo pipefail
           image="$(find "$PWD/release-assets" -maxdepth 1 -name '*.AppImage' -print -quit)"

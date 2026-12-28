@@ -338,12 +338,12 @@ pub fn text(language: Language, key: &str) -> &'static str {
         ),
         "mode.extract" => ("自解压", "Self-extract"),
         "mode.extract.help" => (
-            "只解压安装包，不登记为已安装程序；可以选择便携模式和快捷方式。",
+            "仅解压安装包，不登记为已安装应用；可选择便携模式和创建快捷方式。",
             "Extract the package without registering an installed application; portable mode and shortcuts are optional.",
         ),
         "mode.mmc" => ("MMC / Prism", "MMC / Prism"),
         "mode.mmc.help" => (
-            "标准安装模式：程序与数据分开存放，数据目录可修改，不把程序目录注册为实例目录；同时提供卸载、协议和文件关联。",
+            "程序与数据分开存放，数据目录可修改；程序目录不会作为游戏实例目录。支持卸载、链接和文件关联。",
             "Standard installer mode: keep binaries and data separate, choose a data folder, and include the uninstaller, URL handlers, and file associations.",
         ),
         "mode.vanilla" => ("原版 / HMCL / PCL", "Vanilla / HMCL / PCL"),

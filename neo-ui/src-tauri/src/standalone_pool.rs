@@ -70,7 +70,7 @@ fn build_window(
 }
 
 /// Schedule initial background prewarming once the main window finishes loading.
-pub fn schedule_initial_prewarm(app: AppHandle) {
+pub fn schedule_initial_prewarm(app: AppHandle, builtin: bool) {
     let should_schedule = {
         let state = app.state::<StandalonePoolState>();
         let mut inner = match state.0.lock() {
@@ -88,7 +88,17 @@ pub fn schedule_initial_prewarm(app: AppHandle) {
         return;
     }
     std::thread::spawn(move || {
+        // The hidden editor also starts a renderer. Give the main WebView2
+        // first use of the host while its instance list is still loading.
+        // Other shells and empty profiles might never request icons.
         std::thread::sleep(std::time::Duration::from_millis(1200));
+        if cfg!(windows) && builtin {
+            for _ in 0..24 {
+                if crate::webview_startup::home_icons_loaded() { break; }
+                if app.get_webview_window("main").is_none() { return; }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
         replenish_idle(&app);
     });
 }

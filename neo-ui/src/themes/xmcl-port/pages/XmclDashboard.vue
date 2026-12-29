@@ -7,7 +7,7 @@
         <p>{{ t('xmcl.dashboard.description') }}</p>
       </div>
       <div class="dashboard-actions">
-        <q-btn flat round icon="refresh" :disable="busy" @click="emit('refresh')" />
+        <q-btn flat round icon="refresh" :aria-label="t('common.refresh')" :disable="busy" @click="emit('refresh')" />
         <q-btn v-if="selectedIds.length" flat icon="close" :label="t('xmcl.dashboard.clearSelection', { count: selectedIds.length })" @click="selectedIds=[]" />
         <q-btn v-if="selectedIds.length" flat icon="drive_file_move" :label="t('app.batchGroup')" :disable="busy || saving" @click="moveSelected" />
         <q-btn v-if="selectedIds.length" color="positive" icon="play_arrow" :label="t('xmcl.dashboard.batchLaunch')" :disable="busy" @click="launchSelected" />
@@ -96,4 +96,12 @@ function launchSelected() {
 <style scoped>
 .xmcl-dashboard{max-width:1320px;margin:0 auto;padding:28px 24px 48px}.dashboard-header{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:28px}.dashboard-header h1{margin:4px 0 8px;font-size:36px;letter-spacing:-.04em}.dashboard-header p{margin:0;color:rgba(255,255,255,.58)}.eyebrow{font-size:11px;letter-spacing:.16em;color:#a5b4fc;font-weight:700}.dashboard-actions{display:flex;gap:8px}.dashboard-toolbar{display:flex;align-items:center;gap:16px;margin-bottom:22px;padding:7px 12px;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:rgba(255,255,255,.045)}.dashboard-search{flex:1;min-width:180px}.dashboard-count{color:rgba(255,255,255,.48);font-size:12px}.dashboard-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}.dashboard-card{overflow:hidden;border:1px solid rgba(255,255,255,.1);border-radius:18px;background:rgba(31,31,40,.78);cursor:pointer;transition:transform .18s,border-color .18s,box-shadow .18s}.dashboard-card:hover{transform:translateY(-3px);border-color:rgba(129,140,248,.65);box-shadow:0 16px 36px rgba(0,0,0,.25)}.dashboard-card.running{border-color:rgba(74,222,128,.65)}.dashboard-art{height:142px;display:flex;align-items:flex-end;justify-content:space-between;padding:14px}.dashboard-art img{width:58px;height:58px;border-radius:16px;object-fit:contain;box-shadow:0 6px 18px rgba(0,0,0,.28)}.dashboard-art-meta{display:flex;gap:5px;align-items:center}.dashboard-card-body{padding:16px}.dashboard-card-title{display:flex;align-items:center;gap:8px;font-size:17px}.dashboard-card-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dashboard-card-meta{display:flex;gap:6px;margin-top:7px;color:rgba(255,255,255,.55);font-size:12px}.dashboard-notes{height:18px;margin:9px 0 0;color:rgba(255,255,255,.65);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dashboard-card-actions{display:flex;justify-content:space-between;gap:8px;margin-top:16px}.dashboard-card-actions .q-btn:last-child{flex:1}.dashboard-empty{display:grid;place-items:center;text-align:center;min-height:440px;color:rgba(255,255,255,.6)}.dashboard-empty .material-icons{font-size:64px;color:#818cf8}.dashboard-empty h3{margin:12px 0 4px;color:#fff}.dashboard-empty p{margin:0 0 18px}@media(max-width:700px){.xmcl-dashboard{padding:20px 12px}.dashboard-header{display:block}.dashboard-actions{margin-top:16px}.dashboard-toolbar{flex-wrap:wrap}.dashboard-search{flex-basis:100%}}
 .dashboard-card.selected{border-color:rgba(129,140,248,.95);box-shadow:0 0 0 2px rgba(129,140,248,.25)}
+.dashboard-header, .dashboard-actions, .dashboard-toolbar { flex-wrap: wrap; }
+.dashboard-actions > *, .dashboard-toolbar > :not(.dashboard-search) { flex-shrink: 0; white-space: nowrap; }
+.dashboard-toolbar { row-gap: 6px; }
+@media (max-width: 980px) {
+  .dashboard-search { flex-basis: 100%; }
+  .dashboard-header { gap: 12px; margin-bottom: 16px; }
+  .dashboard-toolbar { column-gap: 8px; }
+}
 </style>

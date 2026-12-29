@@ -25,6 +25,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
+import { createBusyTracker } from '../../../common/runtime/catalog-executor';
 import { launcher } from '../../../boot/launcher-api';
 import { useLauncherSessionStore } from '../../../common/launcher-session';
 import EfCommandBar from '../components/layout/EfCommandBar.vue';
@@ -38,6 +39,7 @@ const session = useLauncherSessionStore();
 const { icons } = storeToRefs(session);
 const instance = computed(() => session.findInstance(props.instanceId));
 const busy = ref(false);
+const beginOperation = createBusyTracker(busy);
 const taskCenterOpen = ref(false);
 const toastHost = ref<any>(null);
 
@@ -55,10 +57,10 @@ async function call(op: string, parameters: Record<string, unknown> = {}) {
   return result.data;
 }
 async function execute(op: string, parameters: Record<string, unknown> = {}) {
-  busy.value = true;
+  const finish = beginOperation(op);
   try { return await call(op, parameters); }
   catch (error: any) { showToast('error', '操作失败', error?.message || String(error)); throw error; }
-  finally { busy.value = false; }
+  finally { finish(); }
 }
 async function refresh() {
   await session.refresh();

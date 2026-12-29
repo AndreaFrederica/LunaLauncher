@@ -244,12 +244,19 @@ static PackProfile::Result loadPackProfile(PackProfile* parent,
     // and it's valid JSON
     QJsonParseError error;
     QJsonDocument doc = QJsonDocument::fromJson(componentsFile.readAll(), &error);
+    componentsFile.close();
     if (error.error != QJsonParseError::NoError) {
         auto message = QObject::tr("Couldn't parse %1 as json: %2").arg(componentsFile.fileName(), error.errorString());
         qCCritical(instanceProfileC) << message;
         qCWarning(instanceProfileC) << "Ignoring overridden order";
         return PackProfile::Result::Error(message);
     }
+
+    // Reuse this read for loader migration. The in-memory document is
+    // updated only after the normalized component file has been committed.
+    auto* instance = parent->instance();
+    if (doc.isObject() && !instance->storeReadOnly() && Meta::Cleanroom::normalizeInstance(instance->componentRoot(), doc))
+        qCInfo(instanceProfileC) << instance->name() << "| Updated loader identity";
 
     // and then read it and process it if all above is true.
     try {
@@ -356,10 +363,6 @@ bool PackProfile::save_internal()
 
 PackProfile::Result PackProfile::load()
 {
-    if (!d->m_instance->storeReadOnly() && Meta::Cleanroom::normalizeInstance(d->m_instance->componentRoot())) {
-        qCInfo(instanceProfileC) << d->m_instance->name() << "| Updated loader identity";
-    }
-
     auto filename = componentsFilePath();
 
     // load the new component list and swap it with the current one...

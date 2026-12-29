@@ -102,6 +102,7 @@
           />
 
           <PclSetupPage
+            :key="instance.id"
             v-else-if="['launch', 'java', 'network', 'advanced', 'advanced-settings'].includes(section)"
             :settings="settings || []"
             :busy="busy"

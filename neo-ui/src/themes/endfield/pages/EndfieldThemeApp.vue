@@ -39,6 +39,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
+import { createBusyTracker } from '../../../common/runtime/catalog-executor';
 import { launcher } from '../../../boot/launcher-api';
 import { useLauncherSessionStore } from '../../../common/launcher-session';
 import { useThemeRuntime } from '../../../common/runtime/theme-runtime';
@@ -62,6 +63,7 @@ const instances = computed(() => session.instances);
 const accounts = computed(() => session.accounts);
 const selected = computed(() => session.selected);
 const busy = ref(false);
+const beginOperation = createBusyTracker(busy);
 const connected = ref(true);
 const page = ref('home');
 const settings = ref<any[]>([]);
@@ -106,7 +108,7 @@ const homeProps = computed(() => ({
 }));
 
 const execute = async (operation: string, parameters: Record<string, unknown> = {}) => {
-  busy.value = true;
+  const finish = beginOperation(operation);
   try {
     const result: any = await launcher.execute(operation, parameters);
     if (!result.ok) throw new Error(result.error || '操作失败');
@@ -115,7 +117,7 @@ const execute = async (operation: string, parameters: Record<string, unknown> = 
     error.value = e?.message || String(e);
     throw e;
   } finally {
-    busy.value = false;
+    finish();
   }
 };
 
@@ -141,7 +143,8 @@ function selectInstance(instance: any) {
 }
 
 async function launch() {
-  if (!selected.value) return;
+  if (!selected.value || busy.value) return;
+  const finish = beginOperation('instance.launch');
   launchDialogShown.value = true;
   launchState.value = 'launching';
   launchProgress.value = 0;
@@ -166,6 +169,8 @@ async function launch() {
   } catch (e: any) {
     launchStage.value = e?.message || '启动失败';
     setTimeout(() => { launchDialogShown.value = false; }, 2000);
+  } finally {
+    finish();
   }
 }
 

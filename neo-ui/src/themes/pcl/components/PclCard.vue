@@ -8,12 +8,19 @@
     }"
   >
     <div v-if="title || $slots.title || collapsible" class="pcl-card__title" @click="toggle">
-      <span class="pcl-card__title-text"><slot name="title">{{ title }}</slot></span>
+      <span
+        class="pcl-card__title-text"
+        :role="collapsible ? 'button' : undefined"
+        :tabindex="collapsible && !disabled ? 0 : undefined"
+        :aria-expanded="collapsible ? isOpen : undefined"
+        :aria-disabled="collapsible ? disabled : undefined"
+        @keydown="onTitleKeydown"
+      ><slot name="title">{{ title }}</slot></span>
       <span class="pcl-card__title-actions" @click.stop><slot name="actions" /></span>
       <span v-if="collapsible" class="pcl-card__chevron" :class="{ open: isOpen }" aria-hidden="true" />
     </div>
 
-    <div v-if="collapsible" class="pcl-card__collapse" :class="{ open: isOpen }">
+    <div v-if="collapsible" class="pcl-card__collapse" :class="{ open: isOpen }" :inert="!isOpen">
       <div class="pcl-card__collapse-inner">
         <div class="pcl-card__body"><slot /></div>
       </div>
@@ -41,6 +48,12 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>();
 const isOpen = ref(props.open);
 
 watch(() => props.open, value => { isOpen.value = value; });
+
+function onTitleKeydown(event: KeyboardEvent) {
+  if (!props.collapsible || event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return;
+  event.preventDefault();
+  if (!event.repeat) toggle();
+}
 
 function toggle() {
   if (!props.collapsible || props.disabled) return;

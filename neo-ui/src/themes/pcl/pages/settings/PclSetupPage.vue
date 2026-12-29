@@ -43,9 +43,9 @@
 
                     <PclCacheSettings v-show="section === 'cache'" />
 
-          <div v-show="section === 'java'" class="pcl-settings-section">
+          <div v-if="javaVisited" v-show="section === 'java'" class="pcl-settings-section">
             <PinnedJavaPaths v-if="!isInstance" :settings="settings" :scope="scope" :busy="busy" :execute="execute" @changed="emit('changed')" />
-            <PclJavaPanel :scope="scope" :settings="settings" :busy="busy" :execute="execute" @changed="emit('changed')" />
+            <PclJavaPanel ref="javaPanel" :scope="scope" :settings="settings" :busy="busy" :execute="execute" @changed="emit('changed')" />
           </div>
 
                     <PclUiSettings v-show="section === 'ui'" />
@@ -138,6 +138,9 @@ const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
 
 const section = ref('launch');
+// Defer the native scan until first visit, then preserve the user's draft.
+const javaVisited = ref(false);
+const javaPanel = ref<InstanceType<typeof PclJavaPanel> | null>(null);
 const instanceStoreWorkspace = ref<InstanceType<typeof InstanceStoreWorkspace> | null>(null);
 const error = ref(''), notice = ref('');
 const isInstance = computed(() => props.scope.scope === 'instance');
@@ -417,6 +420,7 @@ watch(hiddenPclFeatures, () => {
   if (!groups.value.some(group => group.items.some(item => item.id === section.value))) section.value = 'launch';
 }, { deep: true });
 watch(section, value => {
+  if (value === 'java') javaVisited.value = true;
   if (value === 'language') void loadLanguages();
   if (value === 'about' || value === 'logs') void loadRuntime();
   if (value === 'update') void loadUpdate();
@@ -554,6 +558,12 @@ async function onMemoryMode(value: string | number | boolean) {
   }
 }
 function refreshSection(id: string) {
+  if (id === 'java') {
+    if (javaVisited.value) void javaPanel.value?.scan();
+    section.value = id;
+    emit('changed');
+    return;
+  }
   if (id === 'instance-stores') {
     if (section.value === id) void instanceStoreWorkspace.value?.refresh();
     else section.value = id;

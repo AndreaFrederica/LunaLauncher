@@ -26,6 +26,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { createBusyTracker } from '../../../common/runtime/catalog-executor';
 import { launcher } from '../../../boot/launcher-api';
 import { useLauncherSessionStore } from '../../../common/launcher-session';
 import EfCommandBar from '../components/layout/EfCommandBar.vue';
@@ -38,6 +39,7 @@ const instances = computed(() => session.instances);
 const selected = computed(() => session.findInstance(props.instanceId));
 const kind = computed(() => props.kind || 'mods');
 const busy = ref(false);
+const beginOperation = createBusyTracker(busy);
 const toastHost = ref<any>(null);
 
 function showToast(type: 'success' | 'error' | 'info', title: string, message = '') {
@@ -49,7 +51,7 @@ function showToast(type: 'success' | 'error' | 'info', title: string, message = 
 }
 
 async function execute(op: string, parameters: Record<string, unknown> = {}) {
-  busy.value = true;
+  const finish = beginOperation(op);
   try {
     const result = await launcher.execute<any>(op, parameters);
     if (!result.ok) throw new Error(result.error || '操作失败');
@@ -58,7 +60,7 @@ async function execute(op: string, parameters: Record<string, unknown> = {}) {
     showToast('error', '操作失败', error?.message || String(error));
     throw error;
   } finally {
-    busy.value = false;
+    finish();
   }
 }
 async function refresh() {

@@ -244,20 +244,28 @@ pub fn prepare(context: &mut tauri::Context<tauri::Wry>, startup: &crate::startu
     };
     let Ok(native) = &startup.launcher else { return registry };
     registry.preference = native.data_root.join("webui/selection.json");
-    // Keep bootstrap for warnings, explicit overrides and dev-server URLs.
+    // Keep bootstrap for warnings, theme overrides and dev-server URLs.
     if startup.requires_developer_warning() || tauri::is_dev() || dev_server_url().is_some()
-        || std::env::var("LUNA_WEB_UI").is_ok_and(|v| !v.is_empty())
         || std::env::var("LUNA_NEO_THEME").ok().as_deref() == Some("melody")
     {
         return registry;
     }
     let selected = registry.load_startup(&native.data_root);
-    if selected == "builtin" && registry.selected == "builtin" && registry.warning.is_none()
+    // A changed selection still needs the post-arbitration save in select_ui.
+    if selected == registry.selected && registry.warning.is_none()
         && !registry.settings.show_manager_on_start
     {
         if let Some(main) = context.config_mut().app.windows.iter_mut().find(|w| w.label == "main") {
-            main.url = tauri::WebviewUrl::App("index.html".into());
-            registry.active = Some(builtin());
+            if selected == "builtin" {
+                main.url = tauri::WebviewUrl::App("index.html".into());
+                registry.active = Some(builtin());
+            } else if cfg!(windows) {
+                if let Some(entry) = find_entry(&registry.roots, &selected).filter(|e| e.error.is_none()) {
+                    main.url = tauri::WebviewUrl::External(external_url());
+                    main.decorations = entry.native_frame;
+                    registry.active = Some(entry);
+                }
+            }
         }
     }
     registry
@@ -277,8 +285,19 @@ fn builtin() -> Entry {
 }
 
 fn scan(roots: &[Root]) -> Vec<Entry> {
+    scan_matching(roots, None)
+}
+
+fn find_entry(roots: &[Root], id: &str) -> Option<Entry> {
+    scan_matching(roots, Some(id)).into_iter().find(|entry| entry.id == id)
+}
+
+fn scan_matching(roots: &[Root], target: Option<&str>) -> Vec<Entry> {
     let mut entries = vec![builtin()];
     for root in roots {
+        if target.is_some_and(|id| !id.starts_with(&format!("{}/", root.source))) {
+            continue;
+        }
         let Ok(canonical_root) = root.path.canonicalize() else {
             continue;
         };
@@ -286,12 +305,13 @@ fn scan(roots: &[Root]) -> Vec<Entry> {
             continue;
         };
         for child in children.flatten() {
-            if !child.path().is_dir() {
+            let folder = child.file_name().to_string_lossy().into_owned();
+            let id = format!("{}/{}", root.source, folder);
+            if target.is_some_and(|wanted| wanted != id) || !child.path().is_dir() {
                 continue;
             }
-            let folder = child.file_name().to_string_lossy().into_owned();
             let mut entry = Entry {
-                id: format!("{}/{}", root.source, folder),
+                id,
                 name: folder,
                 version: String::new(),
                 description: String::new(),
@@ -335,6 +355,9 @@ fn scan(roots: &[Root]) -> Vec<Entry> {
                 Err(error) => entry.error = Some(error),
             }
             entries.push(entry);
+            if target.is_some() {
+                return entries;
+            }
         }
     }
     entries[1..].sort_by(|a, b| a.id.cmp(&b.id));
@@ -530,6 +553,14 @@ pub fn webui_select(
     select_ui(&app, &state, id, false)
 }
 
+fn external_url() -> tauri::Url {
+    tauri::Url::parse(if cfg!(any(windows, target_os = "android")) {
+        "http://webui.localhost/"
+    } else {
+        "webui://localhost/"
+    }).unwrap()
+}
+
 fn select_ui(app: &tauri::AppHandle, state: &WebUiState, id: String, startup: bool) -> Result<(), String> {
     if app.state::<crate::startup::Startup>().requires_developer_warning() {
         return Err("webui.error.busy".into());
@@ -541,7 +572,7 @@ fn select_ui(app: &tauri::AppHandle, state: &WebUiState, id: String, startup: bo
     let entry = if id == "builtin" {
         builtin()
     } else {
-        match scan(&s.roots).into_iter().find(|e| e.id == id) {
+        match find_entry(&s.roots, &id) {
             Some(entry) if entry.error.is_none() => entry,
             _ if startup => {
                 s.warning = Some(format!("webui.error.selected_unavailable|{id}"));
@@ -563,12 +594,7 @@ fn select_ui(app: &tauri::AppHandle, state: &WebUiState, id: String, startup: bo
             app_url("index.html")
         }
     } else {
-        tauri::Url::parse(if cfg!(any(windows, target_os = "android")) {
-            "http://webui.localhost/"
-        } else {
-            "webui://localhost/"
-        })
-        .unwrap()
+        external_url()
     };
     // Navigation keeps the Tauri process and launcher sidecar alive. Protect
     // request/reply and login interactions from disappearing with the old page.
@@ -806,6 +832,10 @@ mod tests {
             .iter()
             .any(|e| e.id == "data/same-name" && e.name == "Test UI" && !e.native_frame));
         assert_eq!(entries.iter().filter(|e| e.error.is_some()).count(), 2);
+        assert!(!find_entry(&roots, "data/same-name").unwrap().native_frame);
+        assert!(find_entry(&roots, "data/bad-manifest").unwrap().error.is_some());
+        assert!(find_entry(&roots, "install/broken").is_none());
+        assert!(find_entry(&roots, "data/../install/same-name").is_none());
     }
     #[test]
     fn serves_relative_assets_and_rejects_escape_paths() {

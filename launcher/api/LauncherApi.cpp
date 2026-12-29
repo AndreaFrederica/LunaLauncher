@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "LauncherApi.h"
+#include "StartupDiagnostics.h"
+#include <QElapsedTimer>
 #include "InstanceCollaboration.h"
 #include "AsyncTaskRuntime.h"
 #include <QUuid>
@@ -76,6 +78,8 @@ QString validateInput(const QJsonValue& value, const QJsonObject& schema, const 
 
 LauncherApi::LauncherApi(QObject* parent) : QObject(parent), m_sessionId(QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
+    QElapsedTimer timer;
+    timer.start();
     const auto target = objectSchema({ { "instance", stringProperty("Instance ID.") } }, { "instance" });
     registerOperation({ "instance.lock.status", "Read the optional exclusive editing lock.", target, "instances" },
         [this](const QJsonObject& p, UserInteraction&) { return InstanceCollaboration::instance().status(p.value("instance").toString(), sessionId()); });
@@ -93,7 +97,7 @@ LauncherApi::LauncherApi(QObject* parent) : QObject(parent), m_sessionId(QUuid::
     registerLauncherApiInstalledResources(*this);
     registerLauncherApiAccounts(*this);
     registerLauncherApiInstanceManagement(*this);
-    registerOperation({ "api.describe", "Describe all operations and their input schemas." },
+    registerOperation({ "api.describe", "Describe all operations and their input schemas.", objectSchema({}) },
                       [this](const QJsonObject&, UserInteraction&) { return ApiResult::success(describe()); });
     registerOperation({ "task.list",
                         "List tasks tracked by the launcher API, including completed snapshots, nested child tasks, and transfer metadata.",
@@ -153,6 +157,8 @@ LauncherApi::LauncherApi(QObject* parent) : QObject(parent), m_sessionId(QUuid::
             return ApiResult::success(QJsonObject{ { "results", results }, { "complete", complete },
                 { "executed", results.size() }, { "remaining", operations.size() - results.size() }, { "cancelled", isCancellationRequested() } });
         });
+    if (StartupDiagnostics::enabled())
+        qInfo() << "[Startup][API] operations" << m_operations.size() << "registration ms" << timer.elapsed();
 }
 
 LauncherApi::~LauncherApi()

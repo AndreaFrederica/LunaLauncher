@@ -693,12 +693,23 @@ QJsonObject createInstanceShortcut(const QJsonObject& parameters)
                    : ApiResult::failure(QObject::tr("Could not create instance shortcut."));
 }
 
-QJsonObject iconPayload(BaseInstance* inst)
+QJsonObject iconPayload(BaseInstance* inst, QHash<QString, QString>* batch = nullptr)
 {
-    auto icon = APPLICATION->icons()->getInstanceIcon(inst);
+    const auto iconKey = inst->iconKey();
+    const auto payload = [&](const QString& url) {
+        return ApiResult::success(LauncherApiModel::InstanceObject::withIdentity(inst, { { "icon", iconKey }, { "dataUrl", url } }));
+    };
+    // The default is always global. Other keys can resolve to different
+    // files per instance/store, even when their names are identical.
+    if (batch && iconKey == "default" && batch->contains(iconKey))
+        return payload(batch->value(iconKey));
+    QString externalFile;
+    auto icon = APPLICATION->icons()->getInstanceIcon(inst, {}, &externalFile);
+    if (batch && externalFile.isEmpty() && batch->contains(iconKey))
+        return payload(batch->value(iconKey));
     if (icon.isNull()) {
         // The CLI does not initialize a desktop icon theme.
-        const auto key = inst->iconKey() == "default" ? QStringLiteral("grass") : inst->iconKey();
+        const auto key = iconKey == "default" ? QStringLiteral("grass") : iconKey;
         if (!key.contains('/') && !key.contains('\\'))
             icon = QIcon(":/icons/multimc/scalable/instances/" + key + ".svg");
         if (icon.isNull()) icon = QIcon(":/icons/multimc/scalable/instances/grass.svg");
@@ -709,8 +720,9 @@ QJsonObject iconPayload(BaseInstance* inst)
     buffer.open(QIODevice::WriteOnly);
     if (pixmap.isNull() || !pixmap.save(&buffer, "PNG"))
         return ApiResult::failure("Instance icon could not be rendered.");
-    return ApiResult::success(LauncherApiModel::InstanceObject::withIdentity(inst, { { "icon", inst->iconKey() },
-        { "dataUrl", "data:image/png;base64," + QString::fromLatin1(bytes.toBase64()) } }));
+    const auto url = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(bytes.toBase64());
+    if (batch && externalFile.isEmpty()) batch->insert(iconKey, url);
+    return payload(url);
 }
 
 QJsonObject iconLibraryPayload()
@@ -1121,16 +1133,34 @@ void registerInstanceApiOperations(LauncherApi& api)
                                APPLICATION->icons()->directoryChanged(APPLICATION->icons()->getDirectory());
                                return iconPayload(inst);
                            });
-    api.registerOperation({ "instance.icons", "Read every instance icon in one bounded batch for fast dashboard startup.",
-                            objectSchema({}) },
-                           [](const QJsonObject&, UserInteraction&) {
+    api.registerOperation({ "instance.icons", "Read instance icons. With compact=true each row references images[imageIndex] instead of dataUrl.",
+                            objectSchema({ { "compact", ApiSupport::boolean() } }) },
+                           [](const QJsonObject& parameters, UserInteraction&) {
                                APPLICATION->icons()->directoryChanged(APPLICATION->icons()->getDirectory());
-                               QJsonArray icons;
+                               const bool compact = parameters.value("compact").toBool();
+                               QJsonArray icons, images;
+                               QHash<QString, int> indices;
+                               QHash<QString, QString> rendered;
                                for (int i = 0; i < APPLICATION->instances()->count(); ++i) {
-                                   auto payload = iconPayload(APPLICATION->instances()->at(i));
-                                   if (payload.value("ok").toBool()) icons.append(payload.value("data"));
+                                   auto payload = iconPayload(APPLICATION->instances()->at(i), &rendered);
+                                   if (!payload.value("ok").toBool()) continue;
+                                   auto row = payload.value("data").toObject();
+                                   if (compact) {
+                                       // Equal keys can refer to different files in separate stores.
+                                       const auto url = row.take("dataUrl").toString();
+                                       auto index = indices.value(url, -1);
+                                       if (index < 0) {
+                                           index = images.size();
+                                           indices.insert(url, index);
+                                           images.append(url);
+                                       }
+                                       row.insert("imageIndex", index);
+                                   }
+                                   icons.append(row);
                                }
-                               return ApiResult::success(QJsonObject{ { "icons", icons } });
+                               QJsonObject result{ { "icons", icons } };
+                               if (compact) result.insert("images", images);
+                               return ApiResult::success(result);
                            });
      api.registerOperation({ "instance.icon-library", "Read the launcher icon library, including bundled and installed icons.",
                              objectSchema({}) },

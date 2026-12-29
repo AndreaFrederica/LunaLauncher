@@ -369,6 +369,10 @@ class ApiSmoke(unittest.TestCase):
         self.assertEqual(s.call("initialize")["serverInfo"]["name"], "lunalauncher")
         catalog = s.call("launcher/catalog")
         names = {op["name"] for op in catalog["operations"]}
+        for op in catalog["operations"]:
+            self.assertEqual(op.get("inputSchema", {}).get("type"), "object", op["name"])
+        login = next(op for op in catalog["operations"] if op["name"] == "account.login")
+        self.assertEqual(login["inputSchema"]["properties"]["useDeviceCode"]["type"], "boolean")
         ftb = next(op for op in catalog["operations"] if op["name"] == "modpack.ftb-local.import")
         self.assertEqual(ftb["inputSchema"]["properties"]["targetStoreId"]["type"], "string")
         for required in ("resource.search", "resource.install-version", "component.versions", "server.yaml.write",

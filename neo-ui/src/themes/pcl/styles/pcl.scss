@@ -352,6 +352,29 @@
   box-shadow: none;
 }
 
+:root[data-neo-shell="pcl"]:not([data-pcl-main-navigation="vertical"]) {
+  .system-bar-pcl-tabs {
+    width: max-content;
+    max-width: calc(100% - 300px);
+  }
+  .system-bar-pcl-tabs button {
+    white-space: nowrap;
+  }
+  .system-bar-pcl-tabs button span:not(.pcl-icon), .system-bar-title-pcl {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .system-bar-brand { min-width: 0; }
+  .system-bar-drag { max-width: calc(50% - 245px); }
+  @media (max-width: 1060px) {
+    .system-bar-version, .system-bar-title-pcl-subtitle { display: none; }
+    .system-bar-drag { max-width: calc(50% - 218px); padding-left: 6px; }
+    .system-bar-pcl-tabs { max-width: 414px; }
+    .system-bar-pcl-tabs button { margin: 0 3px; padding: 0 8px; gap: 5px; }
+  }
+}
+
 :root[data-neo-shell="pcl"][data-pcl-main-navigation="vertical"] {
   --pcl-main-navigation-width: clamp(112px, calc(128px * var(--pcl-font-scale, 1)), 192px);
 }
@@ -696,10 +719,11 @@
 
 :is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-card__title {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  height: 40px;
+  min-height: 40px;
   padding: 12px 15px 0;
   color: var(--pcl-text);
   font-size: calc(13px * var(--pcl-font-scale, 1));
@@ -737,6 +761,9 @@
 
 :is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-card__title-actions {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  &:not(:empty) { padding-bottom: 8px; }
   align-items: center;
   gap: 4px;
   margin-left: auto;
@@ -1198,6 +1225,22 @@
 @media (max-width: 900px) {
   :is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-form-row {
     grid-template-columns: 132px minmax(220px, 1fr) minmax(140px, 1fr);
+  }
+}
+
+:root[data-neo-shell="pcl"] .pcl-setup-stack {
+  container: settings / inline-size;
+}
+
+@container settings (max-width: 650px) {
+  :root[data-neo-shell="pcl"] .pcl-form-row {
+    grid-template-columns: 118px minmax(0, 1fr);
+  }
+  :root[data-neo-shell="pcl"] .pcl-form-row__control { flex-wrap: wrap; }
+  :root[data-neo-shell="pcl"] .pcl-form-row__hint {
+    grid-column: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

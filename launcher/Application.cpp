@@ -216,6 +216,7 @@ unsigned char qResourceFeatureZstd()
 #endif
 #include <windows.h>
 #include <psapi.h>
+#include <shellapi.h>
 #pragma comment(lib, "Psapi.lib")
 #include <QStyleHints>
 #include "console/WindowsConsole.h"
@@ -371,6 +372,131 @@ std::tuple<QDateTime, QString, QString, QString, QString> read_lock_File(const Q
     }
     return std::make_tuple(timestamp, from, to, target, data_path);
 }
+
+namespace {
+QString resumedRoot;
+
+QString startupDirectoryOverride()
+{
+    return qEnvironmentVariable((BuildConfig.LAUNCHER_NAME.toUpper() + "_DATA_DIR").toUtf8().constData());
+}
+
+bool resolveStartupDirectory(const QString& rootPath, const QString& dirParam, QString& dataPath,
+                             QString& adjustedBy, bool& portable, QString& dataPathError)
+{
+    QString dataDirEnv;
+    if (!dirParam.isEmpty()) {
+        // the dir param. it makes multimc data path point to whatever the user specified
+        // on command line
+        adjustedBy = "Command line";
+        dataPath = dirParam;
+    } else if (dataDirEnv = startupDirectoryOverride(); !dataDirEnv.isEmpty()) {
+        adjustedBy = "System environment";
+        dataPath = dataDirEnv;
+    } else {
+        QDir foo;
+        if (DesktopServices::isSnap()) {
+            foo = QDir(getenv("SNAP_USER_COMMON"));
+        } else {
+            foo = QDir(FS::PathCombine(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), ".."));
+        }
+
+        dataPath = foo.absolutePath();
+        adjustedBy = "Persistent data path";
+
+        QString configuredDataPath;
+        if (!LauncherDataPath::configuredDirectory(rootPath, configuredDataPath, dataPathError)) {
+            return false;
+        }
+        if (!configuredDataPath.isEmpty()) {
+            dataPath = configuredDataPath;
+            adjustedBy = "Installer data path";
+        }
+
+#ifndef Q_OS_MACOS
+        // A completed switch to the user data directory leaves UserData in
+        // place (removing the process working directory is unsafe on Windows)
+        // and disables portable detection until the user switches back.
+        const bool forceSystemData = QFile::exists(FS::PathCombine(rootPath, ".luna-use-system-data"));
+        if (configuredDataPath.isEmpty() && !forceSystemData) {
+            if (auto portableUserData = FS::PathCombine(rootPath, "UserData"); QDir(portableUserData).exists()) {
+                dataPath = portableUserData;
+                adjustedBy = "Portable user data path";
+                portable = true;
+            } else if (QFile::exists(FS::PathCombine(rootPath, "portable.txt"))) {
+                dataPath = rootPath;
+                adjustedBy = "Portable data path";
+                portable = true;
+            }
+        }
+#endif
+    }
+    return true;
+}
+
+void reportStartupContext(const QString& root, const QString& id)
+{
+    const QJsonObject context{ { "dataRoot", root },
+                               { "instanceId", id },
+                               { "developerBuild", DeveloperMode::isEnabled() },
+                               { "developerFullAccess", DeveloperMode::hasFullAccess(root) },
+                               { "systemLocale", QLocale::system().uiLanguages().value(0) } };
+    std::cout << QJsonDocument(context).toJson(QJsonDocument::Compact).constData() << std::endl;
+}
+
+int readStartupResume()
+{
+    // The single-instance winner writes one byte before JSON-RPC. Read
+    // exactly that byte: stdio buffering could swallow the first request.
+    char resume = 0;
+#ifdef Q_OS_WIN
+    DWORD bytes = 0;
+    const bool received = ReadFile(GetStdHandle(STD_INPUT_HANDLE), &resume, 1, &bytes, nullptr) && bytes == 1;
+#else
+    const bool received = ::read(STDIN_FILENO, &resume, 1) == 1;
+#endif
+    return received ? static_cast<unsigned char>(resume) : -1;
+}
+} // namespace
+
+#ifdef Q_OS_WIN
+// Only handle the exact NeoUI invocation. Keep the normal Qt parser for other modes.
+int prepareNeoStartup(int argc, char** argv)
+{
+    if ((argc != 3 && argc != 5) || QByteArray(argv[argc - 1]) != "--mcp" ||
+        QByteArray(argv[argc - 2]) != "--print-startup-context" || (argc == 5 && QByteArray(argv[1]) != "--dir"))
+        return -1;
+
+    // Preserve Unicode paths before QApplication and its platform plugin exist.
+    int count = 0;
+    auto args = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!args)
+        return -1;
+    const auto dir = count == 5 ? QString::fromWCharArray(args[2]) : QString();
+    LocalFree(args);
+    if (count != argc)
+        return -1;
+    wchar_t module[32768];
+    auto length = GetModuleFileNameW(nullptr, module, 32768);
+    if (!length || length >= 32768)
+        return -1;
+    const auto root = QFileInfo(QString::fromWCharArray(module, length)).absolutePath();
+    QCoreApplication::setOrganizationName(BuildConfig.LAUNCHER_NAME);
+    QCoreApplication::setApplicationName(BuildConfig.LAUNCHER_NAME);
+    QString path, source, error;
+    bool portable = false;
+    const auto cwd = QDir::currentPath();
+    if (!resolveStartupDirectory(root, dir, path, source, portable, error) ||
+        !FS::ensureFolderPathExists(path) || !QDir::setCurrent(path))
+        return -1;
+    resumedRoot = QDir::currentPath();
+    if (!QDir::setCurrent(cwd))
+        return 1;
+    reportStartupContext(resumedRoot, ApplicationId::fromPathAndVersion(resumedRoot, BuildConfig.printableVersionString()).toString());
+    const int resume = readStartupResume();
+    return resume == '+' ? -1 : (resume < 0 ? 0 : 1);
+}
+#endif
 
 Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 {
@@ -535,59 +661,10 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 #endif
     }
 
-    QString adjustedBy;
-    QString dataPath;
-    // change folder
-    QString dataDirEnv;
-    QString dirParam = parser.value("dir");
-    if (!dirParam.isEmpty()) {
-        // the dir param. it makes multimc data path point to whatever the user specified
-        // on command line
-        adjustedBy = "Command line";
-        dataPath = dirParam;
-    } else if (dataDirEnv = QProcessEnvironment::systemEnvironment().value(QString("%1_DATA_DIR").arg(BuildConfig.LAUNCHER_NAME.toUpper()));
-               !dataDirEnv.isEmpty()) {
-        adjustedBy = "System environment";
-        dataPath = dataDirEnv;
-    } else {
-        QDir foo;
-        if (DesktopServices::isSnap()) {
-            foo = QDir(getenv("SNAP_USER_COMMON"));
-        } else {
-            foo = QDir(FS::PathCombine(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), ".."));
-        }
-
-        dataPath = foo.absolutePath();
-        adjustedBy = "Persistent data path";
-
-        QString configuredDataPath;
-        QString dataPathError;
-        if (!LauncherDataPath::configuredDirectory(m_rootPath, configuredDataPath, dataPathError)) {
-            showFatalErrorMessage("Invalid launcher data directory.", dataPathError);
-            return;
-        }
-        if (!configuredDataPath.isEmpty()) {
-            dataPath = configuredDataPath;
-            adjustedBy = "Installer data path";
-        }
-
-#ifndef Q_OS_MACOS
-        // A completed switch to the user data directory leaves UserData in
-        // place (removing the process working directory is unsafe on Windows)
-        // and disables portable detection until the user switches back.
-        const bool forceSystemData = QFile::exists(FS::PathCombine(m_rootPath, ".luna-use-system-data"));
-        if (configuredDataPath.isEmpty() && !forceSystemData) {
-            if (auto portableUserData = FS::PathCombine(m_rootPath, "UserData"); QDir(portableUserData).exists()) {
-                dataPath = portableUserData;
-                adjustedBy = "Portable user data path";
-                m_portable = true;
-            } else if (QFile::exists(FS::PathCombine(m_rootPath, "portable.txt"))) {
-                dataPath = m_rootPath;
-                adjustedBy = "Portable data path";
-                m_portable = true;
-            }
-        }
-#endif
+    QString adjustedBy, dataPath, dataPathError;
+    if (!resolveStartupDirectory(m_rootPath, parser.value("dir"), dataPath, adjustedBy, m_portable, dataPathError)) {
+        showFatalErrorMessage("Invalid launcher data directory.", dataPathError);
+        return;
     }
 
     if (!FS::ensureFolderPathExists(dataPath)) {
@@ -624,31 +701,25 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
      * We want to initialize this before logging to avoid messing with the log of a potential already running copy.
      */
     auto appID = ApplicationId::fromPathAndVersion(QDir::currentPath(), BuildConfig.printableVersionString());
-    if (parser.isSet("print-startup-context")) {
+    if (!resumedRoot.isEmpty()) {
+        // Never acquire a different directory after the host arbitrated.
+        if (resumedRoot != m_dataPath || !m_cliOptions.mcp) {
+            std::cerr << "Startup data directory changed during arbitration." << std::endl;
+            m_status = Application::Failed;
+            return;
+        }
+    } else if (parser.isSet("print-startup-context")) {
         // Native and Web UIs must agree on portable/environment/--dir resolution.
         // This query is safe while another backend owns the directory: it returns
         // before acquiring LocalPeer or opening logs, settings and accounts.
-        const QJsonObject context{ { "dataRoot", m_dataPath },
-                                   { "instanceId", appID.toString() },
-                                   { "developerBuild", DeveloperMode::isEnabled() },
-                                   { "developerFullAccess", DeveloperMode::hasFullAccess(m_dataPath) },
-                                   { "systemLocale", QLocale::system().uiLanguages().value(0) } };
-        std::cout << QJsonDocument(context).toJson(QJsonDocument::Compact).constData() << std::endl;
+        reportStartupContext(m_dataPath, appID.toString());
         if (!m_cliOptions.mcp) {
             m_status = Application::Succeeded;
             return;
         }
-        // The single-instance winner writes one byte before JSON-RPC. Read
-        // exactly that byte: stdio buffering could swallow the first request.
-        char resume = 0;
-#ifdef Q_OS_WIN
-        DWORD bytes = 0;
-        const bool received = ReadFile(GetStdHandle(STD_INPUT_HANDLE), &resume, 1, &bytes, nullptr) && bytes == 1;
-#else
-        const bool received = ::read(STDIN_FILENO, &resume, 1) == 1;
-#endif
-        if (!received || resume != '+') {
-            m_status = received ? Application::Failed : Application::Succeeded;
+        const int resume = readStartupResume();
+        if (resume != '+') {
+            m_status = resume < 0 ? Application::Succeeded : Application::Failed;
             return;
         }
     }
@@ -754,7 +825,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
         // search the dataPath()
         // seach app data standard path
-        if (!foundLoggingRules && !isPortable() && dirParam.isEmpty() && dataDirEnv.isEmpty()) {
+        if (!foundLoggingRules && !isPortable() && parser.value("dir").isEmpty() && startupDirectoryOverride().isEmpty()) {
             logRulesPath = QStandardPaths::locate(QStandardPaths::AppDataLocation, FS::PathCombine("..", logRulesFile));
             if (!logRulesPath.isEmpty()) {
                 qInfo() << "Found" << logRulesPath << "...";
@@ -988,23 +1059,32 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         defaultMonospace = "Monospace";
 #endif
 
-        // resolve the font so the default actually matches
-        QFont consoleFont;
-        consoleFont.setFamily(defaultMonospace);
-        consoleFont.setStyleHint(QFont::Monospace);
-        consoleFont.setFixedPitch(true);
-        QElapsedTimer fontResolveTimer;
-        fontResolveTimer.start();
-        QFontInfo consoleFontInfo(consoleFont);
-        QString resolvedDefaultMonospace = consoleFontInfo.family();
-        if (StartupDiagnostics::enabled()) {
-            qInfo() << "[Startup][Fonts] Console font resolution ms" << fontResolveTimer.elapsed();
-        }
-        QFont resolvedFont(resolvedDefaultMonospace);
-        qDebug() << "Detected default console font:" << resolvedDefaultMonospace
-                 << ", substitutions:" << resolvedFont.substitutions().join(',');
+        // A Windows MCP host has no console widget at startup. Use the
+        // Windows monospace family directly and leave fallback to Qt when
+        // a Classic console is actually created. Saved fonts still win.
+#ifdef Q_OS_WIN
+        if (m_cliOptions.mcp) {
+            m_settings->registerSetting("ConsoleFont", QStringLiteral("Courier New"));
+        } else
+#endif
+        {
+            QFont consoleFont;
+            consoleFont.setFamily(defaultMonospace);
+            consoleFont.setStyleHint(QFont::Monospace);
+            consoleFont.setFixedPitch(true);
+            QElapsedTimer fontResolveTimer;
+            fontResolveTimer.start();
+            QFontInfo consoleFontInfo(consoleFont);
+            QString resolvedDefaultMonospace = consoleFontInfo.family();
+            if (StartupDiagnostics::enabled()) {
+                qInfo() << "[Startup][Fonts] Console font resolution ms" << fontResolveTimer.elapsed();
+            }
+            QFont resolvedFont(resolvedDefaultMonospace);
+            qDebug() << "Detected default console font:" << resolvedDefaultMonospace
+                     << ", substitutions:" << resolvedFont.substitutions().join(',');
 
-        m_settings->registerSetting("ConsoleFont", resolvedDefaultMonospace);
+            m_settings->registerSetting("ConsoleFont", resolvedDefaultMonospace);
+        }
         m_settings->registerSetting("ConsoleFontSize", defaultSize);
         m_settings->registerSetting("ConsoleMaxLines", 100000);
         m_settings->registerSetting("ConsoleOverflowStop", true);
@@ -1406,6 +1486,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         const auto registryPath = QDir::current().filePath(QStringLiteral("instance-stores.json"));
         QString registryError;
         m_instanceStores = std::make_unique<InstanceStoreRegistry>(InstanceStoreRegistry::load(registryPath, &registryError));
+        const auto originalStores = m_instanceStores->toJson();
         if (!registryError.isEmpty())
             qWarning() << "Could not load instance store registry:" << registryError;
 
@@ -1441,7 +1522,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             qWarning() << "Could not create vanilla instance directory:" << vanillaPath;
         }
         m_instanceStores->normalize(m_rootPath, m_portable);
-        if (!m_instanceStores->save(registryPath, &registryError) && !registryError.isEmpty())
+        if (m_instanceStores->toJson() != originalStores && !m_instanceStores->save(registryPath, &registryError) && !registryError.isEmpty())
             qWarning() << "Could not save instance store registry:" << registryError;
 
         QStringList prismDirs;
@@ -1576,8 +1657,13 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             static_cast<INISettingsObject*>(m_settings.get())->resumeSaveWithoutFlush();
         m_status = Application::Initialized;
         if (m_cliOptions.mcp) {
+            QElapsedTimer sessionTimer;
+            sessionTimer.start();
             m_mcpListener = McpServer::listenForNeoUi(appID.toString(), this);
+            const auto listenMs = sessionTimer.restart();
             auto* server = createMcpSession();
+            if (StartupDiagnostics::enabled())
+                qInfo() << "[Startup][MCP] listen ms" << listenMs << "session ms" << sessionTimer.elapsed();
             connect(server, &McpServer::stdioClosed, this, [this] { m_exitWhenIdle = true; });
             QMetaObject::invokeMethod(server, &McpServer::start, Qt::QueuedConnection);
             replayClassicMessages();
@@ -3144,9 +3230,19 @@ QJsonObject Application::startupStatus() const
     const bool javaRequired = m_settings && !(BuildConfig.JAVA_DOWNLOADER_ENABLED && m_settings->get("AutomaticJavaDownload").toBool()) &&
                               !m_settings->get("IgnoreJavaWizard").toBool() &&
                               FS::ResolveExecutable(m_settings->get("JavaPath").toString()).isNull();
-    const bool appearanceRequired = m_settings &&
-        (!themeManager()->isValidApplicationTheme(m_settings->get("ApplicationTheme").toString()) ||
-         !themeManager()->isValidIconTheme(m_settings->get("IconTheme").toString()));
+    const bool appearanceRequired = m_settings && [this] {
+        const auto theme = m_settings->get("ApplicationTheme").toString();
+        const auto icons = m_settings->get("IconTheme").toString();
+        if (theme.isEmpty() || icons.isEmpty())
+            return true;
+        // The wizard defaults use a compiled widget theme and bundled icons.
+        // Check the actual icon metadata without scanning custom themes and
+        // background packs. Keep full discovery for any other combination.
+        if (!m_themeManager && theme == "dark" && icons == "pe_colored" &&
+            IconTheme(icons, QStringLiteral(":/icons/pe_colored")).load())
+            return false;
+        return !themeManager()->isValidApplicationTheme(theme) || !themeManager()->isValidIconTheme(icons);
+    }();
     const bool javaQuestionRequired = m_settings && BuildConfig.JAVA_DOWNLOADER_ENABLED && !javaRequired &&
         !m_settings->get("AutomaticJavaDownload").toBool() && !m_settings->get("AutomaticJavaSwitch").toBool() &&
         !m_settings->get("UserAskedAboutAutomaticJavaDownload").toBool();

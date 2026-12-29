@@ -14,6 +14,7 @@
  */
 
 #include "Setting.h"
+#include "DeferredDefault.h"
 #include "settings/SettingsObject.h"
 
 Setting::Setting(QStringList synonyms, QVariant defVal) : QObject(), m_synonyms(synonyms), m_defVal(defVal) {}
@@ -29,6 +30,8 @@ QVariant Setting::get() const
 
 QVariant Setting::defValue() const
 {
+    if (m_defVal.metaType() == QMetaType::fromType<DeferredDefault>())
+        return m_defVal.value<DeferredDefault>().resolve();
     return m_defVal;
 }
 

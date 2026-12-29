@@ -153,8 +153,9 @@ void InstanceCollaboration::reconcile()
         auto onSetting = [this, id, model](const Setting& key) {
             if (m_models.value(id) == model) notify(id, { settingField(key.id()), "settings" });
         };
-        connect(model->settings(), &SettingsObject::SettingChanged, this, onSetting);
-        connect(model->settings(), &SettingsObject::settingReset, this, onSetting);
+        const auto* settings = m_list->settingsSignalsAt(i);
+        connect(settings, &SettingsObject::SettingChanged, this, onSetting);
+        connect(settings, &SettingsObject::settingReset, this, onSetting);
         connect(model, &BaseInstance::runningStatusChanged, this, [this, id, model] {
             if (m_models.value(id) == model) notify(id, { "running" });
         });

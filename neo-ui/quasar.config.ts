@@ -9,6 +9,16 @@ export default configure(() => ({
     extendViteConf(viteConf) {
       viteConf.build ??= {};
       viteConf.build.chunkSizeWarningLimit = 2000;
+      // Load the root's static dependencies in one protocol request. Dynamic
+      // shells and pages keep their own chunks and stay lazy.
+      viteConf.build.rolldownOptions ??= {};
+      viteConf.build.rolldownOptions.output = {
+        ...viteConf.build.rolldownOptions.output,
+        codeSplitting: { groups: [
+          { name: 'neo-root', test: /[\/]NeoRoot\.vue$/, priority: 2, includeDependenciesRecursively: true },
+          { name: 'neo-home', test: /[\/]src[\/]App\.vue$/, priority: 1, includeDependenciesRecursively: true },
+        ] },
+      };
       if (process.send) {
         viteConf.plugins ??= [];
         viteConf.plugins.push({

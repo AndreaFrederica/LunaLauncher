@@ -245,6 +245,7 @@ async function submitLogin() {
       }
     : loginType.value === 'littleskin' ? littleSkinLogin(loginForm) : { type: loginType.value, ...loginForm };
   delete payload.littleSkinMode;
+  delete payload.microsoftMode;
   if (loginType.value === 'microsoft') payload.useDeviceCode = loginForm.microsoftMode !== 'oauth';
   if (loginType.value === 'offline' && runtimeInfo.value?.restrictedOfflineName) {
     payload.username = runtimeInfo.value.restrictedOfflineName;

@@ -7,6 +7,7 @@
 #include "BaseInstance.h"
 #include "launch/LaunchTask.h"
 #include "settings/SettingsObject.h"
+#include "settings/DeferredDefault.h"
 
 class JVisualVM : public BaseProfiler {
     Q_OBJECT
@@ -55,11 +56,13 @@ void JVisualVM::beginProfilingImpl(LaunchTask* process)
 
 void JVisualVMFactory::registerSettings(SettingsObject* settings)
 {
-    QString defaultValue = QStandardPaths::findExecutable("jvisualvm");
-    if (defaultValue.isNull()) {
-        defaultValue = QStandardPaths::findExecutable("visualvm");
-    }
-    settings->registerSetting("JVisualVMPath", defaultValue);
+    settings->registerSetting("JVisualVMPath", QVariant::fromValue(DeferredDefault{ []() -> QVariant {
+        static const QString path = [] {
+            const auto legacy = QStandardPaths::findExecutable("jvisualvm");
+            return legacy.isNull() ? QStandardPaths::findExecutable("visualvm") : legacy;
+        }();
+        return path;
+    } }));
     globalSettings = settings;
 }
 

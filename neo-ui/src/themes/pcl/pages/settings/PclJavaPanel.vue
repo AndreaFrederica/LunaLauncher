@@ -176,7 +176,7 @@ function flag(key: string) {
   return typeof value === 'string' ? ['true', '1', 'yes', 'on'].includes(value.trim().toLowerCase()) : Boolean(value);
 }
 const launcherAutomatic = ref(true);
-watch(() => [props.scope.scope, props.scope.instance], async (_, __, cleanUp) => {
+watch([() => props.scope.scope, () => props.scope.instance], async (_, __, cleanUp) => {
   if (!isInstance.value) return;
   let active = true;
   cleanUp(() => { active = false; });
@@ -204,8 +204,8 @@ watch(selectedPath, value => { manualPath.value = value; });
 function message(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
 }
-async function perform(action: () => Promise<void>) {
-  if (props.busy || localBusy.value) return;
+async function perform(action: () => Promise<void>, background = false) {
+  if (localBusy.value || (props.busy && !background)) return;
   error.value = '';
   localBusy.value = true;
   try {
@@ -221,8 +221,9 @@ async function fetchInstalled() {
   installed.value = Array.isArray(result) ? result : (result?.runtimes || []);
 }
 function scan() {
-  return perform(fetchInstalled);
+  return perform(fetchInstalled, true);
 }
+defineExpose({ scan });
 function diagnose() {
   return perform(async () => {
     diagnostic.value = await props.execute('java.diagnose', {
@@ -403,9 +404,8 @@ function runtimeTitle(runtime: any): string {
   return t('java.runtimeNamed', { version: runtime.version || runtime.id || t('java.unknownVersion') });
 }
 function runtimeInfo(runtime: any): string {
-  const bits = runtime.is64Bit ? t('java.bits64') : t('java.bits32');
-  const architecture = runtime.architecture ? ` · ${runtime.architecture}` : '';
-  return `${bits}${architecture} · ${runtime.path}`;
+  const bits = typeof runtime.is64Bit === 'boolean' ? t(runtime.is64Bit ? 'java.bits64' : 'java.bits32') : '';
+  return [bits, runtime.architecture, runtime.path].filter(Boolean).join(' · ');
 }
 
 onMounted(() => {

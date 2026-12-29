@@ -2,10 +2,10 @@
   <section class="pcl-launch">
     <div class="pcl-launch-stage">
       <div v-show="!selectionOpen" class="pcl-launch-grid" :class="{ 'is-classic': preferences.pclNavLayout === 'mmc-classic', 'classic-left': preferences.pclClassicSide === 'left' }">
-                <PclLaunchInputPanel v-show="preferences.pclNavLayout !== 'mmc-classic'" />
+                <PclLaunchInputPanel v-if="preferences.pclNavLayout !== 'mmc-classic'" />
 
         <PclClassicSidebar
-          v-show="preferences.pclNavLayout === 'mmc-classic'"
+          v-if="preferences.pclNavLayout === 'mmc-classic'"
           :instance="selected"
           :icon="selected ? icons[selected.id] : undefined"
           :account="activeAccount"
@@ -27,7 +27,7 @@
                 <PclLaunchHomePanel v-show="!selectionOpen" />
       </div>
 
-      <PclInstanceSelectView ref="instancePicker" v-show="selectionOpen" :instances="instances" :icons="icons" :selected="selected" @back="selectionOpen = false" @select="selectInstance" @download="emit('download')" @action="(instance, action) => emit('instance-action', instance, action)" />
+      <PclInstanceSelectView v-if="pickerVisited" ref="instancePicker" v-show="selectionOpen" :instances="instances" :icons="icons" :selected="selected" @back="selectionOpen = false" @select="selectInstance" @download="emit('download')" @action="(instance, action) => emit('instance-action', instance, action)" />
     </div>
 
     <PclLaunchProgressDialog
@@ -127,11 +127,14 @@ const props = defineProps<{ selected?: any; icon?: string; busy: boolean; notice
 const emit = defineEmits<{ launch: []; cancel: []; select: [instance: any]; 'open-folder': []; settings: []; refresh: []; download: []; tasks: []; 'clear-log': []; 'select-console-instance': [id: string]; 'account-change': [id: string]; 'account-page': [mode: 'add' | 'manage']; 'instance-action': [instance: any, action: string]; 'quick-launch': [instance: any, switchSelected: boolean]; 'launch-instance': [instance: any]; 'edit-instance': [instance: any]; 'open-instance-folder': [instance: any]; 'connect-server': [address: string] }>();
 const { selected, busy, notice, error, instances, icons } = toRefs(props);
 const instancePicker = ref<InstanceType<typeof PclInstanceSelectView> | null>(null);
-function openGroupSelection() {
+async function openGroupSelection() {
   selectionOpen.value = true;
+  await nextTick();
   instancePicker.value?.startGrouping();
 }
 const selectionOpen = ref(false), accountMenu = ref(false), hintDialog = ref(false), hintCode = ref<any>('');
+const pickerVisited = ref(false);
+watch(selectionOpen, open => { if (open) pickerVisited.value = true; });
 const accounts = computed(() => props.accounts || []);
 const accountId = computed(() => props.accountId || '');
 const launchState = computed<LaunchState>(() => props.launchState || (props.busy ? 'loading' : props.instances.length ? (props.selected ? 'launch' : 'disabled') : 'download'));
@@ -209,10 +212,15 @@ const homeInstanceMaxHeight = computed(() => {
   const rowHeight = Math.round(font * (homeInstanceUsesBelow.value ? 5.2 : 2.75));
   return `${rowHeight * rows + 6 * Math.max(0, rows - 1) + 8}px`;
 });
+const homeCollator = new Intl.Collator('zh-CN');
+function homeVersion(item: any) {
+  return String(item.runtime?.minecraftVersion || item.runtime?.minecraft || item.minecraftVersion || '');
+}
 const orderedInstances = computed(() => {
   const list = [...props.instances];
-  if (preferences.pclHomeInstanceSort === 'name') return list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN'));
-  if (preferences.pclHomeInstanceSort === 'version') return list.sort((a, b) => String(a.runtime?.minecraftVersion || a.runtime?.minecraft || a.minecraftVersion || '').localeCompare(String(b.runtime?.minecraftVersion || b.runtime?.minecraft || b.minecraftVersion || ''), 'zh-CN'));
+  if (preferences.pclHomeInstanceSort === 'name') return list.sort((a, b) => homeCollator.compare(String(a.name || ''), String(b.name || '')));
+  if (preferences.pclHomeInstanceSort === 'version') return list.sort((a, b) => homeCollator.compare(homeVersion(a), homeVersion(b)));
+  if (!preferences.pclHomeInstanceOrder.length) return list;
   const rank = new Map(preferences.pclHomeInstanceOrder.map((id, index) => [id, index]));
   return list.sort((a, b) => (rank.get(a.id) ?? 100000) - (rank.get(b.id) ?? 100000));
 });

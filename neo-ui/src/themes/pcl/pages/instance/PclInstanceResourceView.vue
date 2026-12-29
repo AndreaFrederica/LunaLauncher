@@ -8,7 +8,7 @@
         <PclIconButton icon="layout-list" :label="t('resource.list')" :size="32" :class="{ active: viewMode === 'list' }" @click="setView('list')" />
       </div>
       <PclButton v-if="catalogKind" variant="highlight" icon="download" :disabled="busy" @click="openDownload">{{ t('resource.download', { kind: kindLabel }) }}</PclButton>
-      <PclButton icon="refresh-cw" :disabled="busy || loading || localBusy" @click="update">{{ t('resource.refresh') }}</PclButton>
+      <PclButton icon="refresh-cw" :disabled="busy || loading || localBusy" @click="load">{{ t('resource.refresh') }}</PclButton>
       <PclButton icon="rotate-ccw" :disabled="busy || loading || localBusy" @click="update">{{ t('resource.rescan') }}</PclButton>
       <PclButton v-if="props.kind === 'mods'" icon="sparkles" :disabled="busy || loading || localBusy || !resources.length" @click="autoCategorize">
         {{ autoCategorizing ? t('resource.autoCategorizing') : t('resource.autoCategorize') }}
@@ -646,6 +646,7 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
 
 .pcl-resource-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   margin-bottom: 10px;
@@ -670,7 +671,8 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
 }
 
 .pcl-resource-query {
-  width: 240px;
+  flex: 1 1 180px;
+  min-width: min(160px, 100%);
 }
 
 .pcl-resource-view-toggle {

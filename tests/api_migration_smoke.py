@@ -76,6 +76,85 @@ class ApiMigrationSmoke(unittest.TestCase):
     def reject(self, operation, **params):
         self.check_result(self.sidecar.execute(operation, **params), operation, False)
 
+    def test_small_home_skips_index(self):
+        self.sidecar.close()
+        for i in range(126):
+            folder = self.root / 'instances' / f'small-{i:03}'
+            folder.mkdir()
+            (folder / 'instance.cfg').write_bytes((self.client / 'instance.cfg').read_bytes())
+            (folder / 'mmc-pack.json').write_bytes((self.client / 'mmc-pack.json').read_bytes())
+        self.start_sidecar()
+        self.assertEqual(len(self.ok('instance.list', home=True)), 127)
+        self.assertFalse((self.root / 'cache' / 'instance-summaries-v1.json').exists())
+
+    def test_home_summaries(self):
+        pack = self.client / 'mmc-pack.json'
+        cache = self.root / 'cache' / 'instance-summaries-v1.json'
+        self.sidecar.close()
+        for i in range(127):
+            folder = self.root / 'instances' / f'copy-{i:03}'
+            folder.mkdir()
+            (folder / 'instance.cfg').write_bytes((self.client / 'instance.cfg').read_bytes())
+            (folder / 'mmc-pack.json').write_bytes(pack.read_bytes())
+        self.start_sidecar()
+        def version():
+            row = next(item for item in self.ok('instance.list', home=True) if item['id'] == INSTANCE)
+            return row['minecraftVersion'], row['loaderType'], row['loaderVersion']
+        pack.write_text(json.dumps({'formatVersion': 1, 'components': [
+            {'uid': 'net.minecraft', 'version': '1.20.1'},
+            {'uid': 'net.fabricmc.fabric-loader', 'version': '0.16.0'}]}))
+        self.assertEqual(version(), ('1.20.1', 'fabric', '0.16.0'))
+        stamp = cache.stat().st_mtime_ns
+        self.sidecar.close()
+        self.start_sidecar()
+        self.assertEqual(version(), ('1.20.1', 'fabric', '0.16.0'))
+        self.assertEqual(cache.stat().st_mtime_ns, stamp)
+        stat = pack.stat()
+        pack.write_text(pack.read_text().replace('1.20.1', '1.20.2'))
+        os.utime(pack, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        self.assertEqual(version(), ('1.20.2', 'fabric', '0.16.0'))
+        pack.write_text('broken')
+        self.assertEqual(version()[1], 'unknown')
+        self.sidecar.close()
+        cache.write_text('broken')
+        pack.write_text('{"formatVersion":1,"components":[]}')
+        self.start_sidecar()
+        self.assertEqual(version(), ('', 'vanilla', ''))
+        self.assertTrue(json.loads(cache.read_text()))
+
+    def test_progressive_subscription(self):
+        self.sidecar.close()
+        for i in range(160):
+            folder = self.root / 'instances' / f'watch-{i:03}'
+            (folder / '.minecraft' / 'mods').mkdir(parents=True)
+            (folder / 'instance.cfg').write_bytes((self.client / 'instance.cfg').read_bytes())
+            (folder / 'mmc-pack.json').write_bytes((self.client / 'mmc-pack.json').read_bytes())
+        self.start_sidecar()
+        rows = self.ok('instance.list', home=True)
+        preferred = rows[-1]
+        sub = self.ok('instance.changes.subscribe', progressive=True, preferred=preferred['reference'])
+        folder = self.root / 'instances' / preferred['id'] / '.minecraft' / 'mods'
+        folder.mkdir(exist_ok=True)
+        (folder / 'changed.jar').touch()
+        deadline = time.monotonic() + 15
+        while True:
+            events = self.ok('event.poll', subscriptionId=sub['subscriptionId'], after=0)['events']
+            if any(e['instance'] == preferred['id'] and 'resources' in e['fields'] for e in events):
+                break
+            self.assertLess(time.monotonic(), deadline, events)
+            time.sleep(.05)
+        # A synchronous editor joining mid-registration must have full coverage.
+        editor = self.ok('instance.changes.subscribe')
+        other = next(row for row in rows if row['id'] != preferred['id'] and row['id'].startswith('watch-'))
+        (self.root / 'instances' / other['id'] / '.minecraft' / 'mods' / 'later.jar').touch()
+        deadline = time.monotonic() + 10
+        while True:
+            events = self.ok('event.poll', subscriptionId=editor['subscriptionId'], after=0)['events']
+            if any(e['instance'] == other['id'] and 'resources' in e['fields'] for e in events):
+                break
+            self.assertLess(time.monotonic(), deadline, events)
+            time.sleep(.05)
+
     def test_catalog(self):
         entries = self.sidecar.call('launcher/catalog')['operations']
         schemas = {item['name']: item['inputSchema'] for item in entries if 'inputSchema' in item}
@@ -93,6 +172,44 @@ class ApiMigrationSmoke(unittest.TestCase):
                                  ('resource.list', 'world'), ('api.batch', 'stopOnError')]:
             self.assertIn(field, schemas[operation]['properties'])
         self.assertIs(schemas['resource.list']['properties']['includeIcons']['default'], True)
+
+    def test_deferred_defaults_and_instance_settings(self):
+        # Populate the PATH directory after startup. Only the first request
+        # for the default should probe it. No executable is ever launched.
+        self.sidecar.close()
+        tools = self.root / 'tool fixtures'
+        tools.mkdir()
+        packs = self.client / '.minecraft' / 'custompacks'
+        packs.mkdir()
+        with (self.client / 'instance.cfg').open('a', encoding='utf-8') as config:
+            config.write('\nGlobalDataPacksPath=custompacks\n')
+        self.env['PATH'] = str(tools) + os.pathsep + os.environ.get('PATH', '')
+        self.start_sidecar()
+        self.ok('instance.list')
+        visualvm = tools / ('jvisualvm.exe' if os.name == 'nt' else 'jvisualvm')
+        visualvm.touch(mode=0o755)
+        key = dict(scope='launcher', key='JVisualVMPath')
+        row = self.ok('settings.get', **key)
+        self.assertEqual(Path(row['default']), visualvm)
+        self.assertEqual(row['default'], row['value'])
+        self.ok('settings.set', **key, value='custom-profiler')
+        self.assertEqual(self.ok('settings.get', **key)['value'], 'custom-profiler')
+        self.assertEqual(Path(self.ok('settings.reset', **key)['value']), visualvm)
+
+        changes = self.ok('instance.changes.subscribe')['subscriptionId']
+        (packs / 'pack.zip').touch()
+        deadline = time.monotonic() + 5
+        while True:
+            events = self.ok('event.poll', subscriptionId=changes, after=0)['events']
+            if any('resources' in event['fields'] for event in events):
+                break
+            self.assertLess(time.monotonic(), deadline, events)
+            time.sleep(.05)
+        instance_key = dict(scope='instance', instance=INSTANCE, key='MinMemAlloc')
+        self.ok('settings.set', **instance_key, value=512)
+        self.assertEqual(self.ok('settings.get', **instance_key)['value'], 512)
+        events = self.ok('event.poll', subscriptionId=changes, after=0)['events']
+        self.assertTrue(any('settings' in event['fields'] for event in events), events)
 
     def test_settings(self):
         toggle = dict(scope='launcher', key='CacheDownloadArtifacts')
@@ -184,6 +301,33 @@ class ApiMigrationSmoke(unittest.TestCase):
         self.assertFalse(self.client.exists())
         self.ok('instance.undo-delete')
         self.assertEqual(marker.read_text(), 'preserved')
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows recycle bin')
+    def test_other_instance_after_trash(self):
+        original = self.ok('instance.info', instance=INSTANCE)['reference']
+        other = self.ok('instance.copy', instance=original, name='survivor')['reference']
+        self.ok('instance.changes.subscribe')
+        self.ok('instance.resources.subscribe', instance=original)
+        console = self.ok('instance.console.subscribe', instance=original)
+        self.ok('instance.delete', instance=original, confirm=True)
+        self.ok('event.unsubscribe', subscriptionId=console['subscriptionId'])
+        remaining, = self.ok('instance.list')
+        self.assertEqual(remaining['reference'], other)
+        self.assertEqual(self.ok('instance.info', instance=other)['name'], 'survivor')
+        self.ok('settings.list', scope='instance', instance=other)
+        self.ok('instance.console.subscribe', instance=other)
+        result = self.sidecar.call('launcher/execute', dict(operation='neo.task.start', parameters=dict(
+            operation='instance.launch', priority='high', parameters={'instance': other, 'account': 'missing-fixture'})))
+        self.assertTrue(result['ok'], result)
+        task = result['data']
+        deadline = time.monotonic() + 10
+        while not task['finished']:
+            self.assertLess(time.monotonic(), deadline, task)
+            time.sleep(0.05)
+            task = self.sidecar.ok('neo.task.status', taskId=task['taskId'])
+        self.assertEqual(task['state'], 'failed', task)
+        self.assertIn('account', task['error'].lower(), task)
+        self.ok('instance.undo-delete')
 
     def test_reference_after_restart_and_world_copy(self):
         original = self.ok('instance.info', instance=INSTANCE)['reference']

@@ -647,8 +647,6 @@ Task::Ptr downloadPackageTask(const QString& componentUid, const QString& versio
 
 bool normalizeInstance(const QString& root)
 {
-    constexpr auto legacyUid = "net.minecraftforge";
-
     const auto packPath = FS::PathCombine(root, "mmc-pack.json");
     QFile packFile(packPath);
     if (!packFile.open(QIODevice::ReadOnly)) {
@@ -663,6 +661,13 @@ bool normalizeInstance(const QString& root)
         return false;
     }
 
+    return normalizeInstance(root, packDocument);
+}
+
+bool normalizeInstance(const QString& root, QJsonDocument& packDocument)
+{
+    constexpr auto legacyUid = "net.minecraftforge";
+    const auto packPath = FS::PathCombine(root, "mmc-pack.json");
     auto packRoot = packDocument.object();
     auto components = packRoot.value("components").toArray();
     const bool overwrite = APPLICATION_DYN && APPLICATION->settings()->get("OverwriteForgeUid").toBool();
@@ -736,7 +741,10 @@ bool normalizeInstance(const QString& root)
             return false;
         components.replace(index, component);
         packRoot.insert("components", components);
-        return writeJsonFile(packPath, QJsonDocument(packRoot));
+        if (!writeJsonFile(packPath, QJsonDocument(packRoot)))
+            return false;
+        packDocument.setObject(packRoot);
+        return true;
     }
 
     component.insert("uid", targetUid);
@@ -764,6 +772,7 @@ bool normalizeInstance(const QString& root)
             QFile::remove(targetPath);
         return false;
     }
+    packDocument.setObject(packRoot);
     if (!QFile::remove(sourcePath))
         qWarning() << "Could not remove previous loader patch:" << sourcePath;
     return true;

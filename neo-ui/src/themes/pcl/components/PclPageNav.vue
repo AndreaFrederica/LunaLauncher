@@ -21,7 +21,8 @@
           :tabindex="0"
           :title="t('common.refresh')"
           @click.stop="emit('refresh', item.id)"
-          @keydown.enter.stop="emit('refresh', item.id)"
+          @keydown.enter.stop.prevent="emit('refresh', item.id)"
+          @keydown.space.stop.prevent="emit('refresh', item.id)"
         >
           <PclIcon name="refresh-cw" :size="15" />
         </span>

@@ -12,11 +12,13 @@ import type {
 import { createInstanceIdentity } from './index';
 import { createInstanceChanges } from './instance-changes';
 import { formatError } from '../common/formatError';
+import { isBackgroundOperation } from '../common/runtime/catalog-executor';
 
 type QueueEntry = {
   operation: string;
   parameters: Record<string, unknown>;
   priority: ClientPriority;
+  barrier: boolean;
   resolve: (value: ApiResult<any>) => void;
   reject: (reason?: unknown) => void;
 };
@@ -38,6 +40,10 @@ const READ_ONLY_TTL: Record<string, number> = {
   'authentication.helper.status': 5_000,
   'scheduler.status': 500,
 };
+
+// These snapshots do not consume one another's aliases or require an
+// interaction. Everything else keeps exclusive access to the regular queue.
+const HOME_READS = new Set(['instance.list', 'account.list', 'startup.status']);
 
 const HIGH_PRIORITY = new Set([
   'runtime.info', 'startup.status', 'runtime.memory', 'instance.list', 'instance.info', 'instance.icons', 'instance.icon-library', 'account.list',
@@ -67,7 +73,7 @@ export function createLunaClient(options: ClientOptions): LunaClient {
   const cache = new Map<string, { expires: number; value: ApiResult<any> }>();
   const inflight = new Map<string, Promise<ApiResult<any>>>();
   const stats = new Map<string, { calls: number; totalMs: number; maxMs: number; slow: number; cacheHits: number }>();
-  let running = false;
+  const active = new Set<string>();
 
   function requireDesktop(): void {
     if (options.isDesktop && !options.isDesktop()) {
@@ -79,6 +85,18 @@ export function createLunaClient(options: ClientOptions): LunaClient {
     requireDesktop();
     return transport.invoke<T>('launcher_request', { method, parameters })
       .catch(error => { throw new Error(formatError(error)); });
+  }
+
+  async function executeRequest<T>(operation: string, parameters: Record<string, unknown>): Promise<ApiResult<T>> {
+    const send = (args: Record<string, unknown>) => request<ApiResult<T>>('launcher/execute', { operation, parameters: args });
+    if (options.homeInstance && !Object.keys(parameters).length &&
+        (operation === 'instance.list' || operation === 'instance.changes.subscribe')) {
+      const result = await send(operation === 'instance.list' ? { home: true } :
+        { progressive: true, preferred: options.homeInstance() });
+      // Strict legacy backends reject unknown options before registering a stream.
+      if (result.ok || result.exitCode !== 2) return result;
+    }
+    return send(parameters);
   }
 
   function cacheKey(operation: string, parameters: Record<string, unknown>): string {
@@ -105,6 +123,13 @@ export function createLunaClient(options: ClientOptions): LunaClient {
     for (const key of inflight.keys()) if (key.startsWith(prefix)) inflight.delete(key);
   }
 
+  function invalidateSnapshots(): void {
+    cache.clear();
+    for (const key of inflight.keys()) {
+      if (!key.startsWith('server.ping:')) inflight.delete(key);
+    }
+  }
+
   function getStats(): ClientStat[] {
     return [...stats.entries()].map(([operation, stat]) => ({
       operation,
@@ -118,18 +143,20 @@ export function createLunaClient(options: ClientOptions): LunaClient {
   }
 
   function pump(): void {
-    if (running) return;
-    const index = queue.findIndex(item => item.priority === 'high');
-    const entry = index >= 0 ? queue.splice(index, 1)[0] : queue.shift();
-    if (!entry) return;
-    running = true;
+    if (!queue.length || active.size >= HOME_READS.size) return;
+    // Prioritize snapshots only within a run of independent reads. A write
+    // must run before any later snapshot, even while the transport is busy.
+    const index = queue.findIndex(item => item.barrier || item.priority === 'high');
+    const next = index > 0 && !queue[index].barrier ? index : 0;
+    const entry = queue[next];
+    if (active.size && (!HOME_READS.has(entry.operation) || active.has(entry.operation) ||
+        [...active].some(op => !HOME_READS.has(op)))) return;
+    queue.splice(next, 1);
+    active.add(entry.operation);
     queueMicrotask(async () => {
       const startedAt = now();
       try {
-        const result = await request<ApiResult<any>>('launcher/execute', {
-          operation: entry.operation,
-          parameters: entry.parameters,
-        });
+        const result = await executeRequest<any>(entry.operation, entry.parameters);
         record(entry.operation, startedAt);
         instanceChanges.report(result, entry.parameters);
         if (entry.operation === 'api.batch' && Array.isArray(result.data?.results)) {
@@ -141,18 +168,26 @@ export function createLunaClient(options: ClientOptions): LunaClient {
         record(entry.operation, startedAt);
         entry.reject(error);
       } finally {
-        running = false;
+        active.delete(entry.operation);
         pump();
       }
     });
+    // A completed write may have unblocked multiple queued snapshots.
+    if (HOME_READS.has(entry.operation)) pump();
   }
 
   function execute<T = unknown>(operation: string, parameters: Record<string, unknown> = {}): Promise<ApiResult<T>> {
     requireDesktop();
     parameters = identity.parameters(operation, parameters);
     if (operation.startsWith('neo.task.') || TASK_CONTROL.has(operation)) {
-      return request<ApiResult<T>>('launcher/execute', { operation, parameters })
-        .then(result => identity.result(operation, parameters, result));
+      return executeRequest<T>(operation, parameters)
+        .then(result => {
+          // Async mutations bypass the queue. A refresh after completion must
+          // not reuse snapshots taken while the task was still running.
+          if (result.ok && (operation === 'neo.task.start' || operation === 'neo.task.status') &&
+              (result.data as { finished?: boolean } | undefined)?.finished) invalidateSnapshots();
+          return identity.result(operation, parameters, result);
+        });
     }
 
     const key = cacheKey(operation, parameters);
@@ -168,6 +203,12 @@ export function createLunaClient(options: ClientOptions): LunaClient {
       return promise;
     }
     const ttl = READ_ONLY_TTL[operation] || 0;
+    const barrier = !ttl && !isBackgroundOperation(operation);
+    if (barrier) {
+      // Detach older reads at enqueue time. Their original callers still get
+      // results, but a read issued after this write needs a new snapshot.
+      invalidateSnapshots();
+    }
     const cached = cache.get(key);
     if (ttl > 0 && cached && cached.expires > Date.now()) {
       record(operation, now(), true);
@@ -186,6 +227,7 @@ export function createLunaClient(options: ClientOptions): LunaClient {
         operation,
         parameters,
         priority: HIGH_PRIORITY.has(operation) ? 'high' : 'normal',
+        barrier,
         resolve: raw => {
           // An invalidated list must not restore a removed/reused legacy alias.
           const current = !ttl || inflight.get(key) === promise;
@@ -196,7 +238,6 @@ export function createLunaClient(options: ClientOptions): LunaClient {
             const canonical = cacheKey(operation, identity.parameters(operation, parameters));
             cache.set(canonical, { expires: Date.now() + ttl, value });
           }
-          if (ttl === 0) cache.clear();
         },
         reject,
       });

@@ -52,7 +52,8 @@
               <PclIconButton icon="list" :label="t('pcl.launchPage.list')" :size="24" :class="{ active: preferences.pclHomeInstanceLayout === 'list' }" @click="setInstanceLayout('list')" />
               <PclIconButton icon="refresh-cw" :label="t('common.refresh')" :size="24" :disabled="busy" @click="emit('refresh')" />
             </template>
-            <div v-if="instances.length" class="pcl-home-instance-groups" :style="{ maxHeight: homeInstanceMaxHeight }">
+            <div v-if="instances.length" ref="viewport" class="pcl-home-instance-groups" :style="{ maxHeight: homeInstanceMaxHeight }"
+              @scroll="updateScroll" @keydown.tab="keyboardMode = true" @focusout="leaveList">
               <div v-for="group in homeInstanceGroups" :key="group.id" class="pcl-home-instance-group">
                 <button
                   v-if="preferences.pclHomeInstanceGrouping === 'grouped'"
@@ -70,11 +71,11 @@
                 <div
                   v-if="!isHomeInstanceGroupCollapsed(group.id)"
                   class="pcl-home-instance-list"
-                  :class="`is-${preferences.pclHomeInstanceLayout}`"
-                  :style="preferences.pclHomeInstanceLayout === 'grid' ? homeInstanceGridStyle : undefined"
+                  :class="['is-' + preferences.pclHomeInstanceLayout, { 'windowed': windowed }]"
+                  :style="[preferences.pclHomeInstanceLayout === 'grid' ? homeInstanceGridStyle : undefined, range?.padding]"
                 >
                   <button
-                    v-for="item in group.items"
+                    v-for="item in range?.items ?? group.items"
                     :key="item.id"
                     type="button"
                     class="pcl-home-instance"
@@ -93,7 +94,7 @@
                     <span class="pcl-home-instance__icon-wrap"><img v-if="icons[item.id]" :src="icons[item.id]" alt="" /><span v-else class="pcl-home-instance__fallback"><PclIcon name="box" :size="20" /></span><InstanceFormatBadge :instance="item" /></span>
                     <span class="pcl-home-instance__copy">
                       <strong>{{ item.name }}</strong>
-                      <small v-if="preferences.pclHomeInstanceShowSubtitle && instanceSubtitle(item)">{{ instanceSubtitle(item) }}</small>
+                      <small v-if="preferences.pclHomeInstanceShowSubtitle">{{ instanceSubtitle(item) }}</small>
                     </span>
                     <span v-if="item.running" class="pcl-home-instance__running">{{ t('launch.runningStatus') }}</span>
                     <span v-else class="pcl-home-instance__hint">{{ preferences.pclHomeInstanceSort === 'manual' ? t('launch.dragLaunch') : t('launch.doubleLaunch') }}</span>
@@ -141,7 +142,7 @@
         </div>
 </template>
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 import { formatPlayTime, totalPlayTimeSeconds } from '../../../../common/playtime';
 import { formatError } from '../../../../common/formatError';
 import { PclLaunchContextKey } from './PclLaunchContext';
@@ -162,6 +163,56 @@ import { motdSegmentStyle, pingLatencyClass } from '../../../../common/minecraft
 const context = inject(PclLaunchContextKey);
 if (!context) throw new Error('PclLaunchContext is missing');
 const { openGroupSelection, props, emit, selected, busy, notice, error, instances, icons, selectionOpen, accountMenu, accounts, accountId, launchState, activeAccount, launchDialogOpen, hasAccount, loginMethodLabel, launchButtonLabel, launchButtonDisabled, progressPercent, progressLabel, launchTitle, launchStage, launchLoginMethod, launchSpeed, launchDetails, launchChildren, launchError, launchHint, homeCards, preferences, homeInstanceUsesBelow, homeInstanceStyle, homeInstanceGridStyle, homeInstanceMaxHeight, orderedInstances, homeInstanceGroups, isHomeInstanceGroupCollapsed, toggleHomeInstanceGroup, draggingInstance, dragOverId, contextMenu, servers, serversLoading, serversError, instanceClickTimer, logElement, logLines, hintVisible, hintDialog, hintCode, accountKey, accountTypeLabel, chooseAccount, openAccountPage, selectInstance, onLaunch, confirmHint, formatRate, instanceSubtitle, homeCardOrder, startDrag, endDrag, moveInstanceToGroup, dropOnGroup, dropOnInstance, openContextMenu, closeContextMenu, contextActions, runContextMenu, loadServers, clickInstance, setInstanceLayout, quickLaunch, connectServer, scrollToLog, refreshHome, copyLog, loadHintVisibility, nextTick, showPclToast, pclMusic, togglePclMusic, t, consoleMonitorId, consoleMonitorOptions } = context;
+// Only virtualize a single uniform grid. Group headers and running badges can
+// change row heights. Keep all targets mounted during keyboard traversal/drag.
+const viewport = ref<HTMLElement>();
+const keyboardMode = ref(false);
+const scrollTop = ref(0);
+const metrics = ref({ columns: 4, pitch: 50, height: 220, header: 0 });
+const windowed = computed(() => homeInstanceGroups.value.length === 1 && instances.value.length > 48 &&
+  !isHomeInstanceGroupCollapsed(homeInstanceGroups.value[0].id) && !instances.value.some((item: any) => item.running));
+function updateScroll() { scrollTop.value = viewport.value?.scrollTop ?? 0; }
+function leaveList(event: FocusEvent) {
+  if (!viewport.value?.contains(event.relatedTarget as Node | null)) keyboardMode.value = false;
+}
+const range = computed(() => {
+  if (!windowed.value || keyboardMode.value || draggingInstance.value) return;
+  const items = homeInstanceGroups.value[0].items;
+  const { columns, pitch, height, header } = metrics.value;
+  const rows = Math.ceil(items.length / columns);
+  const count = Math.ceil(height / pitch) + 5;
+  const first = Math.max(0, Math.min(rows - count, Math.floor((scrollTop.value - header) / pitch) - 2));
+  const end = Math.min(rows, first + count);
+  return {
+    items: items.slice(first * columns, end * columns),
+    padding: { paddingTop: first * pitch + 'px', paddingBottom: (rows - end) * pitch + 'px' },
+  };
+});
+watch([viewport, windowed, homeInstanceGroups, homeInstanceGridStyle, homeInstanceStyle,
+  () => preferences.pclHomeInstanceLayout, () => preferences.pclHomeInstanceShowSubtitle], (_, __, cleanup) => {
+  const root = viewport.value;
+  if (!root || !windowed.value) return;
+  const grid = root.querySelector<HTMLElement>('.pcl-home-instance-list');
+  if (!grid) return;
+  const measure = () => {
+    const button = grid.querySelector<HTMLElement>('.pcl-home-instance');
+    if (!button || !root.clientHeight || !button.offsetHeight) return;
+    const style = getComputedStyle(grid);
+    const columns = style.gridTemplateColumns.split(' ').length;
+    const pitch = button.getBoundingClientRect().height + parseFloat(style.rowGap);
+    const height = root.clientHeight;
+    const header = grid.previousElementSibling?.getBoundingClientRect().height ?? 0;
+    const prev = metrics.value;
+    if (columns !== prev.columns || pitch !== prev.pitch || height !== prev.height || header !== prev.header)
+      metrics.value = { columns, pitch, height, header };
+    updateScroll();
+  };
+  const observer = new ResizeObserver(measure);
+  observer.observe(root);
+  observer.observe(grid);
+  cleanup(() => observer.disconnect());
+  measure();
+}, { flush: 'post' });
 const totalPlayTimeText = computed(() => formatPlayTime(
   totalPlayTimeSeconds(instances.value),
   { withoutDays: preferences.showPlaytimeWithoutDays, zeroText: '0 分钟' },
@@ -188,6 +239,9 @@ async function openLogFolder(kind: typeof logFolders[number]) {
 }
 </script>
 <style scoped>
+.pcl-home-instance-groups { overflow-anchor: none; }
+.pcl-home-instance-list.windowed .text-below .pcl-home-instance__copy strong { height: 2.4em; }
+.pcl-home-instance-list.windowed .pcl-home-instance__hint { white-space: nowrap; }
 .pcl-log-folder-menu { display: inline-flex; }
 .pcl-home-instance__icon-wrap { position: relative; display: inline-flex; width: 38px; height: 38px; flex: 0 0 38px; align-items: center; justify-content: center; }
 .pcl-home-instance__icon-wrap > img, .pcl-home-instance__icon-wrap > .pcl-home-instance__fallback { width: 38px; height: 38px; }

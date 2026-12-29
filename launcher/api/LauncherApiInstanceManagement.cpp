@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "api/LauncherApiCore.h"
+#include "api/LauncherApiStreams.h"
 #include "api/InstanceCollaboration.h"
 #include <QScopeGuard>
 #include "api/LauncherApi.h"
@@ -8,10 +9,15 @@
 #include "api/LauncherApiSupport.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QFile>
+#include <QJsonDocument>
+#include <QSaveFile>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <memory>
 #include <utility>
 
 #include "Application.h"
@@ -48,9 +54,8 @@ QJsonObject lunaChangesFor(const VanillaInstanceDescriptor& descriptor)
     };
 }
 
-QPair<QString, QString> nativeLoaderFor(const MinecraftInstance* instance)
+QPair<QString, QString> nativeLoaderFor(PackProfile* profile)
 {
-    const auto profile = instance ? instance->getPackProfile() : nullptr;
     if (!profile || !profile->ensureLoaded())
         return { QStringLiteral("unknown"), {} };
     for (const auto& entry : { QPair<QString, QString>{ QStringLiteral("top.outlands.outlands"), QStringLiteral("outlands") },
@@ -69,10 +74,76 @@ QPair<QString, QString> nativeLoaderFor(const MinecraftInstance* instance)
     return { QStringLiteral("vanilla"), {} };
 }
 
-QJsonObject listInstances()
+// Display metadata only. Never use this index for launch or component edits.
+// Content keys also cover replacements that preserve both size and mtime.
+class HomeSummaries {
+    static constexpr int maxBytes = 4 * 1024 * 1024;
+    QString path;
+    QJsonObject entries;
+    bool dirty = false;
+
+    static QString keyFor(const MinecraftInstance* instance)
+    {
+        const QDir root(instance->componentRoot());
+        // Patches can change the effective loader UID and trigger migrations.
+        if (QFileInfo::exists(root.filePath("patches"))) return {};
+        QFile pack(root.filePath("mmc-pack.json"));
+        if (!pack.open(QIODevice::ReadOnly) || pack.size() > maxBytes) return {};
+        const auto bytes = pack.readAll();
+        if (bytes.isEmpty() || pack.error() != QFileDevice::NoError) return {};
+        return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    }
+
+   public:
+    explicit HomeSummaries(bool enabled)
+    {
+        if (!enabled) return;
+        path = QDir(APPLICATION->dataRoot()).filePath("cache/instance-summaries-v1.json");
+        QFile file(path);
+        if (file.open(QIODevice::ReadOnly) && file.size() <= maxBytes)
+            entries = QJsonDocument::fromJson(file.readAll()).object();
+    }
+
+    void describe(MinecraftInstance* instance, QJsonObject& object)
+    {
+        const auto profile = instance->getPackProfile();
+        const auto key = path.isEmpty() || profile->isLoaded() ? QString() : keyFor(instance);
+        auto summary = entries.value(key).toArray();
+        if (key.isEmpty() || summary.size() != 3 || !summary.at(0).isString() ||
+            !summary.at(1).isString() || !summary.at(2).isString()) {
+            // A summary miss must not pin an unloaded instance to this disk snapshot.
+            std::unique_ptr<PackProfile> temporary;
+            if (!key.isEmpty()) temporary = std::make_unique<PackProfile>(instance);
+            auto* source = temporary ? temporary.get() : profile.get();
+            const auto loader = nativeLoaderFor(source);
+            summary = { loader.first, loader.second, source->getComponentVersion("net.minecraft") };
+            // Do not cache failed loads or a file replaced during parsing.
+            if (temporary && source->isLoaded() && keyFor(instance) == key) {
+                if (entries.size() >= 8192) entries = {};
+                entries.insert(key, summary);
+                dirty = true;
+            }
+        }
+        object.insert("loaderType", summary.at(0));
+        object.insert("loaderVersion", summary.at(1));
+        object.insert("minecraftVersion", summary.at(2));
+    }
+
+    void save() const
+    {
+        if (!dirty) return;
+        const auto bytes = QJsonDocument(entries).toJson(QJsonDocument::Compact);
+        if (bytes.size() > maxBytes || !QDir().mkpath(QFileInfo(path).absolutePath())) return;
+        QSaveFile file(path);
+        if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size()) file.commit();
+    }
+};
+
+QJsonObject listInstances(bool home)
 {
     QJsonArray instances;
     auto list = APPLICATION->instances();
+    HomeSummaries summaries(home && list->count() >= LauncherApiStreams::progressiveHomeThreshold);
     for (int i = 0; i < list->count(); ++i) {
         const auto instance = list->at(i);
         const auto* vanilla = dynamic_cast<const VanillaInstance*>(instance);
@@ -104,15 +175,13 @@ QJsonObject listInstances()
             object.insert("isolated", gameRoot != QDir::cleanPath(QDir(descriptor.layout.versionsRoot).absoluteFilePath("..")));
         } else {
             object.insert("vanillaCompatible", false);
-            if (const auto* minecraft = dynamic_cast<const MinecraftInstance*>(instance)) {
-                const auto loader = nativeLoaderFor(minecraft);
-                object.insert("loaderType", loader.first);
-                object.insert("loaderVersion", loader.second);
-                object.insert("minecraftVersion", minecraft->getPackProfile()->getComponentVersion("net.minecraft"));
+            if (auto* minecraft = dynamic_cast<MinecraftInstance*>(instance)) {
+                summaries.describe(minecraft, object);
             }
         }
         instances.append(InstanceObject::withIdentity(instance, std::move(object)));
     }
+    summaries.save();
     return ApiResult::success(instances);
 }
 
@@ -163,7 +232,7 @@ QJsonObject instanceInfo(const QJsonObject& parameters)
         data.insert("format", QStringLiteral("prism"));
         data.insert("vanillaCompatible", false);
         if (const auto minecraft = dynamic_cast<const MinecraftInstance*>(instance)) {
-            const auto loader = nativeLoaderFor(minecraft);
+            const auto loader = nativeLoaderFor(minecraft->getPackProfile().get());
             data.insert("loaderType", loader.first);
             data.insert("loaderVersion", loader.second);
         }
@@ -381,8 +450,9 @@ void registerLauncherApiInstanceManagement(LauncherApi& api)
     const auto instance = string("Instance ID, UUID, strict uuid:<UUID> reference, managed name, or display name.");
     const auto byInstance = schema({ { "instance", instance } }, { "instance" });
     const auto empty = ApiSchema::objectSchema({});
-    api.registerOperation({ "instance.list", "List installed instances.", empty },
-                          [](const QJsonObject&, UserInteraction&) { return listInstances(); });
+    api.registerOperation({ "instance.list", "List installed instances. home enables cached display summaries.",
+                            schema({ { "home", ApiSupport::boolean() } }) },
+                          [](const QJsonObject& p, UserInteraction&) { return listInstances(p.value("home").toBool()); });
     api.registerOperation({ "instance.info", "Read an installed instance.", byInstance },
                           [](const QJsonObject& p, UserInteraction&) { return instanceInfo(p); });
     api.registerOperation({ "instance.rename", "Rename an installed instance.",

@@ -101,15 +101,15 @@ const contextEntries = computed(() => Object.entries(props.context || {})
 .neo-error-details__raw pre{max-height:220px;margin:7px 0 0;padding:8px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:4px;background:color-mix(in srgb,#000 8%,transparent);font:11px/1.4 Consolas,monospace}
 .neo-error-details__actions{display:flex;gap:8px;margin-top:10px}
 
-:global(:root[data-neo-theme="dark"]) .neo-error-details {
+:root[data-neo-theme="dark"] .neo-error-details {
   border-color: color-mix(in srgb, #ff7777 62%, transparent);
   border-left-color: #ff7777;
   background: color-mix(in srgb, #8f1d2c 30%, var(--pcl-card-bg, #242831));
   color: var(--pcl-text, #edf2f7);
 }
-:global(:root[data-neo-theme="dark"]) .neo-error-details__header { color: #ff9b9b; }
-:global(:root[data-neo-theme="dark"]) .neo-error-details__raw summary { color: #ffb0b0; }
-:global(:root[data-neo-theme="dark"]) .neo-error-details__raw pre {
+:root[data-neo-theme="dark"] .neo-error-details__header { color: #ff9b9b; }
+:root[data-neo-theme="dark"] .neo-error-details__raw summary { color: #ffb0b0; }
+:root[data-neo-theme="dark"] .neo-error-details__raw pre {
   background: color-mix(in srgb, #000 32%, transparent);
   color: #e5edf7;
 }

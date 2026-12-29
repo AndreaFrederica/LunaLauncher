@@ -98,6 +98,15 @@ int main(int argc, char* argv[])
     if (headless && (!mcp || !desktop) && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
+#if defined(Q_OS_WIN) && defined(LAUNCHER_HEADLESS_ENTRYPOINT)
+    extern int prepareNeoStartup(int argc, char** argv);
+    if (mcp) {
+        const int result = prepareNeoStartup(argc, argv);
+        if (result >= 0)
+            return result;
+    }
+#endif
+
     // Register resources before constructing Application. ThemeManager is
     // created from Application's constructor and scans the built-in icon
     // themes immediately. Registering these qrc bundles afterwards makes

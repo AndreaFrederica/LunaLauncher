@@ -45,7 +45,7 @@
         </div>
         <div class="pcl-download-manager__head-actions">
           <PclButton size="sm" variant="ghost" icon="refresh-cw" :disabled="loading" @click="load">刷新</PclButton>
-          <PclButton size="sm" variant="ghost" icon="x" @click="emit('update:modelValue', false)" />
+          <PclButton size="sm" variant="ghost" icon="x" :aria-label="$t('window.close')" @click="emit('update:modelValue', false)" />
         </div>
       </q-card-section>
 
@@ -73,7 +73,8 @@
             role="button"
             tabindex="0"
             @click="inspectTask(task)"
-            @keydown.enter.prevent="inspectTask(task)"
+            @keydown.enter.self.prevent="inspectTask(task)"
+            @keydown.space.self.prevent="inspectTask(task)"
           >
             <div class="pcl-download-manager__row-head">
               <div class="pcl-download-manager__row-title">

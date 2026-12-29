@@ -67,8 +67,8 @@
         <div v-for="(item, index) in homeOrderItems" :key="item.key" class="pcl-home-order__row">
           <span>{{ item.label }}</span>
           <div>
-            <PclButton size="sm" variant="ghost" icon="chevron-up" :disabled="index === 0" @click="moveHomeOrder(index, -1)" />
-            <PclButton size="sm" variant="ghost" icon="chevron-down" :disabled="index === homeOrderItems.length - 1" @click="moveHomeOrder(index, 1)" />
+            <PclButton size="sm" variant="ghost" icon="chevron-up" :aria-label="t('componentsPanel.moveUp') + ' ' + item.label" :disabled="index === 0" @click="moveHomeOrder(index, -1)" />
+            <PclButton size="sm" variant="ghost" icon="chevron-down" :aria-label="t('componentsPanel.moveDown') + ' ' + item.label" :disabled="index === homeOrderItems.length - 1" @click="moveHomeOrder(index, 1)" />
           </div>
         </div>
       </div>

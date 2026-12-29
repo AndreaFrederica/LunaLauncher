@@ -6,15 +6,15 @@
     :tabindex="clickable && !disabled ? 0 : undefined"
     :aria-disabled="disabled || undefined"
     @click="onClick"
-    @keydown.enter="onClick"
-    @keydown.space.prevent="onClick"
+    @keydown.enter.self="onClick"
+    @keydown.space.self.prevent="onClick"
   >
     <span v-if="icon || $slots.icon" class="pcl-list-item__icon">
       <slot name="icon"><PclIcon :name="icon" :size="20" /></slot>
     </span>
     <span class="pcl-list-item__copy">
       <span class="pcl-list-item__title"><slot name="title">{{ title }}</slot></span>
-      <span v-if="info || $slots.info" class="pcl-list-item__info"><slot name="info">{{ info }}</slot></span>
+      <span v-if="info || $slots.info" class="pcl-list-item__info" :title="info || undefined"><slot name="info">{{ info }}</slot></span>
       <span v-if="tags?.length" class="pcl-list-item__tags">
         <span v-for="tag in tags" :key="tag" class="pcl-tag">{{ tag }}</span>
       </span>

@@ -12,6 +12,7 @@ use std::{
 };
 use tauri::{Emitter, Manager, State};
 mod startup;
+mod webview_startup;
 mod appearance_media;
 mod webui;
 mod melody;
@@ -20,7 +21,7 @@ mod window_geometry;
 
 #[derive(Default)]
 struct Connection {
-    pending: HashMap<u64, mpsc::Sender<Result<Value, String>>>,
+    pending: HashMap<u64, tauri::async_runtime::Sender<Result<Value, String>>>,
     closed: Option<String>,
 }
 
@@ -109,7 +110,7 @@ fn start_sidecar(app: &tauri::AppHandle) -> Result<Sidecar, String> {
     let pid = child.id();
     thread::spawn(move || {
         for line in output.lines().map_while(Result::ok) {
-            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            let Ok(mut message) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
             if let Some(id) = message.get("id").and_then(Value::as_u64) {
@@ -118,17 +119,17 @@ fn start_sidecar(app: &tauri::AppHandle) -> Result<Sidecar, String> {
                     .ok()
                     .and_then(|mut c| c.pending.remove(&id))
                 {
-                    let _ = sender.send(Ok(message));
+                    let _ = sender.try_send(Ok(message));
                 }
             } else if message.get("method").and_then(Value::as_str) == Some("launcher/event") {
                 let _ = reader_app.emit(
                     "launcher-event",
-                    message.get("params").cloned().unwrap_or(Value::Null),
+                    message.get_mut("params").map(Value::take).unwrap_or(Value::Null),
                 );
             } else if message.get("method").and_then(Value::as_str) == Some("launcher/stream") {
                 let _ = reader_app.emit(
                     "launcher-stream",
-                    message.get("params").cloned().unwrap_or(Value::Null),
+                    message.get_mut("params").map(Value::take).unwrap_or(Value::Null),
                 );
             }
         }
@@ -149,7 +150,7 @@ fn start_sidecar(app: &tauri::AppHandle) -> Result<Sidecar, String> {
         if let Ok(mut connection) = reader_connection.lock() {
             connection.closed = Some(error.clone());
             for (_, sender) in connection.pending.drain() {
-                let _ = sender.send(Err(error.clone()));
+                let _ = sender.try_send(Err(error.clone()));
             }
         }
         if let Ok(state) = reader_app.state::<AppState>().0.lock() {
@@ -201,6 +202,8 @@ async fn launcher_request(
     parameters: Value,
 ) -> Result<Value, ApiError> {
     let _lease = webui::RequestLease::acquire(&app).map_err(|message| ApiError { message })?;
+    let icon_batch = method == "launcher/execute"
+        && parameters.get("operation").and_then(Value::as_str) == Some("instance.icons");
     let update_handoff = method == "launcher/execute"
         && parameters.get("operation").and_then(Value::as_str) == Some("launcher.update.apply");
     if !["launcher/execute", "launcher/respond", "launcher/catalog"].contains(&method.as_str()) {
@@ -208,7 +211,7 @@ async fn launcher_request(
             message: "Unsupported protocol method".into(),
         });
     }
-    let receiver = {
+    let mut receiver = {
         let guard = ensure_sidecar(&app, &state).map_err(|message| ApiError { message })?;
         let sidecar = guard.as_ref().ok_or_else(|| ApiError {
             message: "Launcher sidecar is unavailable".into(),
@@ -218,7 +221,8 @@ async fn launcher_request(
         })?;
         let request_id = *id;
         *id += 1;
-        let (sender, receiver) = mpsc::channel();
+        // One response per id. Await it without dedicating a blocking worker to each request.
+        let (sender, receiver) = tauri::async_runtime::channel(1);
         let mut connection = sidecar.connection.lock().map_err(|_| ApiError {
             message: "Launcher response map is unavailable".into(),
         })?;
@@ -245,14 +249,9 @@ async fn launcher_request(
         drop(input);
         receiver
     }; // Release state and stdin locks before waiting for a response.
-    let message = tauri::async_runtime::spawn_blocking(move || receiver.recv())
-        .await
-        .map_err(|e| ApiError {
-            message: e.to_string(),
-        })?
-        .map_err(|_| ApiError {
-            message: "Launcher sidecar exited before returning a response".into(),
-        })?
+    let mut message = receiver.recv().await.ok_or_else(|| ApiError {
+        message: "Launcher sidecar exited before returning a response".into(),
+    })?
         .map_err(|message| ApiError { message })?;
     if let Some(error) = message.get("error") {
         return Err(ApiError {
@@ -263,9 +262,10 @@ async fn launcher_request(
                 .to_string(),
         });
     }
-    let result = message.get("result").cloned().ok_or_else(|| ApiError {
+    let result = message.get_mut("result").map(Value::take).ok_or_else(|| ApiError {
         message: "Launcher response has no result".into(),
     })?;
+    if icon_batch { webview_startup::note_icons(); }
     if update_handoff && result.get("ok").and_then(Value::as_bool) == Some(true)
         && result.pointer("/data/shutdownRequired").and_then(Value::as_bool) == Some(true)
     {
@@ -405,11 +405,22 @@ fn take_pack_sources(window: tauri::WebviewWindow, pending: State<'_, PendingPac
 }
 
 fn main() {
+    webview_startup::mark("main");
+    // Only request the launcher identity here. The backend still waits for
+    // single-instance arbitration before it can start processing requests.
+    let identity = thread::spawn(startup::launcher_context);
     let mut context = tauri::generate_context!();
-    let startup = startup::prepare(&mut context);
+    let builder = tauri::Builder::default();
+    let startup = startup::prepare(&mut context, identity.join().expect("startup context thread"));
+    webview_startup::mark("identity");
     let registry = webui::prepare(&mut context, &startup);
     let host = window_geometry::prepare(&mut context, &startup, registry.starts_builtin());
-    tauri::Builder::default()
+    let builtin = registry.starts_builtin();
+    let default_home = builtin && host.0.lock().is_ok_and(|state| state.is_none());
+    let (context, warm) = webview_startup::prepare(context, default_home);
+    let startup_assets = warm.clone();
+    webview_startup::mark("configuration");
+    builder
         .manage(PendingPacks::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             app.state::<PendingPacks>().enqueue(args.into_iter(), std::path::Path::new(&cwd));
@@ -427,12 +438,17 @@ fn main() {
             tauri::plugin::Builder::<_, ()>::new("webui")
                 // Plugin initialization follows single-instance arbitration and
                 // precedes creation of the configured WebView2 windows.
-                .setup(|app, _| {
+                .setup(move |app, _| {
+                    webview_startup::mark("single_instance");
+                    if let Some(assets) = &startup_assets { assets.start(); }
                     if !app.state::<startup::Startup>().requires_developer_warning() {
                         // Release the lock immediately. Bootstrap retries and reports errors.
                         drop(ensure_sidecar(app, &app.state()));
                     }
                     Ok(())
+                })
+                .on_webview_ready(|view| {
+                    if view.label() == "main" { webview_startup::mark("webview_ready"); }
                 })
                 .js_init_script(include_str!("../generated/webui-bridge.js").to_string())
                 .build(),
@@ -441,15 +457,17 @@ fn main() {
             webui::serve(context.app_handle(), request)
         })
         .setup(|app| {
+            webview_startup::mark("setup");
             app.state::<PendingPacks>().enqueue(std::env::args(), &std::env::current_dir()?);
             webui::setup(app)?;
             startup::show_developer_warning(app.handle());
             Ok(())
         })
-        .on_page_load(|webview, payload| {
+        .on_page_load(move |webview, payload| {
             if webview.label() == "main" {
                 match payload.event() {
                     tauri::webview::PageLoadEvent::Started => {
+                        webview_startup::mark("navigation");
                         // New documents call the bridge while scripts are loading,
                         // before PageLoadEvent::Finished (including external modules).
                         if let Ok(mut state) = webview.state::<webui::WebUiState>().0.lock() {
@@ -457,8 +475,20 @@ fn main() {
                         }
                     }
                     tauri::webview::PageLoadEvent::Finished => {
+                        webview_startup::mark("document_loaded");
+                        if let Some(assets) = &warm { assets.finish(); }
+                        if webview_startup::tracing() {
+                            let _ = webview.eval_with_callback(
+                                "(()=>{const n=performance.getEntriesByType('navigation')[0]; return [n.responseStart,n.responseEnd,n.domInteractive,n.domContentLoadedEventEnd].map(Math.round)})()",
+                                |result| {
+                                    if let Ok(values) = serde_json::from_str::<[u64; 4]>(&result) {
+                                        eprintln!("[webview-navigation-ms] response_start response_end interactive dom_ready {values:?}");
+                                    }
+                                },
+                            );
+                        }
                         if !webview.state::<startup::Startup>().requires_developer_warning() {
-                            standalone_pool::schedule_initial_prewarm(webview.app_handle().clone());
+                            standalone_pool::schedule_initial_prewarm(webview.app_handle().clone(), builtin);
                         }
                     }
                 }

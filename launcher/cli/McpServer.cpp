@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #include "McpServer.h"
+#include "StartupDiagnostics.h"
 
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -35,6 +36,7 @@
 
 #include "Application.h"
 #include "api/LauncherApi.h"
+#include "api/LauncherApiStreams.h"
 #include "api/LauncherApiObjects.h"
 #include "api/AsyncTaskRuntime.h"
 #include "cli/UserInteraction.h"
@@ -226,6 +228,9 @@ void watchStdin(QObject* owner, std::function<void(const QByteArray&)> receive, 
 #ifdef Q_OS_WIN
     QObject::connect(notifier, &QTimer::timeout, owner, read);
     notifier->start(20);
+    // The first frame may already follow the resume byte. PeekNamedPipe
+    // is nonblocking, and consumeInput queues dispatch on the event loop.
+    QTimer::singleShot(0, owner, read);
 #else
     QObject::connect(notifier, &QSocketNotifier::activated, owner, read);
 #endif
@@ -300,6 +305,16 @@ void McpServer::start()
         read();
     } else {
         watchStdin(this, [this](const QByteArray& bytes) { consumeInput(bytes); }, [this] { disconnectInput(); });
+#ifdef Q_OS_WIN
+        if (QCoreApplication::arguments().contains("--print-startup-context")) {
+            // Give already queued stdin work priority, then use the remaining
+            // WebView initialization time for the bounded watcher batches.
+            QTimer::singleShot(0, this, [this] {
+                if (!m_disconnected && !m_activeService && !m_completedWrites && m_input.isEmpty())
+                    LauncherApiStreams::prepareInstanceChanges(this);
+            });
+        }
+#endif
     }
     auto streams = new QTimer(this);
     connect(streams, &QTimer::timeout, this, [this] {
@@ -588,7 +603,11 @@ void McpServer::runWrite(const QJsonValue& id, const QString& operation, const Q
         });
         progressTimer.start(100);
     }
+    QElapsedTimer operationTimer;
+    operationTimer.start();
     const auto result = m_service.execute(operation, arguments, interaction);
+    if (StartupDiagnostics::enabled() && (isHighPriorityRead(operation) || operation == "instance.changes.subscribe"))
+        qInfo() << "[Startup][API]" << operation << "ms" << operationTimer.elapsed();
     progressTimer.stop();
     // The progress timer can miss the final `finished` signal because the
     // synchronous operation returns immediately after its task completes.

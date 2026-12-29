@@ -29,6 +29,7 @@ export function createInstanceChanges(client: Transport, key: (id: string) => st
   const conflicts = new Set<(code: InstanceConflict, instance: string) => void>();
   let generation = 0, revision = 0, delay = 500;
   let current: Subscription | undefined;
+  let initialConnection: Promise<void> | undefined;
   let stopStream: HostUnlisten | undefined, stopExit: HostUnlisten | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -72,6 +73,7 @@ export function createInstanceChanges(client: Transport, key: (id: string) => st
   }
   function disconnect() {
     ++generation;
+    initialConnection = undefined;
     clearTimeout(timer);
     stopStream?.(); stopExit?.();
     stopStream = stopExit = undefined;
@@ -121,7 +123,11 @@ export function createInstanceChanges(client: Transport, key: (id: string) => st
   function watch(listener: (change: InstanceChange) => void) {
     const consumer = (change: InstanceChange) => listener(change);
     consumers.add(consumer);
-    if (consumers.size === 1) void connect();
+    if (consumers.size === 1) {
+      const attempt = connect();
+      initialConnection = attempt;
+      void attempt.then(() => { if (initialConnection === attempt) initialConnection = undefined; });
+    }
     return () => { if (consumers.delete(consumer) && !consumers.size) disconnect(); };
   }
   function onConflict(listener: (code: InstanceConflict, instance: string) => void) {
@@ -151,5 +157,6 @@ export function createInstanceChanges(client: Transport, key: (id: string) => st
   // No implicit acquisition, renewal or reacquisition on reconnect.
   const lock = (action: 'acquire' | 'release' | 'status') => (instance: string) =>
     client.execute<InstanceLock>(`instance.lock.${action}`, { instance });
-  return { watch, onConflict, report, refresh, lock: { acquire: lock('acquire'), release: lock('release'), status: lock('status') } };
+  return { watch, onConflict, report, refresh, pendingConnection: () => initialConnection,
+    lock: { acquire: lock('acquire'), release: lock('release'), status: lock('status') } };
 }

@@ -35,6 +35,8 @@
  */
 
 #include "InstanceList.h"
+#include "StartupDiagnostics.h"
+#include <QElapsedTimer>
 
 #include <QApplication>
 #include <QCryptographicHash>
@@ -163,6 +165,11 @@ InstanceList::InstanceList(SettingsObject* settings, const QStringList& instDirs
 }
 
 InstanceList::~InstanceList() {}
+
+const SettingsObject* InstanceList::settingsSignalsAt(int i) const
+{
+    return at(i)->m_settings.get();
+}
 
 void InstanceList::setVanillaStores(const QList<QPair<QString, QString>>& stores)
 {
@@ -655,7 +662,6 @@ QList<InstanceId> InstanceList::discoverInstances()
             out.append(id);
             m_instanceRoots.insert(id, root);
             instanceSet.insert(id);
-            qInfo() << "Found instance ID" << id << "in" << root;
         }
     }
     for (const auto& [storeId, storeRoot] : m_vanillaStores) {
@@ -687,7 +693,11 @@ InstanceList::InstListError InstanceList::loadList()
 
     std::vector<std::unique_ptr<BaseInstance>> newList;
 
-    for (auto& id : discoverInstances()) {
+    QElapsedTimer timer;
+    timer.start();
+    const auto discovered = discoverInstances();
+    const auto scanMs = timer.restart();
+    for (const auto& id : discovered) {
         if (existingIds.contains(id)) {
             auto* existing = existingIds.value(id).first;
             const auto expectedRoot = m_vanillaDescriptors.contains(id)
@@ -700,7 +710,6 @@ InstanceList::InstListError InstanceList::loadList()
                 if (auto* ini = dynamic_cast<INISettingsObject*>(existing->m_settings.get()))
                     ini->setStoreReadOnly(!isInstanceWritable(id));
                 existingIds.remove(id);
-                qInfo() << "Should keep and soft-reload" << id;
                 continue;
             }
 
@@ -752,23 +761,31 @@ InstanceList::InstListError InstanceList::loadList()
             removeNow();
         }
     }
+    const auto loadMs = timer.restart();
     if (newList.size()) {
         add(newList);
     }
+    const auto addMs = timer.restart();
     QMap<QString, QString> configs;
+    QStringList newWatches;
     for (const auto& item : m_instances) {
         if (auto* ini = dynamic_cast<INISettingsObject*>(item->m_settings.get())) {
             const auto path = ini->filePath();
             configs.insert(path, item->id());
             if (!m_configOwners.contains(path))
-                m_configWatcher->addPath(path);
+                newWatches.append(path);
         }
     }
+    if (!newWatches.isEmpty())
+        m_configWatcher->addPaths(newWatches);
     for (auto it = m_configOwners.cbegin(); it != m_configOwners.cend(); ++it) {
         if (!configs.contains(it.key()))
             m_configWatcher->removePath(it.key());
     }
     m_configOwners.swap(configs);
+    if (StartupDiagnostics::enabled())
+        qInfo() << "[Startup][Instances] scan ms" << scanMs << "load ms" << loadMs << "add ms" << addMs << "watch ms" << timer.elapsed();
+    qInfo() << "Instance list loaded:" << count() << "instances";
     if (oldGroups != m_instanceGroupIndex || oldCollapsed != m_collapsedGroups) {
         for (int i = 0; i < count(); ++i) {
             const auto id = at(i)->id();
@@ -1009,7 +1026,6 @@ std::unique_ptr<BaseInstance> InstanceList::loadInstance(const InstanceId& id, c
     }
     if (m_prismAliasPaths.contains(id))
         inst->m_storeInstanceId = id;
-    qDebug() << "Loaded instance" << inst->name() << "from" << inst->instanceRoot();
 
     auto shortcut = inst->shortcuts();
     if (!shortcut.isEmpty())

@@ -4,6 +4,8 @@ import { listen } from '@tauri-apps/api/event';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { i18n } from '../i18n';
 import { createLunaClient } from '../client/core';
+import { neoUiPreferences } from '../neo-ui-preferences';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type {
   ApiResult,
   HostTransport,
@@ -22,6 +24,8 @@ const transport: HostTransport = {
 const client = createLunaClient({
   transport,
   isDesktop: () => isTauri(),
+  homeInstance: isTauri() && getCurrentWebviewWindow().label === 'main'
+    ? () => neoUiPreferences.selectedInstanceId || '' : undefined,
   translate: key => i18n.global.t(key),
   onSlow: (operation, elapsed) => console.warn(`[launcher-api] slow ${operation}: ${Math.round(elapsed)} ms`),
 });

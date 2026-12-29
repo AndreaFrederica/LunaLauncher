@@ -76,7 +76,10 @@ body { margin: 0; min-width: 320px; background: var(--neo-bg); color: var(--neo-
 :root[data-neo-theme="light"] .instance-workspace :is(.workspace-toolbar, .instance-hero-actions) .q-btn--flat:not(.text-primary) {
   color: var(--neo-text);
 }
-:root[data-neo-theme="light"] .instance-hero .eyebrow { color: #475569; }
+:root[data-neo-theme="light"] .instance-hero .eyebrow,
+:root[data-neo-theme="light"] .dashboard-header .eyebrow,
+:root[data-neo-theme="light"] .dashboard-actions .q-btn--flat,
+:root[data-neo-theme="light"] .dashboard-search .q-field__prepend { color: #475569; }
 :root[data-neo-theme="light"] .q-field--dark .q-field__native,
 :root[data-neo-theme="light"] .q-field--dark .q-field__input,
 :root[data-neo-theme="light"] .q-field--dark .q-field__prefix,

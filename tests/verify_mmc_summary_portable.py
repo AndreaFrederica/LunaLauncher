@@ -51,6 +51,13 @@ def main():
     (broken / "instance.cfg").write_text("[General]\nInstanceType=OneSix\nname=broken\n")
     (broken / "mmc-pack.json").write_text("invalid-json")
     listing = {item["id"]: item for item in api(exe, "instance.list", data=data)}
+    for _ in range(2):
+        dashboard = {item['id']: item for item in api(exe, 'instance.list', {'home': True}, data)}
+        for key, row in listing.items():
+            for field in ('minecraftVersion', 'loaderType', 'loaderVersion'):
+                assert dashboard[key].get(field) == row.get(field), (key, field, dashboard[key])
+    registry_path = data / 'instance-stores.json'
+    registry_stamp = registry_path.stat().st_mtime_ns
     for name, uid, version in fixtures:
         expected = "vanilla" if name == "disabled" else name
         item = listing[name]
@@ -62,7 +69,22 @@ def main():
             actual_version = item.get("minecraftVersion") or item.get("runtime", {}).get("minecraftVersion")
             assert actual_version == "1.12.2", item
     assert listing["broken"]["loaderType"] == "unknown", listing["broken"]
+    assert registry_path.stat().st_mtime_ns == registry_stamp, 'Unchanged stores rewritten on startup'
     print("PASS: cold list/info/get identify Forge, Cleanroom, Outlands, Fabric, vanilla, disabled loader and broken metadata")
+
+    # Verify the first response already reflects the normalization written
+    # during this exact load. A subsequent CLI call would mask a stale read.
+    pack = data / 'instances' / 'cleanroom'
+    patches = pack / 'patches'
+    patches.mkdir(exist_ok=True)
+    uid = 'com.cleanroommc.cleanroom'
+    (patches / (uid + '.json')).write_text(json.dumps({'uid': uid, 'name': 'Cleanroom', 'version': '0.6.13-alpha'}))
+    first_list = {item['id']: item for item in api(exe, 'instance.list', {'home': True}, data)}
+    component = json.loads((pack / 'mmc-pack.json').read_text())['components'][1]
+    assert component['uid'] == 'net.minecraftforge' and component['lunaLoaderUid'] == uid, component
+    assert first_list['cleanroom']['loaderType'] == 'cleanroom'
+    assert (patches / 'net.minecraftforge.json').is_file() and not (patches / (uid + '.json')).exists()
+    print('PASS: first list reflects committed Cleanroom loader migration and unchanged stores retain timestamps')
 
     # A real portable relocation must discard its old automatic store while
     # retaining an explicitly registered external folder.
@@ -73,9 +95,27 @@ def main():
     (first / "portable.txt").write_text("portable\n")
     manual = root / "explicit-external"
     manual.mkdir()
+    for color in ('red', 'blue'):
+        fixture = manual / color
+        fixture.mkdir()
+        (fixture / 'instance.cfg').write_text(f'[General]\nInstanceType=OneSix\nname={color}\niconKey=shared\n')
+        (fixture / 'mmc-pack.json').write_text('{"formatVersion":1,"components":[]}')
+        (fixture / 'shared.svg').write_text(
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">'
+            f'<rect width="32" height="32" fill="{color}"/></svg>')
     registry = {"formatVersion": 1, "InstanceStores": [{"id": "manual", "name": "manual", "path": str(manual), "format": "prism", "origin": "user", "enabled": True, "writable": True}]}
     (user_data / "instance-stores.json").write_text(json.dumps(registry))
     api(first / "lunalauncher-cli.exe", "instance.list")
+    icons = api(first / 'lunalauncher-cli.exe', 'instance.icons')['icons']
+    urls = {item['id']: item['dataUrl'] for item in icons}
+    assert urls['red'] != urls['blue'], 'Batch merged unrelated icons with matching keys'
+    compact = api(first / 'lunalauncher-cli.exe', 'instance.icons', {'compact': True})
+    assert {row['id']: compact['images'][row['imageIndex']] for row in compact['icons']} == urls
+    assert all('dataUrl' not in row for row in compact['icons'])
+    for color in ('red', 'blue'):
+        single = api(first / 'lunalauncher-cli.exe', 'instance.icon', {'instance': color})
+        assert single['dataUrl'] == urls[color]
+    print('PASS: per-instance icons with the same key match individual requests')
     old_portable = first / "UserData/instances"
     assert old_portable.is_dir()
     second = root / "portable-b"

@@ -105,6 +105,10 @@ class InstanceList : public QAbstractListModel {
 
     BaseInstance* at(int i) const { return m_instances.at(i).get(); }
 
+    // Observers only need the signal source. Calling BaseInstance::settings()
+    // would also register every game-specific option for every list row.
+    const SettingsObject* settingsSignalsAt(int i) const;
+
     int count() const { return static_cast<int>(m_instances.size()); }
 
     InstListError loadList();

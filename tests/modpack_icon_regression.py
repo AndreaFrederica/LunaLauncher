@@ -76,6 +76,13 @@ def external_prism_icons(executable):
             local = roots['alpha'] / f'{key}.png'
             local.write_bytes(png(colors['beta']))
             assert client.ok('instance.icon', instance=by_root[roots['alpha']]['id'])['dataUrl'] == expected['beta']
+            compact = client.ok('instance.icons', compact=True)
+            by_id = {row['id']: row['imageIndex'] for row in compact['icons']}
+            indices = {name: by_id[by_root[root]['id']] for name, root in roots.items()}
+            assert indices['alpha'] == indices['beta'] != indices['data']
+            assert len(compact['images']) == 2
+            assert compact['images'][indices['alpha']] == expected['beta']
+            assert compact['images'][indices['data']] == expected['data']
             local.unlink()
             # An invalid external image must not borrow another external store's icon.
             image = base / 'alpha/icons' / f'{key}.png'

@@ -14,15 +14,16 @@ function load(path, bindings, names) {
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const ok = data => ({ ok: true, data });
-function fixture(t) {
+function fixture(t, homeInstance) {
   const timers = new Map(), events = new Map(), calls = [], replies = new Map();
   const clock = { setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
   const identity = load('client/index', {}, 'instanceKey, normalizeInstance, createInstanceIdentity');
   const changes = load('client/instance-changes', clock, 'createInstanceChanges, affects');
-  const { createLunaClient } = load('client/core', { ...clock, ...changes, ...identity, formatError: String }, 'createLunaClient');
+  const policy = load('common/runtime/catalog-executor', {}, 'isBackgroundOperation');
+  const { createLunaClient } = load('client/core', { ...clock, ...changes, ...identity, ...policy, formatError: String }, 'createLunaClient');
   const { createLunaSession } = load('client/session', { ...clock, ...changes, normalizeInstance: identity.normalizeInstance, resolveInstanceKey: identity.instanceKey }, 'createLunaSession');
   const count = name => calls.filter(call => call.operation === name).length;
-  const client = createLunaClient({ transport: {
+  const client = createLunaClient({ homeInstance, transport: {
     async listen(name, fn) {
       assert.ok(!events.has(name), `duplicate ${name}`);
       events.set(name, fn);
@@ -65,6 +66,149 @@ function fixture(t) {
   }
   return { client, session, runtime, scope, calls, count, events, timers, replies, push, tick, ...changes, ...identity };
 }
+
+test('a read issued after a pending write cannot reuse a cached or in-flight older snapshot', async t => {
+  for (const cached of [true, false]) {
+    const f = fixture(t);
+    const first = f.client.execute('settings.list');
+    if (cached) await first;
+    const save = f.client.execute('settings.set', { key: 'X', value: 2 });
+    const after = f.client.execute('settings.list');
+    await Promise.all([first, save, after]);
+    assert.equal((await after).data[0].value, 2);
+    assert.deepEqual(f.calls.map(c => c.operation), ['settings.list', 'settings.set', 'settings.list']);
+  }
+});
+
+test('main dashboard opts into progressive watches and retries strict legacy schemas', async t => {
+  const f = fixture(t, () => 'current');
+  f.replies.set('instance.list', p => p.home ? { ok: false, exitCode: 2 } : ok([{ id: 'current' }]));
+  f.replies.set('instance.changes.subscribe', p => p.progressive ? { ok: false, exitCode: 2 }
+    : ok({ subscriptionId: 'sub1', revision: 0, sessionId: 'session1' }));
+  await f.session.startAndRefresh();
+  await settle();
+  const params = op => f.calls.filter(c => c.operation === op).map(c => c.parameters);
+  assert.deepEqual(params('instance.changes.subscribe'), [{ progressive: true, preferred: 'current' }, {}]);
+  assert.deepEqual(params('instance.list').slice(0, 2), [{ home: true }, {}]);
+  assert.equal(f.session.getSnapshot().instances[0].id, 'current');
+});
+
+test('watcher catch-up refreshes component summaries without invalidating icons', async t => {
+  const f = fixture(t, () => 'a');
+  await f.session.startAndRefresh(); await settle();
+  await f.session.refreshIcons();
+  const lists = f.count('instance.list'), icons = f.count('instance.icons');
+  f.push(11, ['resources', 'components'], '');
+  await settle();
+  assert.equal(f.count('instance.list'), lists + 1);
+  assert.equal(f.count('instance.icons'), icons);
+});
+
+test('home reads overlap and coalesce, but a write waits for every read even after a failure', async t => {
+  const f = fixture(t);
+  const ops = ['account.list', 'startup.status', 'instance.list'];
+  const gates = ops.map(() => Promise.withResolvers());
+  ops.forEach((op, i) => f.replies.set(op, () => gates[i].promise));
+  const reads = Promise.allSettled([...ops, 'instance.list'].map(op => f.client.execute(op)));
+  const save = f.client.execute('settings.set');
+  const after = f.client.execute('account.list');
+  await settle();
+  assert.deepEqual(f.calls.map(c => c.operation), ops);
+  gates[0].resolve(ok([]));
+  gates[1].reject(new Error('offline'));
+  await settle();
+  assert.equal(f.calls.length, 3);
+  f.replies.set('account.list', () => ok([{ id: 'new' }]));
+  gates[2].resolve(ok([]));
+  assert.deepEqual((await reads).map(r => r.status), ['fulfilled', 'rejected', 'fulfilled', 'fulfilled']);
+  await save;
+  assert.equal((await after).data[0].id, 'new');
+  assert.deepEqual(f.calls.map(c => c.operation), [...ops, 'settings.set', 'account.list']);
+});
+
+test('write completion releases all home reads, while an invalidated duplicate waits', async t => {
+  const f = fixture(t);
+  const ops = ['instance.list', 'account.list', 'startup.status'];
+  const gate = Promise.withResolvers();
+  for (const op of ops) f.replies.set(op, () => gate.promise);
+  const pending = ['settings.set', ...ops].map(op => f.client.execute(op));
+  f.client.invalidate('instance.list');
+  pending.push(f.client.execute('instance.list'));
+  await settle();
+  assert.deepEqual(f.calls.map(c => c.operation), ['settings.set', ...ops]);
+  gate.resolve(ok([]));
+  await Promise.all(pending);
+  assert.equal(f.count('instance.list'), 2);
+});
+
+test('compact icons share image zero and retain distinct images for the same icon key', async t => {
+  const f = fixture(t);
+  f.session.replaceInstances([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
+  f.replies.set('instance.icons', ({ compact }) => {
+    assert.equal(compact, true);
+    return ok({ images: ['red', 'blue'], icons: [
+      { id: 'a', icon: 'shared', imageIndex: 0 }, { id: 'b', icon: 'shared', imageIndex: 1 },
+      { id: 'c', icon: 'shared', imageIndex: 0 },
+    ] });
+  });
+  assert.deepEqual(await f.session.refreshIcons(), { a: 'red', b: 'blue', c: 'red' });
+  assert.equal(f.count('instance.icons'), 1);
+});
+
+test('legacy hosts rejecting compact parameters retry one batch before per-item fallback', async t => {
+  const f = fixture(t);
+  f.session.replaceInstances([{ id: 'a' }]);
+  f.replies.set('instance.icons', p => p.compact ? { ok: false } : ok({ icons: [{ id: 'a', dataUrl: 'legacy' }] }));
+  assert.deepEqual(await f.session.refreshIcons(), { a: 'legacy' });
+  assert.equal(f.count('instance.icons'), 2);
+  assert.equal(f.count('instance.icon'), 0);
+});
+
+test('initial subscription and icon refresh share one batch, later icon changes still refresh', async t => {
+  const f = fixture(t);
+  const gate = Promise.withResolvers();
+  f.replies.set('instance.changes.subscribe', () => gate.promise);
+  f.replies.set('instance.icons', () => ok({ icons: [{ id: 'a', dataUrl: 'icon' }] }));
+  await f.session.start();
+  const initial = f.session.refreshIcons();
+  await settle();
+  assert.equal(f.count('instance.icons'), 0);
+  gate.resolve(ok({ subscriptionId: 'sub1', sessionId: 'session1', revision: 10 }));
+  assert.equal((await initial).a, 'icon');
+  await settle();
+  assert.equal(f.count('instance.icons'), 1);
+  f.push(11, ['iconKey']);
+  await settle();
+  assert.equal(f.count('instance.icons'), 2);
+});
+
+test('a stalled subscription does not block icons, and disposal drops pending requests', async t => {
+  for (const dispose of [true, false]) {
+    const f = fixture(t);
+    f.replies.set('instance.changes.subscribe', () => new Promise(() => {}));
+    await f.session.start();
+    const initial = f.session.refreshIcons();
+    if (dispose) f.session.dispose();
+    await f.tick(250);
+    await initial;
+    assert.equal(f.count('instance.icons'), dispose ? 0 : 1);
+  }
+});
+
+test('completed asynchronous tasks invalidate snapshots taken during execution', async t => {
+  const f = fixture(t);
+  f.replies.set('neo.task.status', () => ok({ finished: true, operation: 'account.login' }));
+  await f.client.execute('account.list');
+  await f.client.execute('neo.task.status', { taskId: 'login' });
+  await f.client.execute('account.list');
+  assert.equal(f.count('account.list'), 2);
+});
+
+test('high-priority snapshots cannot jump ahead of a queued mutation', async t => {
+  const f = fixture(t);
+  await Promise.all(['java.refresh', 'settings.set', 'settings.list'].map(op => f.client.execute(op)));
+  assert.deepEqual(f.calls.map(c => c.operation), ['java.refresh', 'settings.set', 'settings.list']);
+});
 
 test('single subscription, global and targeted changes, duplicate suppression, snapshot on revision gap', async t => {
   const f = fixture(t), changes = [];

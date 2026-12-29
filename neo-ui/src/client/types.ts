@@ -103,6 +103,8 @@ export interface HostTransport {
 export interface ClientOptions {
   transport: HostTransport;
   isDesktop?: () => boolean;
+  /** Main dashboard only. Editors keep synchronous subscription coverage. */
+  homeInstance?: () => string;
   translate?: (key: string) => string;
   now?: () => number;
   onSlow?: (operation: string, elapsedMs: number) => void;

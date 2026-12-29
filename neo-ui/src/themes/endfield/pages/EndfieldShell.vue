@@ -133,6 +133,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
+import { createBusyTracker } from '../../../common/runtime/catalog-executor';
 import { launcher } from '../../../boot/launcher-api';
 import { useLauncherSessionStore } from '../../../common/launcher-session';
 import { useThemeRuntime } from '../../../common/runtime/theme-runtime';
@@ -164,6 +165,7 @@ const selected = computed(() => session.selected);
 
 const page = ref('home');
 const busy = ref(false);
+const beginOperation = createBusyTracker(busy);
 const connected = ref(true);
 const settings = ref<any[]>([]);
 const consoleLines = ref<string[]>([]);
@@ -253,7 +255,7 @@ async function call(op: string, parameters: Record<string, unknown> = {}) {
 }
 
 async function execute(op: string, parameters: Record<string, unknown> = {}) {
-  busy.value = true;
+  const finish = beginOperation(op);
   try {
     const data = await call(op, parameters);
     return data;
@@ -261,7 +263,7 @@ async function execute(op: string, parameters: Record<string, unknown> = {}) {
     showToast('error', '操作失败', error?.message || String(error));
     throw error;
   } finally {
-    busy.value = false;
+    finish();
   }
 }
 
@@ -330,7 +332,7 @@ async function launch() {
   launchProgress.value = 0;
   launchStage.value = '准备启动';
   launchError.value = '';
-  busy.value = true;
+  const finish = beginOperation('instance.launch');
   try {
     let task: any = await call('neo.task.start', {
       operation: 'instance.launch',
@@ -367,7 +369,7 @@ async function launch() {
     launchError.value = error?.message || String(error);
     showToast('error', '启动失败', launchError.value);
   } finally {
-    busy.value = false;
+    finish();
     launchTaskId = '';
   }
 }

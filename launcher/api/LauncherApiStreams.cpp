@@ -3,6 +3,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -11,6 +12,9 @@
 #include <QTimer>
 #include <QSet>
 #include <QUuid>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 #include <utility>
 
 #include "Application.h"
@@ -94,6 +98,17 @@ class InstanceFileChanges final : public QObject {
     QHash<QString, int> pending;
     QSet<QString> refresh, rearm;
     bool listDirty = false;
+    int warmRow = -1;
+    bool catchUp = false;
+
+    void completeWarmup()
+    {
+        warmRow = -1;
+        // A resource or component could have changed before its watch was armed.
+        // A single invalidation covers the gap without replaying every directory.
+        if (std::exchange(catchUp, false))
+            InstanceCollaboration::instance().notify({}, { "resources", "components" });
+    }
     using ComponentStamp = QHash<QString, QPair<QDateTime, qint64>>;
     QHash<QString, ComponentStamp> published;
 
@@ -113,8 +128,23 @@ class InstanceFileChanges final : public QObject {
         Paths paths;
         auto add = [&paths](const QString& path, Field field, bool file = false) {
             if (path.isEmpty()) return;
+#ifdef Q_OS_WIN
+            // Avoid Qt's extra link/junction probes for each ordinary folder.
+            // Keep Qt semantics for reparse points, long paths and unusual files.
+            if (path.size() < MAX_PATH && QDir::isAbsolutePath(path)) {
+                const auto native = QDir::toNativeSeparators(path);
+                const auto attrs = GetFileAttributesW(reinterpret_cast<LPCWSTR>(native.utf16()));
+                if (attrs == INVALID_FILE_ATTRIBUTES) {
+                    const auto error = GetLastError();
+                    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return;
+                } else if (!(attrs & FILE_ATTRIBUTE_REPARSE_POINT) && (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                    if (!file) paths[QFileInfo(path).absoluteFilePath()] |= field;
+                    return;
+                }
+            }
+#endif
             const QFileInfo info(path);
-            if (info.isSymLink() || info.isJunction() || !(file ? info.isFile() : info.isDir())) return;
+            if (!(file ? info.isFile() : info.isDir()) || info.isSymLink() || info.isJunction()) return;
             paths[info.absoluteFilePath()] |= field;
         };
         const QDir root(model->instanceRoot());
@@ -151,7 +181,7 @@ class InstanceFileChanges final : public QObject {
         return paths;
     }
 
-    int updatePaths(const QString& id, const Paths& next)
+    int updatePaths(const QString& id, const Paths& next, QStringList* additions = nullptr)
     {
         int changes = Anchor;
         const auto previous = pathsById.take(id);
@@ -168,18 +198,45 @@ class InstanceFileChanges final : public QObject {
             if (previous.contains(it.key())) continue;
             changes |= it.value();
             auto& owners = idsByPath[it.key()];
-            if (owners.isEmpty()) watcher.addPath(it.key());
+            if (owners.isEmpty()) {
+                if (additions) additions->append(it.key());
+                else watcher.addPath(it.key());
+            }
             owners.insert(id);
         }
         if (!next.isEmpty()) pathsById.insert(id, next);
         return changes;
     }
 
+    // Use the idle interval while WebView2 starts. Yield between small
+    // batches so an early command does not wait for every directory scan.
+    void warmBatch()
+    {
+        auto* list = APPLICATION_DYN ? APPLICATION->instances() : nullptr;
+        if (!list || warmRow < 0) return;
+        QElapsedTimer budget;
+        budget.start();
+        QStringList additions;
+        while (warmRow < list->count()) {
+            auto* model = list->at(warmRow++);
+            const auto id = InstanceObject::referenceFor(model);
+            if (models.value(id) == model) continue;
+            models.insert(id, model);
+            updatePaths(id, pathsFor(model), &additions);
+            if (budget.elapsed() >= 8) break;
+        }
+        if (!additions.isEmpty()) watcher.addPaths(additions);
+        if (warmRow < list->count()) QTimer::singleShot(1, this, &InstanceFileChanges::warmBatch);
+        else completeWarmup();
+    }
+
     void reconcile()
     {
+        warmRow = -1;
         auto* list = APPLICATION_DYN ? APPLICATION->instances() : nullptr;
         if (!list) return;
         QHash<QString, QPointer<BaseInstance>> next;
+        QStringList additions;
         for (int i = 0; i < list->count(); ++i) {
             auto* model = list->at(i);
             const auto id = InstanceObject::referenceFor(model);
@@ -188,7 +245,7 @@ class InstanceFileChanges final : public QObject {
                 pending.remove(id);
                 refresh.remove(id);
                 published.remove(id);
-                updatePaths(id, pathsFor(model));
+                updatePaths(id, pathsFor(model), &additions);
             }
         }
         for (const auto& id : models.keys()) {
@@ -198,7 +255,9 @@ class InstanceFileChanges final : public QObject {
             refresh.remove(id);
             published.remove(id);
         }
+        if (!additions.isEmpty()) watcher.addPaths(additions);
         models.swap(next);
+        completeWarmup();
     }
 
     void changed(const QString& path)
@@ -238,7 +297,7 @@ class InstanceFileChanges final : public QObject {
     }
 
    public:
-    InstanceFileChanges()
+    explicit InstanceFileChanges(bool warm = false)
     {
         timer.setSingleShot(true);
         timer.setInterval(100);
@@ -289,9 +348,36 @@ class InstanceFileChanges final : public QObject {
                         if (!timer.isActive()) timer.start();
                     }
                 });
-        reconcile();
+        if (warm) {
+            warmRow = 0;
+            warmBatch();
+        } else {
+            reconcile();
+        }
+    }
+
+    void prepareSubscription(bool progressive, const QString& preferred)
+    {
+        if (warmRow < 0) return;
+        if (!progressive) {
+            reconcile();
+            return;
+        }
+        auto* list = APPLICATION->instances();
+        auto* model = preferred.isEmpty() ? nullptr : list->getInstanceByIdOrUuid(preferred);
+        if (!model && list->count()) model = list->at(0);
+        if (model) {
+            const auto id = InstanceObject::referenceFor(model);
+            if (models.value(id) != model) {
+                models.insert(id, model);
+                updatePaths(id, pathsFor(model));
+            }
+        }
+        catchUp = true;
     }
 };
+
+std::weak_ptr<InstanceFileChanges> sharedInstanceFiles;
 
 QJsonObject subscriptionJson(const QString& id, const QString& type, const QString& instance, const QString& reference = {})
 {
@@ -394,18 +480,31 @@ QJsonObject LauncherApiStreams::subscribeConsole(const QJsonObject& p)
     return ApiResult::success(subscriptionJson(sub->id, sub->type, sub->instance, sub->instanceReference));
 }
 
-QJsonObject LauncherApiStreams::subscribeChanges(const QString& sessionId)
+void LauncherApiStreams::prepareInstanceChanges(QObject* owner)
+{
+    if (!sharedInstanceFiles.expired()) return;
+    InstanceCollaboration::instance().observe();
+    auto files = std::make_shared<InstanceFileChanges>(true);
+    sharedInstanceFiles = files;
+    // An alternate UI may never subscribe. Bound speculative ownership to
+    // this session and let actual subscribers keep the watcher thereafter.
+    QTimer::singleShot(8000, owner, [files] {});
+}
+
+QJsonObject LauncherApiStreams::subscribeChanges(const QString& sessionId, const QJsonObject& options)
 {
     auto sub = create("instance-changes");
     if (!sub) return ApiResult::failure("At most 16 subscriptions may be active.", 2);
     auto& collaboration = InstanceCollaboration::instance();
     collaboration.observe();
-    static std::weak_ptr<InstanceFileChanges> shared;
-    auto files = shared.lock();
+    const bool progressive = options.value("progressive").toBool() &&
+                             APPLICATION->instances()->count() >= progressiveHomeThreshold;
+    auto files = sharedInstanceFiles.lock();
     if (!files) {
-        files = std::make_shared<InstanceFileChanges>();
-        shared = files;
+        files = std::make_shared<InstanceFileChanges>(progressive);
+        sharedInstanceFiles = files;
     }
+    files->prepareSubscription(progressive, options.value("preferred").toString());
     sub->instanceFiles = files;
     QObject::connect(&collaboration, &InstanceCollaboration::changedWithReference, &sub->context,
         [this, weak = std::weak_ptr<Subscription>(sub)](const QString& id, const QString& reference, const QStringList& fields, qint64 revision) {
@@ -780,7 +879,8 @@ LauncherApiStreams::LauncherApiStreams(LauncherApi& api)
             return ApiResult::success(subscriptionJson(sub->id, sub->type, {}));
         });
     api.registerOperation({ "instance.changes.subscribe", "Observe instance changes after the returned collaboration revision.",
-        schema({}), "streams" }, [this, &api](const QJsonObject&, UserInteraction&) { return subscribeChanges(api.sessionId()); });
+        schema({ { "progressive", ApiSupport::boolean() }, { "preferred", string("First instance to watch during progressive registration.") } }),
+        "streams" }, [this, &api](const QJsonObject& p, UserInteraction&) { return subscribeChanges(api.sessionId(), p); });
     api.registerOperation({ "instance.lifecycle.subscribe", "Observe future launch completions across all instances without replaying old failures.",
         schema({}), "streams" }, [this](const QJsonObject&, UserInteraction&) { return subscribeLifecycle(); });
     api.registerOperation({ "instance.console.subscribe", "Subscribe to launch state and console output, including future launches.",

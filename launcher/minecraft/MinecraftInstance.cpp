@@ -174,6 +174,10 @@ MinecraftInstance::MinecraftInstance(SettingsObject* globalSettings, std::unique
 {
     auto latestVersion = m_settings->registerSetting("UseLatestMinecraftVersion", false);
     m_settings->registerSetting("UseLatestMinecraftVersionType", "release");
+    // Resource subscriptions need this path before an instance editor or
+    // launch requests the rest of the game-specific settings.
+    auto dataPacksPath = m_settings->registerSetting("GlobalDataPacksPath", "");
+    connect(dataPacksPath.get(), &Setting::SettingChanged, this, [this] { m_data_pack_list.reset(); });
     m_components.reset(new PackProfile(this));
     connect(latestVersion.get(), &Setting::SettingChanged, this, [this] {
         for (int row = 0; row < m_components->rowCount(); ++row) {
@@ -288,10 +292,8 @@ void MinecraftInstance::loadSpecificSettings()
     m_settings->registerSetting("ExportRecommendedRAM");
 
     auto dataPacksEnabled = m_settings->registerSetting("GlobalDataPacksEnabled", false);
-    auto dataPacksPath = m_settings->registerSetting("GlobalDataPacksPath", "");
 
     connect(dataPacksEnabled.get(), &Setting::SettingChanged, this, [this] { m_data_pack_list.reset(); });
-    connect(dataPacksPath.get(), &Setting::SettingChanged, this, [this] { m_data_pack_list.reset(); });
 
     // Join server on launch, this does not have a global override
     m_settings->registerSetting("OverrideModDownloadLoaders", false);
@@ -470,7 +472,7 @@ QString MinecraftInstance::nilModsDir() const
 
 QString MinecraftInstance::dataPacksDir()
 {
-    QString relativePath = settings()->get("GlobalDataPacksPath").toString();
+    QString relativePath = m_settings->get("GlobalDataPacksPath").toString();
 
     if (relativePath.isEmpty())
         relativePath = "datapacks";

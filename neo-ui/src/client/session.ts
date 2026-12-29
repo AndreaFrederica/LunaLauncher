@@ -124,6 +124,7 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
   }
 
   function notify(): void {
+    if (!listeners.size) return;
     const snapshot = getSnapshot();
     for (const listener of listeners) {
       try { listener(snapshot); } catch (error) { console.error('[luna.session] subscriber failed', error); }
@@ -284,8 +285,18 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
   }
 
   async function refreshIcons(): Promise<Record<string, string>> {
-    iconsRequested = true;
     const request = ++iconRequest;
+    // The first stream snapshot invalidates every pre-subscription icon.
+    // Wait only for that attempt, never for retries or a stalled legacy host.
+    const connecting = !iconsRequested && client.instanceChanges?.pendingConnection?.();
+    if (connecting) {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([connecting, new Promise<void>(resolve => { timeout = setTimeout(resolve, 250); })]);
+      } finally { clearTimeout(timeout); }
+      if (request !== iconRequest) return { ...state.icons };
+    }
+    iconsRequested = true;
     const fallback = async () => {
       await Promise.all(state.instances.map(async instance => {
         try {
@@ -295,12 +306,21 @@ export function createLunaSession(client: Pick<LunaClient, 'execute' | 'onEvent'
       }));
     };
     try {
-      const result = await client.execute<{ icons?: Array<{ id?: string; reference?: string; dataUrl?: string }> }>('instance.icons');
+      type Batch = {
+        icons?: Array<{ id?: string; reference?: string; dataUrl?: string; imageIndex?: number }>;
+        images?: string[];
+      };
+      // Older hosts either ignore the option or reject unknown parameters.
+      let result = await client.execute<Batch>('instance.icons', { compact: true });
+      if (!result.ok && request === iconRequest) result = await client.execute<Batch>('instance.icons');
       if (request === iconRequest) {
         if (result.ok && Array.isArray(result.data?.icons)) {
           const keys = new Map(state.instances.map(item => [item.legacyId || item.id, item.id]));
           for (const icon of result.data.icons) {
-            if (icon?.id && icon.dataUrl) state.icons[icon.reference || keys.get(icon.id) || icon.id] = icon.dataUrl;
+            if (!icon?.id) continue;
+            const index = icon.imageIndex;
+            const url = icon.dataUrl ?? (typeof index === 'number' ? result.data.images?.[index] : undefined);
+            if (url) state.icons[icon.reference || keys.get(icon.id) || icon.id] = url;
           }
         } else {
           await fallback();

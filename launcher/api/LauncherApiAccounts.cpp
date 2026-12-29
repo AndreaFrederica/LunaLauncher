@@ -375,6 +375,9 @@ QJsonObject loginAccount(LauncherApi& api, const QJsonObject& parameters, UserIn
             auto authUrl = parameters.value("authUrl").toString();
             auto sessionUrl = parameters.value("sessionUrl").toString();
             const bool managedLocal = parameters.value("managedLocal").toBool();
+            if (!managedLocal && authUrl.trimmed().isEmpty()) {
+                return ApiResult::failure("authUrl is required for a Yggdrasil account.", 2);
+            }
             if (!managedLocal && !YggdrasilAddress::normalize(authUrl, sessionUrl)) {
                 return ApiResult::failure("Invalid Yggdrasil address.", 2);
             }
@@ -414,7 +417,8 @@ QJsonObject loginAccount(LauncherApi& api, const QJsonObject& parameters, UserIn
 
     if (type != "offline") {
         QString error;
-        if (!authenticate(api, account, type == "microsoft", parameters.value("profileId").toString(), interaction, error))
+        const bool useDeviceCode = type == "microsoft" && parameters.value("useDeviceCode").toBool(true);
+        if (!authenticate(api, account, useDeviceCode, parameters.value("profileId").toString(), interaction, error))
             return ApiResult::failure(error);
         if (type == "littleskin" && !parameters.value("profileId").toString().isEmpty() &&
             parameters.value("profileId").toString() != account->profileId())
@@ -719,6 +723,7 @@ void registerLauncherApiAccounts(LauncherApi& api)
     api.registerOperation(
         { "account.login", "Add a launcher account.",
           objectSchema({ { "type", stringProperty("microsoft, offline, yggdrasil, unified-pass, or littleskin.") },
+                         { "useDeviceCode", boolProperty("Microsoft login: use a device code (default) or browser authorization (false).") },
                          { "username", stringProperty("username") },
                          { "password", stringProperty("password") },
                          { "authUrl", stringProperty("Domain or full Yggdrasil API URL.") },

@@ -8,9 +8,10 @@ import { launcher } from './boot/launcher-api';
 import { i18n, syncNeoTranslationIndex } from './i18n';
 import { isTauri } from '@tauri-apps/api/core';
 import { neoUiPreferences, useNeoUiPreferencesStore } from './neo-ui-preferences';
-import RuntimeDebugWindow from './common/components/RuntimeDebugWindow.vue';
+const RuntimeDebugWindow = defineAsyncComponent(() => import('./common/components/RuntimeDebugWindow.vue'));
 import CrashDiagnosticsHost from './components/CrashDiagnosticsHost.vue';
-const DefaultApp = defineAsyncComponent(() => import('./App.vue'));
+const loadDefaultApp = () => import('./App.vue');
+const DefaultApp = defineAsyncComponent(loadDefaultApp);
 const MelodyThemeApp = defineAsyncComponent(() => import('./themes/melody/pages/MelodyThemeApp.vue'));
 const StandaloneWindowHost = defineAsyncComponent(() => import('./components/StandaloneWindowHost.vue'));
 // One entry point for all shells. Confirm the actual target by name and ID
@@ -58,6 +59,16 @@ function onContextMenu(event: MouseEvent) {
 }
 document.addEventListener('contextmenu', onContextMenu, true);
 onMounted(async () => {
+  // Start the data reads while preferences and the main shell load. The
+  // shared client coalesces in-flight reads and invalidates stale snapshots.
+  if (primaryWindow && isTauri() && !melody.value) {
+    void Promise.allSettled([
+      loadDefaultApp(),
+      launcher.execute('account.list'),
+      launcher.execute('startup.status'),
+      launcher.execute('instance.list'),
+    ]);
+  }
   await preferencesStore.hydrate();
   ready.value = true;
   void syncNeoTranslationIndex(async (operation, parameters = {}) => {

@@ -5,7 +5,7 @@
 <EndfieldShell v-if="isEndfieldShell" />
 <NeoUiChrome v-else :connected="connected" :busy="busy" :page="page" :instance-name="selected?.name" :is-pcl-shell="isPclShell" :is-hmcl3-shell="isHmcl3Shell" :instances="instances" :selected="selected" :icons="icons" @refresh="refresh" @tasks="taskCenterOpen=true" @search="openGlobalSearch" @navigate="navigate" @select="openInstance" @launch="launch" @back="()=>navigate('instances')" @add="addDialog=true">
 <div class="xmcl-content neo-page">
- <NeoPclPageHost v-show="isPclShell" :is-hmcl3-shell="isHmcl3Shell" :page="page" :route-animation="pclRouteAnimation" :instances="instances" :icons="icons" :selected="selected" :busy="busy" :notice="notice" :error="error" :accounts="accounts" :account-id="launchAccountId" :launch-state="launchUiState" :launch-progress="launchProgress" :launch-stage="launchStage" :launch-login-method="launchLoginMethod" :launch-speed="launchSpeed" :launch-details="launchDetails" :launch-children="launchChildren" :launch-error="launchError" :log-lines="consoleLines" :console-monitor-id="consoleMonitorId" :console-monitor-options="consoleMonitorOptions" :execute="catalogExecute" :settings="settings" :scope="settingScope()" :details="instanceDetails" :icon="selected ? icons[selected.id] : undefined" :components="components" :component-error="componentError" :notes="notes" :console-lines="consoleLines" :console-state="consoleState" :log-files="logFiles" :file-log="fileLog" :active-download-count="activeDownloadCount" @navigate="navigate" @select="selectPclInstance" @quick-launch="quickLaunchHome" @connect-server="quickConnect" @launch-instance="menuLaunch" @edit-instance="editInstance" @open-instance-folder="openInstanceFolder" @instance-action="instanceSelectionAction" @launch="selected && launch(selected, launchAccountId)" @cancel="cancel" @download="navigate('pcl-download')" @account-change="selectLaunchAccount" @account-page="navigate('accounts')" @open-folder="openFolder" @settings="openPclInstancePage" @refresh="refresh" @tasks="taskCenterOpen=true" @open-download-manager="downloadManagerOpen=true" @clear-log="clearConsole" @select-console-instance="selectConsoleInstance" @download-launch="navigate('instances')" @installed="onPclInstalled" @install-start="beginInstallProgress" @install-progress="onInstallProgress" @install-done="endInstallProgress" @open-instance="openInstance" @changed="refresh" @cancel-login="cancelDeviceLogin" @manage-launch="selected && launch(selected)" @manage-open-folder="openFolder" @manage-settings="scope='instance';page='pcl-settings';refresh()" @delete="selected && askDelete('instance.delete',{instance:selected.id},selected.name)" @change-icon="changeIcon" @save-notes="run('instance.set-notes',{instance:selected.id,notes:$event})" @connect-console="selected && connectConsole(selected)" @clear-console="clearConsole" @read-log="(file)=>{logFile=file;readLogFile()}" @component-enabled="(component,enabled)=>run('instance.component.set-enabled',{instance:selected.id,component:component.id,enabled})" @component-version="(component,version)=>installComponentVersion(component,version)" @export="exportInstance" @save-setting="(key,value)=>run('settings.set',{scope:'instance',instance:selected.id,key,value})" @action="workspaceAction" />
+ <NeoPclPageHost v-if="pclVisited" v-show="isPclShell" :is-hmcl3-shell="isHmcl3Shell" :page="page" :route-animation="pclRouteAnimation" :instances="instances" :icons="icons" :selected="selected" :busy="busy" :notice="notice" :error="error" :accounts="accounts" :account-id="launchAccountId" :launch-state="launchUiState" :launch-progress="launchProgress" :launch-stage="launchStage" :launch-login-method="launchLoginMethod" :launch-speed="launchSpeed" :launch-details="launchDetails" :launch-children="launchChildren" :launch-error="launchError" :log-lines="consoleLines" :console-monitor-id="consoleMonitorId" :console-monitor-options="consoleMonitorOptions" :execute="catalogExecute" :settings="settings" :scope="settingScope()" :details="instanceDetails" :icon="selected ? icons[selected.id] : undefined" :components="components" :component-error="componentError" :notes="notes" :console-lines="consoleLines" :console-state="consoleState" :log-files="logFiles" :file-log="fileLog" :active-download-count="activeDownloadCount" @navigate="navigate" @select="selectPclInstance" @quick-launch="quickLaunchHome" @connect-server="quickConnect" @launch-instance="menuLaunch" @edit-instance="editInstance" @open-instance-folder="openInstanceFolder" @instance-action="instanceSelectionAction" @launch="selected && launch(selected, launchAccountId)" @cancel="cancel" @download="navigate('pcl-download')" @account-change="selectLaunchAccount" @account-page="navigate('accounts')" @open-folder="openFolder" @settings="openPclInstancePage" @refresh="refresh" @tasks="taskCenterOpen=true" @open-download-manager="downloadManagerOpen=true" @clear-log="clearConsole" @select-console-instance="selectConsoleInstance" @download-launch="navigate('instances')" @installed="onPclInstalled" @install-start="beginInstallProgress" @install-progress="onInstallProgress" @install-done="endInstallProgress" @open-instance="openInstance" @changed="refresh" @cancel-login="cancelDeviceLogin" @manage-launch="selected && launch(selected)" @manage-open-folder="openFolder" @manage-settings="scope='instance';page='pcl-settings';refresh()" @delete="selected && askDelete('instance.delete',{instance:selected.id},selected.name)" @change-icon="changeIcon" @save-notes="run('instance.set-notes',{instance:selected.id,notes:$event})" @connect-console="selected && connectConsole(selected)" @clear-console="clearConsole" @read-log="(file)=>{logFile=file;readLogFile()}" @component-enabled="(component,enabled)=>run('instance.component.set-enabled',{instance:selected.id,component:component.id,enabled})" @component-version="(component,version)=>installComponentVersion(component,version)" @export="exportInstance" @save-setting="(key,value)=>run('settings.set',{scope:'instance',instance:selected.id,key,value})" @action="workspaceAction" />
  <NeoXmclPageHost v-if="!isPclShell" :page="page" :instances="instances" :icons="icons" :selected="selected" :busy="busy" :execute="catalogExecute" :launch-queue="launchQueue" :details="instanceDetails" :icon="selected ? icons[selected.id] : undefined" :components="components" :component-error="componentError" :notes="notes" :console-lines="consoleLines" :console-state="consoleState" :log-files="logFiles" :file-log="fileLog" :creation="creation" :create-mode="createMode" :accounts="accounts" :settings="settings" :scope="settingScope()" @select="openInstance" @launch="launch" @batch-launch="launchMany" @add="addDialog=true" @refresh="refresh" @clear-queue="launchQueue=[]" @open-folder="openFolder" @settings="scope='instance';page='settings';refresh()" @delete="selected && askDelete('instance.delete',{instance:selected.id},selected.name)" @change-icon="changeIcon" @save-notes="run('instance.set-notes',{instance:selected.id,notes:$event})" @connect-console="selected && connectConsole(selected)" @clear-console="clearConsole" @read-log="(file)=>{logFile=file;readLogFile()}" @component-enabled="(component,enabled)=>run('instance.component.set-enabled',{instance:selected.id,component:component.id,enabled})" @component-version="(component,version)=>run('instance.component.set-version',{instance:selected.id,component:component.id,version})" @action="workspaceAction" @create="create" @installed="refresh" @changed="refresh" />
  </div>
 </NeoUiChrome>
@@ -46,38 +46,39 @@
 </div>
 </template>
 <script setup lang="ts">
-import { provide, nextTick, onMounted, onUnmounted, ref, computed, watch } from 'vue';
+import { defineAsyncComponent, provide, nextTick, onMounted, onUnmounted, ref, computed, watch } from 'vue';
 import { useLauncherUpdates } from './composables/useLauncherUpdates';
 import UpdateBackupManager from './components/UpdateBackupManager.vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
-import NeoCreateInstancePage, { type NeoCreationDraft } from './components/NeoCreateInstancePage.vue';
+import type { NeoCreationDraft } from './components/NeoCreateInstancePage.vue';
 import NeoPclPageHost from './components/NeoPclPageHost.vue';
 import NeoDeviceLoginDialog from './components/NeoDeviceLoginDialog.vue';
-import NeoXmclPageHost from './components/NeoXmclPageHost.vue';
+const NeoXmclPageHost = defineAsyncComponent(() => import('./components/NeoXmclPageHost.vue'));
 import PclInstallProgressDialog from './themes/pcl/pages/download/PclInstallProgressDialog.vue';
 import PclTaskCenter from './themes/pcl/components/PclTaskCenter.vue';
 import PclDownloadManager from './themes/pcl/components/PclDownloadManager.vue';
-import PclInstanceEditWindow from './themes/pcl/components/PclInstanceEditWindow.vue';
+const PclInstanceEditWindow = defineAsyncComponent(() => import('./themes/pcl/components/PclInstanceEditWindow.vue'));
 import StandaloneWindowHost from './components/StandaloneWindowHost.vue';
 import PclToastHost from './themes/pcl/components/PclToastHost.vue';
 import { showPclToast } from './themes/pcl/composables/usePclToast';
 import { initPclMusic } from './themes/pcl/composables/usePclMusic';
 import NeoUiChrome from './themes/xmcl-port/components/NeoUiChrome.vue';
-import EndfieldShell from './themes/endfield/pages/EndfieldShell.vue';
+const EndfieldShell = defineAsyncComponent(() => import('./themes/endfield/pages/EndfieldShell.vue'));
 import TaskInteractionDialog from './components/TaskInteractionDialog.vue';
-import NeoUiSetupWizard from './components/NeoUiSetupWizard.vue';
+const NeoUiSetupWizard = defineAsyncComponent(() => import('./components/NeoUiSetupWizard.vue'));
 import NeoUiOverlays from './themes/xmcl-port/components/NeoUiOverlays.vue';
 import { useQuasar } from 'quasar';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import PackPreview from './components/PackPreview.vue';
+const PackPreview = defineAsyncComponent(() => import('./components/PackPreview.vue'));
 import { launcher } from './boot/launcher-api';
 import { neoUiPreferences, persistNeoUiPreferences } from './neo-ui-preferences';
 import { useNeoDialogs } from './composables/useNeoDialogs';
 import { isContinueConfirmation } from './common/continueConfirmation';
 import { flattenTaskItems, taskActiveItems, taskProgressStats, taskRowsEqual } from './themes/pcl/composables/useTaskProgress';
 import { useLauncherSessionStore, useInstanceEditorChanges } from './common/launcher-session';
+import { createCatalogExecutor } from './common/runtime/catalog-executor';
 import { recordRuntimeDebug } from './common/runtime/runtime-debug';
 import { useThemeRuntime } from './common/runtime/theme-runtime';
 const { t } = useI18n();
@@ -87,6 +88,8 @@ const editorInstanceId = launchQuery.get('instanceEditor') || '';
 const resourceDownloadInstance = launchQuery.get('resourceDownload') || '';
 const isHmcl3Shell = computed(() => neoUiPreferences.shell === 'hmcl3');
 const isPclShell = computed(() => neoUiPreferences.shell === 'pcl' || isHmcl3Shell.value);
+const pclVisited = ref(isPclShell.value);
+watch(isPclShell, active => { if (active) pclVisited.value = true; });
 const isEndfieldShell = computed(() => neoUiPreferences.shell === 'endfield');
 useThemeRuntime('pcl', isPclShell);
 useThemeRuntime('xmcl', () => !isPclShell.value && !isEndfieldShell.value);
@@ -164,7 +167,12 @@ async function connectConsole(i:any){
  try{
   const existing=sessions.get(i.id);if(existing?.subscription){consoleSubscription=existing.subscription;consoleInstance=i.id;consoleMonitorId.value=i.id;consoleLines.value=existing.lines;consoleState.value=existing.state;return;}
   consoleSubscription='';consoleInstance=i.id;consoleMonitorId.value=i.id;consoleLines.value=[];
-  const sub=await call('instance.console.subscribe',{instance:i.id});consoleSubscription=sub.subscriptionId;sessions.set(i.id,{subscription:consoleSubscription,lines:consoleLines.value,state:t('app.consoleConnected')});
+  const sub=await call('instance.console.subscribe',{instance:i.id});
+  if(consoleInstance!==i.id || !launcherSession.findInstance(i.id)){
+   void call('event.unsubscribe',{subscriptionId:sub.subscriptionId}).catch(()=>{});
+   return;
+  }
+  consoleSubscription=sub.subscriptionId;sessions.set(i.id,{subscription:consoleSubscription,lines:consoleLines.value,state:t('app.consoleConnected')});
   consoleState.value=t('app.consoleConnected');
  }catch(e){error.value=message(e);consoleState.value=t('app.connectionFailed');}
 }
@@ -314,21 +322,18 @@ const actions=[{op:'rename',field:'name',label:t('xmcl.instance.rename')},{op:'c
 const { dialog, prompt, answer, choices, secret, confirmation, ask, finishDialog, message } = useNeoDialogs();
 const legacyTaskInteraction = ref<any>(null);
 const taskPromptOpen = ref(false);
-const readOnlyOperations=new Set([
- 'resource.list','resource.inspect',
- 'instance.managed-pack.info','instance.managed-pack.versions','instance.managed-pack.changelog',
- 'launcher.cache.status','launcher.cache.entries','yggdrasil.cache.status','yggdrasil.cache.entries',
- 'task.status','task.list','task.cancel','neo.task.start','neo.task.status','neo.task.list','neo.task.cancel','api.describe','scheduler.status','aria2.downloads','aria2.cancel','aria2.clear-finished','instance.open-folder','instance.folder-path',
-  'settings.list','resource.icon','resource.providers','resource.search','resource.search.v2','resource.project','resource.versions','resource.mirrors','resource.library-patches','runtime.info','runtime.memory','runtime.memory.subscribe','event.unsubscribe','instance.icon-library','account.preset.list','authentication.helper.status',
-   'language.list','launcher.update.status','component.catalog','component.versions','special.loader.versions',
-   'startup.data-location','instance-store.list','vanilla-instance.list','desktop.open-path','sync.profile.plan',
-   'instance.servers.read','server.ping'
-]);
-async function catalogExecute(op:string,p:Record<string,unknown>){
- if(busy.value && !readOnlyOperations.has(op)){throw new Error([op, t('app.taskBusy'), taskSnapshot.value?.name || status.value || launchingId].filter(Boolean).join(' · '));}
- if(readOnlyOperations.has(op))return call(op,p);
- busy.value=true;try{return await call(op,p);}finally{busy.value=false;status.value='';taskSnapshot.value=null;taskCenterOpen.value=false;if(op==='account.login'){deviceShown.value=false;device.value=null;}}
-}
+const catalogExecute = createCatalogExecutor(call, busy,
+  op => new Error([op, t('app.taskBusy'), taskSnapshot.value?.name || status.value || launchingId].filter(Boolean).join(' · ')),
+  op => {
+    status.value = '';
+    taskSnapshot.value = null;
+    taskCenterOpen.value = false;
+    if (op === 'account.login') {
+      deviceShown.value = false;
+      device.value = null;
+    }
+  },
+);
 async function call(op:string,p:Record<string,unknown>={}){
  const r=await launcher.execute<any>(op,p);
  if(!r.ok)throw new Error(r.error||t('app.operationFailed'));
@@ -345,7 +350,7 @@ async function finishStartupSetup(){
  try{startupState.value=await call('startup.status');await refresh();}
  catch(e){error.value=message(e);}
 }
-function settingScope(){return scope.value==='instance' ? {scope:'instance',instance:selected.value.id} : {scope:'launcher'};}
+function settingScope(){return scope.value==='instance' && selected.value ? {scope:'instance',instance:selected.value.id} : {scope:'launcher'};}
 let resourceRequest=0;
 let refreshGeneration=0;
 useInstanceEditorChanges(() => selected.value?.id, {
@@ -398,7 +403,59 @@ function openPclCreate(uid?:string,version?:string){createMode.value='vanilla';c
 function openGlobalSearch(){globalSearch.value='';searchShown.value=true;}
 function openSearchResult(instance:any){searchShown.value=false;void openInstance(instance);}
 function xmclTab(tab:string){if(busy.value)return;if(tab==='home'){page.value='manage';return;}if(tab==='mods'||tab==='resourcepacks'||tab==='shaderpacks'){resourceKind.value=tab;page.value='manage';void loadResources();return;}if(tab==='save'){page.value='manage';return;}if(tab==='settings'){scope.value='instance';page.value='settings';void refresh();}}
-async function run(op:string,p:Record<string,unknown>={}){if(busy.value)return;busy.value=true;error.value='';notice.value='';device.value=null;try{await call(op,p);if(op==='instance.set-notes' && selected.value?.id===p.instance)notes.value=String(p.notes ?? '');notice.value=t('app.operationDone');await refresh();}catch(e){error.value=message(e);}finally{busy.value=false;status.value='';device.value=null;taskSnapshot.value=null;taskCenterOpen.value=false;}}
+// A stream update can remove the selection before the delete reply arrives,
+// including when the action came from a separate editor window.
+watch(() => selected.value?.id, (_, previous) => {
+ if(previous && !instances.value.some(item => item.id === previous)) leaveRemovedInstance(previous);
+});
+function leaveRemovedInstance(id:string){
+ ++refreshGeneration;
+ ++resourceRequest;
+ resourcesLoading.value=false;
+ instanceDetails.value=null;
+ notes.value='';
+ components.value=[];
+ componentError.value='';
+ resources.value=[];
+ resourceError.value='';
+ logFiles.value=[];
+ logFile.value=fileLog.value='';
+ if(page.value==='manage' || scope.value==='instance'){
+  scope.value='launcher';
+  page.value='instances';
+ }
+ if(consoleInstance===id){
+  consoleSubscription=consoleInstance=consoleMonitorId.value='';
+  consoleLines.value=[];
+  consoleState.value=t('app.disconnected');
+ }
+ if(!launchInFlight && !preparingLaunch)setLaunchState(selected.value?'launch':'download');
+}
+async function run(op:string,p:Record<string,unknown>={}){
+ if(busy.value)return;
+ busy.value=true;error.value='';notice.value='';device.value=null;
+ try{
+  await call(op,p);
+  notice.value=t('app.operationDone');
+  if(op==='instance.delete'){
+   const id=String(p.instance);
+   const subscriptionId=sessions.get(id)?.subscription;
+   sessions.delete(id);
+   detailCache.delete(id);
+   if(subscriptionId)void call('event.unsubscribe',{subscriptionId}).catch(()=>{});
+   launchQueue.value=launchQueue.value.filter(item=>item.id!==id);
+   editWindows.value=editWindows.value.filter(item=>item.instance.id!==id);
+   launcherSession.replaceInstances(instances.value.filter(item=>item.id!==id));
+   launcher.invalidate('instance.list');
+   // Reconcile in the background, without holding the launch/editor lock.
+   void launcherSession.refresh().catch(e=>{error.value=message(e);});
+   return;
+  }
+  if(op==='instance.set-notes' && selected.value?.id===p.instance)notes.value=String(p.notes ?? '');
+  await refresh();
+ }catch(e){error.value=message(e);}
+ finally{busy.value=false;status.value='';device.value=null;taskSnapshot.value=null;taskCenterOpen.value=false;}
+}
 async function create(value: NeoCreationDraft & { type?: string; url?: string; fileName?: string; sha1?: string; minecraftVersion?: string }){
  const p:any={...value};for(const k of Object.keys(p))if(!p[k])delete p[k];
  let operation=value.type==='import'?'instance.import':'instance.create';
@@ -452,9 +509,22 @@ async function openInstance(i:any,forceRead=false,forLaunch=false){
   const saved=sessions.get(i.id);consoleSubscription=saved?.subscription||'';consoleInstance=i.id;consoleMonitorId.value=i.id;consoleLines.value=saved?.lines||[];consoleState.value=saved?.state||t('app.disconnected');logFile.value='';fileLog.value='';logFiles.value=[];
  }
 selected.value=i;rememberInstance(i);if(!forLaunch){page.value='manage';if(!launchInFlight && !['launched','failed','cancelled'].includes(launchUiState.value))setLaunchState('launch');}notes.value='';error.value='';instanceDetails.value=null;
- try{const info=await call('instance.info',{instance:i.id});instanceDetails.value=info;notes.value=info.notes || '';}catch(e){error.value=message(e);}
- try{settings.value=await call('settings.list',{scope:'instance',instance:i.id});}catch{/* Older backends may not expose instance settings yet. */}
- if(!forLaunch){await loadResources();await loadComponents();await loadLogFiles();void connectConsole(i);}
+ const token=++refreshGeneration;
+ const current=()=>token===refreshGeneration && selected.value?.id===i.id;
+ try{
+  const info=await call('instance.info',{instance:i.id});
+  if(!current())return;
+  instanceDetails.value=info;notes.value=info.notes || '';
+ }catch(e){if(!current())return;error.value=message(e);}
+ try{
+  const value=await call('settings.list',{scope:'instance',instance:i.id});
+  if(current())settings.value=value;
+ }catch{/* Older backends may not expose instance settings yet. */}
+ if(forLaunch || !current())return;
+ await loadResources(token);
+ if(current())await loadComponents(token);
+ if(current())await loadLogFiles(token);
+ if(current())void connectConsole(i);
 }
 async function changeIcon(iconKey?: string){
  if(!selected.value)return;
@@ -745,7 +815,17 @@ async function cancelDeviceLogin(){
 }
 async function openDeviceBrowser(){const url=String(device.value?.url || '');if(!url)return;try{await call('desktop.open-url',{url});}catch(e){error.value=message(e);}}
 async function copyDeviceCode(){const code=String(device.value?.code || '');if(code)await copyText(code);}
-let unlisten:(()=>void)|undefined,unlistenStream:(()=>void)|undefined,unlistenExit:(()=>void)|undefined;
+const subscriptions = new Set<() => void>();
+let disposed = false;
+async function registerListener(register: () => Promise<() => void>) {
+  try {
+    const stop = await register();
+    if (disposed) stop();
+    else subscriptions.add(stop);
+  } catch (e) {
+    if (!disposed) error.value = message(e);
+  }
+}
 const openConversionTaskCenter = () => { taskCenterOpen.value = true; };
 useLauncherUpdates({
  canCheck: () => !editorInstanceId && !resourceDownloadInstance && connected.value && !busy.value && !installProgressOpen.value && !startupState.value?.needsSetup && !instances.value.some((instance: any) => instance.running),
@@ -757,8 +837,31 @@ useLauncherUpdates({
    } }] });
  },
 });
- onMounted(async()=>{if(editorInstanceId || resourceDownloadInstance)return;window.addEventListener('luna-neo-task-started', openConversionTaskCenter);void initPclMusic();try{unlistenStream=await launcher.onStream(receiveStream);unlistenExit=await launcher.onExit((reason)=>{connected.value=false;sessions.clear();consoleSubscription='';consoleMonitorId.value='';consoleState.value=t('app.backendExited');for(const item of instances.value)item.running=false;if(selected.value)selected.value.running=false;error.value=reason.message || t('app.backendDisconnected');});unlisten=await launcher.onEvent(async(raw:any)=>{recordRuntimeDebug('event','launcher-event','event received',{kind:raw?.kind,operation:raw?.operation});if(raw.kind==='input'){if(raw.context?.type==='restricted-downloads'||raw.choices?.[0]?.kind==='import-profile'||isContinueConfirmation(raw.choices)){legacyTaskInteraction.value={...raw,context:{...raw,...raw.context}};return;}const opts=raw.choices?.map((x:any,n:number)=>({label:typeof x==='string'?x:(x.name||x.label||JSON.stringify(x)),value:n}));const v=await ask(raw.prompt,'',false,opts||null,raw.secret);try{await launcher.respond(v===null?{interactionId:raw.interactionId,cancel:true}:{interactionId:raw.interactionId,value:v});}catch(e){error.value=message(e);}}else if(raw.kind==='device_code'){device.value=raw.data || raw;deviceShown.value=true;}else if(raw.kind==='status'){const messageText=raw.message || raw.data?.message || (typeof raw.data==='string'?raw.data:t('app.executing'));if(launchInFlight){launchStage.value=messageText;setLaunchState('launching');void appendConsole(`[${t('app.launchPrefix')}] ${messageText}`,launchingId);}status.value=messageText;}else if(raw.kind==='task'){handleTaskUpdate(raw.task || raw.data || null);}});const [, startup] = await Promise.all([refresh(), call('startup.status')]);startupState.value=startup;if(startupState.value?.needsSetup)settings.value=await call('settings.list',{scope:'launcher'});}catch(e){error.value=message(e);}});
- onUnmounted(()=>{stopLaunchProgressAnimation();if(pclRouteAnimationTimer)clearTimeout(pclRouteAnimationTimer);window.removeEventListener('luna-neo-task-started', openConversionTaskCenter);unlisten?.();unlistenStream?.();unlistenExit?.();});
+onMounted(async () => {
+  if (editorInstanceId || resourceDownloadInstance) return;
+  window.addEventListener('luna-neo-task-started', openConversionTaskCenter);
+  void initPclMusic();
+  void registerListener(() => launcher.onStream(receiveStream));
+  void registerListener(() => launcher.onExit((reason)=>{connected.value=false;sessions.clear();consoleSubscription='';consoleMonitorId.value='';consoleState.value=t('app.backendExited');for(const item of instances.value)item.running=false;if(selected.value)selected.value.running=false;error.value=reason.message || t('app.backendDisconnected');}));
+  void registerListener(() => launcher.onEvent(async(raw:any)=>{recordRuntimeDebug('event','launcher-event','event received',{kind:raw?.kind,operation:raw?.operation});if(raw.kind==='input'){if(raw.context?.type==='restricted-downloads'||raw.choices?.[0]?.kind==='import-profile'||isContinueConfirmation(raw.choices)){legacyTaskInteraction.value={...raw,context:{...raw,...raw.context}};return;}const opts=raw.choices?.map((x:any,n:number)=>({label:typeof x==='string'?x:(x.name||x.label||JSON.stringify(x)),value:n}));const v=await ask(raw.prompt,'',false,opts||null,raw.secret);try{await launcher.respond(v===null?{interactionId:raw.interactionId,cancel:true}:{interactionId:raw.interactionId,value:v});}catch(e){error.value=message(e);}}else if(raw.kind==='device_code'){device.value=raw.data || raw;deviceShown.value=true;}else if(raw.kind==='status'){const messageText=raw.message || raw.data?.message || (typeof raw.data==='string'?raw.data:t('app.executing'));if(launchInFlight){launchStage.value=messageText;setLaunchState('launching');void appendConsole(`[${t('app.launchPrefix')}] ${messageText}`,launchingId);}status.value=messageText;}else if(raw.kind==='task'){handleTaskUpdate(raw.task || raw.data || null);}}));
+  try {
+    const [, startup] = await Promise.all([refresh(), call('startup.status')]);
+    if (disposed) return;
+    startupState.value = startup;
+    if (startupState.value?.needsSetup) settings.value = await call('settings.list', { scope: 'launcher' });
+  } catch (e) {
+    if (!disposed) error.value = message(e);
+  }
+});
+onUnmounted(() => {
+  disposed = true;
+  ++refreshGeneration;
+  stopLaunchProgressAnimation();
+  if (pclRouteAnimationTimer) clearTimeout(pclRouteAnimationTimer);
+  window.removeEventListener('luna-neo-task-started', openConversionTaskCenter);
+  for (const stop of subscriptions) stop();
+  subscriptions.clear();
+});
 </script>
 <style scoped>
 .pcl-device-dialog{width:520px;max-width:94vw;background:var(--pcl-c6)!important}

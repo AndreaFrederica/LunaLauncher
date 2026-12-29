@@ -53,7 +53,10 @@ export const useLauncherSessionStore = defineStore('launcher-session', () => {
   }
 
   // Keep the first rank when both the old directory and the reference were saved.
-  watch(() => [state.instances.map(item => [item.id, item.legacyId]), neoUiPreferences.pclHomeInstanceOrder], () => {
+  watch(() => {
+    const order = neoUiPreferences.pclHomeInstanceOrder;
+    return order.length ? [state.instances.map(item => [item.id, item.legacyId]), order] : null;
+  }, () => {
     const order = neoUiPreferences.pclHomeInstanceOrder;
     if (!state.instances.length || !order.length) return;
     const migrated = [...new Set(order.map(resolveInstanceId))];
@@ -93,20 +96,26 @@ export const useLauncherSessionStore = defineStore('launcher-session', () => {
     void session.refresh();
   }
 
-  async function startEventBridge() {
+  async function registerEvent(subscription: Promise<() => void>, save: (stop: () => void) => void) {
+    try {
+      const stop = await subscription;
+      if (eventsStarted) save(stop);
+      else stop();
+    } catch { /* Event bridge is optional for older native hosts. */ }
+  }
+
+  function startEventBridge() {
     if (eventsStarted || typeof window === 'undefined') return;
     eventsStarted = true;
     window.addEventListener('melody-instances-changed', sync);
     if (!isTauri()) return;
-    try {
-      stopSessionEvent = await listen('launcher-session-changed', sync);
-      stopAccountSelectionEvent = await listen<{ accountId?: string }>('launcher-account-selected', event => {
-        session.setSelectedAccount(String(event.payload?.accountId || ''));
-      });
-      await session.start();
-    } catch { /* Event bridge is optional for older native hosts. */ }
+    void session.start();
+    void registerEvent(listen('launcher-session-changed', sync), stop => { stopSessionEvent = stop; });
+    void registerEvent(listen<{ accountId?: string }>('launcher-account-selected', event => {
+      session.setSelectedAccount(String(event.payload?.accountId || ''));
+    }), stop => { stopAccountSelectionEvent = stop; });
   }
-  void startEventBridge();
+  startEventBridge();
 
   function dispose() {
     if (eventsStarted && typeof window !== 'undefined') window.removeEventListener('melody-instances-changed', sync);

@@ -1,8 +1,8 @@
 <template>
   <section class="pcl-page pcl-download-page">
-    <PclPageNav v-model="navSection" :groups="visibleNavGroups" @refresh="refreshSection" />
+    <PclPageNav v-if="visited" v-model="navSection" :groups="visibleNavGroups" @refresh="refreshSection" />
 
-    <main class="pcl-page-main">
+    <main v-if="visited" class="pcl-page-main">
       <div class="pcl-page-view pcl-download-view">
                     <PclDownloadInstallSection v-show="section === 'install'" />
 
@@ -23,9 +23,9 @@
 </template>
 
 <script setup lang="ts">
-import { useI18n } from "vue-i18n";
+import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
-import { computed, nextTick, provide, ref, toRef, watch } from 'vue';
+import { defineAsyncComponent, computed, nextTick, provide, ref, toRef, watch } from 'vue';
 import { isTauri } from '@tauri-apps/api/core';
 import { TauriEvent } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -39,16 +39,13 @@ import PclIconButton from '../../components/PclIconButton.vue';
 import { pickPclFile } from '../../composables/usePclFileDialog';
 import PclListItem from '../../components/PclListItem.vue';
 import PclLoading from '../../components/PclLoading.vue';
-import PclInstallView from './PclInstallView.vue';
-import PclCatalogBrowser from './PclCatalogBrowser.vue';
-import PclResourceCatalogView from './PclResourceCatalogView.vue';
-import PclDownloadInstallSection from './PclDownloadInstallSection.vue';
-import PclDownloadComponentSection from './PclDownloadComponentSection.vue';
-import PclDownloadImportSection from './PclDownloadImportSection.vue';
-import PclDownloadWorldsSection from './PclDownloadWorldsSection.vue';
-import PclDownloadResourceSection from './PclDownloadResourceSection.vue';
-import PclDownloadModpacksSection from './PclDownloadModpacksSection.vue';
-import PclDownloadFavoritesSection from './PclDownloadFavoritesSection.vue';
+const PclDownloadInstallSection = defineAsyncComponent(() => import('./PclDownloadInstallSection.vue'));
+const PclDownloadComponentSection = defineAsyncComponent(() => import('./PclDownloadComponentSection.vue'));
+const PclDownloadImportSection = defineAsyncComponent(() => import('./PclDownloadImportSection.vue'));
+const PclDownloadWorldsSection = defineAsyncComponent(() => import('./PclDownloadWorldsSection.vue'));
+const PclDownloadResourceSection = defineAsyncComponent(() => import('./PclDownloadResourceSection.vue'));
+const PclDownloadModpacksSection = defineAsyncComponent(() => import('./PclDownloadModpacksSection.vue'));
+const PclDownloadFavoritesSection = defineAsyncComponent(() => import('./PclDownloadFavoritesSection.vue'));
 import type { LauncherInstance } from '../../../../client/types';
 import type { PclNavGroup } from '../../types';
 import { hiddenPclFeatures, isPclFeatureHidden } from '../../composables/usePclFeatures';
@@ -65,6 +62,9 @@ type ComponentItem = { id: string; label: string; icon: string; uid?: string; al
 const props = defineProps<{ busy: boolean; execute: Execute; selected?: any; instances?: any[]; initialComponentUid?: string; initialSection?: string; ignoreFeatureVisibility?: boolean; active?: boolean; activeDownloadCount?: number }>();
 const emit = defineEmits<{ refresh: []; launch: []; 'open-import': []; 'open-download-manager': []; installed: [result: any]; 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any] }>();
 const pageActive = computed(() => props.active !== false);
+// Keep the global file-drop listener alive, but do not mount catalogs at startup.
+const visited = ref(false);
+watch(pageActive, active => { if (active) visited.value = true; }, { immediate: true });
 useRuntimeLifecycle('theme:pcl.download-page', pageActive);
 
 const section = ref(props.initialSection || 'install');

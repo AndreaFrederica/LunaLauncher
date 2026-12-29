@@ -60,7 +60,7 @@ pub fn command() -> Result<Command, String> {
     Ok(command)
 }
 
-fn launcher_context() -> Result<(LauncherContext, crate::BackendPipes), String> {
+pub(super) fn launcher_context() -> Result<(LauncherContext, crate::BackendPipes), String> {
     let mut command = command()?;
     if let Some(path) = std::env::var_os("LUNA_LAUNCHER_DATA").filter(|p| !p.is_empty()) {
         command.arg("--dir").arg(path);
@@ -87,10 +87,13 @@ fn launcher_context() -> Result<(LauncherContext, crate::BackendPipes), String> 
     Ok((context, backend))
 }
 
-pub fn prepare(context: &mut tauri::Context<tauri::Wry>) -> Startup {
+pub(super) fn prepare(
+    context: &mut tauri::Context<tauri::Wry>,
+    identity: Result<(LauncherContext, crate::BackendPipes), String>,
+) -> Startup {
     // Scope the official single-instance plugin to the native data directory and
     // version. Resolve that ID before Tauri creates a window or starts MCP.
-    let (launcher, pending) = match launcher_context() {
+    let (launcher, pending) = match identity {
         Ok((context, backend)) => (Ok(context), Some(backend)),
         Err(error) => (Err(error), None),
     };

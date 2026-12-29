@@ -93,7 +93,7 @@
 <script setup lang="ts">
 import { confirmAction } from '../../../../common/confirm-action';
 import { useInstanceEditorChanges } from '../../../../common/launcher-session';
-import { onMounted, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclButton from '../../components/PclButton.vue';
 import PclCard from '../../components/PclCard.vue';
@@ -161,20 +161,37 @@ async function loadWorlds() {
   finally { loading.value = false; }
 }
 
+let screenshotRequest = 0;
+onBeforeUnmount(() => { screenshotRequest++; });
 async function loadScreenshots() {
+  const request = ++screenshotRequest;
+  const instance = props.instance;
   loading.value = true; screenshotError.value = '';
   try {
-    const result = await props.execute('instance.screenshot.list', { instance: props.instance });
+    const result = await props.execute('instance.screenshot.list', { instance });
+    if (request !== screenshotRequest) return;
     const list = Array.isArray(result) ? result : [];
     screenshots.value = list.map((shot: any) => ({ ...shot, thumbnail: '' }));
     // PCL shows a real thumbnail in every card. Read the bounded image payload
     // through the screenshot API so the native frontend and web preview share
     // exactly the same path and size checks.
-    await Promise.all(screenshots.value.map(async (shot: any) => {
-      try { const image = await props.execute('instance.screenshot.read', { instance: props.instance, file: shot.name }); shot.thumbnail = `data:image/${image.format || 'png'};base64,${image.content}`; } catch { /* an unreadable image remains a placeholder */ }
-    }));
-  } catch (error) { screenshotError.value = error instanceof Error ? error.message : String(error); }
-  finally { loading.value = false; }
+    const shots = screenshots.value;
+    let next = 0;
+    const worker = async () => {
+      while (request === screenshotRequest && next < shots.length) {
+        const shot = shots[next++];
+        try {
+          const image = await props.execute('instance.screenshot.read', { instance, file: shot.name });
+          shot.thumbnail = `data:image/${image.format || 'png'};base64,${image.content}`;
+        } catch { /* an unreadable image remains a placeholder */ }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, shots.length) }, worker));
+  } catch (error) {
+    if (request === screenshotRequest) screenshotError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    if (request === screenshotRequest) loading.value = false;
+  }
 }
 
 async function renameWorld(world: any) {
@@ -253,7 +270,7 @@ async function deleteScreenshot(shot: any) {
   emit('changed'); await loadScreenshots();
 }
 
-watch(() => [props.instance, props.section], () => { preview.value = ''; if (props.section === 'worlds') void loadWorlds(); else void loadScreenshots(); });
+watch(() => [props.instance, props.section], () => { screenshotRequest++; preview.value = ''; if (props.section === 'worlds') void loadWorlds(); else void loadScreenshots(); });
 onMounted(() => { if (props.section === 'worlds') void loadWorlds(); else void loadScreenshots(); });
 </script>
 

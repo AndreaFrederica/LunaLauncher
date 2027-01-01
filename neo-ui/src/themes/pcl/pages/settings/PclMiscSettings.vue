@@ -40,7 +40,7 @@
                 <PclCheckbox :model-value="bool('DownloadDiagnostics')" :label="t('neo.downloadDiagnostics')" @update:model-value="save('DownloadDiagnostics', $event)" />
                 <PclCheckbox :model-value="bool('ShowDownloadEngine')" :label="t('neo.showDownloadEngine')" @update:model-value="save('ShowDownloadEngine', $event)" />
                 <PclCheckbox :model-value="bool('OverwriteForgeUid')" :label="t('neo.overwriteForgeUid')" @update:model-value="save('OverwriteForgeUid', $event)" />
-                <PclCheckbox :model-value="bool('PclDownloadFallbackToQt')" :label="t('pcl.auto2.k30ad19d3a5')" @update:model-value="save('PclDownloadFallbackToQt', $event)" />
+                <PclCheckbox :model-value="bool('LunaDownloadFallbackToQt')" :label="t('pcl.auto2.k30ad19d3a5')" @update:model-value="save('LunaDownloadFallbackToQt', $event)" />
                 <PclCheckbox :model-value="bool('Aria2FallbackToQt')" :label="t('pcl.auto2.ka8ffe0fe9c')" @update:model-value="save('Aria2FallbackToQt', $event)" />
                 <PclCheckbox :model-value="bool('DownloadsDirWatchRecursive')" :label="t('pcl.auto2.kbdd3825058')" @update:model-value="save('DownloadsDirWatchRecursive', $event)" />
               </div>

@@ -237,6 +237,26 @@ QJsonObject instanceInfo(const QJsonObject& parameters)
             data.insert("loaderVersion", loader.second);
         }
     }
+    // Inspect only top-level names. Opening the editor must not create resource
+    // directories or start a full resource scan (including icon extraction).
+    const QDir game(instance->gameRoot());
+    const QDir mods(instance->modsRoot());
+    QJsonArray resources;
+    if (!mods.isEmpty(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot))
+        resources.append("mods");
+    for (const auto& kind : { "coremods", "nilmods", "resourcepacks", "texturepacks", "shaderpacks", "datapacks" }) {
+        const QDir folder(game.filePath(kind));
+        if (folder.exists() && (QLatin1String(kind) == "nilmods" || !folder.isEmpty(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot)))
+            resources.append(kind);
+    }
+    const auto providers = mods.entryList({ "iris*.jar", "oculus*.jar", "optifine*.jar", "angelica*.jar", "nil-loader*.jar", "nilloader*.jar" },
+                                          QDir::Files, QDir::Unsorted);
+    for (const auto& file : providers) {
+        const auto kind = file.startsWith("nil", Qt::CaseInsensitive) ? "nilmods" : "shaderpacks";
+        if (!resources.contains(kind))
+            resources.append(kind);
+    }
+    data.insert("resourceKinds", resources);
     return ApiResult::success(InstanceObject::withIdentity(instance, std::move(data)));
 }
 

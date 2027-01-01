@@ -16,7 +16,7 @@
 #include "cli/UserInteraction.h"
 #include "net/Aria2Manager.h"
 #include "net/NetJob.h"
-#include "net/PclDownloadLibrary.h"
+#include "net/LunaDownloadLibrary.h"
 #include "settings/Setting.h"
 #include "settings/SettingsObject.h"
 
@@ -34,19 +34,19 @@ void applyRuntimeDownloadSettings(const QString& key)
         return;
 
     const auto settings = APPLICATION->settings();
-    if (key == "PclDownloadThreadLimit") {
-        auto& library = PclDownloadLibrary::instance();
+    if (key == "LunaDownloadThreadLimit") {
+        auto& library = LunaDownloadLibrary::instance();
         if (library.isLoaded())
             library.setThreadLimit(qMax(1, settings->get(key).toInt()));
-    } else if (key == "PclDownloadChunkLimit") {
-        auto& library = PclDownloadLibrary::instance();
+    } else if (key == "LunaDownloadChunkLimit") {
+        auto& library = LunaDownloadLibrary::instance();
         if (library.isLoaded()) library.setChunkLimit(settings->get(key).toInt());
-    } else if (key == "PclDownloadSmartConcurrency") {
-        auto& library = PclDownloadLibrary::instance();
+    } else if (key == "LunaDownloadSmartConcurrency") {
+        auto& library = LunaDownloadLibrary::instance();
         if (library.isLoaded())
             library.setSmartConcurrency(settings->get(key).toBool());
-    } else if (key == "PclDownloadSpeedLimitKBps") {
-        auto& library = PclDownloadLibrary::instance();
+    } else if (key == "LunaDownloadSpeedLimitKBps") {
+        auto& library = LunaDownloadLibrary::instance();
         if (library.isLoaded())
             library.setSpeedLimit(static_cast<qint64>(qMax(0, settings->get(key).toInt())) * 1024);
     }
@@ -98,8 +98,8 @@ QString settingCategory(const QString& id)
         "NumberOfConcurrentTasks", "FileOperationThreadLimit", "KeepImportedClientFilename", "NumberOfConcurrentDownloads", "NetworkRetryLimit", "NumberOfManualRetries", "AssetCacheExpiryDays",
         "DownloadsDirWatchRecursive", "MoveModsFromDownloadsDir", "ModMetadataDisabled", "ModDependenciesDisabled", "McModSearchEnabled",
         "SkipModpackUpdatePrompt", "GlobalDataPacksEnabled", "ModDownloadLoaders", "OverrideModDownloadLoaders",
-        "AssetVerificationMode", "DownloadBackend", "DownloadDiagnostics", "ShowDownloadEngine", "OverwriteForgeUid", "PclDownloadFallbackToQt", "PclDownloadThreadLimit", "PclDownloadChunkLimit", "CacheDownloadArtifacts",
-        "PclDownloadSpeedLimitKBps", "PclDownloadSlowKiB", "PclDownloadSmartConcurrency", "SharedResourceLibrary", "PclDownloadSkipRangeProbe", "PclDownloadSingleSmallFiles", "PclDownloadSlowTakeover", "LibraryDownloadPatchesEnabled", "Aria2Enabled", "Aria2AutoInstall", "Aria2FallbackToQt",
+        "AssetVerificationMode", "DownloadBackend", "DownloadDiagnostics", "ShowDownloadEngine", "OverwriteForgeUid", "LunaDownloadFallbackToQt", "LunaDownloadThreadLimit", "LunaDownloadChunkLimit", "CacheDownloadArtifacts",
+        "LunaDownloadSpeedLimitKBps", "LunaDownloadSlowKiB", "LunaDownloadSmartConcurrency", "SharedResourceLibrary", "LunaDownloadSkipRangeProbe", "LunaDownloadSingleSmallFiles", "LunaDownloadSlowTakeover", "LibraryDownloadPatchesEnabled", "Aria2Enabled", "Aria2AutoInstall", "Aria2FallbackToQt",
         "Aria2FollowLauncherDownloadLimits", "Aria2MaxConcurrentDownloads", "Aria2MaxConnectionPerServer",
         "Aria2Split", "Aria2MinSplitSize", "Aria2FileAllocation", "Aria2Continue", "Aria2RpcPort",
         "Aria2PollInterval", "Aria2ExtraArgs", "Aria2UseLauncherProxy", "CurseForgeDownloadBrowser",
@@ -178,7 +178,7 @@ QString variantTypeName(const QVariant& value, const QVariant& fallback)
 
 bool isBooleanApiSetting(const QString& key)
 {
-    static const QSet<QString> keys{ "PclDownloadSmartConcurrency", "SharedResourceLibrary", "PclDownloadSkipRangeProbe", "PclDownloadSingleSmallFiles", "PclDownloadSlowTakeover", "LibraryDownloadPatchesEnabled", "CacheDownloadArtifacts",
+    static const QSet<QString> keys{ "LunaDownloadSmartConcurrency", "SharedResourceLibrary", "LunaDownloadSkipRangeProbe", "LunaDownloadSingleSmallFiles", "LunaDownloadSlowTakeover", "LibraryDownloadPatchesEnabled", "CacheDownloadArtifacts",
                                      "AutomaticJavaSwitch", "AutomaticJavaDownload", "AutomaticJava", "OverrideJavaLocation",
                                      "IgnoreJavaCompatibility", "IgnoreJavaWizard" };
     return keys.contains(key);

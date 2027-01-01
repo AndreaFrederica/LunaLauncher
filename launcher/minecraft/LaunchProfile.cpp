@@ -60,6 +60,8 @@ void LaunchProfile::clear()
     m_jarMods.clear();
     m_mainJar.reset();
     m_compatibleJavaMajors.clear();
+    m_recommendedJavaMajor = 0;
+    m_namedJavaMajor = 0;
     m_compatibleJavaName.clear();
     m_problemSeverity = ProblemSeverity::None;
 }
@@ -253,9 +255,54 @@ void LaunchProfile::applyLoaderJavaDefaults(const QHash<QString, QString>& enabl
     if (major > 0) {
         if (m_compatibleJavaMajors.isEmpty())
             m_compatibleJavaMajors = { major };
-        if (m_compatibleJavaName.isEmpty() && m_compatibleJavaMajors.contains(major))
+        if (m_compatibleJavaName.isEmpty() && m_compatibleJavaMajors.contains(major)) {
             m_compatibleJavaName = runtime;
+            m_namedJavaMajor = major;
+        }
     }
+}
+
+void LaunchProfile::applyPackJava(const QJsonObject& java)
+{
+    if (java.isEmpty())
+        return;
+    // Remember which major the source named before pack preferences change the order.
+    if (!m_namedJavaMajor && !m_compatibleJavaName.isEmpty())
+        m_namedJavaMajor = m_compatibleJavaMajors.value(0);
+    if (java.contains("compatible")) {
+        QList<int> allowed;
+        for (const auto& value : java.value("compatible").toArray()) {
+            const int major = value.toInt();
+            if (major <= 0) {
+                allowed.clear();
+                break;
+            }
+            if (!allowed.contains(major))
+                allowed.append(major);
+        }
+        if (allowed.isEmpty())
+            qWarning() << "Ignoring invalid mmc-pack.json java.compatible, expected a non-empty array of positive integers";
+        else
+            m_compatibleJavaMajors = allowed;
+    }
+    if (java.contains("recommended")) {
+        const int preferred = java.value("recommended").toInt();
+        if (preferred > 0 && m_compatibleJavaMajors.contains(preferred)) {
+            m_recommendedJavaMajor = preferred;
+            m_compatibleJavaMajors.move(m_compatibleJavaMajors.indexOf(preferred), 0);
+        } else {
+            qWarning() << "Ignoring mmc-pack.json java.recommended outside the compatible Java majors";
+        }
+    }
+}
+
+QString LaunchProfile::runtimeForJavaMajor(int major) const
+{
+    if (major <= 0 || !m_compatibleJavaMajors.contains(major))
+        return {};
+    if (!m_compatibleJavaName.isEmpty() && major == (m_namedJavaMajor ? m_namedJavaMajor : m_compatibleJavaMajors.value(0)))
+        return m_compatibleJavaName;
+    return javaRuntimeDefaults().value("runtimes").toObject().value(QString::number(major)).toString();
 }
 
 void LaunchProfile::applyLibrary(LibraryPtr library, const RuntimeContext& runtimeContext)
@@ -429,7 +476,7 @@ const QList<int>& LaunchProfile::getCompatibleJavaMajors() const
 
 const QString LaunchProfile::getCompatibleJavaName() const
 {
-    return m_compatibleJavaName;
+    return m_compatibleJavaMajors.isEmpty() ? m_compatibleJavaName : runtimeForJavaMajor(m_compatibleJavaMajors.first());
 }
 
 void LaunchProfile::getLibraryFiles(const RuntimeContext& runtimeContext,

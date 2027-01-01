@@ -63,16 +63,16 @@ const { t, te } = useI18n();
 const draft = ref<any>('');
 const meta = computed(() => settingMetadata[props.setting.key]);
 const label = computed(() => {
-  if (props.setting.key === 'PclDownloadSmartConcurrency') return '智能并发上限';
-  if (props.setting.key === 'PclDownloadSkipRangeProbe') return '已知大小时跳过 Range 探测（直接整文件 GET）';
+  if (props.setting.key === 'LunaDownloadSmartConcurrency') return '智能并发上限';
+  if (props.setting.key === 'LunaDownloadSkipRangeProbe') return '已知大小时跳过 Range 探测（直接整文件 GET）';
   if (props.setting.key === 'SharedResourceLibrary') return '共享资源库（校验后从全局 Mod 目录复制）';
-  if (props.setting.key === 'PclDownloadSingleSmallFiles') return '小文件强制单连接（≤ 4 MiB）';
+  if (props.setting.key === 'LunaDownloadSingleSmallFiles') return '小文件强制单连接（≤ 4 MiB）';
   const key = meta.value?.label;
   return key && te(key) ? t(key) : props.setting.key;
 });
 const description = computed(() => {
-  if (props.setting.key === 'PclDownloadSmartConcurrency') return '仅适用于 PCL 下载：小文件（≤256 KiB）优先，总并发最多 32；大文件及大小未知文件最多 8。开启后替代手动并发上限，关闭后恢复。';
-  if (props.setting.key === 'PclDownloadThreadLimit') return '所有 PCL 下载任务共享的手动文件并发上限，仅在关闭智能并发时生效。';
+  if (props.setting.key === 'LunaDownloadSmartConcurrency') return '仅适用于 Luna.Download 下载：小文件（≤256 KiB）优先，总并发最多 32；大文件及大小未知文件最多 8。开启后替代手动并发上限，关闭后恢复。';
+  if (props.setting.key === 'LunaDownloadThreadLimit') return '所有 Luna.Download 下载任务共享的手动文件并发上限，仅在关闭智能并发时生效。';
   const key = `${meta.value?.label || ''}.description`;
   return key && te(key) ? t(key) : '';
 });

@@ -205,6 +205,8 @@ launcher_updater_github_repo = 'https://github.com/AndreaFrederica/LunaLauncher'
 launcher_build_artifact = ''
 if host_machine.system() == 'windows'
   launcher_build_artifact = 'windows-' + (host_machine.cpu_family() == 'aarch64' ? 'arm64' : 'x64')
+elif is_macos
+  launcher_build_artifact = 'macos-' + (host_machine.cpu_family() == 'aarch64' ? 'arm64' : 'x64')
 elif is_linux
   launcher_build_artifact = 'linux-' + (host_machine.cpu_family() == 'aarch64' ? 'arm64' : 'x64')
 endif
@@ -239,7 +241,7 @@ endif
 launcher_msa_client_id = 'a60a8e54-8c3c-4b25-9fe4-8ec4e616c410'
 launcher_curseforge_api_key = '$2a$10$wuAJuNZuted3NORVmpgUC.m8sI.pv1tOPKZyBgLFGjxFp/br0lZCC'
 launcher_enable_java_downloader = get_option('enable_java_downloader')
-launcher_enable_pcl_download = get_option('build_pcl_download')
+launcher_enable_luna_download = get_option('build_luna_download')
 launcher_enable_yukari_connect = get_option('build_yukari_connect')
 launcher_developer_mode_build = get_option('developer_mode_build')
 launcher_bundle_aria2c = get_option('bundle_aria2c')
@@ -285,7 +287,7 @@ compiler_target_processor = host_machine.cpu_family()
 if is_linux
   binary_dest_dir = 'bin'
   exresource_dest_dir = join_paths('share', launcher_name, 'resources')
-  # PclDownloadLibrary loads libPCL.Download.so from the executable directory.
+  # LunaDownloadLibrary loads libLuna.Download.so from the executable directory.
   library_dest_dir = 'bin'
   plugin_dest_dir = '.'
   resources_dest_dir = '.'
@@ -314,6 +316,29 @@ subdir('program_info')
 subdir('buildconfig')
 subdir('libraries/cmark')
 subdir('libraries')
+if launcher_enable_luna_download
+  subdir('libraries/Luna.Download')
+
+  # Copy the native library next to the launcher executable in the build tree,
+  # so the loader finds it when running from the build directory.
+  # (If dotnet is missing, luna_download_lib is a disabler and this target is
+  # silently disabled as well.)
+  luna_download_deploy = custom_target(
+    'luna-download-deploy',
+    input: luna_download_lib,
+    output: 'luna_download_deploy.stamp',
+    command: [
+      python_prog,
+      '-c',
+      'import shutil, sys, pathlib; shutil.copy2(sys.argv[1], sys.argv[2]); pathlib.Path(sys.argv[3]).write_text("ok")',
+      '@INPUT@',
+      meson.current_build_dir() / 'launcher',
+      '@OUTPUT@',
+    ],
+    build_by_default: true,
+  )
+endif
+
 subdir('launcher')
 if not get_option('yggdrasil').disabled()
   subdir('yggdrasil')
@@ -332,28 +357,7 @@ if not neo_ui_opt.disabled()
   endif
 endif
 
-if launcher_enable_pcl_download
-  subdir('libraries/PCL.Download')
 
-  # Copy the native library next to the launcher executable in the build tree,
-  # so the loader finds it when running from the build directory.
-  # (If dotnet is missing, pcl_download_lib is a disabler and this target is
-  # silently disabled as well.)
-  custom_target(
-    'pcl-download-deploy',
-    input: pcl_download_lib,
-    output: 'pcl_download_deploy.stamp',
-    command: [
-      python_prog,
-      '-c',
-      'import shutil, sys, pathlib; shutil.copy2(sys.argv[1], sys.argv[2]); pathlib.Path(sys.argv[3]).write_text("ok")',
-      '@INPUT@',
-      meson.current_build_dir() / 'launcher',
-      '@OUTPUT@',
-    ],
-    build_by_default: true,
-  )
-endif
 
 if launcher_enable_yukari_connect
   yukari_connect_install_dir = (

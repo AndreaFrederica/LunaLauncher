@@ -73,6 +73,7 @@ case "$entry" in
             exec "$APPDIR/usr/bin/luna-neo-ui" "$@"
         fi
         exec "$APPDIR/usr/bin/luna-cf-webview.bin" "$@";;
+    install-worker) exec "$APPDIR/usr/bin/lunalauncher_install_worker" "$@";;
     updater) exec "$APPDIR/usr/bin/lunalauncher_updater" "$@";;
     *) printf '%s\n' "Unknown Luna AppImage entry: $entry" >&2; exit 2;;
 esac

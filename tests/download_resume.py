@@ -53,7 +53,7 @@ class Ranges(BaseHTTPRequestHandler):
 
 
 def run(exe, root, server):
-    (root / 'lunalauncher.cfg').write_text('[General]\nDownloadBackend=2\nPclDownloadChunkLimit=4\n'
+    (root / 'lunalauncher.cfg').write_text('[General]\nDownloadBackend=2\nLunaDownloadChunkLimit=4\n'
                                           'SharedResourceLibrary=true\nCentralModsDir=central\n')
     pack = root / 'test.mrpack'
     entry = dict(path='resourcepacks/test.zip', hashes=dict(sha512=DIGEST), fileSize=len(DATA),
@@ -86,7 +86,10 @@ def run(exe, root, server):
         assert len(server.requests) == 7 and server.requests[-1] == 'bytes=3670016-4194303'
         target = root / 'instances' / task['createdInstanceId'] / 'minecraft' / entry['path']
         assert target.read_bytes() == DATA
-        assert not list(root.rglob('*.luna-part*'))
+        # The independent translation refresh can still be writing its own file.
+        leftovers = [p.relative_to(root) for p in root.rglob('*.luna-part*')
+                     if not p.is_relative_to(root / 'translations')]
+        assert not leftovers, leftovers
     finally:
         client.close()
 

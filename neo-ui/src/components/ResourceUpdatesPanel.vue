@@ -8,7 +8,7 @@
     header-class="resource-updates-panel__header"
   >
     <q-dialog :model-value="!!candidate" @update:model-value="cancelChoice">
-      <q-card v-if="candidate" class="provider-picker">
+      <q-card v-if="candidate" class="pcl-dialog provider-picker">
         <q-card-section>
           <div class="row items-center justify-between">
             <strong class="text-h6">{{ t('modProvider.title') }}</strong>
@@ -354,7 +354,7 @@ function discard() {
     if (token === generation) { planId.value = ''; reset(); }
   });
 }
-defineExpose({ check });
+defineExpose({ check, pending });
 </script>
 <style scoped>
 .resource-updates-panel {
@@ -485,14 +485,18 @@ defineExpose({ check });
   border: 1px solid rgba(239, 83, 80, 0.45);
   color: var(--pcl-text, #ffebee);
 }
-.provider-picker {
-  background: var(--pcl-menu-bg, #202832);
+.q-card.provider-picker {
+  background: var(--pcl-menu-bg, #202832) !important;
   color: var(--pcl-text, #eef3fa);
   border: 1px solid var(--pcl-border, #475463);
   border-radius: 10px;
   width: 530px;
   max-width: 94vw;
   overflow-wrap: anywhere;
+}
+.provider-picker :deep(.q-radio__inner--falsy),
+.provider-picker :deep(.q-checkbox__inner--falsy) {
+  color: var(--pcl-muted, currentColor);
 }
 .provider-picker p { margin: 12px 0 4px; }
 .provider-picker small { opacity: .75; }

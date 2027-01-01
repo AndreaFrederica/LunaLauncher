@@ -28,7 +28,7 @@ class AppRunTest(unittest.TestCase):
             binary.mkdir(parents=True)
             app_run = root / "AppRun"
             shutil.copyfile(Path(__file__).resolve().parents[1] / "scripts/appimage/AppRun", app_run)
-            for name in ("lunalauncher", "lunalauncher_updater", "luna-neo-ui", "luna-cf-webview.bin"):
+            for name in ("lunalauncher", "lunalauncher_updater", "lunalauncher_install_worker", "luna-neo-ui", "luna-cf-webview.bin"):
                 path = binary / name
                 path.write_text('#!/bin/sh\nprintf "%s\\n" "${0##*/}" "$@"\n', encoding="utf-8")
                 path.chmod(0o755)
@@ -44,6 +44,7 @@ class AppRunTest(unittest.TestCase):
             self.assertEqual(run("--version"), ["lunalauncher", "--dir", str(root / "数据 目录"), "--version"])
             self.assertEqual(run("--luna-entry", "classic", "a b"), ["lunalauncher", "--dir", str(root / "数据 目录"), "a b"])
             self.assertEqual(run("--luna-entry", "updater", "--check-only"), ["lunalauncher_updater", "--check-only"])
+            self.assertEqual(run("--luna-entry", "install-worker", "a b"), ["lunalauncher_install_worker", "a b"])
             self.assertEqual(run("--luna-entry", "cf-webview", "a b"), ["luna-cf-webview.bin", "a b"])
             (binary / "luna-neo-ui").unlink()
             self.assertEqual(run(), ["lunalauncher", "--dir", str(root / "数据 目录")])

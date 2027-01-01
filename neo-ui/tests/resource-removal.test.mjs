@@ -21,7 +21,7 @@ function fixture(path, batch, confirm) {
   };
   const code = path === pcl
     ? section('function resourceRef(', 'async function loadResourceIcons(') +
-      section('async function remove(', 'function toggleSelected(') +
+      section('async function remove(', 'const visibleKeys =') +
       section('async function removeSelected(', 'function resetResources(')
     : path === xmcl ? section('async function remove(', 'async function inspect(')
     : section('async function removeResource(', 'async function openResourceDownload(');

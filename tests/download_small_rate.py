@@ -65,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def check(dll, root, server):
-    dll.pcl_download_init()
+    dll.luna_download_init()
     samples = []
 
     @c.CFUNCTYPE(None, c.c_int, c.c_int, c.c_int64, c.c_int64, c.c_int64, c.c_int)
@@ -73,27 +73,27 @@ def check(dll, root, server):
         if event == 0 and downloaded == 32768 and time.monotonic() - server.begin < 4:
             samples.append(speed)
 
-    dll.pcl_download_set_event_callback(on_event)
-    dll.pcl_download_set_chunk_limit(1)
-    dll.pcl_download_get_progress_detail.restype = c.c_void_p
+    dll.luna_download_set_event_callback(on_event)
+    dll.luna_download_set_chunk_limit(1)
+    dll.luna_download_get_progress_detail.restype = c.c_void_p
     files = [dict(localPath=str(root / m), resumeId=uuid.uuid4().hex, expectedSize=len(DATA),
                   hash=hashlib.sha256(DATA).hexdigest(), singleSmall=True, skipProbe=m == "direct",
                   sources=[dict(url=f"http://127.0.0.1:{server.server_port}/{m}", headers={})])
              for m in MODES]
     server.hits = {m: [] for m in MODES}
     server.begin = time.monotonic()
-    task = dll.pcl_download_start_v2(json.dumps(files).encode())
+    task = dll.luna_download_start_v2(json.dumps(files).encode())
     saw_rate = set()
     zero = {}
     while True:
         time.sleep(.1)
         t = time.monotonic() - server.begin
         assert t < 35, server.hits
-        ptr = dll.pcl_download_get_progress_detail(task)
+        ptr = dll.luna_download_get_progress_detail(task)
         try:
             rows = json.loads(c.string_at(ptr))["files"]
         finally:
-            dll.pcl_free_string(c.c_void_p(ptr))
+            dll.luna_free_string(c.c_void_p(ptr))
         for m, row in zip(MODES, rows):
             assert row["threads"] <= 1
             if row["speed"] > 0:
@@ -102,8 +102,8 @@ def check(dll, root, server):
                 zero.setdefault(m, round(t, 2))
         if all(r["state"] >= 5 for r in rows):
             break
-    dll.pcl_download_release(task)
-    dll.pcl_download_set_event_callback(None)
+    dll.luna_download_release(task)
+    dll.luna_download_set_event_callback(None)
     assert any(samples) and samples[-1] == 0, samples
     print("rate events", samples)
     print("requests", server.hits, "zero", zero)

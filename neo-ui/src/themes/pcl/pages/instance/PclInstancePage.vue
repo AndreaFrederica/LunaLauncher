@@ -24,6 +24,9 @@
             <PclIcon :name="item.icon" :size="18" />
             <span>{{ item.label }}</span>
           </button>
+          <PclButton v-if="group.resources" size="sm" variant="ghost" block @click="showAllResources = !showAllResources">
+            {{ t(showAllResources ? 'resource.compatibleOnly' : 'resource.showAllKinds') }}
+          </PclButton>
         </div>
       </div>
 
@@ -40,7 +43,7 @@
               <h1>{{ current.label }}</h1>
               <p>{{ current.description }}</p>
             </div>
-            <div class="pcl-actions">
+            <div v-if="!resourceKind" class="pcl-actions">
               <PclButton size="sm" icon="refresh-cw" :disabled="busy" @click="emit('refresh')">{{ t('instance.refresh') }}</PclButton>
             </div>
           </div>
@@ -192,6 +195,8 @@ import InstanceLogViewer from '../../../../components/InstanceLogViewer.vue';
 import PclSetupPage from '../settings/PclSetupPage.vue';
 import fallback from '../../../xmcl-port/assets/minecraft.webp';
 
+import { resourceVisibility } from './resourceVisibility';
+
 type Execute = (operation: string, parameters?: Record<string, unknown>) => Promise<any>;
 const props = defineProps<{ instance: any; details: any; icon?: string; components: any[]; settings?: any[]; componentError?: string; notes: string; busy: boolean; execute: Execute; consoleLines: string[]; consoleState: string; logFiles: any[]; fileLog: string; showFavorite?: boolean }>();
 const { t } = useI18n();
@@ -202,6 +207,12 @@ const emit = defineEmits<{
   'save-setting': [key: string, value: any]; 'install-start': [info: any]; 'install-progress': [task: any]; 'install-done': [info: any];
 }>();
 
+const showAllResources = ref(false);
+const resourceVisible = computed(() => resourceVisibility(
+  props.details?.minecraftVersion || props.instance?.runtime?.minecraft || '',
+  props.details?.loaderType || props.instance?.loaderType || '',
+  props.components || [], props.details?.resourceKinds || [],
+));
 const navGroups = [
   {
     label: t('pcl.auto2.kd6c5da9c81'),
@@ -227,6 +238,7 @@ const navGroups = [
     ],
   },
   {
+    resources: true,
     label: t('pcl.auto2.k1694e79bf1'),
     items: [
       { id: 'worlds', label: t('pcl.auto2.k40e191bd7b'), icon: 'earth', description: t('pcl.auto2.ka14c52a0f6') },
@@ -260,10 +272,15 @@ const isExternal = computed(() => props.instance?.format === 'vanilla-compatible
 const packTarget = computed(() => managedPackTarget(props.instance, props.details));
 const visibleGroups = computed(() => navGroups
   .map(group => ({ ...group, items: group.items.filter(item =>
+    (!group.resources || showAllResources.value || resourceVisible.value(item.id)) &&
     (item.id !== 'pack' || packTarget.value) && (item.id !== 'server' || isServer.value) &&
     (!['servers', 'keybindings'].includes(item.id) || !isServer.value) && (item.id !== 'provenance' || isExternal.value)) }))
   .filter(group => group.items.length));
 const section = ref<any>('overall');
+watch(() => props.instance?.id, () => { showAllResources.value = false; });
+watch(visibleGroups, groups => {
+  if (!groups.some(group => group.items.some(item => item.id === section.value))) section.value = 'overall';
+});
 watch(packTarget, target => { if (!target && section.value === 'pack') section.value = 'overall'; });
 const current = computed(() => allItems.find(item => item.id === section.value) || allItems[0]);
 const resourceKind = computed(() => ({

@@ -97,14 +97,21 @@ void AutoInstallJava::executeTask()
     }
     auto javas = APPLICATION->javalist();
     m_current_task = javas->getLoadTask();
-    const auto selectLocal = [this, javas, compatibleMajors] {
+    const auto selectLocal = [this, javas, compatibleMajors, preferred = profile->recommendedJavaMajor()] {
         if (!isRunning()) return;
+        std::shared_ptr<JavaInstall> selected;
         for (int i = 0; i < javas->count(); ++i) {
             const auto java = std::dynamic_pointer_cast<JavaInstall>(javas->at(i));
             if (!java || !compatibleMajors.contains(java->id.major())) continue;
-            if (!java->is_64bit)
+            if (!selected || java->id.major() == preferred)
+                selected = java;
+            if (!preferred || java->id.major() == preferred)
+                break;
+        }
+        if (selected) {
+            if (!selected->is_64bit)
                 emit logLine(tr("The automatic Java mechanism detected a 32-bit installation of Java."), MessageLevel::Launcher);
-            setJavaPath(java->path);
+            setJavaPath(selected->path);
             return;
         }
         tryManagedJava();
@@ -135,8 +142,13 @@ void AutoInstallJava::tryManagedJava()
         emitSucceeded();
         return;
     }
-    auto wantedJavaName = m_instance->getPackProfile()->getProfile()->getCompatibleJavaName();
-    if (wantedJavaName.isEmpty()) {
+    const auto profile = m_instance->getPackProfile()->getProfile();
+    for (const int major : profile->getCompatibleJavaMajors()) {
+        m_runtimeName = profile->runtimeForJavaMajor(major);
+        if (!m_runtimeName.isEmpty())
+            break;
+    }
+    if (m_runtimeName.isEmpty()) {
         emit logLine(tr("Your meta information is out of date or doesn't have the information necessary to determine what installation of "
                         "Java should be used. "
                         "Using the default Java path."),
@@ -145,7 +157,7 @@ void AutoInstallJava::tryManagedJava()
         return;
     }
     QDir javaDir(APPLICATION->javaPath());
-    auto relativeBinary = FS::PathCombine(wantedJavaName, "bin", JavaUtils::javaExecutable);
+    auto relativeBinary = FS::PathCombine(m_runtimeName, "bin", JavaUtils::javaExecutable);
     auto wantedJavaPath = javaDir.absoluteFilePath(relativeBinary);
     if (QFileInfo::exists(wantedJavaPath)) {
         setJavaPathFromPartial();
@@ -154,7 +166,11 @@ void AutoInstallJava::tryManagedJava()
     auto versionList = APPLICATION->metadataIndex()->get("net.minecraft.java");
     m_current_task = versionList->getLoadTask();
     connect(m_current_task.get(), &Task::succeeded, this, &AutoInstallJava::tryNextMajorJava);
-    connect(m_current_task.get(), &Task::failed, this, &AutoInstallJava::emitFailed);
+    connect(m_current_task.get(), &Task::failed, this, [this](const QString& reason) {
+        // Older Meta mirrors can provide game components without a Java catalog.
+        emit logLine(tr("Could not load the Java catalog. Using the configured Java path. %1").arg(reason), MessageLevel::Warning);
+        emitSucceeded(); // CheckJava and VerifyJavaInstall still validate the configured executable.
+    });
     connect(m_current_task.get(), &Task::progress, this, &AutoInstallJava::setProgress);
     connect(m_current_task.get(), &Task::stepProgress, this, &AutoInstallJava::propagateStepProgress);
     connect(m_current_task.get(), &Task::status, this, &AutoInstallJava::setStatus);
@@ -177,13 +193,11 @@ void AutoInstallJava::setJavaPath(QString path)
 
 void AutoInstallJava::setJavaPathFromPartial()
 {
-    auto packProfile = m_instance->getPackProfile();
-    auto javaName = packProfile->getProfile()->getCompatibleJavaName();
     QDir javaDir(APPLICATION->javaPath());
     // just checking if the executable is there should suffice
     // but if needed this can be achieved through refreshing the javalist
     // and retrieving the path that contains the java name
-    auto relativeBinary = FS::PathCombine(javaName, "bin", JavaUtils::javaExecutable);
+    auto relativeBinary = FS::PathCombine(m_runtimeName, "bin", JavaUtils::javaExecutable);
     auto finalPath = javaDir.absoluteFilePath(relativeBinary);
     if (QFileInfo::exists(finalPath)) {
         setJavaPath(finalPath);
@@ -245,8 +259,15 @@ void AutoInstallJava::tryNextMajorJava()
         return;
     auto versionList = APPLICATION->metadataIndex()->get("net.minecraft.java");
     auto packProfile = m_instance->getPackProfile();
-    auto wantedJavaName = packProfile->getProfile()->getCompatibleJavaName();
-    auto majorJavaVersions = packProfile->getProfile()->getCompatibleJavaMajors();
+    const auto profile = packProfile->getProfile();
+    const auto majorJavaVersions = profile->getCompatibleJavaMajors();
+    while (m_majorJavaVersionIndex < majorJavaVersions.size()) {
+        const auto major = majorJavaVersions[m_majorJavaVersionIndex];
+        // getVersion creates a placeholder even when this mirror doesn't publish that major.
+        if (versionList->hasVersion(QString("java%1").arg(major)) && !profile->runtimeForJavaMajor(major).isEmpty())
+            break;
+        ++m_majorJavaVersionIndex;
+    }
     if (m_majorJavaVersionIndex >= majorJavaVersions.length()) {
         emit logLine(
             tr("No versions of Java were found for your operating system: %1-%2").arg(SysInfo::currentSystem(), SysInfo::useQTForArch()),
@@ -257,6 +278,8 @@ void AutoInstallJava::tryNextMajorJava()
     }
     auto majorJavaVersion = majorJavaVersions[m_majorJavaVersionIndex];
     m_majorJavaVersionIndex++;
+    m_runtimeName = profile->runtimeForJavaMajor(majorJavaVersion);
+    const auto wantedJavaName = m_runtimeName;
 
     auto javaMajor = versionList->getVersion(QString("java%1").arg(majorJavaVersion));
 

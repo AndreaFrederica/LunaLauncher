@@ -40,7 +40,7 @@ def check(exe, profile, url, backend, engine, route):
     profile.mkdir()
     fallback = 'true' if route == '.NET-load' else 'false'
     (profile / 'lunalauncher.cfg').write_text(
-        f'[General]\nDownloadBackend={backend}\nPclDownloadFallbackToQt={fallback}\n'
+        f'[General]\nDownloadBackend={backend}\nLunaDownloadFallbackToQt={fallback}\n'
         f'ModrinthMirror=2\nModrinthMirrorURL={url.rsplit("/", 1)[0]}\nMcModSearchEnabled=false\n', encoding='utf-8')
     client = Sidecar(exe, profile)
     try:
@@ -76,7 +76,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--exe', type=Path, required=True)
     exe = parser.parse_args().exe.resolve()
-    assert (exe.parent / 'PCL.Download.dll').is_file()
+    assert (exe.parent / 'Luna.Download.dll').is_file()
     with tempfile.TemporaryDirectory(prefix='luna-transfer-') as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         root = Path(tmp)
         url = f'http://127.0.0.1:{server.server_port}/fixture.jar?source=private-fixture'
@@ -88,7 +88,7 @@ def main():
             isolated = root / 'no-native'
             isolated.mkdir()
             for path in exe.parent.iterdir():
-                if path.is_file() and path.name.lower() != 'pcl.download.dll' and path.suffix.lower() in ('.dll', '.exe'):
+                if path.is_file() and path.name.lower() != 'luna.download.dll' and path.suffix.lower() in ('.dll', '.exe'):
                     shutil.copy2(path, isolated)
             for directory in ('platforms', 'tls', 'imageformats'):
                 if (exe.parent / directory).is_dir():

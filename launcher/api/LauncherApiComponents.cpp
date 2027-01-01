@@ -63,7 +63,9 @@ bool waitForTask(LauncherApi& api, Task* task, UserInteraction& interaction, QSt
     return ApiSupport::waitForCompletion(&api, task, interaction, error, QString());
 }
 
-bool ensureLoaded(MinecraftInstance* instance, LauncherApi& api, UserInteraction& interaction, QString* error)
+}  // namespace
+
+bool ApiComponents::ensureLoaded(MinecraftInstance* instance, LauncherApi& api, UserInteraction& interaction, QString* error)
 {
     auto profile = instance->getPackProfile();
     try {
@@ -104,6 +106,9 @@ bool ensureLoaded(MinecraftInstance* instance, LauncherApi& api, UserInteraction
     }
     return true;
 }
+
+namespace {
+using ApiComponents::ensureLoaded;
 
 QJsonObject componentJson(const ComponentPtr& component)
 {

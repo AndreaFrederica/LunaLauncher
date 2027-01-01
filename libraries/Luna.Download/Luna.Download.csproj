@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Luna.Download</RootNamespace>
+    <AssemblyName>Luna.Download</AssemblyName>
+    <TargetName Condition="'$(LunaNativeName)' != ''">$(LunaNativeName)</TargetName>
+    <Description>LunaLauncher native download engine</Description>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <!-- NativeAOT: publish as a native shared library (Luna.Download.dll / libLuna.Download.so / libLuna.Download.dylib) -->
+    <PublishAot>true</PublishAot>
+    <EventSourceSupport>true</EventSourceSupport>
+    <IsAotCompatible>true</IsAotCompatible>
+    <NativeLib>Shared</NativeLib>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Core/obj/**/*.cs;Core/bin/**/*.cs" />
+    <PackageReference Include="Downloader" Version="5.9.4" />
+  </ItemGroup>
+
+</Project>

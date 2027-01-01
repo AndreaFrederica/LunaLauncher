@@ -243,15 +243,15 @@ jobs:
         uses: actions/cache@v5.0.4
         with:
           path: .nuget/packages
-          key: nuget-${{ matrix.target }}-${{ hashFiles('libraries/PCL.Download/PCL.Download.csproj') }}
+          key: nuget-${{ matrix.target }}-${{ hashFiles('libraries/Luna.Download/**/*.csproj') }}
           restore-keys: |
             nuget-${{ matrix.target }}-
 
-      - name: Cache PCL.Download NativeAOT build
+      - name: Cache Luna.Download NativeAOT build
         uses: actions/cache@v5.0.4
         with:
           path: .dotnet-cache
-          key: pcl-download-${{ matrix.target }}-${{ hashFiles('libraries/PCL.Download/PCL.Download.csproj', 'libraries/PCL.Download/**/*.cs') }}
+          key: luna-download-${{ matrix.target }}-${{ hashFiles('libraries/Luna.Download/**/*.csproj', 'libraries/Luna.Download/**/*.cs') }}
 
       - name: Set up Pixi
         uses: prefix-dev/setup-pixi@v0.9.3
@@ -407,6 +407,20 @@ jobs:
 
           ditto -c -k --sequesterRsrc --keepParent \
             install-release/LunaLauncher.app "release-assets/$zip_name"
+          bin=install-release/LunaLauncher.app/Contents/MacOS
+          test -f "$bin/libLuna.Download.dylib"
+          version=$("$bin/lunalauncher_updater" --version)
+          [[ "$version" == "LunaLauncherUpdater "* ]]
+          python3 - "$zip_name" "${version#LunaLauncherUpdater }" "$bin" <<'PY'
+          import hashlib, json, pathlib, sys
+          name, version, binary = sys.argv[1:]
+          path = pathlib.Path('release-assets') / name
+          item = dict(platform='macos', format='app-zip', architecture='arm64', asset=name,
+                      neoUi=(pathlib.Path(binary) / 'luna-neo-ui').is_file(), size=path.stat().st_size,
+                      sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+          path.with_name('macos-arm64-update.json').write_text(json.dumps(
+              dict(schemaVersion=1, protocol=1, version=version, artifacts=[item]), indent=2))
+          PY
           hdiutil create \
             -volname "Luna Launcher" \
             -srcfolder install-release/LunaLauncher.app \

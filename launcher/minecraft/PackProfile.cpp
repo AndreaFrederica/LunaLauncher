@@ -190,14 +190,13 @@ static bool savePackProfile(const QString& filename, const ComponentContainer& c
         orderArray.append(componentToJsonV1(component));
     }
     obj.insert("components", orderArray);
-    // Preserve Luna's external-instance provenance marker when the normal
-    // component save path rewrites mmc-pack.json. Native Prism/MMC packs do
-    // not contain this field and remain unchanged.
+    // Preserve pack-level fields, including any Java keys unknown to this version.
     QFile existing(filename);
     if (existing.open(QIODevice::ReadOnly)) {
         QJsonParseError parseError;
         const auto document = QJsonDocument::fromJson(existing.readAll(), &parseError);
         if (parseError.error == QJsonParseError::NoError && document.isObject()) {
+            obj.insert(QStringLiteral("java"), document.object().value(QStringLiteral("java")));
             const auto marker = document.object().value(QStringLiteral("luna")).toObject();
             if (!marker.isEmpty())
                 obj.insert(QStringLiteral("luna"), marker);
@@ -226,7 +225,8 @@ static bool savePackProfile(const QString& filename, const ComponentContainer& c
 static PackProfile::Result loadPackProfile(PackProfile* parent,
                                            const QString& filename,
                                            const QString& componentJsonPattern,
-                                           ComponentContainer& container)
+                                           ComponentContainer& container,
+                                           QJsonObject& packJava)
 {
     QFile componentsFile(filename);
     if (!componentsFile.exists()) {
@@ -267,6 +267,7 @@ static PackProfile::Result loadPackProfile(PackProfile* parent,
             throw JSONValidationError(QObject::tr("Invalid component file version, expected %1").arg(currentComponentsFileVersion));
         }
         auto orderArray = Json::requireArray(obj.value("components"));
+        packJava = obj.value("java").toObject();
         for (auto item : orderArray) {
             auto comp_obj = Json::requireObject(item, "Component must be an object.");
             container.append(componentFromJsonV1(parent, componentJsonPattern, comp_obj));
@@ -367,12 +368,15 @@ PackProfile::Result PackProfile::load()
 
     // load the new component list and swap it with the current one...
     ComponentContainer newComponents;
-    if (auto result = loadPackProfile(this, filename, patchesPattern(), newComponents); !result) {
+    QJsonObject packJava;
+    if (auto result = loadPackProfile(this, filename, patchesPattern(), newComponents, packJava); !result) {
         qCritical() << d->m_instance->name() << "|" << "Failed to load the component config";
         return result;
     }
     // FIXME: actually use fine-grained updates, not this...
     beginResetModel();
+    invalidateLaunchProfile();
+    d->packJava = packJava;
     // disconnect all the old components
     for (auto component : d->components) {
         disconnect(component.get(), &Component::dataChanged, this, &PackProfile::componentDataChanged);
@@ -1042,6 +1046,7 @@ std::shared_ptr<LaunchProfile> PackProfile::getProfile() const
                 }
             }
             profile->applyLoaderJavaDefaults(enabledComponents, runtimeProfile.get());
+            profile->applyPackJava(d->packJava);
             d->m_profile = profile;
         } catch (const Exception& error) {
             qCWarning(instanceProfileC) << d->m_instance->name() << "|" << "Couldn't apply profile patches because:" << error.cause();

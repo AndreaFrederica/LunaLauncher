@@ -76,7 +76,7 @@ unsigned char qResourceFeatureZstd()
 #include "modplatform/ModApiMirror.h"
 #include "net/Aria2Manager.h"
 #include "net/PasteUpload.h"
-#include "net/PclDownloadLibrary.h"
+#include "net/LunaDownloadLibrary.h"
 #include "tasks/Task.h"
 #include "tools/GenericProfiler.h"
 #include "ui/InstanceWindow.h"
@@ -102,7 +102,7 @@ unsigned char qResourceFeatureZstd()
 #include "ui/pages/global/InstanceStoresPage.h"
 #include "ui/pages/global/MinecraftPage.h"
 #include "ui/pages/global/Nide8AuthPage.h"
-#include "ui/pages/global/PclDownloadPage.h"
+#include "ui/pages/global/LunaDownloadPage.h"
 #include "ui/pages/global/ProxyPage.h"
 #include "ui/pages/global/TerracottaPage.h"
 #include "ui/pages/global/YukariConnectPage.h"
@@ -202,10 +202,8 @@ unsigned char qResourceFeatureZstd()
 #include <sys/types.h>
 #endif
 
-#if defined(Q_OS_MAC)
-#if defined(SPARKLE_ENABLED)
+#if defined(Q_OS_MAC) && defined(SPARKLE_ENABLED)
 #include "updater/MacSparkleUpdater.h"
-#endif
 #else
 #include "updater/PrismExternalUpdater.h"
 #endif
@@ -1036,18 +1034,18 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("ShowDownloadEngine", false);
         m_settings->registerSetting("OverwriteForgeUid", false);
         m_settings->registerSetting("DownloadBackend", 2);
-        m_settings->registerSetting("PclDownloadFallbackToQt", false);
-        m_settings->registerSetting("PclDownloadThreadLimit", 8);
-        m_settings->registerSetting("PclDownloadChunkLimit", 4);
+        m_settings->registerSetting({ "LunaDownloadFallbackToQt", "PclDownloadFallbackToQt" }, false);
+        m_settings->registerSetting({ "LunaDownloadThreadLimit", "PclDownloadThreadLimit" }, 8);
+        m_settings->registerSetting({ "LunaDownloadChunkLimit", "PclDownloadChunkLimit" }, 4);
         m_settings->registerSetting("CacheDownloadArtifacts", false);
-        m_settings->registerSetting("PclDownloadSmartConcurrency", false);
-        m_settings->registerSetting("PclDownloadSkipRangeProbe", false);
+        m_settings->registerSetting({ "LunaDownloadSmartConcurrency", "PclDownloadSmartConcurrency" }, false);
+        m_settings->registerSetting({ "LunaDownloadSkipRangeProbe", "PclDownloadSkipRangeProbe" }, false);
         m_settings->registerSetting("SharedResourceLibrary", false);
-        m_settings->registerSetting("PclDownloadSingleSmallFiles", false);
-        m_settings->registerSetting("PclDownloadSlowTakeover", true);
-        m_settings->registerSetting("PclDownloadSlowKiB", 16);
+        m_settings->registerSetting({ "LunaDownloadSingleSmallFiles", "PclDownloadSingleSmallFiles" }, false);
+        m_settings->registerSetting({ "LunaDownloadSlowTakeover", "PclDownloadSlowTakeover" }, true);
+        m_settings->registerSetting({ "LunaDownloadSlowKiB", "PclDownloadSlowKiB" }, 16);
         m_settings->registerSetting("LibraryDownloadPatchesEnabled", false);
-        m_settings->registerSetting("PclDownloadSpeedLimitKBps", 0);
+        m_settings->registerSetting({ "LunaDownloadSpeedLimitKBps", "PclDownloadSpeedLimitKBps" }, 0);
         QString defaultMonospace;
         int defaultSize = 11;
 #ifdef Q_OS_WIN32
@@ -1411,7 +1409,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             m_globalSettingsProvider->addPage<APIPage>();
             m_globalSettingsProvider->addPage<AssetsPage>();
             m_globalSettingsProvider->addPage<Aria2Page>();
-            m_globalSettingsProvider->addPage<PclDownloadPage>();
+            m_globalSettingsProvider->addPage<LunaDownloadPage>();
             m_globalSettingsProvider->addPage<AuthlibInjectorPage>();
             m_globalSettingsProvider->addPage<Nide8AuthPage>();
             m_globalSettingsProvider->addPage<TerracottaPage>();
@@ -2012,7 +2010,7 @@ bool Application::createSetupWizard()
 
 bool Application::updaterEnabled()
 {
-#if defined(Q_OS_MAC)
+#if defined(Q_OS_MAC) && defined(SPARKLE_ENABLED)
     return BuildConfig.UPDATER_ENABLED;
 #elif defined(Q_OS_LINUX)
     return BuildConfig.UPDATER_ENABLED && (!AppImageUpdate::runningImage(QCoreApplication::applicationDirPath()).isEmpty() ||
@@ -2028,6 +2026,8 @@ QString Application::updaterBinaryName()
     auto exe_name = QStringLiteral("%1_updater").arg(BuildConfig.LAUNCHER_APP_BINARY_NAME);
 #if defined Q_OS_WIN32
     exe_name.append(".exe");
+#elif defined(Q_OS_MAC)
+    exe_name.prepend("Contents/MacOS/");
 #else
     exe_name.prepend("bin/");
 #endif
@@ -2115,10 +2115,8 @@ void Application::performMainStartupAction()
     // initialize the updater
     if (updaterEnabled()) {
         qDebug() << "Initializing updater";
-#ifdef Q_OS_MAC
-#if defined(SPARKLE_ENABLED)
+#if defined(Q_OS_MAC) && defined(SPARKLE_ENABLED)
         m_updater.reset(new MacSparkleUpdater());
-#endif
 #else
         m_updater.reset(new PrismExternalUpdater(m_mainWindow, m_rootPath, m_dataPath));
 #endif
@@ -2634,7 +2632,7 @@ void Application::updateProxySettings(QString proxyTypeStr, QString addr, int po
     qDebug() << "Detecting proxy settings...";
     QNetworkProxy proxy = QNetworkProxy::applicationProxy();
     m_network->setProxy(proxy);
-    PclDownloadLibrary::instance().setProxy(proxyTypeStr, addr, port, user, password);
+    LunaDownloadLibrary::instance().setProxy(proxyTypeStr, addr, port, user, password);
 
     QString proxyDesc;
     if (proxy.type() == QNetworkProxy::NoProxy) {

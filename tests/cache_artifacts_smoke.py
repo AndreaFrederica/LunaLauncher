@@ -48,15 +48,15 @@ def main():
             client.ok('settings.set', scope='launcher', key='CacheDownloadArtifacts', value=True)
             assert client.ok('launcher.cache.status')['artifactsEnabled'] is True
             client.ok('settings.set', scope='launcher', key='CacheDownloadArtifacts', value=False)
-            client.ok('settings.set', scope='launcher', key='PclDownloadThreadLimit', value=3)
-            client.ok('settings.set', scope='launcher', key='PclDownloadChunkLimit', value=2)
+            client.ok('settings.set', scope='launcher', key='LunaDownloadThreadLimit', value=3)
+            client.ok('settings.set', scope='launcher', key='LunaDownloadChunkLimit', value=2)
         finally:
             client.close()
         client = Sidecar(exe, profile)
         try:
             assert client.ok('launcher.cache.status')['artifactsEnabled'] is False
             assert client.ok('settings.get', scope='launcher', key='CacheDownloadArtifacts')['value'] is False
-            for key, expected in [('PclDownloadThreadLimit', 3), ('PclDownloadChunkLimit', 2)]:
+            for key, expected in [('LunaDownloadThreadLimit', 3), ('LunaDownloadChunkLimit', 2)]:
                 assert int(client.ok('settings.get', scope='launcher', key=key)['value']) == expected
             started = time.monotonic()
             client.ok('launcher.cache.clear', kind='artifacts', confirm=True)

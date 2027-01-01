@@ -61,16 +61,16 @@ def main():
                       start_menu_shortcuts=False,instance_layout='custom',installed_entries=entries)
         (app / '.luna-install.json').write_text(json.dumps(record))
         report['before'] = readback(app, data, True)
-        report['oldDLL'] = sha(app / 'PCL.Download.dll')
+        report['oldDLL'] = sha(app / 'Luna.Download.dll')
         cmd = [setup,'--update','--update-headless','--install-dir',app,'--data-root',data,'--no-launch','--restart-entry','neo']
         for stage, flag in [('upgrade','--upgrade-to'), ('repair','--repair-version')]:
             if stage == 'repair':
-                (app / 'PCL.Download.dll').unlink()
+                (app / 'Luna.Download.dll').unlink()
             subprocess.run([*cmd, flag, manifest['version']], cwd=root, check=True, timeout=180)
-            files = ['lunalauncher.exe','lunalauncher-cli.exe','luna-neo-ui.exe','PCL.Download.dll']
+            files = ['lunalauncher.exe','lunalauncher-cli.exe','luna-neo-ui.exe','Luna.Download.dll']
             for name in files:
                 assert sha(app / name) == sha(fresh / name) == sha(ROOT / 'install-webui-release' / name), name
-            assert sha(app / 'PCL.Download.dll') != report['oldDLL']
+            assert sha(app / 'Luna.Download.dll') != report['oldDLL']
             assert world.read_bytes() == b'preserve-world-marker'
             assert not (data / '.prism_launcher_update.fail').exists()
             report[stage] = readback(app, data)

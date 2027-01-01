@@ -1,6 +1,6 @@
 subdir('source_lists')
 
-# Application uses PrismExternalUpdater only outside macOS. This build
+# All Meson desktop builds use PrismExternalUpdater. This build
 # has no Sparkle implementation, and GameOptionsPage is declaration-only.
 _inactive_headers = ['ui/pages/instance/GameOptionsPage.h', 'updater/MacSparkleUpdater.h']
 _inactive_sources = []
@@ -10,11 +10,6 @@ endif
 if not is_linux
   _inactive_sources += ['LibraryUtils.cpp', 'LibraryUtils.h']
 endif
-if is_macos
-  _inactive_headers += ['ui/dialogs/UpdateAvailableDialog.h', 'updater/PrismExternalUpdater.h']
-  _inactive_sources += ['ui/dialogs/UpdateAvailableDialog.cpp', 'updater/PrismExternalUpdater.cpp']
-endif
-
 _active_sources = []
 foreach src : launcher_logic_sources
   if src not in _inactive_sources and src not in _inactive_headers
@@ -32,14 +27,6 @@ endforeach
 launcher_moc_headers = _active_moc_headers
 
 if is_macos
-  _macos_ui_sources = []
-  foreach ui_source : launcher_ui_sources
-    if ui_source != 'ui/dialogs/UpdateAvailableDialog.ui'
-      _macos_ui_sources += [ui_source]
-    endif
-  endforeach
-  launcher_ui_sources = _macos_ui_sources
-
   launcher_logic_sources += [
     'minecraft/auth/LocalIdentityMac.mm',
     'macsandbox/SecurityBookmarkFileAccess.h',
@@ -382,29 +369,29 @@ if is_windows and get_option('build_filelinker')
 endif
 
 if get_option('build_updater')
-  updater_deps = [buildconfig_dep, qt_core_dep, qt_gui_dep, qt_widgets_dep, qt_network_dep, libcmark_dep, libarchive_dep, macos_frameworks_dep]
-  updater_generated = qt.preprocess(
-    moc_headers: files('updater/prismupdater/PrismUpdater.h', 'updater/prismupdater/UpdaterDialogs.h',
-      'FileSystem.h', 'tasks/Task.h', 'net/Request.h',
-      'ui/dialogs/ProgressDialog.h', 'ui/widgets/SubTaskProgressBar.h'),
-    ui_files: files('updater/prismupdater/SelectReleaseDialog.ui', 'ui/dialogs/ProgressDialog.ui', 'ui/widgets/SubTaskProgressBar.ui'),
-    include_directories: [launcher_inc],
-    dependencies: updater_deps,
-    preserve_paths: false,
-  )
-  updater_sources = files('updater/prismupdater/updater_main.cpp', 'updater/prismupdater/PrismUpdater.cpp',
-    'updater/prismupdater/UpdaterDialogs.cpp', 'updater/prismupdater/GitHubRelease.cpp',
-    'FileSystem.cpp', 'DesktopServices.cpp', 'StringUtils.cpp', 'Json.cpp', 'Version.cpp', 'MMCTime.cpp',
-    'Markdown.cpp', 'MMCZip.cpp', 'archive/ArchiveReader.cpp', 'archive/ArchiveWriter.cpp',
-    'tasks/Task.cpp', 'net/Request.cpp', 'net/FileSink.cpp', 'net/Logging.cpp',
-    'ui/dialogs/ProgressDialog.cpp', 'ui/widgets/SubTaskProgressBar.cpp')
-  if is_windows
-    updater_sources += files('console/WindowsConsole.cpp')
+  updater_suffix = is_windows ? '.exe' : ''
+  if not launcher_enable_luna_download
+    error('The updater requires build_luna_download=true')
   endif
-  executable(launcher_app_binary_name + '_updater', updater_sources + updater_generated,
-    include_directories: [launcher_inc, include_directories('updater/prismupdater', 'ui/dialogs', 'ui/widgets')], dependencies: updater_deps,
-    install: true, install_dir: binary_dest_dir,
-  )
+  if not dotnet_prog.found()
+    error('The updater requires the Luna.Download shared library. Install the .NET SDK.')
+  endif
+  if host_machine.cpu_family() not in ['x86_64', 'aarch64']
+    error('The native updater requires x64 or arm64')
+  endif
+  updater_inputs = run_command(python_prog, meson.project_source_root() / 'scripts/build_luna_updater.py', '--sources', check: true).stdout().strip().split('\n')
+  custom_target('Luna.Updater',
+    input: updater_inputs,
+    depend_files: files('../scripts/build_luna_updater.py', 'exresources/icons/lunalauncher.png'),
+    output: 'lunalauncher_updater' + updater_suffix,
+    depends: luna_download_deploy,
+    command: [python_prog, meson.project_source_root() / 'scripts/build_luna_updater.py',
+              find_program('cargo'), launcher_version_name, '@OUTPUT@'],
+    install: true, install_dir: binary_dest_dir, install_mode: 'rwxr-xr-x', console: true)
+  if is_linux
+    executable('lunalauncher_install_worker', 'updater/prismupdater/InstallWorker.cpp',
+      dependencies: [qt_core_dep, libarchive_dep], install: true, install_dir: binary_dest_dir)
+  endif
 endif
 
 install_data('qtlogging.ini', install_dir: resources_dest_dir)

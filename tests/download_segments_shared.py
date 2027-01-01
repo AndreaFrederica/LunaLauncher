@@ -44,7 +44,7 @@ class Ranges(BaseHTTPRequestHandler):
 
 
 def run(exe, root, server):
-    (root / 'lunalauncher.cfg').write_text('[General]\nDownloadBackend=2\nPclDownloadChunkLimit=4\n'
+    (root / 'lunalauncher.cfg').write_text('[General]\nDownloadBackend=2\nLunaDownloadChunkLimit=4\n'
                                           'SharedResourceLibrary=true\nCentralModsDir=central\n')
     pack = root / 'test.mrpack'
     entry = dict(path='resourcepacks/test.zip', hashes=dict(sha512=DIGEST), fileSize=len(DATA),

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QList>
+#include <QJsonObject>
 #include <QMap>
 #include <QTimer>
 #include "Component.h"
@@ -19,6 +20,7 @@ struct PackProfileData {
 
     // persistent list of components and related machinery
     ComponentContainer components;
+    QJsonObject packJava;
     ComponentIndex componentIndex;
     bool dirty = false;
     QTimer m_saveTimer;

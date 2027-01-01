@@ -978,6 +978,9 @@ QString windowsUpdateLockPath(const QDir& installation)
 
 QString packageUpdateReason()
 {
+#ifdef Q_OS_MAC
+    return QObject::tr("The updater is unavailable in this application bundle.");
+#endif
     if (DesktopServices::isFlatpak())
         return QObject::tr("This installation is managed by Flatpak. Update it in your software center or run: flatpak update org.lunalauncher.LunaLauncher. For standalone bundles, install the newer .flatpak file.");
     return QObject::tr("Automatic updates require a compatible Luna AppImage or portable directory package. System packages use their package manager.");
@@ -988,6 +991,9 @@ QJsonObject updateStatus()
 #ifdef Q_OS_WIN
     constexpr bool supported = true;
     constexpr bool backupCleanupSupported = true;
+#elif defined(Q_OS_MAC)
+    const bool supported = QFileInfo::exists(QDir(APPLICATION->root()).filePath("Contents/MacOS/lunalauncher_updater"));
+    constexpr bool backupCleanupSupported = false;
 #else
     constexpr bool backupCleanupSupported = false;
     const bool supported = !DesktopServices::isFlatpak() &&
@@ -1047,6 +1053,8 @@ QString updaterPath()
     if (!image.isEmpty()) return image;
 #ifdef Q_OS_WIN
     const auto name = QString(BuildConfig.LAUNCHER_APP_BINARY_NAME) + "_updater.exe";
+#elif defined(Q_OS_MAC)
+    const auto name = "Contents/MacOS/" + QString(BuildConfig.LAUNCHER_APP_BINARY_NAME) + "_updater";
 #else
     const auto name = "bin/" + QString(BuildConfig.LAUNCHER_APP_BINARY_NAME) + "_updater";
 #endif
@@ -1055,7 +1063,7 @@ QString updaterPath()
 
 QJsonObject updateCheck(LauncherApi& api, bool releases = false)
 {
-#ifndef Q_OS_WIN
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MAC)
     if (DesktopServices::isFlatpak() || (AppImageUpdate::runningImage(QCoreApplication::applicationDirPath()).isEmpty() &&
         LinuxPortable::runningRoot(QCoreApplication::applicationDirPath()).isEmpty()))
         return ApiResult::failure(packageUpdateReason(), 2);
@@ -1081,8 +1089,16 @@ QJsonObject updateCheck(LauncherApi& api, bool releases = false)
     if (process.state() != QProcess::NotRunning) { process.kill(); process.waitForFinished(5000); }
     if (timedOut || api.isCancellationRequested()) return ApiResult::failure(timedOut ? "Updater check timed out." : "Updater check cancelled.");
     if (process.error() == QProcess::FailedToStart) return ApiResult::failure(process.errorString());
-    if (process.exitStatus() != QProcess::NormalExit || (process.exitCode() != 0 && process.exitCode() != 100))
-        return ApiResult::failure("Updater check failed: " + QString::fromUtf8(process.readAllStandardError()));
+    if (process.exitStatus() != QProcess::NormalExit || (process.exitCode() != 0 && process.exitCode() != 100)) {
+        // The updater retains the full diagnostic log in the launcher's logs directory.
+        const auto lines = QString::fromUtf8(process.readAllStandardError()).split('\n', Qt::SkipEmptyParts);
+        for (auto it = lines.crbegin(); it != lines.crend(); ++it) {
+            const auto text = it->section('|', -1).trimmed();
+            if (text.isEmpty() || text == "updater shutting down") continue;
+            return ApiResult::failure(text.left(512));
+        }
+        return ApiResult::failure("Updater check failed.");
+    }
     const auto stdoutBytes = process.readAllStandardOutput();
     if (releases) {
         const auto document = QJsonDocument::fromJson(stdoutBytes);
@@ -1102,7 +1118,7 @@ QJsonObject updateCheck(LauncherApi& api, bool releases = false)
 
 QJsonObject updateApply(const QJsonObject& p)
 {
-#ifndef Q_OS_WIN
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MAC)
     if (DesktopServices::isFlatpak() || (AppImageUpdate::runningImage(QCoreApplication::applicationDirPath()).isEmpty() &&
         LinuxPortable::runningRoot(QCoreApplication::applicationDirPath()).isEmpty()))
         return ApiResult::failure(packageUpdateReason(), 2);

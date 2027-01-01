@@ -181,12 +181,14 @@ Result<> MojangVersionFormat::readVersionProperties(const QJsonObject& in, Versi
         TRY_INTO(const auto& majors, Json::requireIsArrayOf<int>(in, "compatibleJavaMajors"))
         for (const auto major : majors)
             out->compatibleJavaMajors.append(major);
-    } else if (javaMajor > 0) {
+    }
+    if (out->compatibleJavaMajors.isEmpty() && javaMajor > 0) {
         out->compatibleJavaMajors.append(javaMajor);
     }
     if (in.contains("compatibleJavaName")) {
         TRY_INTO(out->compatibleJavaName, Json::requireIsType<QString>(in, "compatibleJavaName"))
-    } else if (javaMajor > 0 && out->compatibleJavaMajors.contains(javaMajor)) {
+    }
+    if (out->compatibleJavaName.isEmpty() && javaMajor > 0 && out->compatibleJavaMajors.contains(javaMajor)) {
         out->compatibleJavaName = javaVersion.value("component").toString();
     }
 

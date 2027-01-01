@@ -38,9 +38,9 @@ def check(exe, root, url, enabled, direct=False):
     root.mkdir()
     config = '[General]\nDownloadBackend=2\nNetworkRetryLimit=2\nRequestTimeout=5\n'
     if direct:
-        config += 'PclDownloadSkipRangeProbe=true\nPclDownloadSingleSmallFiles=true\n'
+        config += 'LunaDownloadSkipRangeProbe=true\nLunaDownloadSingleSmallFiles=true\n'
     if enabled:
-        config += 'PclDownloadFallbackToQt=true\n'
+        config += 'LunaDownloadFallbackToQt=true\n'
     (root / 'lunalauncher.cfg').write_text(config)
     client = Sidecar(exe, root)
     try:

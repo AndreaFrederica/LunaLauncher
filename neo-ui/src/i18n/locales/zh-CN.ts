@@ -282,6 +282,7 @@ export default {
     linkedEditWarning: '编辑此资源也会修改原文件。',
     lockUpdates: '锁定更新', unlockUpdates: '解锁更新', updateLock: '更新锁', updatesLocked: '已锁定', updatesUnlocked: '未锁定',
     lockPlanChanged: '更新锁已变更，请重新检查更新。',
+    showAllKinds: '显示全部资源类型', compatibleOnly: '仅显示适用资源', checkOne: '检查 {name} 的更新',
     checkSelectedUpdates: '检查选中更新（{count}）', checkAllUpdates: '检查全部更新',
     selectAll: '全选', deselectAll: '全不选', searchUpdates: '搜索可更新的模组', noMatchingUpdates: '没有匹配的更新项', unresolvedCount: '未能生成元数据的文件（{count} 个，点击展开）',
     allCategories: '全部分类', uncategorized: '未分类', setCategory: '设置分类', categoryPrompt: '输入分类名称（留空则清除分类）', clearCategory: '清除分类',

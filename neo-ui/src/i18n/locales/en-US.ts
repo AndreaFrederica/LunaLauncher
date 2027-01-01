@@ -282,6 +282,7 @@ export default {
     linkedEditWarning: 'Editing this resource also changes the original.',
     lockUpdates: 'Lock updates', unlockUpdates: 'Unlock updates', updateLock: 'Update lock', updatesLocked: 'Locked', updatesUnlocked: 'Unlocked',
     lockPlanChanged: 'Update locks changed. Check for updates again.',
+    showAllKinds: 'Show all resource types', compatibleOnly: 'Show applicable resources', checkOne: 'Check {name} for updates',
     checkSelectedUpdates: 'Check selected ({count})', checkAllUpdates: 'Check all',
     selectAll: 'Select all', deselectAll: 'Deselect all', searchUpdates: 'Search available updates', noMatchingUpdates: 'No matching updates', unresolvedCount: '{count} file(s) could not be matched to metadata (click to expand)',
     allCategories: 'All categories', uncategorized: 'Uncategorized', setCategory: 'Set category', categoryPrompt: 'Enter category name (leave empty to clear)', clearCategory: 'Clear category',

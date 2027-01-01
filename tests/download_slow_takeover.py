@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Run against a published NativeAOT PCL.Download library. No external network."""
+"""Run against a published NativeAOT Luna.Download library. No external network."""
 import ctypes as c
 import hashlib
 import json
@@ -47,9 +47,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def run(dll, server, root):
-    dll.pcl_download_init()
-    dll.pcl_download_set_chunk_limit(2)
-    dll.pcl_download_get_progress_detail.restype = c.c_void_p
+    dll.luna_download_init()
+    dll.luna_download_set_chunk_limit(2)
+    dll.luna_download_get_progress_detail.restype = c.c_void_p
     jobs = {}
     started = {}
     for mode in ("slow", "idle", "reject", "disabled", "below", "budget"):
@@ -59,7 +59,7 @@ def run(dll, server, root):
         file = dict(localPath=str(path), sources=[source], expectedSize=len(DATA),
                     slowTakeover=mode != "disabled", slowKiB=1 if mode == "below" else 16)
         started[mode] = time.monotonic()
-        task = dll.pcl_download_start_v2(json.dumps([file]).encode())
+        task = dll.luna_download_start_v2(json.dumps([file]).encode())
         jobs[task] = (mode, path, 0)
         time.sleep(.25)  # Avoid a burst of simultaneous loopback connects on Windows.
     begin = time.monotonic()
@@ -67,11 +67,11 @@ def run(dll, server, root):
         time.sleep(.05)
         assert time.monotonic() - begin < 60, server.requests
         for task, (mode, path, previous) in list(jobs.items()):
-            ptr = dll.pcl_download_get_progress_detail(task)
+            ptr = dll.luna_download_get_progress_detail(task)
             try:
                 row = json.loads(c.string_at(ptr))["files"][0]
             finally:
-                dll.pcl_free_string(c.c_void_p(ptr))
+                dll.luna_free_string(c.c_void_p(ptr))
             assert previous <= row["downloaded"] <= len(DATA) and row["threads"] <= 2, row
             jobs[task] = (mode, path, row["downloaded"])
             if row["state"] < 5:
@@ -94,7 +94,7 @@ def run(dll, server, root):
                 assert extra == [4096]
             else:
                 assert len(extra) == 1 and 0 < extra[0] <= 13 * 4096
-            dll.pcl_download_release(task)
+            dll.luna_download_release(task)
             del jobs[task]
 
 

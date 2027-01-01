@@ -1308,6 +1308,16 @@
   transition: transform .14s cubic-bezier(.16, 1.3, .3, 1);
 }
 
+:is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-check input:indeterminate + .pcl-check__box::after {
+  left: 50%;
+  top: 50%;
+  width: 60%;
+  height: 2px;
+  border: 0;
+  background: var(--pcl-c3);
+  transform: translate(-50%, -50%);
+}
+
 :is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-check input:checked + .pcl-check__box,
 :is(:root[data-neo-shell="pcl"], :root.melody-document) .pcl-radio input:checked + .pcl-radio__box {
   border-color: var(--pcl-c3);

@@ -37,11 +37,11 @@ def callback(task, kind, done, total, speed, threads):
 
 
 dll = c.CDLL(str(Path(sys.argv[1]).resolve()))
-dll.pcl_download_get_progress_detail.restype = c.c_void_p
-dll.pcl_free_string.argtypes = [c.c_void_p]
-dll.pcl_download_set_event_callback.argtypes = [c.c_void_p]
-assert dll.pcl_download_init() == 0
-dll.pcl_download_set_event_callback(callback)
+dll.luna_download_get_progress_detail.restype = c.c_void_p
+dll.luna_free_string.argtypes = [c.c_void_p]
+dll.luna_download_set_event_callback.argtypes = [c.c_void_p]
+assert dll.luna_download_init() == 0
+dll.luna_download_set_event_callback(callback)
 with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server, TemporaryDirectory() as temp:
     Thread(target=server.serve_forever, daemon=True).start()
     try:
@@ -51,21 +51,21 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server, TemporaryDirector
             files = [dict(localPath=str(Path(temp) / f'{name}-{i}'), expectedSize=len(payload),
                           hash=sha1(payload).hexdigest() if state != 2 else '0' * 40,
                           sources=[dict(url=url)]) for i in range(count)]
-            task = dll.pcl_download_start_v2(json.dumps(files).encode())
+            task = dll.luna_download_start_v2(json.dumps(files).encode())
             assert task > 0
             if state == 3:
                 assert started.wait(5)
-                dll.pcl_download_abort(task)
+                dll.luna_download_abort(task)
                 resume.set()
             assert terminal.wait(30), name
-            assert dll.pcl_download_get_state(task) == state, name
-            assert dll.pcl_download_wait(task) == state - 1, name
-            ptr = dll.pcl_download_get_progress_detail(task)
+            assert dll.luna_download_get_state(task) == state, name
+            assert dll.luna_download_wait(task) == state - 1, name
+            ptr = dll.luna_download_get_progress_detail(task)
             assert ptr
             try:
                 detail = json.loads(c.string_at(ptr))
             finally:
-                dll.pcl_free_string(ptr)
+                dll.luna_free_string(ptr)
             assert detail['state'] == state and len(detail['files']) == count, detail
             assert all(f['speed'] == f['threads'] == 0 for f in detail['files']), detail
             for item in files:
@@ -74,14 +74,14 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server, TemporaryDirector
                     assert path.read_bytes() == payload
                 else:
                     assert not path.exists(), path
-            dll.pcl_download_release(task)
-            assert dll.pcl_download_get_state(task) == -1
-            assert not dll.pcl_download_get_progress_detail(task)
-            assert dll.pcl_download_wait(task) == 1
+            dll.luna_download_release(task)
+            assert dll.luna_download_get_state(task) == -1
+            assert not dll.luna_download_get_progress_detail(task)
+            assert dll.luna_download_wait(task) == 1
             reports = [event[1:] for event in events if event[0] == task]
             print(name, reports[-1], flush=True)
             assert [event for event in reports if event[0]] == [(state, 0, 0)] and reports[-1][0] == state, reports
     finally:
         resume.set()
-        dll.pcl_download_set_event_callback(None)
+        dll.luna_download_set_event_callback(None)
         server.shutdown()

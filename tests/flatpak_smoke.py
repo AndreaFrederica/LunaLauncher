@@ -67,7 +67,7 @@ def managed_java_probe(client, root):
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Files, directory=str(root)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        client.ok("settings.set", scope="launcher", key="PclDownloadFallbackToQt", value=False)
+        client.ok("settings.set", scope="launcher", key="LunaDownloadFallbackToQt", value=False)
         installed = client.ok("java.install", name="flatpak-managed-probe", downloadType="archive",
             url=f"http://127.0.0.1:{server.server_port}/{archive.name}", checksumType="sha256", checksumHash=checksum)
         runtimes = client.ok("java.refresh", managedOnly=True)

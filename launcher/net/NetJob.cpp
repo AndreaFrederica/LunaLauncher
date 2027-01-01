@@ -47,9 +47,9 @@
 #include "minecraft/MirrorDownload.h"
 #include "net/Aria2Download.h"
 #include "net/Aria2Manager.h"
-#include "net/PclDownloadBatchTask.h"
-#include "net/PclDownloadLibrary.h"
-#include "net/PclDownloadTask.h"
+#include "net/LunaDownloadBatchTask.h"
+#include "net/LunaDownloadLibrary.h"
+#include "net/LunaDownloadTask.h"
 #include "settings/SettingsObject.h"
 #include "ui/dialogs/NetworkJobFailedDialog.h"
 #endif
@@ -156,22 +156,22 @@ void NetJob::executeTask()
         m_retryLimit = qBound(0, APPLICATION->settings()->get("NetworkRetryLimit").toInt(), 99);
 #endif
     m_aria2Delegated = false;
-    m_pclDelegated = false;
-    m_pclBatchTasks.clear();
-    if (canDelegateWholeQueueToPcl()) {
-        QList<Net::PclDownloadTask::Ptr> tasks;
+    m_lunaDelegated = false;
+    m_lunaBatchTasks.clear();
+    if (canDelegateWholeQueueToLuna()) {
+        QList<Net::LunaDownloadTask::Ptr> tasks;
         tasks.reserve(m_queue.size());
         while (!m_queue.isEmpty()) {
             auto task = m_queue.dequeue();
-            auto pcl = qSharedPointerDynamicCast<Net::PclDownloadTask>(task);
-            if (!pcl)
+            auto nativeTask = qSharedPointerDynamicCast<Net::LunaDownloadTask>(task);
+            if (!nativeTask)
                 return;
-            tasks.append(std::move(pcl));
+            tasks.append(std::move(nativeTask));
         }
         for (const auto& task : tasks)
-            m_pclBatchTasks.append(task.get());
-        m_pclDelegated = true;
-        addTask(makeShared<Net::PclDownloadBatchTask>(std::move(tasks)));
+            m_lunaBatchTasks.append(task.get());
+        m_lunaDelegated = true;
+        addTask(makeShared<Net::LunaDownloadBatchTask>(std::move(tasks)));
         setMaxConcurrent(1);
     }
     if (canDelegateWholeQueueToAria2()) {
@@ -189,7 +189,7 @@ void NetJob::executeNextSubTask()
 {
     if (!isRunning() || isStopping())
         return;
-    if (m_queue.isEmpty() && m_doing.isEmpty() && !m_failed.isEmpty() && m_try <= m_retryLimit && (!m_pclDelegated || m_try == 0)) {
+    if (m_queue.isEmpty() && m_doing.isEmpty() && !m_failed.isEmpty() && m_try <= m_retryLimit && (!m_lunaDelegated || m_try == 0)) {
         const bool manual = m_try == 0;
         ++m_try;
         for (auto it = m_failed.begin(); it != m_failed.end();) {
@@ -228,20 +228,20 @@ bool NetJob::canDelegateWholeQueueToAria2() const
 #endif
 }
 
-bool NetJob::canDelegateWholeQueueToPcl() const
+bool NetJob::canDelegateWholeQueueToLuna() const
 {
 #if defined(LAUNCHER_APPLICATION)
-    if (!APPLICATION_DYN || !BuildConfig.PCL_DOWNLOAD_ENABLED || m_queue.isEmpty() || !m_doing.isEmpty() || !m_done.isEmpty())
+    if (!APPLICATION_DYN || !BuildConfig.LUNA_DOWNLOAD_ENABLED || m_queue.isEmpty() || !m_doing.isEmpty() || !m_done.isEmpty())
         return false;
     if (APPLICATION->settings()->get("DownloadBackend").toInt() != 2)
         return false;
     for (const auto& task : m_queue) {
-        auto* pcl = dynamic_cast<Net::PclDownloadTask*>(task.get());
-        if (!pcl || !Net::PclDownloadTask::shouldUseFor(pcl->url()))
+        auto* nativeTask = dynamic_cast<Net::LunaDownloadTask*>(task.get());
+        if (!nativeTask || !Net::LunaDownloadTask::shouldUseFor(nativeTask->url()))
             return false;
     }
     // Let individual requests apply the user's fallback setting if loading fails.
-    return PclDownloadLibrary::instance().load();
+    return LunaDownloadLibrary::instance().load();
 #else
     return false;
 #endif
@@ -249,8 +249,8 @@ bool NetJob::canDelegateWholeQueueToPcl() const
 
 auto NetJob::size() const -> int
 {
-    if (m_pclDelegated)
-        return m_pclBatchTasks.size();
+    if (m_lunaDelegated)
+        return m_lunaBatchTasks.size();
     return m_queue.size() + m_doing.size() + m_done.size();
 }
 
@@ -272,8 +272,8 @@ auto NetJob::canAbort() const -> bool
 auto NetJob::getFailedActions() -> QList<Net::Request*>
 {
     QList<Net::Request*> failed;
-    if (m_pclDelegated) {
-        for (auto* task : m_pclBatchTasks) {
+    if (m_lunaDelegated) {
+        for (auto* task : m_lunaBatchTasks) {
             if (task && task->getState() == Task::State::Failed)
                 failed.push_back(task);
         }
@@ -298,13 +298,13 @@ auto NetJob::getFailedFiles() -> QList<QString>
 
 void NetJob::updateState()
 {
-    if (m_pclDelegated) {
-        const auto done = std::count_if(m_pclBatchTasks.cbegin(), m_pclBatchTasks.cend(), [](const auto* task) {
+    if (m_lunaDelegated) {
+        const auto done = std::count_if(m_lunaBatchTasks.cbegin(), m_lunaBatchTasks.cend(), [](const auto* task) {
             return task && task->getState() == Task::State::Succeeded;
         });
-        setProgress(done, m_pclBatchTasks.size());
+        setProgress(done, m_lunaBatchTasks.size());
         setStatus(tr("Downloading %1 task(s) (%2 out of %1 are done)")
-                      .arg(QString::number(m_pclBatchTasks.size()), QString::number(done)));
+                      .arg(QString::number(m_lunaBatchTasks.size()), QString::number(done)));
         return;
     }
     setProgress(m_done.count(), totalSize());

@@ -2,6 +2,7 @@
 
 #include "api/LauncherApiCore.h"
 #include "LauncherApiResources.h"
+#include "LauncherApiComponents.h"
 
 #include <QDir>
 #include <QEventLoop>
@@ -15,6 +16,7 @@
 #include <QRegularExpression>
 
 #include <memory>
+#include <utility>
 
 #include "Application.h"
 #include "BaseInstance.h"
@@ -31,6 +33,7 @@
 #include "java/JavaMetadata.h"
 #include "java/JavaChecker.h"
 #include "java/JavaUtils.h"
+#include "java/JavaVersion.h"
 #include "minecraft/PackProfile.h"
 #include "java/download/ArchiveDownloadTask.h"
 #include "java/download/ManifestDownloadTask.h"
@@ -491,8 +494,12 @@ QJsonObject diagnoseJava(LauncherApi& api, const QJsonObject& parameters, UserIn
     QJsonArray recommendations;
     bool compatible = usable;
     if (auto minecraft = dynamic_cast<MinecraftInstance*>(instance)) {
+        if (!ApiComponents::ensureLoaded(minecraft, api, interaction, &error))
+            return ApiResult::failure(error);
         const auto profile = minecraft->getPackProfile()->getProfile();
         if (profile) {
+            if (profile->recommendedJavaMajor() > 0)
+                result.insert("recommendedMajor", profile->recommendedJavaMajor());
             const auto allowed = profile->getCompatibleJavaMajors();
             for (const auto major : allowed) majors.append(major);
             compatible = usable && (allowed.isEmpty() || allowed.contains(probe.javaVersion.major()));
@@ -522,7 +529,19 @@ void registerLauncherApiResourceOperations(LauncherApi& api)
             if (result.value("compatible").toBool()) { result.insert("repaired", true); result.insert("changed", false); return ApiResult::success(result); }
             const auto scan = refreshJava({}, interaction, api);
             if (!scan.value("ok").toBool()) return scan;
+            const int preferred = result.value("recommendedMajor").toInt();
+            QJsonArray candidates;
+            QJsonArray fallback;
             for (const auto& candidate : scan.value("data").toArray()) {
+                const auto version = candidate.toObject().value("version").toString();
+                if (preferred && JavaVersion(version).major() == preferred)
+                    candidates.append(candidate);
+                else
+                    fallback.append(candidate);
+            }
+            for (const auto& candidate : std::as_const(fallback))
+                candidates.append(candidate);
+            for (const auto& candidate : std::as_const(candidates)) {
                 if (api.isCancellationRequested()) return ApiResult::failure("Java repair cancelled.");
                 auto probeRequest = p; probeRequest.insert("path", candidate.toObject().value("path"));
                 const auto probe = diagnoseJava(api, probeRequest, interaction);

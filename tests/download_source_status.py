@@ -33,10 +33,10 @@ class Fixture(BaseHTTPRequestHandler):
 
 def main():
     dll = c.CDLL(str(Path(sys.argv[1]).resolve()))
-    dll.pcl_download_get_progress_detail.restype = c.c_void_p
-    dll.pcl_free_string.argtypes = [c.c_void_p]
-    dll.pcl_download_start_v2.argtypes = [c.c_char_p]
-    assert dll.pcl_download_init() == 0
+    dll.luna_download_get_progress_detail.restype = c.c_void_p
+    dll.luna_free_string.argtypes = [c.c_void_p]
+    dll.luna_download_start_v2.argtypes = [c.c_char_p]
+    assert dll.luna_download_init() == 0
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         server.started = threading.Event()
         server.resume = threading.Event()
@@ -47,17 +47,17 @@ def main():
             files = [dict(localPath=str(Path(tmp) / f'{name}-{i}'),
                           sources=[dict(url=base + path) for path in paths])
                      for i, paths in enumerate(groups)]
-            task = dll.pcl_download_start_v2(json.dumps(files).encode())
+            task = dll.luna_download_start_v2(json.dumps(files).encode())
             assert task > 0
             if expected == 3:
                 assert server.started.wait(5)
-                dll.pcl_download_abort(task)
+                dll.luna_download_abort(task)
                 server.resume.set()
             deadline = time.monotonic() + 60
-            while dll.pcl_download_get_state(task) == 0 and time.monotonic() < deadline:
+            while dll.luna_download_get_state(task) == 0 and time.monotonic() < deadline:
                 time.sleep(.05)
-            state = dll.pcl_download_get_state(task)
-            ptr = dll.pcl_download_get_progress_detail(task)
+            state = dll.luna_download_get_state(task)
+            ptr = dll.luna_download_get_progress_detail(task)
             assert ptr
             try:
                 rows = json.loads(c.string_at(ptr))['files']
@@ -69,8 +69,8 @@ def main():
                 print(name, state, result, flush=True)
                 return result
             finally:
-                dll.pcl_free_string(ptr)
-                dll.pcl_download_release(task)
+                dll.luna_free_string(ptr)
+                dll.luna_download_release(task)
 
         try:
             assert run('single', [['blocked']], 2) == [[403]]
@@ -80,7 +80,7 @@ def main():
         finally:
             server.resume.set()
             server.shutdown()
-            dll.pcl_download_shutdown()
+            dll.luna_download_shutdown()
 
 
 if __name__ == '__main__':

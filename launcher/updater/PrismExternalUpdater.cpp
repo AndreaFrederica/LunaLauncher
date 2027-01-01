@@ -129,6 +129,8 @@ void PrismExternalUpdater::checkForUpdates(bool triggeredByUser) const
     auto env = QProcessEnvironment::systemEnvironment();
     env.insert("__COMPAT_LAYER", "RUNASINVOKER");
     proc.setProcessEnvironment(env);
+#elif defined(Q_OS_MAC)
+    exe_name.prepend("Contents/MacOS/");
 #else
     exe_name = QString("bin/%1").arg(exe_name);
 #endif
@@ -375,6 +377,8 @@ void PrismExternalUpdater::performUpdate(const QString& version_tag) const
     auto env = QProcessEnvironment::systemEnvironment();
     env.insert("__COMPAT_LAYER", "RUNASINVOKER");
     proc.setProcessEnvironment(env);
+#elif defined(Q_OS_MAC)
+    exe_name.prepend("Contents/MacOS/");
 #else
     exe_name = QString("bin/%1").arg(exe_name);
 #endif

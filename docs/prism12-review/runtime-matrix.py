@@ -27,7 +27,7 @@ def main():
         runtime = Path(temp) / 'runtime'
         shutil.copytree(args.install, runtime)
         exe = runtime / 'lunalauncher-cli.exe'
-        dll = runtime / 'PCL.Download.dll'
+        dll = runtime / 'Luna.Download.dll'
         report = {'cli': digest(exe), 'dll': digest(dll), 'tests': results}
         for name in ('neo_launch_auth_regression', 'cache_artifacts_smoke', 'neo_log_upload_test',
                      'neo_restricted_downloads_test', 'verify_local_account_refresh', 'verify_skin_library',

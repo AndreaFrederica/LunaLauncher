@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from api_sidecar_smoke import Sidecar
 
 INSTALL = {'new': ROOT / 'install-release', 'old': ROOT.parents[1] / 'luna11-base/PrismLauncher/install-release'}
-DLL = 'PCL.Download.dll'
+DLL = 'Luna.Download.dll'
 CLI = 'lunalauncher-cli.exe'
 
 
@@ -54,7 +54,7 @@ def probe(exe, profile, fallback, count):
         profile.mkdir()
         client = Sidecar(exe, profile)
         try:
-            for key, value in [('DownloadBackend', 2), ('PclDownloadFallbackToQt', fallback)]:
+            for key, value in [('DownloadBackend', 2), ('LunaDownloadFallbackToQt', fallback)]:
                 client.ok('settings.set', scope='launcher', key=key, value=value)
                 actual = client.ok('settings.get', scope='launcher', key=key)['value']
                 assert actual == value, (key, actual)
@@ -90,7 +90,7 @@ def main():
                         row = probe(runtime/CLI, Path(temp)/f'{lib}-{fallback}-{n}', fallback, n)
                         expected = launcher == 'old' or lib == launcher or fallback
                         warning = launcher == 'new' and fallback
-                        reason = 'Cannot load library' if lib == 'missing' else 'pcl_download_start_v2'
+                        reason = 'Cannot load library' if lib == 'missing' else 'luna_download_start_v2'
                         names = [f'n08-{i}.dat' for i in range(n)] if expected else []
                         row.update(cli=launcher, dll=lib, match=(row['ok'] == expected and sorted(set(row['gets'])) == ['manifest', *names]
                                    and row['verified'] == names and row['qtWarning'] == warning

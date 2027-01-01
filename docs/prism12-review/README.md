@@ -1,5 +1,7 @@
 # Luna → Prism 12 手工迁移
 
+> 下载模块现名为 [Luna.Download](../LUNA-DOWNLOAD-INTEGRATION.md)。本目录保留迁移时的文件名、接口名和实测输出，便于与当时的提交核对。
+
 [外部 Prism 12 实例挂载与验收清单](external-prism.md)
 
 [Prism 12 遗漏项补齐与二次复核](recheck.md)

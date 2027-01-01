@@ -189,6 +189,7 @@ neo_ui_sources = files(
   'src/themes/pcl/pages/instance/PclExternalProvenancePanel.vue',
   'src/themes/pcl/pages/instance/PclInstanceResourceView.vue',
   'src/themes/pcl/pages/instance/PclResourceContext.ts',
+  'src/themes/pcl/pages/instance/resourceVisibility.ts',
   'src/themes/pcl/pages/instance/PclResourceGridView.vue',
   'src/themes/pcl/pages/instance/PclResourceListView.vue',
   'src/themes/pcl/pages/instance/PclInstanceSections.vue',

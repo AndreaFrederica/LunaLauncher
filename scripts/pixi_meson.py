@@ -315,7 +315,7 @@ def configure(root: Path, profile: str) -> None:
     idir = install_dir(root, profile)
 
     build_testing = os.environ.get("LUNA_BUILD_TESTING", "false").lower() in ("1", "true", "yes")
-    build_updater = os.environ.get("LUNA_BUILD_UPDATER", "false" if system == "macos" else "true").lower() in ("1", "true", "yes")
+    build_updater = os.environ.get("LUNA_BUILD_UPDATER", "true").lower() in ("1", "true", "yes")
     developer_mode = os.environ.get("LUNA_DEVELOPER_MODE_BUILD", "false").lower() in ("1", "true", "yes")
     use_pch = os.environ.get("LUNA_USE_PCH", "false").lower() in ("1", "true", "yes")
 
@@ -506,7 +506,7 @@ def deploy(root: Path, profile: str) -> None:
     if not windeployqt.exists():
         raise SystemExit(f"missing windeployqt: {windeployqt}")
 
-    for exe_name in ["lunalauncher.exe", "lunalauncher-cli.exe", "lunalauncher_filelink.exe", "lunalauncher_updater.exe"]:
+    for exe_name in ["lunalauncher.exe", "lunalauncher-cli.exe", "lunalauncher_filelink.exe"]:
         exe = idir / exe_name
         if not exe.exists():
             continue

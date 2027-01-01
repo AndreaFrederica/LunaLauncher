@@ -64,5 +64,6 @@ class AutoInstallJava : public LaunchStep {
     Task::Ptr m_current_task;
 
     qsizetype m_majorJavaVersionIndex = 0;
+    QString m_runtimeName;
     const QString m_supported_arch;
 };

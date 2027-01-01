@@ -21,7 +21,7 @@ Tauri 宿主启动同目录的 CLI sidecar：
 lunalauncher-cli.exe --dir ABSOLUTE_DATA_DIRECTORY --mcp
 ```
 
-必须使用完整安装目录（Qt 库、插件、Java、PCL.Download 和平台插件都要在旁边）。
+必须使用完整安装目录（Qt 库、插件、Java、Luna.Download 和平台插件都要在旁边）。
 stdout 只包含协议，stderr 只用于诊断。管道采用 UTF-8、每行一个 JSON 对象；读取
 端必须支持 UTF-8 分片、合并多行和进程提前退出。单个请求最大 4 MiB，写入后立即
 flush。一个数据目录只能由一个 launcher 进程占用。

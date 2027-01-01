@@ -249,6 +249,35 @@ class ApiMigrationSmoke(unittest.TestCase):
             self.assertEqual(data['values'].get('ProxyPass'), 'fixture-only' if reveal else None)
         self.assertEqual(self.ok('settings.get', **secret, reveal=True)['value'], 'fixture-only')
 
+    def test_selected_mod_checks(self):
+        mods = self.client / '.minecraft' / 'mods'
+        mods.mkdir(exist_ok=True)
+        for name in ('a.jar', 'b.jar.disabled', 'c.jar'):
+            (mods / name).touch()
+        def skipped(files):
+            plan = self.ok('resource.updates.check', instance=INSTANCE, kind='mods',
+                           minecraftVersion='1.12.2', loaders=['forge'], files=files)
+            self.ok('resource.updates.discard', planId=plan['planId'])
+            return {row['fileName'] for row in plan['skipped']}
+        self.assertEqual(skipped(['c.jar']), {'c.jar'})
+        self.assertEqual(skipped(['a.jar', 'b.jar']), {'a.jar', 'b.jar.disabled'})
+        self.assertEqual(skipped([]), set())
+
+    def test_resource_kinds(self):
+        game = self.client / '.minecraft'
+        def kinds():
+            return set(self.ok('instance.info', instance=INSTANCE)['resourceKinds'])
+        self.assertFalse(kinds())
+        self.assertFalse((game / 'coremods').exists())
+        for folder in ('coremods', 'nilmods', 'mods'):
+            (game / folder).mkdir(exist_ok=True)
+        self.assertEqual(kinds(), {'nilmods'})
+        (game / 'coremods' / 'old.jar').touch()
+        (game / 'mods' / 'Iris.jar.disabled').touch()
+        self.assertEqual(kinds(), {'nilmods', 'coremods', 'mods'})
+        (game / 'mods' / 'Angelica-1.0.jar').touch()
+        self.assertIn('shaderpacks', kinds())
+
     def test_instance(self):
         entry, = self.ok('instance.list')
         self.assertEqual(entry['id'], INSTANCE)

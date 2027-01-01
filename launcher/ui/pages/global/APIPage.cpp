@@ -69,10 +69,10 @@
 #include "modplatform/jsapi/JSAPIManager.h"
 #include "modplatform/flame/CurseForgeDownloadPageService.h"
 #include "net/PasteUpload.h"
-#include "net/PclDownloadLibrary.h"
+#include "net/LunaDownloadLibrary.h"
 #include "settings/SettingsObject.h"
 #include "tools/BaseProfiler.h"
-#include "ui/pages/global/PclDownloadPage.h"
+#include "ui/pages/global/LunaDownloadPage.h"
 
 APIPage::APIPage(QWidget* parent) : QWidget(parent), ui(new Ui::APIPage)
 {
@@ -125,20 +125,20 @@ APIPage::APIPage(QWidget* parent) : QWidget(parent), ui(new Ui::APIPage)
 
     // Loading also initializes the NativeAOT engine. Merely checking isLoaded()
     // would leave this option disabled until another page happened to load it.
-    auto& pclDownload = PclDownloadLibrary::instance();
-    if (!BuildConfig.PCL_DOWNLOAD_ENABLED || (!pclDownload.isLoaded() && !pclDownload.load())) {
+    auto& lunaDownload = LunaDownloadLibrary::instance();
+    if (!BuildConfig.LUNA_DOWNLOAD_ENABLED || (!lunaDownload.isLoaded() && !lunaDownload.load())) {
         ui->downloadBackendComboBox->setItemData(2, false, Qt::UserRole - 1);
         ui->downloadBackendComboBox->setItemData(
-            2, tr("PCL.Download library was not built or is unavailable: %1").arg(pclDownload.errorString()), Qt::ToolTipRole);
+            2, tr("Luna.Download library was not built or is unavailable: %1").arg(lunaDownload.errorString()), Qt::ToolTipRole);
     }
 
     void (QComboBox::*currentIndexChangedSignal)(int)(&QComboBox::currentIndexChanged);
     connect(ui->downloadBackendComboBox, currentIndexChangedSignal, this, [this](int index) {
         if (!m_container)
             return;
-        auto* pclPage = dynamic_cast<PclDownloadPage*>(m_container->getPage("dotnet-download-settings"));
-        if (pclPage) {
-            pclPage->setEnabledFromBackend(ui->downloadBackendComboBox->itemData(index).toInt() == 2);
+        auto* lunaPage = dynamic_cast<LunaDownloadPage*>(m_container->getPage("dotnet-download-settings"));
+        if (lunaPage) {
+            lunaPage->setEnabledFromBackend(ui->downloadBackendComboBox->itemData(index).toInt() == 2);
         }
     });
     connect(ui->pasteTypeComboBox, currentIndexChangedSignal, this, &APIPage::updateBaseURLPlaceholder);
@@ -326,7 +326,7 @@ APIPage::~APIPage()
     delete ui;
 }
 
-void APIPage::setPclDownloadEnabled(bool enabled)
+void APIPage::setLunaDownloadEnabled(bool enabled)
 {
     const int backend = enabled ? 2 : 0;
     if (!enabled && ui->downloadBackendComboBox->currentData().toInt() != 2)

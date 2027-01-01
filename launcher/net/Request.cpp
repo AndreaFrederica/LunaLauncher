@@ -63,8 +63,8 @@
 #include "Aria2Download.h"
 #include "ApiHeaderProxy.h"
 #include "MetaCacheSink.h"
-#include "PclDownloadTask.h"
-#include "PclHttpReply.h"
+#include "LunaDownloadTask.h"
+#include "LunaHttpReply.h"
 #include "minecraft/auth/LocalYggdrasil.h"
 #include "settings/SettingsObject.h"
 #endif
@@ -147,8 +147,8 @@ Request::Ptr Request::makeCustomRequest(const Spec& spec)
 auto Request::makeCached(QUrl url, MetaEntryPtr entry, Options options) -> Request::Ptr
 {
     const bool useNative = !options.testFlag(Option::RequireResponseHeaders) && !options.testFlag(Option::ForceQt) && !LocalYggdrasil::instance().isCacheUrl(url);
-    if (useNative && PclDownloadTask::shouldUseFor(url) && entry->isStale() && !QFileInfo::exists(entry->getFullPath())) {
-        return PclDownloadTask::makeCached(std::move(url), entry, options);
+    if (useNative && LunaDownloadTask::shouldUseFor(url) && entry->isStale() && !QFileInfo::exists(entry->getFullPath())) {
+        return LunaDownloadTask::makeCached(std::move(url), entry, options);
     }
     if (useNative && Aria2Download::shouldUseFor(url) && entry->isStale() && !QFileInfo::exists(entry->getFullPath())) {
         return Aria2Download::makeCached(std::move(url), entry, options);
@@ -164,8 +164,8 @@ auto Request::makeCached(QUrl url, MetaEntryPtr entry, Options options) -> Reque
 auto Request::makeFile(QUrl url, QString path, Options options) -> Request::Ptr
 {
 #if defined(LAUNCHER_APPLICATION)
-    if (!options.testFlag(Option::ForceQt) && PclDownloadTask::shouldUseFor(url)) {
-        return PclDownloadTask::makeFile(std::move(url), std::move(path), options);
+    if (!options.testFlag(Option::ForceQt) && LunaDownloadTask::shouldUseFor(url)) {
+        return LunaDownloadTask::makeFile(std::move(url), std::move(path), options);
     }
     if (!options.testFlag(Option::ForceQt) && Aria2Download::shouldUseFor(url)) {
         return Aria2Download::makeFile(std::move(url), std::move(path), options);
@@ -307,16 +307,16 @@ QNetworkReply* Request::getReply(QNetworkRequest& request)
                     [](const auto& proxy) { return dynamic_cast<const ApiHeaderProxy*>(proxy.get()) != nullptr; });
                 if ((buffered || cached || gateway) && downloadHeaders && m_fallbackRoute.isEmpty() &&
                     !m_options.testFlag(Option::ForceQt) && request.url().userInfo().isEmpty() &&
-                    PclDownloadTask::shouldUseFor(request.url()) && (gateway || m_network.data() == APPLICATION->network().data())) {
-                    auto& lib = PclDownloadLibrary::instance();
+                    LunaDownloadTask::shouldUseFor(request.url()) && (gateway || m_network.data() == APPLICATION->network().data())) {
+                    auto& lib = LunaDownloadLibrary::instance();
                     const bool available = lib.load() && lib.supportsHttp();
                     if (available) {
-                        if (auto reply = PclHttpReply::start(request, gateway))
+                        if (auto reply = LunaHttpReply::start(request, gateway))
                             return reply;
                     }
                     // Only allow a configured fallback before dispatch, not on HTTP errors or stalls.
                     const auto reason = available ? ".NET-start" : ".NET-load";
-                    if (!APPLICATION->settings()->get("PclDownloadFallbackToQt").toBool()) {
+                    if (!APPLICATION->settings()->get("LunaDownloadFallbackToQt").toBool()) {
                         recordTransfer(".NET", available ? "start" : "load");
                         m_writeError = tr("Could not start .NET HTTP transport");
                         return nullptr;
@@ -530,7 +530,7 @@ void Request::executeTask()
     auto rep = getReply(request);
     if (rep) {
 #if defined(LAUNCHER_APPLICATION)
-        if (dynamic_cast<PclHttpReply*>(rep))
+        if (dynamic_cast<LunaHttpReply*>(rep))
             recordTransfer(".NET", route);
         else
 #endif

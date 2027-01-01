@@ -22,7 +22,7 @@
 | 实例图标、目录、组件、模组和资源 | `instance.*`、`resource.*`、`component.*` | 实例工作区 | 已接入 |
 | 启动器目录和书签 | `settings.*` | 启动器设置 → 常规与路径 | 已接入 |
 | 启动器 Java 管理 | `java.*`、`settings.*` | 启动器设置 → Java 管理 | 已接入 |
-| Qt / Aria2 / PCL 下载核心 | `settings.*`、`aria2.*` | 启动器设置 → 下载核心 | 已接入 |
+| Qt / Aria2 / Luna.Download 下载核心 | `settings.*`、`aria2.*` | 启动器设置 → 下载核心 | 已接入 |
 | 下载并发、分段、重试、限速 | `settings.*` | 启动器设置 → 下载核心 | 已接入 |
 | Aria2 队列、取消、清理 | `aria2.downloads/cancel/clear-finished` | 启动器设置 → 下载核心 | 已接入 |
 | Mojang、Modrinth、CurseForge 等镜像 | `settings.*` | 启动器设置 → 镜像与资源 | 已接入 |

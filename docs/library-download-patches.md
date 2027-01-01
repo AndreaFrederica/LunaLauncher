@@ -3,7 +3,7 @@
 This feature is off by default. Enable **Library download patches** in download
 settings (Neo UI and the classic UI both provide the switch and file editors).
 It applies to missing library JARs, including native classifiers, with Qt,
-PCL.Download and aria2. Valid files bundled with an instance take priority.
+Luna.Download and aria2. Valid files bundled with an instance take priority.
 Cached valid files are not forcibly downloaded again.
 
 The base file is `library-download-patches.json5` beside the launcher executable.

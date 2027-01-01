@@ -141,7 +141,7 @@ def package(root: Path, profile: str, output: Path | None = None, format: str = 
         str(Path(env["CONDA_PREFIX"]) / "lib"), env.get("LD_LIBRARY_PATH"),
     ]))
     binary = installation / "bin" / "lunalauncher"
-    if not binary.is_file() or not (installation / "bin/lunalauncher_updater").is_file():
+    if not binary.is_file() or not all((installation / "bin" / name).is_file() for name in ("lunalauncher_updater", "lunalauncher_install_worker", "libLuna.Download.so")):
         raise RuntimeError("Missing Meson launcher/updater installation; run pixi run install release first")
     version = shipped_version(binary, env)
     neo = (installation / "bin/luna-neo-ui").is_file()
@@ -240,7 +240,7 @@ def package(root: Path, profile: str, output: Path | None = None, format: str = 
                     "EXTRA_QT_PLUGINS": "platforms;imageformats;iconengines;platformthemes;platforminputcontexts;xcbglintegrations;egldeviceintegrations;multimedia;tls;wayland-shell-integration;wayland-decoration-client;wayland-graphics-integration-client",
                     "ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1", "NO_STRIP": "1"})
         # Resolve dependencies of main entries plus libraries loaded at runtime
-        # (PCL.Download) and nested tools (YukariConnect). Keep their install paths.
+        # (Luna.Download) and nested tools (YukariConnect). Keep their install paths.
         executables = []
         for path in sorted((usr / "bin").iterdir()):
             if path.is_file():

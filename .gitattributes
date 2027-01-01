@@ -4,3 +4,4 @@
 pixi.lock merge=binary linguist-language=YAML linguist-generated=true
 
 scripts/qt/*.patch text eol=lf whitespace=-blank-at-eol
+scripts/appimage/AppRun text eol=lf

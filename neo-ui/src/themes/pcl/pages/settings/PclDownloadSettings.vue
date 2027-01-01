@@ -123,13 +123,13 @@
                 <span class="pcl-form-row__label">同时下载文件数（.NET）</span>
                 <div class="pcl-form-row__control">
                   <PclSlider
-                    :model-value="draftNumber('PclDownloadThreadLimit', 8)"
-                    :disabled="bool('PclDownloadSmartConcurrency')"
+                    :model-value="draftNumber('LunaDownloadThreadLimit', 8)"
+                    :disabled="bool('LunaDownloadSmartConcurrency')"
                     :min="1"
                     :max="64"
                     :step="1"
-                    @update:model-value="drafts.PclDownloadThreadLimit = $event"
-                    @change="save('PclDownloadThreadLimit', $event)"
+                    @update:model-value="drafts.LunaDownloadThreadLimit = $event"
+                    @change="save('LunaDownloadThreadLimit', $event)"
                   />
                 </div>
                 <span class="pcl-form-row__hint">全局同时下载 1–64 个文件；智能并发开启后自动调整。</span>
@@ -137,20 +137,20 @@
 
               <div class="pcl-form-row">
                 <span class="pcl-form-row__label">单文件分段连接数</span>
-                <div class="pcl-form-row__control"><PclSlider :model-value="draftNumber('PclDownloadChunkLimit', 4)" :min="1" :max="16" :step="1" @update:model-value="drafts.PclDownloadChunkLimit = $event" @change="save('PclDownloadChunkLimit', $event)" /></div>
+                <div class="pcl-form-row__control"><PclSlider :model-value="draftNumber('LunaDownloadChunkLimit', 4)" :min="1" :max="16" :step="1" @update:model-value="drafts.LunaDownloadChunkLimit = $event" @change="save('LunaDownloadChunkLimit', $event)" /></div>
                 <span class="pcl-form-row__hint">每个大文件最多 1–16 个连接；小文件或不支持 Range 时使用单连接。独立于文件并发。</span>
               </div>
               <div class="pcl-form-row">
                 <span class="pcl-form-row__label">{{ t('pcl.auto2.k7b5aca21d4') }}</span>
                 <div class="pcl-form-row__control">
                   <PclSlider
-                    :model-value="draftNumber('PclDownloadSpeedLimitKBps', 0)"
+                    :model-value="draftNumber('LunaDownloadSpeedLimitKBps', 0)"
                     :min="0"
                     :max="102400"
                     :step="1024"
                     :format="formatSpeed"
-                    @update:model-value="drafts.PclDownloadSpeedLimitKBps = $event"
-                    @change="save('PclDownloadSpeedLimitKBps', $event)"
+                    @update:model-value="drafts.LunaDownloadSpeedLimitKBps = $event"
+                    @change="save('LunaDownloadSpeedLimitKBps', $event)"
                   />
                 </div>
                 <span class="pcl-form-row__hint">{{ t('pcl.auto2.k71fd57e730') }}</span>
@@ -158,21 +158,21 @@
 
               <PclCheckbox :model-value="bool('KeepImportedClientFilename')" label="导入时保留客户端 JAR 原文件名（关闭后按哈希命名）" @update:model-value="save('KeepImportedClientFilename', $event)" />
               <PclCheckbox :model-value="bool('CacheDownloadArtifacts')" label="保留下载文件副本（模组 JAR / 整合包，默认关闭）" @update:model-value="save('CacheDownloadArtifacts', $event)" />
-              <PclCheckbox :model-value="bool('PclDownloadSmartConcurrency')" label="智能并发上限" @update:model-value="save('PclDownloadSmartConcurrency', $event)" />
-              <PclCheckbox :model-value="bool('PclDownloadSkipRangeProbe')" label="已知大小时跳过 Range 探测（直接整文件 GET）" @update:model-value="save('PclDownloadSkipRangeProbe', $event)" />
+              <PclCheckbox :model-value="bool('LunaDownloadSmartConcurrency')" label="智能并发上限" @update:model-value="save('LunaDownloadSmartConcurrency', $event)" />
+              <PclCheckbox :model-value="bool('LunaDownloadSkipRangeProbe')" label="已知大小时跳过 Range 探测（直接整文件 GET）" @update:model-value="save('LunaDownloadSkipRangeProbe', $event)" />
               <PclCheckbox :model-value="bool('SharedResourceLibrary')" label="共享资源库（校验后从全局 Mod 目录复制）" @update:model-value="save('SharedResourceLibrary', $event)" />
-              <PclCheckbox :model-value="bool('PclDownloadSingleSmallFiles')" label="小文件强制单连接（≤ 4 MiB）" @update:model-value="save('PclDownloadSingleSmallFiles', $event)" />
-              <PclCheckbox :model-value="bool('PclDownloadSlowTakeover')" label="自动接管慢速分片" @update:model-value="save('PclDownloadSlowTakeover', $event)" />
-              <div v-if="bool('PclDownloadSlowTakeover')" class="pcl-form-row">
+              <PclCheckbox :model-value="bool('LunaDownloadSingleSmallFiles')" label="小文件强制单连接（≤ 4 MiB）" @update:model-value="save('LunaDownloadSingleSmallFiles', $event)" />
+              <PclCheckbox :model-value="bool('LunaDownloadSlowTakeover')" label="自动接管慢速分片" @update:model-value="save('LunaDownloadSlowTakeover', $event)" />
+              <div v-if="bool('LunaDownloadSlowTakeover')" class="pcl-form-row">
                 <span class="pcl-form-row__label">分片低速阈值 (KiB/s)</span>
-                <div class="pcl-form-row__control"><PclSlider :model-value="draftNumber('PclDownloadSlowKiB', 16)" :min="1" :max="1024" :step="1" @update:model-value="drafts.PclDownloadSlowKiB = $event" @change="save('PclDownloadSlowKiB', $event)" /></div>
+                <div class="pcl-form-row__control"><PclSlider :model-value="draftNumber('LunaDownloadSlowKiB', 16)" :min="1" :max="1024" :step="1" @update:model-value="drafts.LunaDownloadSlowKiB = $event" @change="save('LunaDownloadSlowKiB', $event)" /></div>
                 <span class="pcl-form-row__hint">连续 10 秒低于阈值时尝试接管，15 秒无数据时重连当前分片。</span>
               </div>
-              <PclHint theme="blue">适用于 Luna .NET 下载器（PCL.Download）：小文件（≤256 KiB）优先，总文件并发最多 32；大文件及大小未知文件最多 8。只替代同时下载文件数，不改变单文件分段连接数。</PclHint>
+              <PclHint theme="blue">适用于 Luna .NET 下载器（Luna.Download）：小文件（≤256 KiB）优先，总文件并发最多 32；大文件及大小未知文件最多 8。只替代同时下载文件数，不改变单文件分段连接数。</PclHint>
               <PclCheckbox  :model-value="bool('DownloadDiagnostics')" :label="t('neo.downloadDiagnostics')" @update:model-value="save('DownloadDiagnostics', $event)" />
               <PclCheckbox  :model-value="bool('ShowDownloadEngine')" :label="t('neo.showDownloadEngine')" @update:model-value="save('ShowDownloadEngine', $event)" />
               <PclCheckbox  :model-value="bool('OverwriteForgeUid')" :label="t('neo.overwriteForgeUid')" @update:model-value="save('OverwriteForgeUid', $event)" />
-              <PclCheckbox  :model-value="bool('PclDownloadFallbackToQt')" :label="t('pcl.auto2.k9d5b1f1173')" @update:model-value="save('PclDownloadFallbackToQt', $event)" />
+              <PclCheckbox  :model-value="bool('LunaDownloadFallbackToQt')" :label="t('pcl.auto2.k9d5b1f1173')" @update:model-value="save('LunaDownloadFallbackToQt', $event)" />
               <PclCheckbox :model-value="bool('CurseForgeModrinthFallback')" label="CF 下载失败时尝试同文件的 Modrinth 地址" @update:model-value="save('CurseForgeModrinthFallback', $event)" />
               <PclCheckbox :model-value="bool('McModSearchEnabled')" :label="t('resource.mcmodSearchEnabled')" @update:model-value="save('McModSearchEnabled', $event)" />
               <PclHint theme="blue">{{ t('resource.mcmodSearchHint') }}</PclHint>

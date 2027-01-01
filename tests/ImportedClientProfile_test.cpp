@@ -117,6 +117,97 @@ private slots:
         QCOMPARE(launch.getCompatibleJavaName(), QString("java-runtime-delta"));
     }
 
+    void packJavaOverridesLoaderAndSelectsMatchingRuntime()
+    {
+        LaunchProfile launch;
+        launch.applyMinecraftVersion("1.12.2");
+        launch.applyLoaderJavaDefaults({ { "com.cleanroommc.cleanroom", "0.4.0" } });
+        QCOMPARE(launch.getCompatibleJavaMajors(), QList<int>{ 21 });
+        launch.applyPackJava({ { "compatible", QJsonArray{ 21, 25, 21 } }, { "recommended", 25 } });
+        QCOMPARE(launch.getCompatibleJavaMajors(), (QList<int>{ 25, 21 }));
+        QCOMPARE(launch.recommendedJavaMajor(), 25);
+        QCOMPARE(launch.getCompatibleJavaName(), QString("java-runtime-epsilon"));
+        QCOMPARE(launch.runtimeForJavaMajor(21), QString("java-runtime-delta"));
+        launch.clear();
+        QCOMPARE(launch.recommendedJavaMajor(), 0);
+    }
+
+    void packJavaRecommendationDoesNotExtendWhitelist()
+    {
+        LaunchProfile launch;
+        launch.applyMinecraftVersion("1.18.2");
+        launch.applyLoaderJavaDefaults({});
+        launch.applyPackJava({ { "recommended", 21 } });
+        QCOMPARE(launch.getCompatibleJavaMajors(), QList<int>{ 17 });
+        QCOMPARE(launch.getCompatibleJavaName(), QString("java-runtime-beta"));
+        QCOMPARE(launch.recommendedJavaMajor(), 0);
+        launch.applyPackJava({ { "compatible", QJsonArray{ 25 } }, { "recommended", 21 } });
+        QCOMPARE(launch.getCompatibleJavaMajors(), QList<int>{ 25 });
+        QCOMPARE(launch.recommendedJavaMajor(), 0);
+    }
+
+    void packJavaInvalidListKeepsDefaults()
+    {
+        for (const auto& invalid : { QJsonArray{}, QJsonArray{ 8, -1 }, QJsonArray{ 8, "21" }, QJsonArray{ 17.5 } }) {
+            LaunchProfile launch;
+            launch.applyMinecraftVersion("1.20.1");
+            launch.applyLoaderJavaDefaults({});
+            launch.applyPackJava({ { "compatible", invalid } });
+            QCOMPARE(launch.getCompatibleJavaMajors(), QList<int>{ 17 });
+        }
+    }
+
+    void packJavaLocalOnlyMajorDoesNotReuseMinecraftRuntime()
+    {
+        LaunchProfile launch;
+        launch.applyMinecraftVersion("1.12.2");
+        launch.applyLoaderJavaDefaults({});
+        launch.applyPackJava({ { "compatible", QJsonArray{ 11 } } });
+        QCOMPARE(launch.getCompatibleJavaMajors(), QList<int>{ 11 });
+        QVERIFY(launch.getCompatibleJavaName().isEmpty());
+    }
+
+    void legacyMetaJavaFields()
+    {
+        const auto check = [](QJsonObject meta, int expected, const QString& runtime) {
+            meta.insert("formatVersion", 1);
+            meta.insert("uid", "net.minecraft");
+            meta.insert("version", "1.12.2");
+            const auto file = OneSixVersionFormat::versionFileFromJson(QJsonDocument(meta), "net.minecraft.json", false);
+            if (!file) QFAIL(qPrintable(file.error()));
+            LaunchProfile profile;
+            (*file)->applyTo(&profile, RuntimeContext{});
+            profile.applyLoaderJavaDefaults({});
+            profile.applyPackJava({});
+            QCOMPARE(profile.getCompatibleJavaMajors(), QList<int>{ expected });
+            QCOMPARE(profile.getCompatibleJavaName(), runtime);
+            QCOMPARE(profile.recommendedJavaMajor(), 0);
+        };
+        check({}, 8, "jre-legacy");
+        check({ { "compatibleJavaMajors", QJsonArray{ 17 } } }, 17, "java-runtime-gamma");
+        check({ { "compatibleJavaName", "custom-legacy" } }, 8, "custom-legacy");
+        const QJsonObject mojang{ { "majorVersion", 21 }, { "component", "java-runtime-delta" } };
+        check({ { "javaVersion", mojang } }, 21, "java-runtime-delta");
+        check({ { "compatibleJavaMajors", QJsonArray{} }, { "compatibleJavaName", "" }, { "javaVersion", mojang } },
+              21, "java-runtime-delta");
+        check({ { "compatibleJavaMajors", QJsonArray{ 8 } }, { "compatibleJavaName", "custom-legacy" },
+                { "javaVersion", mojang } }, 8, "custom-legacy");
+    }
+
+    void legacyRuntimeSurvivesPackPreference()
+    {
+        LaunchProfile profile;
+        profile.applyMinecraftVersion("1.18.2");
+        QList<int> majors{ 17 };
+        profile.applyCompatibleJavaMajors(majors);
+        profile.applyCompatibleJavaName("java-runtime-beta");
+        profile.applyLoaderJavaDefaults({});
+        profile.applyPackJava({ { "compatible", QJsonArray{ 17, 21 } }, { "recommended", 21 } });
+        QCOMPARE(profile.getCompatibleJavaName(), QString("java-runtime-delta"));
+        QCOMPARE(profile.runtimeForJavaMajor(17), QString("java-runtime-beta"));
+        QVERIFY(profile.runtimeForJavaMajor(8).isEmpty());
+    }
+
     void importedNeoForgeVersion()
     {
         auto profile = QJsonDocument::fromJson(R"({

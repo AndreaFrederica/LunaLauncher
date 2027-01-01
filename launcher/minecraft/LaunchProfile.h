@@ -36,6 +36,7 @@
 #pragma once
 #include <ProblemProvider.h>
 #include <QHash>
+#include <QJsonObject>
 #include <QString>
 #include "Agent.h"
 #include "Library.h"
@@ -64,6 +65,9 @@ class LaunchProfile : public ProblemProvider {
     void applyCompatibleJavaMajors(QList<int>& javaMajor);
     void applyCompatibleJavaName(QString javaName);
     void applyLoaderJavaDefaults(const QHash<QString, QString>& enabledComponents, const VersionFile* runtimeProfile = nullptr);
+    void applyPackJava(const QJsonObject& java);
+    int recommendedJavaMajor() const { return m_recommendedJavaMajor; }
+    QString runtimeForJavaMajor(int major) const;
     static QPair<int, QString> defaultJavaForMinecraft(const QString& version);
     void applyMainJar(LibraryPtr jar);
     void applyProblemSeverity(ProblemSeverity severity);
@@ -157,6 +161,8 @@ class LaunchProfile : public ProblemProvider {
 
     /// compatible java major versions
     QList<int> m_compatibleJavaMajors;
+    int m_recommendedJavaMajor = 0;
+    int m_namedJavaMajor = 0;
 
     QString m_compatibleJavaName;
 

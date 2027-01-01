@@ -66,16 +66,18 @@ class Handler(BaseHTTPRequestHandler):
 
 def native(path, server, target):
     dll = c.CDLL(str(path))
-    dll.pcl_http_start.argtypes = [c.c_char_p]
-    dll.pcl_http_read.argtypes = [c.c_int, c.c_void_p, c.c_int, c.POINTER(c.c_void_p)]
-    dll.pcl_http_release.restype = dll.pcl_free_string.restype = None
-    dll.pcl_free_string.argtypes = [c.c_void_p]
-    assert dll.pcl_download_init() == 0
+    dll.luna_http_start.argtypes = [c.c_char_p]
+    dll.luna_http_read.argtypes = [c.c_int, c.c_void_p, c.c_int, c.POINTER(c.c_void_p)]
+    dll.luna_http_release.restype = dll.luna_free_string.restype = None
+    dll.luna_free_string.argtypes = [c.c_void_p]
+    assert dll.luna_download_init() == 0
 
-    def get(route, headers=None, cancel=False):
+    def get(route, headers=None, cancel=False, follow=True):
         spec = dict(url=server.base + route, headers=headers or {}, gateway=route.startswith('/cache/'),
                     timeout=350 if 'slow' in route else 5000)
-        handle = dll.pcl_http_start(json.dumps(spec).encode())
+        if not follow:
+            spec['followRedirects'] = False
+        handle = dll.luna_http_start(json.dumps(spec).encode())
         assert handle > 0
         buffer, ptr = c.create_string_buffer(65536), c.c_void_p()
         meta, body = {}, bytearray()
@@ -83,14 +85,14 @@ def native(path, server, target):
         try:
             if cancel:
                 assert server.started.wait(3)
-                dll.pcl_http_release(handle)
-                assert dll.pcl_http_read(handle, buffer, len(buffer), c.byref(ptr)) == -3
+                dll.luna_http_release(handle)
+                assert dll.luna_http_read(handle, buffer, len(buffer), c.byref(ptr)) == -3
                 return
             while time.monotonic() < deadline:
-                n = dll.pcl_http_read(handle, buffer, len(buffer), c.byref(ptr))
+                n = dll.luna_http_read(handle, buffer, len(buffer), c.byref(ptr))
                 if n == -4:
                     meta = json.loads(c.string_at(ptr))
-                    dll.pcl_free_string(ptr)
+                    dll.luna_free_string(ptr)
                 elif n < 0:
                     assert n == (-2 if 'slow' in route else -1), (route, n)
                     return meta, body
@@ -101,7 +103,7 @@ def native(path, server, target):
                     time.sleep(.005)
             raise AssertionError(route)
         finally:
-            dll.pcl_http_release(handle)
+            dll.luna_http_release(handle)
 
     try:
         meta, body = get('/binary', {'X-Test': 'one'})
@@ -112,6 +114,10 @@ def native(path, server, target):
         meta, _ = get('/limit')
         assert meta['status'] == 429 and meta['headers']['Retry-After'] == '2'
         server.target = target.base + '/binary'
+        before = len(target.requests)
+        meta, body = get('/redirect', follow=False)
+        assert meta['status'] == 302 and meta['headers']['Location'] == server.target
+        assert not body and len(target.requests) == before
         meta, body = get('/redirect', {'X-Test': 'origin-only'})
         assert meta['url'] == server.target and body == DATA and 'X-Test' not in target.requests[-1][1]
         get('/slow')
@@ -121,14 +127,14 @@ def native(path, server, target):
         assert get('/binary')[1] == DATA
         print('Native HTTP: binary, gzip, validators, 429, redirects, two stalls, cancel, recovery OK')
     finally:
-        dll.pcl_download_shutdown()
+        dll.luna_download_shutdown()
 
 
 def cli(exe, root, server):
     def start(profile, gateway=False):
         profile.mkdir(exist_ok=True)
         (profile / 'lunalauncher.cfg').write_text(
-            '[General]\nDownloadBackend=2\nPclDownloadFallbackToQt=false\nNetworkRetryLimit=0\n'
+            '[General]\nDownloadBackend=2\nLunaDownloadFallbackToQt=false\nNetworkRetryLimit=0\n'
             f'RequestTimeout=3\nLocalServiceCache={str(gateway).lower()}\nMetaURLOverride={server.base}/\n'
             f'ModrinthMirror=2\nModrinthMirrorURL={server.base}\nMcModSearchEnabled=false\n', encoding='utf-8')
         client = Sidecar(exe, profile)

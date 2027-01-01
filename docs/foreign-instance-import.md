@@ -88,7 +88,7 @@ MMC 转换保留完整自定义运行配置，加载器身份与运行配置分�
 - 未声明 Java 的正式旧版（Minecraft 1.16 及之前）在内部运行配置中保留 Java 8 默认值，避免落回全局 Java 21/25；显式声明及入口检测出的 Java 要求优先。
 - GTNH 保留 HMCL bootstrap、RFB JVM 参数与原平台条件；MMC 目标的 Windows native 包仍为 16,483,083 字节、23 个 DLL，没有替换成单个 LWJGL 核心 native JAR。
 - `pixi run webui-check` 类型检查通过。
-- `tests/verify_library_download_patches.py` 回归通过：Qt/PCL 下载后端的默认关闭、手动启用、URL 回退、错误内容校验、缓存复用及包内 native 优先逻辑正常。
+- `tests/verify_library_download_patches.py` 回归通过：Qt/Luna.Download 下载后端的默认关闭、手动启用、URL 回退、错误内容校验、缓存复用及包内 native 优先逻辑正常。
 
 ### GTNH 完整 ZIP 与 Neo 交互复核
 

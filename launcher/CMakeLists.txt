@@ -172,12 +172,12 @@ set(NET_SOURCES
     net/Aria2Download.cpp
     net/Aria2Manager.h
     net/Aria2Manager.cpp
-    net/PclDownloadLibrary.h
-    net/PclDownloadLibrary.cpp
-    net/PclDownloadBatchTask.cpp
-    net/PclDownloadBatchTask.h
-    net/PclDownloadTask.h
-    net/PclDownloadTask.cpp
+    net/LunaDownloadLibrary.h
+    net/LunaDownloadLibrary.cpp
+    net/LunaDownloadBatchTask.cpp
+    net/LunaDownloadBatchTask.h
+    net/LunaDownloadTask.h
+    net/LunaDownloadTask.cpp
     net/Request.cpp
     net/Request.h
 )
@@ -727,72 +727,6 @@ set(LINKEXE_SOURCES
     DesktopServices.cpp
 )
 
-set(PRISMUPDATER_SOURCES
-    updater/prismupdater/PrismUpdater.h
-    updater/prismupdater/PrismUpdater.cpp
-    updater/prismupdater/UpdaterDialogs.h
-    updater/prismupdater/UpdaterDialogs.cpp
-    updater/prismupdater/GitHubRelease.h
-    updater/prismupdater/GitHubRelease.cpp
-
-    Json.h
-    Json.cpp
-    FileSystem.h
-    FileSystem.cpp
-    StringUtils.h
-    StringUtils.cpp
-    DesktopServices.h
-    DesktopServices.cpp
-    Version.h
-    Version.cpp
-    Markdown.h
-    Markdown.cpp
-
-    # Zip
-    MMCZip.h
-    MMCZip.cpp
-    archive/ArchiveReader.cpp
-    archive/ArchiveReader.h
-    archive/ArchiveWriter.cpp
-    archive/ArchiveWriter.h
-
-    # Time
-    MMCTime.h
-    MMCTime.cpp
-
-    net/ByteArraySink.h
-    net/ChecksumValidator.h
-    net/FileSink.cpp
-    net/FileSink.h
-    net/HttpMetaCache.cpp
-    net/HttpMetaCache.h
-    net/Logging.h
-    net/Logging.cpp
-    net/Request.cpp
-    net/Request.h
-    net/NetJob.cpp
-    net/NetJob.h
-    net/NetUtils.h
-    net/Sink.h
-    net/Validator.h
-    net/HeaderProxy.h
-    net/RawHeaderProxy.h
-
-    ui/dialogs/ProgressDialog.cpp
-    ui/dialogs/ProgressDialog.h
-    ui/widgets/SubTaskProgressBar.h
-    ui/widgets/SubTaskProgressBar.cpp
-
-)
-
-if(WIN32)
-    set(PRISMUPDATER_SOURCES
-        console/WindowsConsole.h
-        console/WindowsConsole.cpp
-        ${PRISMUPDATER_SOURCES}
-    )
-endif()
-
 ######## Logging categories ########
 
 ecm_qt_declare_logging_category(CORE_SOURCES
@@ -1080,7 +1014,7 @@ set_source_files_properties(ui/pages/server/ServerConsoleWidget.cpp PROPERTIES S
 
 if(APPLE AND Launcher_ENABLE_UPDATER)
     set (LOGIC_SOURCES ${LOGIC_SOURCES} ${MAC_UPDATE_SOURCES})
-elseif(NOT APPLE)
+else()
     set (LOGIC_SOURCES ${LOGIC_SOURCES} ${PRISM_UPDATE_SOURCES})
 endif()
 
@@ -1285,8 +1219,8 @@ SET(LAUNCHER_SOURCES
     ui/pages/global/YggdrasilPage.h
     ui/pages/global/Aria2Page.cpp
     ui/pages/global/Aria2Page.h
-    ui/pages/global/PclDownloadPage.cpp
-    ui/pages/global/PclDownloadPage.h
+    ui/pages/global/LunaDownloadPage.cpp
+    ui/pages/global/LunaDownloadPage.h
     ui/pages/global/Aria2MonitorPanel.cpp
     ui/pages/global/Aria2MonitorPanel.h
 
@@ -1666,12 +1600,6 @@ qt_add_resources(LAUNCHER_RESOURCES
     "${CMAKE_CURRENT_BINARY_DIR}/../${Launcher_Branding_LogoQRC}"
 )
 
-qt_wrap_ui(PRISMUPDATER_UI
-    updater/prismupdater/SelectReleaseDialog.ui
-    ui/widgets/SubTaskProgressBar.ui
-    ui/dialogs/ProgressDialog.ui
-)
-
 ######## Windows resource files ########
 if(WIN32)
     set(LAUNCHER_RCS ${CMAKE_CURRENT_BINARY_DIR}/../${Launcher_Branding_WindowsRC})
@@ -1831,55 +1759,50 @@ if(CMAKE_CXX_LINKER_SUPPORTS_PDB)
 endif()
 
 if(Launcher_BUILD_UPDATER)
-    # Updater
-    add_library(prism_updater_logic STATIC ${PRISMUPDATER_SOURCES} ${TASKS_SOURCES} ${PRISMUPDATER_UI})
-    target_include_directories(prism_updater_logic PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-
-    if(${Launcher_USE_PCH})
-        target_precompile_headers(prism_updater_logic PRIVATE ${PRECOMPILED_HEADERS})
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    find_program(LUNA_DOTNET dotnet REQUIRED)
+    find_program(LUNA_CARGO cargo REQUIRED)
+    if(WIN32)
+        set(updater_os win)
+    elseif(APPLE)
+        set(updater_os osx)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(updater_os linux)
+        add_executable(lunalauncher_install_worker updater/prismupdater/InstallWorker.cpp)
+        target_link_libraries(lunalauncher_install_worker PRIVATE Qt6::Core)
+        if(TARGET PkgConfig::libarchive)
+            target_link_libraries(lunalauncher_install_worker PRIVATE PkgConfig::libarchive)
+        else()
+            target_link_libraries(lunalauncher_install_worker PRIVATE LibArchive::LibArchive)
+        endif()
+        install(TARGETS lunalauncher_install_worker RUNTIME DESTINATION ${BINARY_DEST_DIR} COMPONENT Runtime)
     endif()
-
-    target_link_libraries(prism_updater_logic
-        ${ZLIB_LIBRARIES}
-        BuildConfig
-        Qt${QT_VERSION_MAJOR}::Widgets
-        Qt${QT_VERSION_MAJOR}::Core
-        Qt${QT_VERSION_MAJOR}::Network
-        ${Launcher_QT_LIBS}
-        cmark::cmark
-    )
-    if(TARGET PkgConfig::libarchive)
-        target_link_libraries(prism_updater_logic PkgConfig::libarchive)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64)$")
+        set(updater_arch arm64)
     else()
-        target_link_libraries(prism_updater_logic LibArchive::LibArchive)
+        set(updater_arch x64)
     endif()
-
-    add_executable("${Launcher_Name}_updater" WIN32 updater/prismupdater/updater_main.cpp)
-    target_sources("${Launcher_Name}_updater" PRIVATE updater/prismupdater/updater.exe.manifest)
-    target_link_libraries("${Launcher_Name}_updater" prism_updater_logic)
-
-    if(${Launcher_USE_PCH})
-        target_precompile_headers("${Launcher_Name}_updater" REUSE_FROM prism_updater_logic)
-    endif()
-
-    if(DEFINED Launcher_APP_BINARY_NAME)
-        set_target_properties("${Launcher_Name}_updater" PROPERTIES OUTPUT_NAME "${Launcher_APP_BINARY_NAME}_updater")
-    endif()
-    if(DEFINED Launcher_BINARY_RPATH)
-        SET_TARGET_PROPERTIES("${Launcher_Name}_updater" PROPERTIES INSTALL_RPATH "${Launcher_BINARY_RPATH}")
-    endif()
-
-    install(TARGETS "${Launcher_Name}_updater"
-        BUNDLE DESTINATION "." COMPONENT Runtime
-        LIBRARY DESTINATION ${LIBRARY_DEST_DIR} COMPONENT Runtime
-        RUNTIME DESTINATION ${BINARY_DEST_DIR} COMPONENT Runtime
-        FRAMEWORK DESTINATION ${FRAMEWORK_DEST_DIR} COMPONENT Runtime
-    )
-
-    # Deploy PDBs
-    if(CMAKE_CXX_LINKER_SUPPORTS_PDB)
-        install(FILES $<TARGET_PDB_FILE:${Launcher_Name}_updater> DESTINATION ${BINARY_DEST_DIR} OPTIONAL)
-    endif()
+    set(updater_script "${CMAKE_SOURCE_DIR}/scripts/build_luna_updater.py")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${updater_script}" --sources
+                    OUTPUT_VARIABLE updater_sources OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    string(REPLACE "\n" ";" updater_sources "${updater_sources}")
+    list(TRANSFORM updater_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+    set(updater_exe "${CMAKE_CURRENT_BINARY_DIR}/lunalauncher_updater${CMAKE_EXECUTABLE_SUFFIX}")
+    set(download_root "${CMAKE_SOURCE_DIR}/libraries/Luna.Download")
+    set(download_script "${CMAKE_SOURCE_DIR}/scripts/build_luna_download.py")
+    set(download_name "${CMAKE_SHARED_LIBRARY_PREFIX}Luna.Download")
+    set(download_lib "${CMAKE_CURRENT_BINARY_DIR}/${download_name}${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    file(GLOB_RECURSE download_sources CONFIGURE_DEPENDS "${download_root}/*.cs" "${download_root}/*.csproj")
+    list(FILTER download_sources EXCLUDE REGEX "/(obj|bin)/")
+    add_custom_command(OUTPUT "${download_lib}"
+        COMMAND "${Python3_EXECUTABLE}" "${download_script}" "${LUNA_DOTNET}" "${download_root}" Release
+                "${updater_os}-${updater_arch}" "${download_name}" "${download_lib}"
+        DEPENDS "${download_script}" ${download_sources} VERBATIM)
+    add_custom_command(OUTPUT "${updater_exe}"
+        COMMAND "${Python3_EXECUTABLE}" "${updater_script}" "${LUNA_CARGO}" "${Launcher_VERSION_NAME}" "${updater_exe}"
+        DEPENDS "${updater_script}" ${updater_sources} exresources/icons/lunalauncher.png VERBATIM)
+    add_custom_target("${Launcher_Name}_updater" ALL DEPENDS "${updater_exe}" "${download_lib}")
+    install(PROGRAMS "${updater_exe}" "${download_lib}" DESTINATION ${BINARY_DEST_DIR} COMPONENT Runtime)
 endif()
 
 if(WIN32 OR (DEFINED Launcher_BUILD_FILELINKER AND Launcher_BUILD_FILELINKER))
@@ -2118,7 +2041,7 @@ if(CLANG_FORMAT)
     message(STATUS "Creating clang-format target")
     add_custom_target(
         clang-format
-        COMMAND ${CLANG_FORMAT} -i --style=file:${CMAKE_SOURCE_DIR}/.clang-format ${LOGIC_SOURCES} ${LAUNCHER_SOURCES} ${PRISMUPDATER_SOURCES} ${LINKEXE_SOURCES} ${PRECOMPILED_HEADERS}
+        COMMAND ${CLANG_FORMAT} -i --style=file:${CMAKE_SOURCE_DIR}/.clang-format ${LOGIC_SOURCES} ${LAUNCHER_SOURCES} ${LINKEXE_SOURCES} ${PRECOMPILED_HEADERS}
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
     )
 else()

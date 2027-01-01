@@ -4,12 +4,12 @@
         v-for="item in filtered"
         :key="resourceRef(item)"
         class="pcl-resource-card"
-        :class="{ disabled: item.enabled === false, selected: selected.has(resourceRef(item)) }"
+        :class="{ off: item.enabled === false, selected: selected.has(resourceRef(item)) }"
       >
         <PclCheckbox
           class="pcl-resource-check"
           :disabled="localBusy || loading || !resourceRef(item)" :model-value="selected.has(resourceRef(item))"
-          @update:model-value="toggleSelected(item)"
+          :aria-label="item.name || item.fileName" @activate="toggleSelected(item, $event.shiftKey)"
         />
         <button class="pcl-resource-icon" :title="t('resource.inspect', { name: item.name || item.fileName || item.path })" @click="inspect(item)">
           <img v-if="item.icon" :src="item.icon" alt="" />
@@ -18,12 +18,16 @@
         <div class="pcl-resource-copy" @click="inspect(item)">
           <strong><ResourceDecorations :resource="item" />{{ item.name || item.fileName || item.path || t('resource.unnamed') }}</strong>
           <small v-if="item.provider || item.mcmod?.name" class="pcl-resource-copy__source">
-            {{ item.provider || t('resource.localResource') }}<span v-if="item.mcmod?.name"> · {{ item.mcmod.name }}</span>
+            {{ item.provider || t('xmcl.resource.localResource') }}<span v-if="item.mcmod?.name"> · {{ item.mcmod.name }}</span>
           </small>
           <small v-if="item.version || item.metadata?.version">{{ item.version || item.metadata?.version }}</small>
           <small>{{ item.enabled === false ? t('resource.disabled') : item.size ? formatSize(item.size) : statusLabel(item) }}</small>
         </div>
         <div class="pcl-resource-actions">
+          <PclIconButton v-if="props.kind === 'mods'" icon="refresh-cw" :size="24"
+            :label="item.lockUpdate ? t('resource.updatesLocked') : t('resource.checkOne', { name: item.name || item.fileName })"
+            :disabled="busy || localBusy || loading || checking || item.lockUpdate || !item.fileName || item.type === 'folder'"
+            @click="checkOne(item)" />
           <PclIconButton
             :icon="item.enabled === false ? 'circle-check' : 'power'"
             :label="item.enabled === false ? t('resource.enable') : t('resource.disable')"
@@ -47,5 +51,5 @@ import ResourceDecorations from '../../../../components/ResourceDecorations.vue'
 import { inject } from 'vue'; import { PclResourceContextKey } from './PclResourceContext';
 import PclButton from '../../components/PclButton.vue'; import PclCheckbox from '../../components/PclCheckbox.vue'; import PclIcon from '../../components/PclIcon.vue'; import PclIconButton from '../../components/PclIconButton.vue';
 const context = inject(PclResourceContextKey); if (!context) throw new Error('PclResourceContext is missing');
-const { t, props, busy, viewMode, filtered, selected, selectedCount, query, loading, localBusy, icon, resourceRef, formatSize, statusLabel, toggleSelected, inspect, setEnabled, remove, clearSelected, setSelected, removeSelected } = context;
+const { t, props, busy, viewMode, filtered, selected, selectedCount, query, loading, localBusy, icon, resourceRef, formatSize, statusLabel, toggleSelected, allVisible, someVisible, visibleKeys, selectVisible, checkOne, checking, inspect, setEnabled, remove, clearSelected, setSelected, removeSelected } = context;
 </script>

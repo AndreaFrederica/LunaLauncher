@@ -10,7 +10,7 @@
 #include "minecraft/online/YukariConnect.h"
 #include "minecraft/online/YukariConnectDownload.h"
 #include "net/Aria2Manager.h"
-#include "net/PclDownloadLibrary.h"
+#include "net/LunaDownloadLibrary.h"
 #include "net/TransferDiagnostics.h"
 #include "settings/SettingsObject.h"
 #include "BuildConfig.h"
@@ -250,17 +250,17 @@ void registerLauncherApiIntegrationOperations(LauncherApi& api)
     }
     api.registerOperation({ "download.diagnostics", "Read process-local transfer routes and native activity without starting a downloader.", schema({}), "integrations" },
         [](const QJsonObject&, UserInteraction&) {
-            auto& lib = PclDownloadLibrary::instance();
+            auto& lib = LunaDownloadLibrary::instance();
             const auto settings = APPLICATION->settings();
             return ApiResult::success(QJsonObject{
                 { "configuredBackend", settings->get("DownloadBackend").toInt() },
-                { "nativeEnabled", BuildConfig.PCL_DOWNLOAD_ENABLED },
+                { "nativeEnabled", BuildConfig.LUNA_DOWNLOAD_ENABLED },
                 { "nativeLoaded", lib.isLoaded() },
                 { "nativeHttp", lib.supportsHttp() },
                 { "nativeLoadFailed", !lib.isLoaded() && !lib.errorString().isEmpty() },
                 { "activeChunks", lib.globalActiveThreads() },
-                { "fileLimit", qBound(1, settings->get("PclDownloadThreadLimit").toInt(), 64) },
-                { "chunkLimit", qBound(1, settings->get("PclDownloadChunkLimit").toInt(), 16) },
+                { "fileLimit", qBound(1, settings->get("LunaDownloadThreadLimit").toInt(), 64) },
+                { "chunkLimit", qBound(1, settings->get("LunaDownloadChunkLimit").toInt(), 16) },
                 { "routes", Net::TransferDiagnostics::instance().snapshot() }
             });
         });

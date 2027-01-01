@@ -1,6 +1,6 @@
 <template>
   <div ref="dropTarget" class="resource-file-drop" :class="{ 'resource-file-dragging': dragging }">
-  <PclCard :title="kindLabel" class="pcl-resource-view">
+  <PclCard class="pcl-resource-view">
     <div class="pcl-resource-toolbar">
       <PclInput v-model="query" :placeholder="t('resource.filter')" class="pcl-resource-query" @enter="load" />
       <div class="pcl-resource-view-toggle">
@@ -8,8 +8,7 @@
         <PclIconButton icon="layout-list" :label="t('resource.list')" :size="32" :class="{ active: viewMode === 'list' }" @click="setView('list')" />
       </div>
       <PclButton v-if="catalogKind" variant="highlight" icon="download" :disabled="busy" @click="openDownload">{{ t('resource.download', { kind: kindLabel }) }}</PclButton>
-      <PclButton icon="refresh-cw" :disabled="busy || loading || localBusy" @click="load">{{ t('resource.refresh') }}</PclButton>
-      <PclButton icon="rotate-ccw" :disabled="busy || loading || localBusy" @click="update">{{ t('resource.rescan') }}</PclButton>
+      <PclButton icon="refresh-cw" :disabled="busy || loading || localBusy" @click="update">{{ t('resource.refresh') }}</PclButton>
       <PclButton v-if="props.kind === 'mods'" icon="sparkles" :disabled="busy || loading || localBusy || !resources.length" @click="autoCategorize">
         {{ autoCategorizing ? t('resource.autoCategorizing') : t('resource.autoCategorize') }}
       </PclButton>
@@ -52,9 +51,14 @@
       </PclButton>
     </div>
 
+    <div v-if="viewMode === 'grid' && filtered.length" class="pcl-resource-batch">
+      <PclCheckbox :model-value="allVisible" :indeterminate="someVisible && !allVisible"
+          :label="t(allVisible ? 'resource.deselectAll' : 'resource.selectAll')"
+          :disabled="localBusy || loading || !visibleKeys.length" @update:model-value="selectVisible" />
+    </div>
     <div v-if="selectedCount" class="pcl-resource-batch">
       <span>{{ t('resource.selected', { count: selectedCount }) }}</span>
-      <PclButton v-if="props.kind === 'mods'" size="sm" :disabled="busy || localBusy || loading" @click="updatesPanel?.check(selectedFileNames)">{{ t('xmcl.resource.checkUpdates') }}</PclButton>
+      <PclButton v-if="props.kind === 'mods'" size="sm" :disabled="busy || localBusy || loading || checking || !selectedFileNames.length" @click="updatesPanel?.check(selectedFileNames)">{{ t('resource.checkSelectedUpdates', { count: selectedFileNames.length }) }}</PclButton>
       <PclButton v-if="props.kind === 'mods'" size="sm" :disabled="busy || localBusy || loading" @click="promptCategoryForSelected">{{ t('resource.setCategory') }}</PclButton>
       <PclButton size="sm" :disabled="busy || localBusy" @click="setSelected(true)">{{ t('resource.enable') }}</PclButton>
       <PclButton size="sm" :disabled="busy || localBusy" @click="setSelected(false)">{{ t('resource.disable') }}</PclButton>
@@ -249,7 +253,7 @@ const availableCategories = computed(() => {
 const selectedFileNames = computed(() =>
   resources.value
     .filter(item => selected.value.has(resourceRef(item)))
-    .map(item => String(item.fileName || item.path || ''))
+    .map(item => String(item.fileName || '').trim())
     .filter(Boolean)
 );
 async function promptCategoryForSelected() {
@@ -341,7 +345,7 @@ const detailEntries = computed(() => {
   const row = resources.value.find(candidate => resourceRef(candidate) === resourceRef(item));
   return [
     [t('resource.detailFile'), item.path || item.fileName || '—'],
-    [t('resource.provider'), item.provider || item.metadata?.provider || t('resource.localResource')],
+    [t('resource.provider'), item.provider || item.metadata?.provider || t('xmcl.resource.localResource')],
     [t('resource.detailVersion'), item.version || item.metadata?.version || '—'],
     [t('resource.detailStatus'), statusLabel(item)],
     [t('resource.updateLock'), row && canLock(row) ? t(row.lockUpdate ? 'resource.updatesLocked' : 'resource.updatesUnlocked') : '—'],
@@ -441,7 +445,7 @@ async function load() {
     const list = Array.isArray(result) ? result : (result?.resources || result?.items || result?.data || []);
     if (requestToken !== resourceRequestToken) return;
     resources.value = mergeResources(list);
-    const keys = new Set(resources.value.map(resourceRef));
+    const keys = new Set(visibleKeys.value);
     selected.value = new Set([...selected.value].filter(key => keys.has(key)));
     void loadResourceIcons(requestToken);
   } catch (exception) {
@@ -568,11 +572,54 @@ async function removeResources(files: string[], message: string) {
     localBusy.value = false;
   }
 }
-function toggleSelected(item: any) {
-  const next = new Set(selected.value), key = resourceRef(item);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
+const visibleKeys = computed(() => filtered.value.map(resourceRef).filter(Boolean));
+const visibleCount = computed(() => visibleKeys.value.filter(key => selected.value.has(key)).length);
+const someVisible = computed(() => visibleCount.value > 0);
+const allVisible = computed(() => someVisible.value && visibleCount.value === visibleKeys.value.length);
+const checking = computed(() => !!updatesPanel.value?.pending);
+let anchor = '';
+watch([query, categoryFilter], () => {
+  anchor = '';
+  selected.value = new Set(visibleKeys.value.filter(key => selected.value.has(key)));
+});
+function selectVisible(checked: boolean) {
+  anchor = '';
+  selected.value = new Set(checked ? visibleKeys.value : []);
+}
+function toggleSelected(item: any, shift: boolean) {
+  const key = resourceRef(item);
+  const keys = visibleKeys.value;
+  const end = keys.indexOf(key);
+  if (end < 0) return;
+  const start = shift ? keys.indexOf(anchor) : -1;
+  const next = new Set(selected.value);
+  const checked = !next.has(key);
+  const range = start < 0 ? [key] : keys.slice(Math.min(start, end), Math.max(start, end) + 1);
+  for (const id of range) {
+    if (checked) next.add(id);
+    else next.delete(id);
+  }
+  if (start < 0) anchor = key;
   selected.value = next;
+}
+function checkOne(item: any) {
+  const file = String(item.fileName || '').trim();
+  if (!file || item.lockUpdate || checking.value) return;
+  void updatesPanel.value?.check([file]);
+  dropTarget.value?.querySelector('.resource-updates-panel')?.scrollIntoView({ block: 'nearest' });
+}
+function onResourceKey(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.altKey || event.isComposing || loading.value || localBusy.value ||
+      !dropTarget.value?.getClientRects().length || document.querySelector('.q-dialog, .q-menu') ||
+      (event.target instanceof HTMLElement && (event.target.isContentEditable ||
+        event.target.closest('textarea, select, input:not([type=checkbox]), .resource-updates-panel')))) return;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    event.preventDefault();
+    selectVisible(true);
+  } else if (event.key === 'Escape' && selected.value.size) {
+    event.preventDefault();
+    clearSelected();
+  }
 }
 function lockTargets(locked: boolean) {
   return resources.value.filter(item => canLock(item) && selected.value.has(resourceRef(item)) && !!item.lockUpdate !== locked);
@@ -594,6 +641,7 @@ async function setSelected(enabled: boolean) {
   }
 }
 function clearSelected() {
+  anchor = '';
   selected.value = new Set<string>();
 }
 async function removeSelected() {
@@ -605,6 +653,8 @@ function resetResources() {
   reloadPending = false;
   if (resourceReloadTimer) clearTimeout(resourceReloadTimer);
   resources.value = [];
+  query.value = '';
+  categoryFilter.value = '__all__';
   clearSelected();
   detailOpen.value = false;
   detail.value = null;
@@ -614,6 +664,7 @@ watch(() => [props.instance, props.kind], () => {
   if (themeResourceActive) void load();
 });
 useThemeResource('pcl', () => {
+  window.addEventListener('keydown', onResourceKey);
   themeResourceActive = true;
   void load();
   unlistenResourceSignal = onResourceChanged(payload => {
@@ -627,6 +678,7 @@ useThemeResource('pcl', () => {
     if (!payload.instanceId || String(payload.instanceId) === String(props.instance)) scheduleResourceReload();
   });
   return () => {
+    window.removeEventListener('keydown', onResourceKey);
     themeResourceActive = false;
     resetLock();
     resetResources();
@@ -635,7 +687,7 @@ useThemeResource('pcl', () => {
   };
 });
 
-provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode, filtered, selected, selectedCount, query, loading, localBusy, icon, resourceRef, formatSize, statusLabel, toggleSelected, inspect, setEnabled, remove, clearSelected, setSelected, removeSelected });
+provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode, filtered, selected, selectedCount, query, loading, localBusy, icon, resourceRef, formatSize, statusLabel, toggleSelected, allVisible, someVisible, visibleKeys, selectVisible, checkOne, checking, inspect, setEnabled, remove, clearSelected, setSelected, removeSelected });
 </script>
 
 <style>
@@ -699,6 +751,7 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
 
 .pcl-resource-batch {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 10px 0;
@@ -710,7 +763,7 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
   font-size: calc(12px * var(--pcl-font-scale, 1));
 }
 
-.pcl-resource-batch span {
+.pcl-resource-batch > span {
   margin-right: auto;
 }
 
@@ -740,7 +793,7 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
   background: var(--pcl-c6);
 }
 
-.pcl-resource-card.disabled {
+.pcl-resource-card.off {
   opacity: .62;
 }
 
@@ -815,9 +868,16 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
   min-height: 180px;
 }
 
-.pcl-resource-detail {
+.q-card.pcl-dialog.pcl-resource-detail {
+  overflow: auto;
+  max-height: 90vh;
   width: 620px;
   max-width: 94vw;
+}
+
+.pcl-resource-detail__head > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .pcl-resource-detail__head {
@@ -848,7 +908,12 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
   image-rendering: pixelated;
 }
 
+.pcl-resource-detail__meta:first-child {
+  grid-column: 1 / -1;
+}
+
 .pcl-resource-detail__meta {
+  min-width: 0;
   display: grid;
   grid-template-columns: 86px minmax(0, 1fr);
   gap: 5px 9px;
@@ -922,7 +987,7 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
 .pcl-resource-table__head,
 .pcl-resource-row {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) 120px 74px 66px 70px;
+  grid-template-columns: 30px minmax(0, 1fr) 120px 74px 66px 84px;
   align-items: center;
   gap: 7px;
 }
@@ -952,7 +1017,7 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
   background: var(--pcl-c6);
 }
 
-.pcl-resource-row.disabled {
+.pcl-resource-row.off {
   opacity: .6;
 }
 
@@ -1038,7 +1103,7 @@ provide(PclResourceContextKey, { t, props, busy: toRef(props, 'busy'), viewMode,
 @media (max-width: 900px) {
   .pcl-resource-table__head,
   .pcl-resource-row {
-    grid-template-columns: 30px minmax(0, 1fr) 66px 70px;
+    grid-template-columns: 30px minmax(0, 1fr) 66px 84px;
   }
 
   .pcl-resource-table__head > :nth-child(4),

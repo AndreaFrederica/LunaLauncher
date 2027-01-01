@@ -54,7 +54,7 @@ not proof that the complete application is supported.
 
 ### Optional native components
 
-`PCL.Download` builds a .NET 10 NativeAOT shared library. The packaged application
+`Luna.Download` builds a .NET 10 NativeAOT shared library. The packaged application
 does not need a separately installed .NET runtime, but the build needs the SDK,
 native toolchain, and pinned offline NuGet inputs. Rust authentication/networking
 services and their process/data paths also need sandbox validation.

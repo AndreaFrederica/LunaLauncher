@@ -1597,9 +1597,13 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         qInfo() << "<> Cache initialized.";
     }
 
-    // now we have network, download translation updates
-    if (qEnvironmentVariableIsEmpty("LUNA_DISABLE_BACKGROUND_DOWNLOADS"))
-        m_translations->downloadIndex();
+    if (qEnvironmentVariableIsEmpty("LUNA_DISABLE_BACKGROUND_DOWNLOADS")) {
+        // Short-lived MCP probes should not start background transfers during teardown.
+        if (m_cliOptions.mcp)
+            QTimer::singleShot(2000, m_translations.get(), &TranslationsModel::downloadIndex);
+        else
+            m_translations->downloadIndex();
+    }
 
     // FIXME: what to do with these?
     m_profilers.insert("jprofiler", std::shared_ptr<BaseProfilerFactory>(new JProfilerFactory()));
@@ -1620,6 +1624,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
     connect(this, &Application::aboutToQuit, [this]() {
         qDebug() << "Application::aboutToQuit - Starting cleanup";
+        if (m_translations)
+            m_translations->cancelDownloads();
         if (m_instances) {
             // Stop all running server instances before saving
             for (int i = 0; i < m_instances->count(); ++i) {

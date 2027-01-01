@@ -38,6 +38,7 @@ class TranslationsModel : public QAbstractListModel {
     QString selectedLanguage();
 
     void downloadIndex();
+    void cancelDownloads();
     void setUseSystemLocale(bool useSystemLocale);
 
    private:

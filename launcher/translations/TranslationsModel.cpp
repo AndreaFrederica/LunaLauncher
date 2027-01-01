@@ -664,6 +664,18 @@ QString TranslationsModel::selectedLanguage()
     return d->m_selectedLanguage;
 }
 
+void TranslationsModel::cancelDownloads()
+{
+    d->m_nextDownload.clear();
+    for (auto* job : { d->m_index_job.get(), d->m_dl_job.get() }) {
+        if (!job)
+            continue;
+        disconnect(job, nullptr, this, nullptr);
+        if (job->isRunning())
+            job->abort();
+    }
+}
+
 void TranslationsModel::downloadIndex()
 {
     if (d->m_index_job || d->m_dl_job) {

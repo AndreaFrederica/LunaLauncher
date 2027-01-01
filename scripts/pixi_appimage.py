@@ -121,7 +121,8 @@ def portable_archive(appdir: Path, output: Path, version: str, neo: bool, env: d
             result = subprocess.run([str(Path(check_dir) / "AppRun"), "--luna-entry", entry, "--version"],
                                     env=runtime_env, capture_output=True, text=True, timeout=60)
             if result.returncode or f"{product} {version}" not in result.stdout:
-                raise RuntimeError(f"Portable {entry} failed: {result.stdout}\n{result.stderr}")
+                raise RuntimeError(f"Portable {entry} expected {product} {version}, exited {result.returncode}: "
+                                   f"{result.stdout}\n{result.stderr}")
     print(manifest, flush=True)
     print(archive, flush=True)
     return archive

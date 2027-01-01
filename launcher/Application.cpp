@@ -1599,10 +1599,14 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
     if (qEnvironmentVariableIsEmpty("LUNA_DISABLE_BACKGROUND_DOWNLOADS")) {
         // Short-lived MCP probes should not start background transfers during teardown.
-        if (m_cliOptions.mcp)
-            QTimer::singleShot(2000, m_translations.get(), &TranslationsModel::downloadIndex);
-        else
+        auto preload = [this] {
+            Meta::preloadProviderLists();
             m_translations->downloadIndex();
+        };
+        if (m_cliOptions.mcp)
+            QTimer::singleShot(2000, this, preload);
+        else
+            preload();
     }
 
     // FIXME: what to do with these?
@@ -1624,6 +1628,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 
     connect(this, &Application::aboutToQuit, [this]() {
         qDebug() << "Application::aboutToQuit - Starting cleanup";
+        Meta::cancelProviderPreloads();
         if (m_translations)
             m_translations->cancelDownloads();
         if (m_instances) {

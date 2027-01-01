@@ -40,6 +40,8 @@ class MetadataProvider {
 /// Register all built-in metadata providers.
 /// Call once at application startup, after the metadata Index is created.
 void registerBuiltinProviders();
+void preloadProviderLists();
+void cancelProviderPreloads();
 
 /// Get the list of all registered providers.
 const QList<std::shared_ptr<MetadataProvider>>& builtinProviders();

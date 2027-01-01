@@ -20,14 +20,32 @@ void registerBuiltinProviders()
     s_providers.push_back(std::make_shared<CleanroomMetadataProvider>());
     s_providers.push_back(std::make_shared<SpecialLoaderMetadataProvider>());
 
-    // Pre-register provider UIDs and load their lists so component controls
-    // can become available without querying the default Prism metadata API.
-    const bool preload = qEnvironmentVariableIsEmpty("LUNA_DISABLE_BACKGROUND_DOWNLOADS");
+    // UID discovery must work even before the first background request.
+    auto* index = APPLICATION->metadataIndex();
+    for (const auto& provider : s_providers) {
+        for (const auto& uid : provider->knownUids())
+            (void)index->get(uid);
+    }
+}
+
+void cancelProviderPreloads()
+{
+    // abort() can synchronously emit finished and mutate the active list.
+    QList<Task::Ptr> tasks;
+    tasks.swap(s_activeProviderTasks);
+    for (const auto& task : tasks) {
+        if (task->isRunning())
+            task->abort();
+    }
+}
+
+void preloadProviderLists()
+{
     auto* index = APPLICATION->metadataIndex();
     for (const auto& provider : s_providers) {
         for (const auto& uid : provider->knownUids()) {
             auto list = index->get(uid);
-            if (preload && !list->isLoaded()) {
+            if (!list->isLoaded()) {
                 auto task = provider->loadVersionListTask(list.get());
                 auto* taskPtr = task.get();
                 s_activeProviderTasks.append(task);

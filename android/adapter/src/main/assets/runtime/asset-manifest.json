@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "description": "Per-ABI runtime slots consumed by the Android compatibility layer.",
+  "abis": {
+    "arm64-v8a": { "jre": null, "lwjgl": [], "jna": [], "sdl": [], "openal": [], "glue": [] },
+    "armeabi-v7a": { "jre": null, "lwjgl": [], "jna": [], "sdl": [], "openal": [], "glue": [] },
+    "x86_64": { "jre": null, "lwjgl": [], "jna": [], "sdl": [], "openal": [], "glue": [] }
+  },
+  "notes": "Populate only with redistributable builds. The launcher validates ABI and SHA-256 before loading an asset."
+}

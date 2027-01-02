@@ -66,7 +66,7 @@ import { useI18n } from 'vue-i18n';
 import PclButton from './PclButton.vue';
 import PclIcon from './PclIcon.vue';
 import { subscribeTaskSnapshots } from '../composables/useTaskEvents';
-import { taskTransferLabel, taskTransferSummary, formatTaskRate, taskActiveItems, isTaskItemActive, isTaskItemFinished, taskItemProgressText, taskItemCurrent, taskItemLabel, taskItemTotal, taskProgressStats } from '../composables/useTaskProgress';
+import { taskTransferLabel, taskTransferSummary, formatTaskRate, flattenTaskItems, isTaskItemActive, isTaskItemFinished, taskItemProgressText, taskItemCurrent, taskItemLabel, taskItemTotal, taskProgressStats } from '../composables/useTaskProgress';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -137,13 +137,13 @@ function applyTaskEvent(task: any) {
 }
 
 const activeDownloadCount = computed(() => tasks.value.filter(task => !isTaskItemFinished(task)).reduce((sum, task) => sum + taskProgressStats(task).active, 0));
-const activeDownloads = computed(() => tasks.value.filter(task => !isTaskItemFinished(task)).flatMap((task: any) => taskActiveItems(task, 64)
+const activeDownloads = computed(() => tasks.value.filter(task => !isTaskItemFinished(task)).flatMap((task: any) => flattenTaskItems(task)
   .filter(isTaskItemActive)
   .map((row: any) => {
     const total = taskItemTotal(row), current = taskItemCurrent(row);
     const value = total > 0 ? Math.max(0, Math.min(100, Math.round(current / total * 100))) : 0;
     return { id: `${task.taskId}:${row.id}`, transfer: row.transfer, total: row.total, label: taskItemLabel(row), engine: row.showDownloadEngine ? taskTransferLabel(row) : '', value, percent: taskItemProgressText(row), rate: Number(row.transferRate || 0) };
-  })).slice(0, 12));
+  })));
 
 async function cancel(task: any) {
   try {

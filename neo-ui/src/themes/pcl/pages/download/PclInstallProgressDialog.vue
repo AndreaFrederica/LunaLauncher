@@ -59,6 +59,9 @@
           </div>
         </div>
         <div v-else-if="activeFiles.length" class="pcl-install-progress__files">
+          <div class="pcl-install-progress__count">
+            {{ t('tasks.runningCount', { count: activeCount }) }}<template v-if="activeCount > activeFiles.length">{{ t('tasks.showingFirst', { count: activeFiles.length }) }}</template>
+          </div>
           <div v-for="file in activeFiles" :key="file.id || file.label" class="pcl-install-progress__current">
             <div class="pcl-install-progress__current-head">
               <span :title="downloadLabel(file)">{{ downloadLabel(file) }}</span>
@@ -92,7 +95,6 @@
           <span>{{ downloads.total ? fileSummary : metadataRows.length ? t('pcl.installDialog.metadataSummary', { completed: metadataRows.filter(row => taskState(row) === 'succeeded').length, total: metadataRows.length }) : stats.summary }}</span>
           <span v-if="stats.byteSummary"> · {{ stats.byteSummary }}</span>
           <span v-if="pendingCount"> · {{ t('pcl.installDialog.waitingCount', { count: pendingCount }) }}</span>
-          <span v-if="activeCount > 1"> · {{ t('pcl.installDialog.activeCount', { count: activeCount }) }}</span>
         </div>
         <div class="pcl-install-progress__meta">
           <span v-if="rateText(task)">{{ rateText(task) }}</span>
@@ -143,7 +145,7 @@ import {
   formatTaskRate,
   taskItemProgressText,
   taskItemPercent,
-  taskActiveItems,
+  isTaskItemActive,
   taskItemLabel, downloadLabel, taskTransferSummary,
   taskProgressStats,
   taskState,
@@ -254,9 +256,9 @@ const percent = ref<number | null>(null);
 const now = ref(Date.now());
 const waitTimer = setInterval(() => { now.value = Date.now(); }, 1000);
 onUnmounted(() => clearInterval(waitTimer));
-const activeFiles = computed(() => taskActiveItems(fileRows.value, 3));
-const activeCount = computed(() => activeMetadata.value.length || (downloads.value.total ? downloads.value.active : stats.value.active));
-const pendingCount = computed(() => activeMetadata.value.length ? metadataRows.value.filter(row => taskState(row) === 'waiting').length : downloads.value.total ? downloads.value.waiting : stats.value.waiting);
+const activeFiles = computed(() => fileRows.value.filter(isTaskItemActive));
+const activeCount = computed(() => downloads.value.active + activeMetadata.value.length);
+const pendingCount = computed(() => downloads.value.waiting + metadataRows.value.filter(row => taskState(row) === 'waiting').length);
 const stages = computed(() => {
   const labels = props.task?.operation === 'modpack.install'
     ? [t('pcl.installDialog.prepare'), t('pcl.installDialog.downloadPack'), t('pcl.installDialog.unpack'), t('pcl.installDialog.downloadMods'), t('pcl.installDialog.done')]
@@ -394,8 +396,17 @@ function rateText(value: any) {
   flex-direction: column;
   gap: 7px;
   margin-top: 10px;
-  max-height: 190px;
-  overflow-y: auto;
+}
+
+.pcl-install-progress__count {
+  color: var(--pcl-c3);
+  font-size: calc(11px * var(--pcl-font-scale, 1));
+}
+
+.pcl-install-progress__files > .pcl-install-progress__current {
+  padding: 5px 8px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .pcl-install-progress__current {

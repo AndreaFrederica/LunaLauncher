@@ -1332,12 +1332,8 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
         process->appendStep(step);
     }
 
-    bool updateBeforeLaunch = session->launchMode != LaunchMode::Offline && !session->localYggdrasilFallback;
-#ifdef Q_OS_ANDROID
-    // Run an installed demo from cache. Preserve the Demo session and --demo.
-    if (session->launchMode == LaunchMode::Demo)
-        updateBeforeLaunch = false;
-#endif
+    // Demo sessions still need the client, loader libraries and assets on first launch.
+    const bool updateBeforeLaunch = session->launchMode != LaunchMode::Offline && !session->localYggdrasilFallback;
     // load meta
     {
         auto mode = updateBeforeLaunch ? Net::Mode::Online : Net::Mode::Offline;

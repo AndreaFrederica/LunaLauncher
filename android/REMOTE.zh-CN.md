@@ -13,7 +13,7 @@
 解压 LunaLink-win-x64.zip，运行 LunaLink.exe。电脑需要安装 Android Platform Tools，adb.exe 位于 PATH 或 ANDROID_HOME / ANDROID_SDK_ROOT 对应的 platform-tools 目录。选择已配对的设备，按上面的步骤在手机授权，再点「连接」。电脑断开只关闭本机连接，手机授权需在手机上关闭。
 
 - 连接后另开桌面尺寸的 NeoUI，界面在电脑运行，启动器操作由手机执行。请使用与客户端对应的 APK。仅桥接启动器 RPC、首选项及相关事件。手机本地媒体、系统选择器、外部链接及桌面专属功能不保证可用。
-- 在 NeoUI 启动游戏会另开 Luna Play。关闭播放窗口不结束游戏，可从连接窗口重新打开。请保持手机游戏在前台。当前为无声 JPEG 视频，目标 12 FPS。点击菜单，游戏内点击捕获鼠标，F8 释放。支持常用 GLFW 键、组合键、视角与鼠标按键，持续按键采用短按续发。一次对应一个 Android 游戏进程。
+- 在 NeoUI 启动游戏会另开 Luna Play。关闭播放窗口不结束游戏，可从连接窗口重新打开。请保持手机游戏在前台。传输 48 kHz 双声道游戏混音的 JPEG 视频，目标 12 FPS。点击菜单，游戏内点击捕获鼠标，F8 释放。支持常用 GLFW 键、组合键、视角与鼠标按键，持续按键采用短按续发。一次对应一个 Android 游戏进程。
 - 文件窗口按实例浏览，点击文件编辑 UTF-8 文本。支持新建、改名、删除、上传下载。上传和下载均选择新文件名，不覆盖。停止游戏后再修改文件。连接只适用于可信电脑和设备，调试 APK 的 ADB 权限独立于 Luna 的开关。
 - 源码构建在仓库根目录运行 `pixi run --locked webui-assets`，然后运行 `pixi run --locked python android/pc/package.py <electron-v40.4.1-win32-x64.zip>`。也可在 Windows x64 的 android/pc 运行 npm install，再省略 zip 参数。产物位于 android/build。运行 `node --test android/pc/test/*.test.mjs` 测试传输协议。
 
@@ -67,7 +67,7 @@ Invoke-LunaAndroid stderr LunaTouch
 Invoke-LunaAndroid stdin LunaTouch "hello`n"
 ```
 
-frame 和视频直接读取游戏 Surface，宽度最多 960 像素，JPEG，不含按键层。shot 为前台设备整屏 PNG，含叠加层和系统信息。视频是无声 MJPEG，默认请求 8 fps，可指定 1–15。实际帧率取决于设备。失去焦点或关闭授权后需要重新连接。以下示例使用支持二进制管道的 PowerShell 7.4+，电脑需安装 ffplay。
+启动器文件视图只读共享目录，选择实例后可以编辑实例文件。frame 和视频直接读取游戏 Surface，宽度最多 960 像素，JPEG，不含按键层。shot 为前台设备整屏 PNG，含叠加层和系统信息。视频是 MJPEG，音频是 48 kHz 双声道 PCM，默认请求 8 fps，可指定 1–15。实际帧率取决于设备。失去焦点或关闭授权后需要重新连接。以下示例使用支持二进制管道的 PowerShell 7.4+，电脑需安装 ffplay。
 
 ```powershell
 node scripts/android_remote.mjs emulator-5576 video LunaTouch 8 | ffplay -f mjpeg -framerate 8 -i -

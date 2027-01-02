@@ -25,7 +25,7 @@ function action(fn) {
 }
 function options(select, ids) {
     const value = select.value;
-    select.replaceChildren(...ids.map((s) => new Option(s, s)));
+    select.replaceChildren(...ids.map((s) => new Option(s || '启动器文件（只读）', s)));
     if (ids.includes(value)) select.value = value;
 }
 function setOnline(v) {
@@ -57,7 +57,7 @@ $('#connect').onclick = action(async () => {
     if (!dev.value) throw Error('没有选择设备');
     status('正在验证手机授权…');
     const ids = await run('connect', dev.value);
-    options(inst, ids);
+    options(inst, ['', ...ids]);
     setOnline(true);
     await refresh();
 });
@@ -76,6 +76,9 @@ function button(parent, label, fn) {
     return el;
 }
 function edit(title, fn, { name = '', text = '', showName = true, showText = false } = {}) {
+    area.readOnly = !inst.value;
+    $('#save').hidden = !inst.value;
+    $('#cancel').textContent = inst.value ? '取消' : '关闭';
     $('#title').textContent = title;
     $('#error').textContent = '';
     input.value = name;
@@ -113,7 +116,7 @@ async function openText(name) {
     if (seq !== generation) return;
     if (/[\0\ufffd]/.test(content)) throw Error('仅支持编辑 UTF-8 文本，请下载二进制文件');
     edit(
-        '编辑 · ' + name,
+        (inst.value ? '编辑 · ' : '查看 · ') + name,
         (_, value) =>
             file('write', name, {
                 revision,
@@ -130,8 +133,8 @@ async function refresh(dest = parts) {
     nav.replaceChildren();
     list.replaceChildren();
     for (const id of ['upload', 'new', 'mkdir']) $('#' + id).disabled = !inst.value;
-    if (!inst.value) return status('请在启动器中新建实例');
-    button(nav, '实例根目录', () => refresh([]));
+
+    button(nav, inst.value ? '实例根目录' : '启动器根目录', () => refresh([]));
     parts.forEach((s, i) => {
         nav.append(' / ');
         button(nav, s, () => refresh(parts.slice(0, i + 1)));
@@ -154,6 +157,7 @@ async function refresh(dest = parts) {
         s.textContent = isDir ? '目录' : size < 1024 ? size + ' B' : (size / 1024).toFixed(1) + ' KiB';
         row.append(s);
         if (!isDir) button(row, '下载', () => transfer('download', name));
+        if (!inst.value) continue;
         button(row, '改名', () =>
             edit('重命名', (n) => file('rename', name, { destination: path(n) }), { name }),
         );
@@ -163,6 +167,7 @@ async function refresh(dest = parts) {
             }),
         );
     }
+    if (!inst.value) return status(entries.length + ' 项　·　只读，点击文本可预览，选择实例后可编辑');
     status(entries.length + ' 项　·　点击文件编辑 UTF-8 文本　·　请停止游戏后写入');
 }
 listen((type, value) => {
@@ -179,10 +184,10 @@ listen((type, value) => {
     }
     if (
         type === 'instances' &&
-        JSON.stringify(value) !== JSON.stringify([...inst.options].map((o) => o.value))
+        JSON.stringify(value) !== JSON.stringify([...inst.options].slice(1).map((o) => o.value))
     ) {
         const old = inst.value;
-        options(inst, value);
+        options(inst, ['', ...value]);
         if (old !== inst.value) {
             modal.close();
             refresh([]).catch((e) => status(message(e)));

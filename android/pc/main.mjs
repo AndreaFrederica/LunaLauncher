@@ -4,7 +4,7 @@ import { join, resolve, sep, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
 import { devices, Link } from './link.mjs';
-import { channel, jpegFrames, transfer } from './wire.mjs';
+import { channel, jpegFrames, transfer, launcherFile } from './wire.mjs';
 
 const root = import.meta.dirname;
 const spa = existsSync(join(root, 'spa')) ? join(root, 'spa') : resolve(root, '../../neo-ui/dist/spa');
@@ -53,6 +53,29 @@ function gameOp(l, target, op, args = {}, options = {}) {
         { signal: l.signal, ...options },
     );
 }
+async function streamAudio(l, target, w, signal) {
+    while (!signal.aborted) {
+        try {
+            await gameOp(
+                l,
+                target,
+                'audio',
+                {},
+                {
+                    signal,
+                    ready: (h) => {
+                        if (h.format !== 's16le' || h.channels !== 2 || h.rate !== 48000)
+                            throw Error('不支持的音频格式');
+                    },
+                    data: (b) => update(w, 'audio', b),
+                },
+            );
+        } catch {}
+        if (signal.aborted) return;
+        update(w, 'audio-wait');
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+}
 function showGame() {
     if (!current) throw Error('请先启动游戏');
     if (game) return game.focus();
@@ -68,6 +91,7 @@ function showGame() {
     w.loadFile(join(root, 'play.html'))
         .then(async () => {
             if (signal.aborted) return;
+            void streamAudio(l, target, w, signal);
             let polling = false;
             const poll = setInterval(async () => {
                 if (polling) return;
@@ -178,8 +202,10 @@ ipcMain.handle('link', async (e, cmd, ...args) => {
         if (
             cmd === 'file' &&
             ['list', 'read', 'stat', 'write', 'mkdir', 'rename', 'remove'].includes(args[0])
-        )
+        ) {
+            if (args[1].instance === '') return launcherFile(l.port, args[0], args[1].path, l.signal);
             return l.call('instance.file.' + args[0], args[1]);
+        }
         if (cmd === 'upload' || cmd === 'download') {
             const [id, path] = args;
             const upload = cmd === 'upload';

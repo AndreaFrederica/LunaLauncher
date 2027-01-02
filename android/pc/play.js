@@ -1,4 +1,35 @@
 // SPDX-License-Identifier: MPL-2.0
+import { pcmBlocks } from './pcm.mjs';
+const sound = document.querySelector('#sound');
+const context = new AudioContext({ latencyHint: 'interactive' });
+const volume = context.createGain();
+volume.connect(context.destination);
+let nextTime = 0;
+function soundLabel() {
+    sound.textContent = context.state !== 'running' ? '开启声音' : volume.gain.value ? '静音' : '取消静音';
+}
+sound.onclick = async () => {
+    if (context.state !== 'running') await context.resume();
+    else volume.gain.value = volume.gain.value ? 0 : 1;
+    soundLabel();
+};
+context.onstatechange = soundLabel;
+function audioStream() {
+    return pcmBlocks((left, right) => {
+        if (context.state !== 'running' || nextTime > context.currentTime + 0.16) return;
+        const buffer = context.createBuffer(2, left.length, 48000);
+        buffer.copyToChannel(left, 0);
+        buffer.copyToChannel(right, 1);
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(volume);
+        if (nextTime < context.currentTime + 0.003) nextTime = context.currentTime + 0.055;
+        source.start(nextTime);
+        nextTime += buffer.duration;
+        soundLabel();
+    });
+}
+let pushAudio = audioStream();
 const img = document.querySelector('img'),
     label = document.querySelector('span');
 let resolution = '',
@@ -57,6 +88,12 @@ function release() {
     document.exitPointerLock();
 }
 window.link.listen((type, data) => {
+    if (type === 'audio') return pushAudio(data);
+    if (type === 'audio-wait') {
+        pushAudio = audioStream();
+        sound.textContent = '等待声音';
+        return;
+    }
     if (type === 'state') {
         if (grabbed && !data.grabbed) release();
         grabbed = data.grabbed;
@@ -134,5 +171,5 @@ setInterval(async () => {
     await send('look', delta, 1);
     moving = false;
 }, 33);
-document.querySelector('button').onclick = () =>
+document.querySelector('#full').onclick = () =>
     document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();

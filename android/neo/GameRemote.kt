@@ -78,6 +78,7 @@ internal class GameRemote(private val view: SurfaceView, private val instance: S
     private val endpoint: RemoteEndpoint
     private val snapshot = Semaphore(1)
     private val streaming = Semaphore(1)
+    private val audio = GameAudio(view.context.cacheDir)
 
     init {
         Os.dup2(input[0],0)
@@ -139,6 +140,7 @@ internal class GameRemote(private val view: SurfaceView, private val instance: S
                 socket.line(status)
                 capture(socket,op=="video",request.optInt("fps",8).coerceIn(1,15))
             }
+            "audio" -> audio.stream(socket,status)
             "state" -> socket.line(status)
             "stdin" -> {
                 val data = Base64.decode(request.getString("bytes"),Base64.DEFAULT)
@@ -167,5 +169,77 @@ internal class GameRemote(private val view: SurfaceView, private val instance: S
         closed = true
         endpoint.close()
         Os.close(input[1])
+    }
+}
+
+// OpenAL Soft's non-seekable WAVE output carries only this JVM's mix.
+// Drain it for the life of the process, even after remote access is revoked.
+private class GameAudio(cache: File) {
+    private val readers = CopyOnWriteArraySet<ArrayBlockingQueue<ByteArray>>()
+    private val pipe = android.os.ParcelFileDescriptor.createPipe()
+    private val local = ArrayBlockingQueue<ByteArray>(6)
+
+    init {
+        val config = File(cache, "luna-remote-al.conf")
+        config.writeText("[general]\nchannels=stereo\nsample-type=int16\nfrequency=48000\nperiod_size=480\n[wave]\nfile=/proc/self/fd/${pipe[1].fd}\n")
+        Os.setenv("ALSOFT_CONF",config.path,true)
+        Os.setenv("ALSOFT_DRIVERS","wave,",true)
+        thread(name="LunaLocalMix",isDaemon=true) {
+            runCatching {
+                val track = android.media.AudioTrack.Builder()
+                    .setAudioAttributes(android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_GAME).build())
+                    .setAudioFormat(android.media.AudioFormat.Builder()
+                        .setSampleRate(48000)
+                        .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_STEREO)
+                        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build())
+                    .setBufferSizeInBytes(19200).build()
+                track.play()
+                while (true) {
+                    val block = local.take()
+                    track.write(block,0,block.size)
+                }
+            }.onFailure { android.util.Log.w("LunaMix","Phone audio unavailable",it) }
+        }
+        thread(name="LunaMix",isDaemon=true) {
+            val input = DataInputStream(android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe[0]).buffered())
+            val header = ByteArray(68)
+            val riff = "RIFF".toByteArray()
+            var valid = false
+            while (true) {
+                input.readFully(header,0,4)
+                if (riff.indices.all { header[it] == riff[it] }) {
+                    input.readFully(header,4,64)
+                    val fmt = java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    valid = fmt.getShort(22).toInt()==2 && fmt.getInt(24)==48000 &&
+                        fmt.getShort(34).toInt()==16 && fmt.getInt(44)==1
+                    android.util.Log.i("LunaMix","OpenAL 48 kHz stereo PCM: $valid")
+                    continue
+                }
+                val block = ByteArray(1920)
+                header.copyInto(block,0,0,4)
+                input.readFully(block,4,block.size-4)
+                if (!valid) continue
+                enqueue(local,block)
+                for (reader in readers) enqueue(reader,block)
+            }
+        }
+    }
+
+    private fun enqueue(queue: ArrayBlockingQueue<ByteArray>, block: ByteArray) {
+        if (!queue.offer(block)) {
+            queue.poll()
+            queue.offer(block)
+        }
+    }
+
+    fun stream(socket: LocalSocket, status: JSONObject) {
+        val queue = ArrayBlockingQueue<ByteArray>(8)
+        readers.add(queue)
+        try {
+            socket.line(status.put("rate",48000).put("channels",2).put("format","s16le"))
+            val silence = ByteArray(1920)
+            while (true) socket.outputStream.write(queue.poll(1,TimeUnit.SECONDS) ?: silence)
+        } finally { readers.remove(queue) }
     }
 }

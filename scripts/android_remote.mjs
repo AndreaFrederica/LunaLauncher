@@ -13,7 +13,8 @@ const [serial, command, ...args] = process.argv.slice(2);
 const app = 'org.lunalauncher.neo';
 const renderers = ['inherit','gl4es','krypton','mobileglues','mobileglues-angle','angle','vgpu','zink'];
 const usage = `node scripts/android_remote.mjs SERIAL COMMAND [args...]
-agent INSTANCE | state INSTANCE | frame INSTANCE [label] | video INSTANCE [fps]
+agent INSTANCE | state INSTANCE | frame INSTANCE [label] | video INSTANCE [fps] | audio INSTANCE
+launcher-list [PATH] | launcher-stat PATH | launcher-read PATH | launcher-download PATH LOCAL
 stdout INSTANCE | stderr INSTANCE | stdin INSTANCE TEXT
 upload INSTANCE LOCAL PATH | download INSTANCE PATH LOCAL
 click INSTANCE X Y | look INSTANCE DX DY | keys INSTANCE CODE[,CODE...] ms
@@ -225,7 +226,7 @@ async function pipeStream(op,id,fps) {
     if (!process.stdout.write(data)) await once(process.stdout,'drain');
   };
   const result = await gameCommand(op,id,{fps},async chunk => {
-    if (op === 'video') return write(chunk);
+    if (op === 'video' || op === 'audio') return write(chunk);
     pending += chunk.toString('ascii');
     const lines = pending.split('\n');
     pending = lines.pop();
@@ -264,13 +265,24 @@ function launchRecord() {
   return match && {launchId:match[1],state:match[2]};
 }
 let task, instance, gamePid, launchId;
-import {transfer} from '../android/pc/wire.mjs';
+import {transfer,launcherFile} from '../android/pc/wire.mjs';
 
 async function step([op,...a], index) {
   const [id, value] = a;
   const count = n => assert.equal(a.length,n,'Wrong arguments for ' + op);
   if (!pinned) await authorized();
   switch (op) {
+    case 'launcher-list':
+    case 'launcher-stat':
+    case 'launcher-read':
+    case 'launcher-download': {
+      if (op !== 'launcher-list' || a.length) count(op === 'launcher-download' ? 2 : 1);
+      const port = adb('forward','tcp:0','localabstract:' + app + '.control').toString().trim();
+      try {
+        if (op === 'launcher-download') return await transfer(port,'download','',id,value);
+        return await launcherFile(port,op.slice('launcher-'.length),id ?? '.');
+      } finally { adb('forward','--remove','tcp:'+port); }
+    }
     case 'upload':
     case 'download': {
       count(3);
@@ -284,6 +296,7 @@ async function step([op,...a], index) {
       return gameCommand(op,id);
     case 'frame':
       return gameFrame(id,value ?? 'frame',index);
+    case 'audio':
     case 'video':
     case 'stdout':
     case 'stderr':
@@ -494,7 +507,7 @@ try {
     'Expected a JSON array of command arrays');
   for (const s of steps) {
     const result = await step(s.map(v => typeof v === 'object' ? v : String(v)), ++index);
-    if (!['video','stdout','stderr'].includes(command)) console.log(JSON.stringify({index,command:s[0],result}));
+    if (!['audio','video','stdout','stderr'].includes(command)) console.log(JSON.stringify({index,command:s[0],result}));
     if (['call','request'].includes(s[0]) && result?.ok === false) {
       process.exitCode = 1;
       break;

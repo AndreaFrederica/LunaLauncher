@@ -19,7 +19,7 @@ export async function channel(port, req, { data, ready, signal } = {}) {
                 buf = Buffer.concat([buf, chunk]);
                 const end = buf.indexOf(10);
                 if (end < 0) {
-                    assert(buf.length < 16384);
+                    assert(buf.length < (req.op === 'file.list' ? 8 * 1024 * 1024 : 16384));
                     continue;
                 }
                 header = JSON.parse(buf.subarray(0, end));
@@ -85,36 +85,22 @@ export async function transfer(port, op, instance, path, local, progress = () =>
     const tmp = local + '.' + randomUUID() + '.part';
     const out = await open(tmp, 'wx');
     try {
-        let size,
-            expected = '';
-        await channel(
+        const { size, sha256 } = await receive(
             port,
-            { op: 'file.get', instance, path },
-            {
-                signal,
-                ready: (h) => {
-                    size = h.size;
-                    assert(Number.isSafeInteger(size) && size >= 0);
-                },
-                data: async (b) => {
-                    const n = Math.min(b.length, size - count);
-                    if (n) {
-                        hash.update(b.subarray(0, n));
-                        let written = 0;
-                        while (written < n)
-                            written += (await out.write(b, written, n - written)).bytesWritten;
-                        count += n;
-                        progress(count, size);
-                    }
-                    expected += b.subarray(n).toString();
-                    assert(expected.length <= 64, '源文件已变化');
-                },
+            instance,
+            path,
+            signal,
+            progress,
+            Infinity,
+            async (b) => {
+                let written = 0;
+                while (written < b.length)
+                    written += (await out.write(b, written, b.length - written)).bytesWritten;
             },
         );
-        assert(count === size && expected === hash.digest('hex'), '下载校验失败');
         await out.close();
         await link(tmp, local);
-        return { path, size, sha256: expected };
+        return { path, size, sha256 };
     } finally {
         await out.close();
         await unlink(tmp).catch(() => {});
@@ -133,4 +119,43 @@ export function jpegFrames(emit) {
             pending = pending.subarray(end + 2);
         }
     };
+}
+
+async function receive(port, instance, path, signal, progress, limit, consume) {
+    const hash = createHash('sha256');
+    let count = 0;
+    let size,
+        expected = '';
+    await channel(
+        port,
+        { op: 'file.get', instance, path },
+        {
+            signal,
+            ready: (h) => {
+                size = h.size;
+                assert(size <= limit, '预览上限 4 MiB，请下载文件');
+                assert(Number.isSafeInteger(size) && size >= 0);
+            },
+            data: async (b) => {
+                const n = Math.min(b.length, size - count);
+                if (n) {
+                    hash.update(b.subarray(0, n));
+                    await consume(b.subarray(0, n));
+                    count += n;
+                    progress(count, size);
+                }
+                expected += b.subarray(n).toString();
+                assert(expected.length <= 64, '源文件已变化');
+            },
+        },
+    );
+    assert(count === size && expected === hash.digest('hex'), '下载校验失败');
+
+    return { size, sha256: expected };
+}
+
+export async function launcherFile(port,op,path='.',signal){
+    assert(['list','stat','read'].includes(op),'启动器文件只读');
+    const result=await channel(port,{op:'file.'+op,path},{signal});
+    return op==='list'?result.entries:result;
 }

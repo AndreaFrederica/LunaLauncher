@@ -95,7 +95,7 @@ internal class RemoteSession(private val host: Activity) : Closeable {
             dialog = AlertDialog.Builder(host)
                 .setTitle(if (active) "远程测试已开启" else "允许电脑控制 Luna？")
                 .setMessage(if (active) "关闭将断开串流，已提交的任务会继续执行。"
-                    else "仅在信任已连接的调试电脑时开启。允许通过 ADB 操作启动器、读写实例文件、读取画面和 Java 输入输出，以及调试启动器网页。30 分钟后或启动器关闭时失效。游戏中可按返回键停止。")
+                    else "仅在信任已连接的调试电脑时开启。允许通过 ADB 操作启动器、读写实例文件、读取启动器资源和日志、游戏画面、游戏声音和 Java 输入输出，以及调试启动器网页。30 分钟后或启动器关闭时失效。游戏中可按返回键停止。")
                 .setNegativeButton("取消",null)
                 .setPositiveButton(if (active) "关闭远控" else "允许 30 分钟") { _,_ ->
                     if (active) close() else enable()
@@ -109,11 +109,11 @@ internal class RemoteSession(private val host: Activity) : Closeable {
             endpoint = RemoteEndpoint(true) { client, request ->
                 when (request.getString("op")) {
                     "check" -> client.line(JSONObject().put("enabled",true).put("pid",Process.myPid()))
-                    "file.put","file.get" -> try {
+                    "file.list","file.stat","file.put","file.get" -> try {
                         transfer(host,client,request)
                     } catch (e: Exception) {
                         android.util.Log.w("LunaTransfer","Transfer refused",e)
-                        client.line(JSONObject().put("error","实例传输失败，请检查路径、目标是否存在及游戏状态"))
+                        client.line(JSONObject().put("error","文件操作失败，请检查路径、目标是否存在及游戏状态"))
                     }
                     else -> LocalSocket().use { game ->
                         game.connect(LocalSocketAddress(GAME))
@@ -160,23 +160,55 @@ class RemoteHostService : android.app.Service() {
 }
 
 // Binary transfers use the same approved local session as the game streams.
-// Restrict them to real instance folders. Ordinary edits stay on instance.file.*.
+// The shared launcher tree is read-only. Ordinary edits stay on instance.file.*.
 private fun transfer(host: Activity, socket: LocalSocket, request: JSONObject) {
     val upload = request.getString("op") == "file.put"
     val id = request.getString("instance")
     fun segment(s: String) = s.isNotEmpty() && !s.endsWith('.') && !s.endsWith(' ') &&
         s.none { it == '/' || it == '\\' || it == ':' || it.code < 32 }
-    require(segment(id))
-    val base = java.io.File(host.filesDir.canonicalFile,"luna/instances")
-    val root = java.io.File(base,id)
-    require(root.isDirectory && root.canonicalFile == root.absoluteFile && java.io.File(root,"instance.cfg").isFile)
-    val parts = request.getString("path").split('/')
+    val launcher = java.io.File(host.filesDir.canonicalFile,"luna")
+    val shared = id.isEmpty()
+    val allowed = setOf("assets","catpacks","classic-appearance.json","icons","iconthemes",
+        "libraries","logs","meta","metacache","themes","translations","vanilla-instances","webui")
+    val root = if (shared) {
+        require(!upload)
+        launcher
+    } else {
+        require(segment(id))
+        java.io.File(launcher,"instances/$id").also {
+            require(java.io.File(it,"instance.cfg").isFile)
+        }
+    }
+    require(root.isDirectory && root.canonicalFile == root.absoluteFile)
+    val path = request.getString("path")
+    val parts = if (path == ".") emptyList() else path.split('/')
     require(parts.all(::segment))
+    if (shared && parts.isNotEmpty()) require(parts.first() in allowed)
     var file = root
     for (part in parts) {
         file = java.io.File(file,part)
         require(file.absoluteFile == file.canonicalFile)
     }
+    fun info(entry: java.io.File) = JSONObject().put("name",entry.name)
+        .put("isDir",entry.isDirectory).put("isFile",entry.isFile).put("size",entry.length())
+    when (request.getString("op")) {
+        "file.list" -> {
+            val entries = org.json.JSONArray()
+            for (child in requireNotNull(file.listFiles())) {
+                if (shared && parts.isEmpty() && child.name !in allowed) continue
+                if (!segment(child.name) || child.canonicalFile != child.absoluteFile) continue
+                require(entries.length() < 4096)
+                entries.put(info(child))
+            }
+            socket.line(JSONObject().put("entries",entries))
+            return
+        }
+        "file.stat" -> {
+            socket.line(info(file).put("exists",file.exists()))
+            return
+        }
+    }
+    require(parts.isNotEmpty())
     val digest = java.security.MessageDigest.getInstance("SHA-256")
     fun hash() = digest.digest().joinToString("") { "%02x".format(it) }
     if (!upload) {

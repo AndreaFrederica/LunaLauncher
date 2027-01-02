@@ -229,6 +229,9 @@ mod or a separate SDL binary bundled by it.
 
 ## Game launch and device acceptance
 
+For PC-driven device tests see [ADB remote control and JSON scenarios](REMOTE.zh-CN.md).
+Run `node scripts/android_remote.mjs --help` for commands.
+
 The standard instance.launch task prepares the Minecraft classpath and game
 arguments. The foreground Activity opens a private landscape :game Activity.
 The game reads its one-shot request over files/game.sock and runs JLI on a

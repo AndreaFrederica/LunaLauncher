@@ -8,6 +8,36 @@
 
 手机端只对本机 ADB 调试通道开放控制端点，不监听局域网 TCP。授权期间，已连接的调试电脑都可能操作 Luna。仅连接可信电脑。Luna 的开关不撤销系统 ADB 配对、调试 APK 的 run-as 权限或 WebView 自身的调试能力。测试结束后可在 Android 开发者选项里关闭调试或撤销 ADB 授权。
 
+## Windows 客户端 Luna Link
+
+解压 LunaLink-win-x64.zip，运行 LunaLink.exe。电脑需要安装 Android Platform Tools，adb.exe 位于 PATH 或 ANDROID_HOME / ANDROID_SDK_ROOT 对应的 platform-tools 目录。选择已配对的设备，按上面的步骤在手机授权，再点「连接」。电脑断开只关闭本机连接，手机授权需在手机上关闭。
+
+- 连接后另开桌面尺寸的 NeoUI，界面在电脑运行，启动器操作由手机执行。请使用与客户端对应的 APK。仅桥接启动器 RPC、首选项及相关事件。手机本地媒体、系统选择器、外部链接及桌面专属功能不保证可用。
+- 在 NeoUI 启动游戏会另开 Luna Play。关闭播放窗口不结束游戏，可从连接窗口重新打开。请保持手机游戏在前台。当前为无声 JPEG 视频，目标 12 FPS。点击菜单，游戏内点击捕获鼠标，F8 释放。支持常用 GLFW 键、组合键、视角与鼠标按键，持续按键采用短按续发。一次对应一个 Android 游戏进程。
+- 文件窗口按实例浏览，点击文件编辑 UTF-8 文本。支持新建、改名、删除、上传下载。上传和下载均选择新文件名，不覆盖。停止游戏后再修改文件。连接只适用于可信电脑和设备，调试 APK 的 ADB 权限独立于 Luna 的开关。
+- 源码构建在仓库根目录运行 `pixi run --locked webui-assets`，然后运行 `pixi run --locked python android/pc/package.py <electron-v40.4.1-win32-x64.zip>`。也可在 Windows x64 的 android/pc 运行 npm install，再省略 zip 参数。产物位于 android/build。运行 `node --test android/pc/test/*.test.mjs` 测试传输协议。
+
+### 实例文件 API
+
+路径从实例根起算，实例填文件夹 ID。下面的命令以 PowerShell 7 为例。使用 `catalog instance.file.` 查询当前手机支持的参数。文件操作边界限于实例目录，不能浏览整部手机。
+
+```powershell
+$cli = @('scripts/android_remote.mjs','emulator-5576')
+node @cli call instance.file.list '{"instance":"LunaTouch","path":"."}'
+node @cli call instance.file.mkdir '{"instance":"LunaTouch","path":"notes"}'
+node @cli call instance.file.write '{"instance":"LunaTouch","path":"notes/a.txt","content":"初稿"}'
+node @cli call instance.file.stat '{"instance":"LunaTouch","path":"notes/a.txt"}'
+node @cli call instance.file.read '{"instance":"LunaTouch","path":"notes/a.txt"}'
+node @cli call instance.file.write '{"instance":"LunaTouch","path":"notes/a.txt","revision":"替换为上次读取的revision","content":"修订"}'
+node @cli call instance.file.rename '{"instance":"LunaTouch","path":"notes/a.txt","destination":"notes/b.txt"}'
+node @cli call instance.file.remove '{"instance":"LunaTouch","path":"notes/b.txt","confirm":true}'
+node @cli upload LunaTouch .\pack.zip notes/pack.zip
+node @cli download LunaTouch notes/pack.zip .\received.zip
+```
+
+read / write 支持 utf8 或 base64，单文件上限 4 MiB。修改必须带 revision，删除目录仅限空目录。大文件使用 upload / download，走同一授权网关，分块传输并核对 SHA-256。仅支持应用默认 instances 下实际存在的实例文件夹，上传前先创建父目录。传输中断后请刷新确认最终结果。
+
+
 ## AI 直接操作实例
 
 先执行 `Invoke-LunaAndroid status` 获取实例 ID。用长驻进程 `node scripts/android_remote.mjs emulator-5576 agent LunaTouch`，每次向标准输入写一行 JSON。首行返回 ready、实例 UUID、游戏 PID、游戏画面尺寸、鼠标是否被游戏抓取和焦点状态。后续按顺序返回 seq 和 result 或 error。绑定的 PID 失效后需要重新连接。当前 Android 游戏宿主一次运行一个游戏进程。

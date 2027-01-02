@@ -43,7 +43,7 @@ internal class RemoteEndpoint(private val host: Boolean,
                 clients.add(socket)
                 thread(name="LunaRemoteClient", isDaemon=true) {
                     try {
-                        socket.soTimeout = 5000
+                        socket.soTimeout = 15000
                         val bytes = java.io.ByteArrayOutputStream()
                         val input = socket.inputStream.buffered()
                         while (true) {
@@ -70,6 +70,7 @@ internal class RemoteEndpoint(private val host: Boolean,
         runCatching { android.system.Os.shutdown(server.fileDescriptor, android.system.OsConstants.SHUT_RDWR) }
         runCatching { server.close() }
         for (socket in clients) {
+            runCatching { socket.shutdownInput() }
             runCatching { socket.shutdownOutput() }
             runCatching { socket.close() }
         }
@@ -94,7 +95,7 @@ internal class RemoteSession(private val host: Activity) : Closeable {
             dialog = AlertDialog.Builder(host)
                 .setTitle(if (active) "远程测试已开启" else "允许电脑控制 Luna？")
                 .setMessage(if (active) "关闭将断开串流，已提交的任务会继续执行。"
-                    else "仅在信任已连接的调试电脑时开启。允许通过 ADB 操作启动器、修改实例、读取画面和 Java 输入输出，以及调试启动器网页。30 分钟后或启动器关闭时失效。游戏中可按返回键停止。")
+                    else "仅在信任已连接的调试电脑时开启。允许通过 ADB 操作启动器、读写实例文件、读取画面和 Java 输入输出，以及调试启动器网页。30 分钟后或启动器关闭时失效。游戏中可按返回键停止。")
                 .setNegativeButton("取消",null)
                 .setPositiveButton(if (active) "关闭远控" else "允许 30 分钟") { _,_ ->
                     if (active) close() else enable()
@@ -108,6 +109,12 @@ internal class RemoteSession(private val host: Activity) : Closeable {
             endpoint = RemoteEndpoint(true) { client, request ->
                 when (request.getString("op")) {
                     "check" -> client.line(JSONObject().put("enabled",true).put("pid",Process.myPid()))
+                    "file.put","file.get" -> try {
+                        transfer(host,client,request)
+                    } catch (e: Exception) {
+                        android.util.Log.w("LunaTransfer","Transfer refused",e)
+                        client.line(JSONObject().put("error","实例传输失败，请检查路径、目标是否存在及游戏状态"))
+                    }
                     else -> LocalSocket().use { game ->
                         game.connect(LocalSocketAddress(GAME))
                         check(game.peerCredentials.uid == Process.myUid())
@@ -150,4 +157,69 @@ internal fun Activity.stopReceiver(stop: () -> Unit): android.content.BroadcastR
 class RemoteHostService : android.app.Service() {
     private val binder = android.os.Binder()
     override fun onBind(intent: android.content.Intent) = binder
+}
+
+// Binary transfers use the same approved local session as the game streams.
+// Restrict them to real instance folders. Ordinary edits stay on instance.file.*.
+private fun transfer(host: Activity, socket: LocalSocket, request: JSONObject) {
+    val upload = request.getString("op") == "file.put"
+    val id = request.getString("instance")
+    fun segment(s: String) = s.isNotEmpty() && !s.endsWith('.') && !s.endsWith(' ') &&
+        s.none { it == '/' || it == '\\' || it == ':' || it.code < 32 }
+    require(segment(id))
+    val base = java.io.File(host.filesDir.canonicalFile,"luna/instances")
+    val root = java.io.File(base,id)
+    require(root.isDirectory && root.canonicalFile == root.absoluteFile && java.io.File(root,"instance.cfg").isFile)
+    val parts = request.getString("path").split('/')
+    require(parts.all(::segment))
+    var file = root
+    for (part in parts) {
+        file = java.io.File(file,part)
+        require(file.absoluteFile == file.canonicalFile)
+    }
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    fun hash() = digest.digest().joinToString("") { "%02x".format(it) }
+    if (!upload) {
+        require(file.isFile)
+        val fd = android.system.Os.open(file.path,android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_NOFOLLOW or android.system.OsConstants.O_CLOEXEC,0)
+        try {
+            val size = android.system.Os.fstat(fd).st_size
+            socket.line(JSONObject().put("size",size))
+            val out = java.security.DigestOutputStream(socket.outputStream,digest)
+            val count = java.io.FileInputStream(fd).copyTo(out,65536)
+            check(count == size)
+            socket.outputStream.write(hash().toByteArray())
+        } finally { android.system.Os.close(fd) }
+        return
+    }
+    fun stopped() = host.getSystemService(android.app.ActivityManager::class.java).runningAppProcesses
+        ?.none { it.processName == host.packageName + ":game" } == true
+    val size = request.getLong("size")
+    require(size >= 0 && stopped() && !file.exists() && file.parentFile!!.isDirectory)
+    val temp = java.io.File.createTempFile(".luna-transfer-", ".part",file.parentFile)
+    try {
+        socket.line(JSONObject().put("ready",true))
+        val buffer = ByteArray(65536)
+        var left = size
+        java.io.FileOutputStream(temp).use { output ->
+            while (left > 0) {
+                val n = socket.inputStream.read(buffer,0,minOf(buffer.size.toLong(),left).toInt())
+                check(n > 0)
+                output.write(buffer,0,n)
+                digest.update(buffer,0,n)
+                left -= n
+            }
+            output.fd.sync()
+        }
+        val actual = hash()
+        check(stopped() && actual == request.getString("sha256") && file.canonicalFile == file.absoluteFile)
+        // Android may deny hard links. Reserve the name exclusively before
+        // replacing our empty placeholder with the verified same-directory file.
+        check(file.createNewFile())
+        if (!temp.renameTo(file)) {
+            file.delete()
+            error("Could not publish upload")
+        }
+        socket.line(JSONObject().put("size",size).put("sha256",actual))
+    } finally { temp.delete() }
 }

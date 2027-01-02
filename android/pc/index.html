@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+    <meta charset="UTF-8" />
+    <meta
+        http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'"
+    />
+    <title>Luna Link</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            background: #0d111b;
+            color: #e7eefc;
+            font:
+                14px 'Segoe UI',
+                'Microsoft YaHei',
+                sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+        header,
+        nav,
+        section,
+        footer,
+        .row,
+        .line {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        header,
+        footer {
+            background: #151c2c;
+            padding: 18px 24px;
+        }
+        header strong {
+            font-size: 21px;
+            letter-spacing: 0.5px;
+            margin-right: auto;
+        }
+        b {
+            color: #ff90bd;
+        }
+        button,
+        select,
+        input {
+            font: inherit;
+            background: #202b40;
+            color: inherit;
+            border: 1px solid #33415a;
+            border-radius: 7px;
+            padding: 8px 13px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #374865;
+        }
+        button:disabled {
+            opacity: 0.45;
+            cursor: default;
+        }
+        .primary {
+            background: #f290bc;
+            color: #220d1e;
+            border-color: transparent;
+            font-weight: bold;
+        }
+        .primary:hover {
+            background: #ffb2d6;
+        }
+        main {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            padding: 22px 24px;
+            flex: 1;
+        }
+        section {
+            margin-bottom: 16px;
+        }
+        nav {
+            margin-bottom: 12px;
+            color: #b0bed6;
+        }
+        nav button,
+        .row button {
+            background: none;
+            border: 0;
+            padding: 5px 8px;
+            color: #accafe;
+        }
+        nav button:hover,
+        .row button:hover {
+            color: white;
+            background: #29354c;
+        }
+        .row {
+            padding: 10px;
+            border-bottom: 1px solid #242e41;
+            flex-wrap: nowrap;
+        }
+        .row:hover {
+            background: #1b2435;
+        }
+        .row .name {
+            text-align: left;
+            color: #edf3ff;
+            flex: 1;
+            overflow-wrap: anywhere;
+        }
+        .row small {
+            width: 90px;
+            color: #a2b0c9;
+        }
+        #list {
+            overflow: auto;
+            flex: 1;
+            border-top: 1px solid #34415a;
+        }
+        footer {
+            font-size: 13px;
+            color: #b6c7dd;
+            overflow-wrap: anywhere;
+        }
+        #intro {
+            margin: auto;
+            max-width: 480px;
+            line-height: 2;
+            color: #adbed9;
+        }
+        h1 {
+            font-size: 30px;
+            color: white;
+            font-weight: 550;
+        }
+        dialog {
+            width: min(780px, 92vw);
+            background: #171f30;
+            color: white;
+            border: 1px solid #3c4b67;
+            border-radius: 14px;
+            padding: 22px;
+        }
+        dialog::backdrop {
+            background: #030915ad;
+        }
+        textarea,
+        input {
+            width: 100%;
+            cursor: text;
+            margin: 14px 0;
+        }
+        textarea {
+            height: 55vh;
+            background: #090e18;
+            color: white;
+            font:
+                14px/1.6 Consolas,
+                monospace;
+            padding: 12px;
+            border: none;
+        }
+        [hidden] {
+            display: none !important;
+        }
+    </style>
+    <header>
+        <strong><b>◒</b> Luna Link</strong
+        ><select id="device"></select
+        ><button id="scan">刷新设备</button><button id="connect" class="primary">连接</button>
+    </header>
+    <div id="intro">
+        <b>LUNA &nbsp; / &nbsp; ANDROID</b>
+        <h1>在电脑上操作手机里的 Luna</h1>
+        1　安装 Android Platform Tools，连接并授权 USB 调试。<br />
+        2　在手机启动器的设置里打开「远程测试」。<br />
+        3　选择设备并连接，启动游戏后将自动打开串流窗口。
+    </div>
+    <main hidden>
+        <section>
+            <strong>实例文件</strong
+            ><select id="instance"></select
+            ><button id="reload">刷新</button>
+            <button id="neo" class="primary" style="margin-left: auto">打开启动器 ↗</button
+            ><button id="game" disabled>游戏未运行</button>
+        </section>
+        <nav></nav>
+        <section>
+            <button id="upload">↑ 上传文件</button><button id="new">新建文本</button
+            ><button id="mkdir">新建目录</button>
+        </section>
+        <div id="list"></div>
+    </main>
+    <footer>等待连接</footer>
+    <dialog>
+        <strong id="title"></strong><input maxlength="220" /><textarea spellcheck="false"></textarea>
+        <div class="line">
+            <span id="error" style="margin-right: auto; color: #ffa5b3"></span
+            ><button id="cancel">取消</button><button class="primary" id="save">确定</button>
+        </div>
+    </dialog>
+    <script src="hub.js"></script>
+</html>

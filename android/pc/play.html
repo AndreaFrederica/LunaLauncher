@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+    <meta charset="UTF-8" />
+    <meta
+        http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src blob:; style-src 'unsafe-inline'"
+    />
+    <title>Luna Play</title>
+    <style>
+        body {
+            margin: 0;
+            background: #04060a;
+            color: #bdc9df;
+            font:
+                13px 'Segoe UI',
+                'Microsoft YaHei';
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            user-select: none;
+        }
+        header {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            background: #161d2a;
+            padding: 10px 16px;
+        }
+        b {
+            color: #ff9cc9;
+        }
+        small {
+            margin-left: auto;
+            font-size: 12px;
+        }
+        main {
+            min-height: 0;
+            flex: 1;
+            display: grid;
+            place-items: center;
+            overflow: hidden;
+            position: relative;
+        }
+        img {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+        button {
+            background: #29364b;
+            border: none;
+            color: white;
+            border-radius: 5px;
+            padding: 5px 10px;
+            cursor: pointer;
+        }
+    </style>
+    <header>
+        <b>◒　Luna Play</b><span>正在等待游戏画面</span><small>点击菜单 · 游戏内点击锁定鼠标 · F8 释放</small
+        ><button>全屏</button>
+    </header>
+    <main><img hidden draggable="false" /></main>
+    <script src="play.js"></script>
+</html>

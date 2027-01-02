@@ -15,6 +15,7 @@ const renderers = ['inherit','gl4es','krypton','mobileglues','mobileglues-angle'
 const usage = `node scripts/android_remote.mjs SERIAL COMMAND [args...]
 agent INSTANCE | state INSTANCE | frame INSTANCE [label] | video INSTANCE [fps]
 stdout INSTANCE | stderr INSTANCE | stdin INSTANCE TEXT
+upload INSTANCE LOCAL PATH | download INSTANCE PATH LOCAL
 click INSTANCE X Y | look INSTANCE DX DY | keys INSTANCE CODE[,CODE...] ms
 catalog [prefix] | call OPERATION [JSON] | request METHOD [JSON]
 JSON may be an object, @file.json or - for stdin
@@ -263,11 +264,21 @@ function launchRecord() {
   return match && {launchId:match[1],state:match[2]};
 }
 let task, instance, gamePid, launchId;
+import {transfer} from '../android/pc/wire.mjs';
+
 async function step([op,...a], index) {
   const [id, value] = a;
   const count = n => assert.equal(a.length,n,'Wrong arguments for ' + op);
   if (!pinned) await authorized();
   switch (op) {
+    case 'upload':
+    case 'download': {
+      count(3);
+      const port = adb('forward','tcp:0','localabstract:' + app + '.control').toString().trim();
+      try {
+        return await transfer(port,op,id,...(op==='upload'?[a[2],value]:[value,a[2]]));
+      } finally { adb('forward','--remove','tcp:'+port); }
+    }
     case 'state':
       count(1);
       return gameCommand(op,id);

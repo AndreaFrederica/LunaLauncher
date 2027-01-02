@@ -773,7 +773,12 @@ bool AccountList::hasFullDeveloperAccess() const
 
 bool AccountList::canAddThirdPartyAccount() const
 {
+#ifdef Q_OS_ANDROID
+    // LaunchController checks ownership independently for third-party accounts.
+    return true;
+#else
     return !DeveloperMode::isEnabled() || hasFullDeveloperAccess();
+#endif
 }
 
 QString AccountList::restrictedOfflineName() const

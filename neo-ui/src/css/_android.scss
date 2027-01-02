@@ -157,3 +157,29 @@ body.platform-android {
     .android-controls select { width: 100%; }
   }
 }
+
+// MainActivity already insets the WebView for Android system bars and the IME.
+@media (max-width: 599px) and (orientation: portrait) {
+  :root[data-neo-shell="pcl"] body.platform-android {
+    .phone-bottom-nav {
+      > .system-bar { top: auto; bottom: 0; box-shadow: 0 -2px 8px #00224b24; }
+      > .xmcl-main { top: 0; bottom: 48px; }
+    }
+    .phone-bottom-launch .pcl-launch-grid {
+      overflow: hidden;
+      > .pcl-launch-right {
+        order: 0; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+        > .pcl-card { flex-shrink: 0; }
+      }
+      > .pcl-classic-nav, > .pcl-launch-left {
+        order: 3; max-height: 52%; overflow-y: auto; overscroll-behavior: contain;
+        border: 0; border-top: 1px solid var(--pcl-border); box-shadow: 0 -3px 10px #0002;
+        > * { flex-shrink: 0; }
+      }
+      .pcl-classic-nav__account-menu, .pcl-account-menu { position: static; max-height: 20vh; overflow-y: auto; }
+      .pcl-classic-nav__actions { padding: 4px 0 0; border-bottom: 0; }
+      .pcl-classic-nav__actions button { justify-content: center; }
+      .pcl-input-panel { flex: none; }
+    }
+  }
+}

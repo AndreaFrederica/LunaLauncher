@@ -73,7 +73,7 @@ internal class GameDevices(
     }
 
     private fun syncCapture() {
-        val grab = mouseId != null && Input.grabbed && root.hasWindowFocus()
+        val grab = mouseId != null && SdlBridge.grabbed() && root.hasWindowFocus()
         if (!grab && (capturing || root.hasPointerCapture())) root.releasePointerCapture()
         if (grab && !capturing) {
             root.requestFocus()
@@ -112,9 +112,17 @@ internal class GameDevices(
         else emit(e.deviceId,glfw,down,e.scanCode,mods)
         val char = e.unicodeChar
         if (down && !e.isCtrlPressed && !e.isMetaPressed && char in 32..65535 && char != 127) {
-            Input.nativeSendChar(char.toChar())
+            if (SdlBridge.getSdlEnabled()) org.libsdl.app.SDLActivity.onNativeTextInput(char.toChar().toString())
+            else { Input.nativeSendCharMods(char.toChar(), mods); Input.nativeSendChar(char.toChar()) }
         }
         return true
+    }
+
+    fun leaveViewport(id: Int) {
+        if (mouseId != id) return
+        mouseKnown = false
+        // Composite devices can also own keyboard keys. Release only mouse buttons.
+        for (code in -5..-1) emit(id,code,false,0,0)
     }
 
     fun mouse(e: MotionEvent, relative: Boolean = false): Boolean {
@@ -126,19 +134,21 @@ internal class GameDevices(
         val action = e.actionMasked
         if (action == MotionEvent.ACTION_CANCEL) { onInputDeviceRemoved(id); return true }
         if (action == MotionEvent.ACTION_SCROLL) {
+            if (SdlBridge.getSdlEnabled()) org.libsdl.app.SDLActivity.onNativeMouse(0, action,
+                e.getAxisValue(MotionEvent.AXIS_HSCROLL), e.getAxisValue(MotionEvent.AXIS_VSCROLL), false)
             Input.nativeSendScroll(e.getAxisValue(MotionEvent.AXIS_HSCROLL).toDouble(),
                 e.getAxisValue(MotionEvent.AXIS_VSCROLL).toDouble())
             return true
         }
         if (action == MotionEvent.ACTION_HOVER_EXIT) return true
         if (relative) {
-            if (action == MotionEvent.ACTION_MOVE && Input.grabbed) {
+            if (action == MotionEvent.ACTION_MOVE && SdlBridge.grabbed()) {
                 for (i in 0 until e.historySize) cursor(e.getHistoricalX(i),e.getHistoricalY(i),true)
                 cursor(e.x,e.y,true)
             }
             mouseKnown = false
         } else {
-            if (!Input.grabbed) cursor(e.x,e.y,false)
+            if (!SdlBridge.grabbed()) cursor(e.x,e.y,false)
             else if (mouseKnown) cursor(e.x-mouseX,e.y-mouseY,true)
             mouseX=e.x; mouseY=e.y; mouseKnown=true
         }
@@ -197,6 +207,13 @@ internal class GameDevices(
             KeyEvent.KEYCODE_DPAD_RIGHT to 12, KeyEvent.KEYCODE_DPAD_DOWN to 13,
             KeyEvent.KEYCODE_DPAD_LEFT to 14, KeyEvent.KEYCODE_BUTTON_L2 to 15,
             KeyEvent.KEYCODE_BUTTON_R2 to 16)
+        fun androidKey(glfw: Int): Int? = when (glfw) {
+            in 65..90 -> KeyEvent.KEYCODE_A + glfw - 65
+            in 48..57 -> KeyEvent.KEYCODE_0 + glfw - 48
+            in 290..301 -> KeyEvent.KEYCODE_F1 + glfw - 290
+            in 320..329 -> KeyEvent.KEYCODE_NUMPAD_0 + glfw - 320
+            else -> keyboardMapping.entries.firstOrNull { it.value == glfw }?.key
+        }
         private val keyboardMapping=mapOf(
             KeyEvent.KEYCODE_SPACE to 32, KeyEvent.KEYCODE_APOSTROPHE to 39, KeyEvent.KEYCODE_COMMA to 44,
             KeyEvent.KEYCODE_MINUS to 45, KeyEvent.KEYCODE_PERIOD to 46, KeyEvent.KEYCODE_SLASH to 47,

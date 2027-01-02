@@ -46,6 +46,8 @@ export interface NeoUiPreferences {
   /** Shared width of PCL page navigation columns, in CSS pixels. */
   pclPageNavWidth: number;
   pclNavLayout: 'pcl' | 'mmc-classic';
+  androidBottomNavigation: boolean;
+  androidBottomLaunch: boolean;
   pclVerticalNavigation: boolean;
   pclMainNavigationText: boolean;
   pclClassicSide: 'left' | 'right';
@@ -143,6 +145,8 @@ const defaults: NeoUiPreferences = {
   pclBaseFontSize: 14,
   pclPageNavWidth: 220,
   pclNavLayout: 'mmc-classic',
+  androidBottomNavigation: true,
+  androidBottomLaunch: true,
   pclVerticalNavigation: false,
   pclMainNavigationText: true,
   pclClassicSide: 'right',
@@ -313,6 +317,8 @@ function normalizeLoaded(value: any): NeoUiPreferences {
     if (typeof merged.pclMainNavigationText !== 'boolean') {
       merged.pclMainNavigationText = defaults.pclMainNavigationText;
     }
+    merged.androidBottomNavigation = merged.androidBottomNavigation !== false;
+    merged.androidBottomLaunch = merged.androidBottomLaunch !== false;
     if (typeof merged.pclVerticalNavigation !== 'boolean') {
       merged.pclVerticalNavigation = defaults.pclVerticalNavigation;
     }

@@ -1,11 +1,11 @@
 <template>
-<q-dialog v-model="loginShown" @hide="loginForm.password = ''">
+<q-dialog v-model="loginShown" :persistent="loginBusy" @hide="loginForm.password = ''">
       <q-card class="pcl-dialog pcl-login-dialog">
         <q-card-section>
           <div class="pcl-kicker">{{ t('account.login') }}</div>
           <h3>{{ t('account.add') }}</h3>
         </q-card-section>
-        <q-card-section class="pcl-login-body">
+        <q-card-section v-if="!($q.platform.is.android && loginBusy)" class="pcl-login-body">
           <label class="pcl-login-field">
             <span>{{ t('account.loginMethod') }}</span>
             <PclSelect v-model="loginType" :disabled="loginBusy" @update:model-value="loginForm.username = ''; loginForm.password = ''; loginError = ''" :options="loginTypes" />
@@ -61,7 +61,7 @@
               <PclSelect v-model="loginForm.microsoftMode" :options="microsoftModes" />
             </label>
             <PclHint theme="blue">
-              {{ loginForm.microsoftMode === 'oauth' ? 'The browser will open and return locally; no code is required.' : 'A device code will be shown for entry in the browser.' }}
+              {{ loginForm.microsoftMode === 'oauth' ? t('account.browserHint') : t('account.deviceHint') }}
             </PclHint>
             <label class="pcl-login-field">
               <span>{{ t('account.profileName') }}</span>
@@ -71,16 +71,16 @@
         </q-card-section>
         <div v-if="loginBusy" class="pcl-login-progress">
           <div class="pcl-login-progress__head"><PclLoading inline /><span>{{ loginStatus || t('account.checkingStatus') }}</span></div>
-          <div v-for="step in loginSteps.slice(0, 8)" :key="step.id || step.label" class="pcl-login-progress__step">
+          <div v-for="step in ($q.platform.is.android && loginDeviceUrl ? [] : loginSteps.slice(0, 8))" :key="step.id || step.label" class="pcl-login-progress__step">
             <span class="pcl-login-progress__dot" :class="step.state" />
             <span>{{ step.label || step.status || t('account.checking') }}</span>
             <small>{{ step.status || step.details || '' }}</small>
           </div>
         </div>
         <div v-if="loginDeviceUrl" class="pcl-login-device">
-          <div class="pcl-login-device__label">{{ loginDeviceCode ? t('account.browserCode') : t('account.browserOpened') }}</div>
+          <div class="pcl-login-device__label">{{ loginDeviceCode ? t('account.browserCode') : ($q.platform.is.android ? t('account.openBrowser') : t('account.browserOpened')) }}</div>
           <code v-if="loginDeviceCode" class="pcl-login-device__code">{{ loginDeviceCode }}</code>
-          <code class="pcl-login-device__url">{{ loginDeviceUrl }}</code>
+          <code class="pcl-login-device__url">{{ $q.platform.is.android ? loginDeviceUrl.split(/[?#]/)[0] : loginDeviceUrl }}</code>
           <div class="pcl-actions">
             <PclButton size="sm" icon="external-link" @click="openDeviceUrl">{{ t('account.openBrowser') }}</PclButton>
             <PclButton v-if="loginDeviceCode" size="sm" icon="copy" @click="copyDeviceCode">{{ t('account.copyCode') }}</PclButton>
@@ -110,3 +110,11 @@ async function registerUnifiedPass() {
   catch (e) { loginError.value = String(e); }
 }
 </script>
+<style scoped>
+@media (max-width: 600px), (max-height: 520px) {
+  .pcl-login-dialog { max-height: 90dvh; overflow-y: auto; }
+  .pcl-login-dialog .pcl-login-device { margin: 0 12px; min-width: 0; }
+  .pcl-login-device__url { overflow-wrap: anywhere; white-space: normal; }
+  .pcl-login-device .pcl-actions { display: flex; flex-wrap: wrap; }
+}
+</style>

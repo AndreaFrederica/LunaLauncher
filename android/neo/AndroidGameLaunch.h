@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
+#include "DeveloperMode.h"
 #include "launch/LaunchStep.h"
 #include "launch/LaunchTask.h"
 #include "minecraft/MinecraftInstance.h"
+#include "minecraft/LaunchProfile.h"
+#include "minecraft/launch/AuthenticationArguments.h"
+#include "minecraft/PackProfile.h"
 #include "minecraft/auth/AuthSession.h"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -48,6 +52,13 @@ class AndroidGameLaunch final : public LaunchStep {
         else emitSucceeded();
     }
 public:
+    // The Android test button uses an offline identity, not a cache-only launch.
+    static bool allowsDownloads(const AuthSessionPtr& auth) {
+        if (auth->localYggdrasilFallback) return false;
+        if (auth->launchMode != LaunchMode::Offline) return true;
+        return DeveloperMode::isEnabled() && auth->player_name == QLatin1String(DeveloperMode::restrictedAccountName);
+    }
+
     AndroidGameLaunch(LaunchTask* parent, AuthSessionPtr auth, MinecraftTarget::Ptr toJoin)
         : LaunchStep(parent), session(auth), target(toJoin) {}
     bool canAbort() const override { return true; }
@@ -60,8 +71,18 @@ public:
     void executeTask() override { emit readyForLaunch(); }
     void proceed() override {
         auto* mc = dynamic_cast<MinecraftInstance*>(m_parent->instance());
-        if (!mc || mc->getMainClass() != "net.minecraft.client.main.Main" || session->unifiedPass || session->yggdrasil) {
-            finish(-1, tr("The Android Java 17 runtime currently supports vanilla Minecraft with standard authentication."));
+        if (!mc || !mc->getPackProfile() || !mc->getPackProfile()->getProfile()) {
+            finish(-1, tr("Missing Minecraft launch profile."));
+            return;
+        }
+        const auto entry = mc->getMainClass();
+        if (entry.isEmpty() || entry.startsWith('-') || entry.startsWith('@') || entry.contains(QChar::Null)) {
+            finish(-1, tr("Missing or invalid Java main class."));
+            return;
+        }
+        const auto authArgs = authenticationArguments(session);
+        if ((session->unifiedPass || session->yggdrasil) && authArgs.isEmpty()) {
+            finish(-1, tr("The required authentication agent is missing."));
             return;
         }
         const auto path = qEnvironmentVariable("LUNA_ANDROID_FILES") + "/game.sock";
@@ -72,13 +93,24 @@ public:
         }
         connect(&deadline, &QTimer::timeout, this, [this] { finish(-1, tr("Timed out opening Android game surface")); });
         deadline.start(90000);
-        connect(&server, &QLocalServer::newConnection, this, [this, mc] {
+        connect(&server, &QLocalServer::newConnection, this, [this, mc, entry, authArgs] {
             if (peer) { server.nextPendingConnection()->deleteLater(); return; }
             peer = server.nextPendingConnection();
             deadline.stop();
-            QJsonObject request{{"instance",mc->uuid().isEmpty() ? mc->id() : mc->uuid()}, {"directory",mc->gameRoot()}, {"main",mc->getMainClass()},
+            const auto profile = mc->getPackProfile()->getProfile();
+            QJsonArray majors;
+            if (profile) {
+                if (profile->recommendedJavaMajor() > 0)
+                    majors.append(profile->recommendedJavaMajor());
+                for (int major : profile->getCompatibleJavaMajors())
+                    if (!majors.contains(major)) majors.append(major);
+            }
+            QJsonObject request{{"allowRuntimeDownload", allowsDownloads(session)},
+                {"javaMajors", majors}, {"instance",mc->uuid().isEmpty() ? mc->id() : mc->uuid()}, {"directory",mc->gameRoot()}, {"main",entry},
+                {"jvmArguments",QJsonArray::fromStringList(authArgs + mc->extraArguments())},
                 {"classpath",QJsonArray::fromStringList(mc->getClassPath())},
                 {"arguments",QJsonArray::fromStringList(mc->processMinecraftArgs(session, target))}};
+            emit logLine("Android main class: " + entry, MessageLevel::Launcher);
             peer->write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
             connect(peer, &QLocalSocket::disconnected, this, [this]{ onDisconnect(); });
             connect(peer, &QLocalSocket::readyRead, this, [this]{
@@ -88,6 +120,10 @@ public:
                         pid = msg["pid"].toInt();
                         m_parent->setPid(pid);
                         m_parent->instance()->setMinecraftRunning(true);
+                        const int width = msg["surfaceWidth"].toInt();
+                        const int height = msg["surfaceHeight"].toInt();
+                        if (width > 0 && height > 0)
+                            emit logLine(QStringLiteral("Android Surface: %1 x %2").arg(width).arg(height), MessageLevel::Launcher);
                         emit logLine("Android renderer: " + msg["renderer"].toString(), MessageLevel::Launcher);
                     }
                     if (msg.contains("exit")) { finish(msg["exit"].toInt(-1),msg["error"].toString()); return; }

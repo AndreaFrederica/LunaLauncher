@@ -238,6 +238,7 @@ class CleanroomListLoadTask : public Task {
 struct CleanroomPackage {
     QJsonArray components;
     QMap<QString, QJsonObject> patches;
+    QMap<QString, QByteArray> localLibraries;
 };
 
 Result<QByteArray> readArchiveFile(MMCZip::ArchiveReader& archive, const QString& path)
@@ -274,6 +275,8 @@ Result<CleanroomPackage> parseCleanroomPackage(const QString& uid, const QString
     bool hasMinecraft = false;
     bool hasLwjgl3 = false;
     bool hasLoader = false;
+    bool inheritsMinecraft = false;
+    QSet<QString> seen;
     for (const auto& componentValue : componentValues.toArray()) {
         if (!componentValue.isObject()) {
             return std::unexpected(QObject::tr("Instance package contains an invalid component entry."));
@@ -289,11 +292,21 @@ Result<CleanroomPackage> parseCleanroomPackage(const QString& uid, const QString
         if (packageUid == QLatin1String("net.minecraftforge")) {
             normalizedUid = uid;
         }
-        if (package.patches.contains(normalizedUid)) {
+        if (seen.contains(normalizedUid)) {
             return std::unexpected(QObject::tr("Instance package contains duplicate component %1.").arg(normalizedUid));
         }
 
-        TRY_INTO(auto& patch, readArchiveJson(archive, QStringLiteral("patches/%1.json").arg(packageUid)))
+        seen.insert(normalizedUid);
+        const auto patchPath = QStringLiteral("patches/%1.json").arg(packageUid);
+        // New Cleanroom packs inherit the stock Minecraft component and override
+        // its org.lwjgl dependency with a version 3 patch under the original UID.
+        if (uid == QLatin1String(Meta::Cleanroom::uid) && packageUid == "net.minecraft"
+            && component.value("version").toString() == CLEANROOM_MINECRAFT_VERSION && !archive.goToFile(patchPath)) {
+            hasMinecraft = inheritsMinecraft = true;
+            package.components.append(component);
+            continue;
+        }
+        TRY_INTO(auto& patch, readArchiveJson(archive, patchPath))
         component.insert("uid", normalizedUid);
         patch.insert("uid", normalizedUid);
 
@@ -306,10 +319,23 @@ Result<CleanroomPackage> parseCleanroomPackage(const QString& uid, const QString
             component.insert("cachedName", Meta::Cleanroom::name(uid));
             patch.insert("name", Meta::Cleanroom::name(uid));
             patch.insert("type", cleanroomVersionType(requestedVersion));
+            for (const auto& value : patch.value("libraries").toArray()) {
+                const auto lib = value.toObject();
+                if (lib.value("MMC-hint").toString() != "local")
+                    continue;
+                const auto parts = lib.value("name").toString().split(':');
+                if (parts.size() != 3 || !validVersion(parts[1]) || parts[2] != "999999.0-empty")
+                    return std::unexpected(QObject::tr("Invalid loader placeholder library."));
+                const auto name = parts[1] + "-" + parts[2] + ".jar";
+                TRY_INTO(const auto& bytes, readArchiveFile(archive, "libraries/" + name))
+                package.localLibraries.insert(name, bytes);
+            }
             hasLoader = true;
         } else if (normalizedUid == QLatin1String("net.minecraft")) {
             hasMinecraft = true;
-        } else if (normalizedUid == QLatin1String("org.lwjgl3")) {
+        } else if (normalizedUid == QLatin1String("org.lwjgl3") ||
+                   (uid == QLatin1String(Meta::Cleanroom::uid) && normalizedUid == "org.lwjgl"
+                    && patch.value("version").toString().startsWith("3."))) {
             hasLwjgl3 = true;
         }
 
@@ -317,7 +343,7 @@ Result<CleanroomPackage> parseCleanroomPackage(const QString& uid, const QString
         package.patches.insert(normalizedUid, patch);
     }
 
-    if (!hasMinecraft || !hasLwjgl3 || !hasLoader) {
+    if (!hasMinecraft || !hasLwjgl3 || !hasLoader || (inheritsMinecraft && !package.patches.contains("org.lwjgl"))) {
         return std::unexpected(QObject::tr("Instance package is missing its Minecraft, LWJGL 3, or loader component."));
     }
     return package;
@@ -469,7 +495,13 @@ Result<> applyCleanroomPackage(const QString& instanceRoot, const QString& loade
             return std::unexpected(QObject::tr("%1 requires Minecraft %2.").arg(Meta::Cleanroom::name(loaderUid), CLEANROOM_MINECRAFT_VERSION));
         if (conflicts.contains(currentUid) && !currentComponent.value("disabled").toBool())
             return std::unexpected(QObject::tr("%1 conflicts with the installed component %2.").arg(Meta::Cleanroom::name(loaderUid), currentUid));
-        if (currentUid == QLatin1String("org.lwjgl")) {
+        if (currentUid == "org.lwjgl" && !incomingComponents.contains(currentUid))
+            continue;
+        if (currentUid == "org.lwjgl3" && incomingComponents.contains("org.lwjgl"))
+            continue;
+        if (currentUid == "net.minecraft" && !patches.contains(currentUid)) {
+            mergedComponents.append(currentComponent);
+            replacedComponents.insert(currentUid);
             continue;
         }
 
@@ -515,7 +547,16 @@ Result<> applyCleanroomPackage(const QString& instanceRoot, const QString& loade
         backups.append(backup);
     }
 
+    for (auto it = package.localLibraries.cbegin(); it != package.localLibraries.cend(); ++it) {
+        TRY_INTO(const auto& backup, backupFile(FS::PathCombine(instanceRoot, "libraries", it.key())))
+        backups.append(backup);
+    }
     auto writeChanges = [&]() -> Result<> {
+        for (auto it = package.localLibraries.cbegin(); it != package.localLibraries.cend(); ++it) {
+            const auto path = FS::PathCombine(instanceRoot, "libraries", it.key());
+            if (!writeFile(path, it.value()))
+                return std::unexpected(QObject::tr("Failed to write %1.").arg(path));
+        }
         for (auto it = patches.cbegin(); it != patches.cend(); ++it) {
             const auto path = FS::PathCombine(instanceRoot, "patches", it.key() + ".json");
             if (!writeJsonFile(path, QJsonDocument(it.value()))) {
@@ -525,7 +566,7 @@ Result<> applyCleanroomPackage(const QString& instanceRoot, const QString& loade
         if (!writeJsonFile(packPath, QJsonDocument(packRoot))) {
             return std::unexpected(QObject::tr("Failed to write %1.").arg(packPath));
         }
-        if (QFile::exists(legacyLwjglPatch) && !QFile::remove(legacyLwjglPatch)) {
+        if (!patches.contains("org.lwjgl") && QFile::exists(legacyLwjglPatch) && !QFile::remove(legacyLwjglPatch)) {
             return std::unexpected(QObject::tr("Failed to remove obsolete patch %1.").arg(legacyLwjglPatch));
         }
         return {};

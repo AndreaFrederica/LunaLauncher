@@ -1290,7 +1290,13 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         {
             // Meta URL
         m_settings->registerSetting("MetaURLOverride", "");
+#ifdef Q_OS_ANDROID
+        // Keep the optional resource proxy out of cold metadata loads. Authentication
+        // and its account cache can still start the local service independently.
+        m_settings->registerSetting("LocalServiceCache", false);
+#else
         m_settings->registerSetting("LocalServiceCache", true);
+#endif
         m_settings->registerSetting("YggdrasilAccountCache", true);
         m_settings->registerSetting("LocalYggdrasilExternal", false);
         m_settings->registerSetting("LocalYggdrasilPort", 25585);

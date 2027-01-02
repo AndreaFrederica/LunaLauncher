@@ -47,26 +47,47 @@ for previous in ("qtLibs", "qtNative/x86_64", "qtNative/arm64-v8a"):
         break
 else:
     sys.exit("Missing Qt JNI source directory in Gradle template")
-replace(gradle, "dependencies {", """dependencies {
-    implementation(fileTree("qtJars") { include("*.jar") })""")
+for dependency in ('"org.tukaani:xz:1.10"', '"org.apache.commons:commons-compress:1.28.0"',
+                   'fileTree("qtJars") { include("*.jar") }'):
+    if f"implementation({dependency})" not in gradle.read_text(encoding="utf-8"):
+        replace(gradle, "dependencies {", "dependencies {\n    implementation(" + dependency + ")")
 replace(src / "AndroidManifest.xml", "    <application", """    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application""")
-replace(src / "AndroidManifest.xml", "        <activity", """        <service android:name=".LauncherService"
+if 'android:name=".LauncherService"' not in (src / 'AndroidManifest.xml').read_text():
+    replace(src / "AndroidManifest.xml", "        <activity", """        <service android:name=".LauncherService"
             android:process=":launcher" android:exported="false">
             <meta-data android:name="android.app.lib_name" android:value="LunaBackend" />
             <meta-data android:name="android.app.arguments" android:value="--mcp" />
             <meta-data android:name="android.app.background_running" android:value="true" />
         </service>
         <activity""")
+tests = app / "src/test/java/org/lunalauncher/neo"
+tests.mkdir(parents=True, exist_ok=True)
+shutil.copyfile("android/neo/test/LoaderLaunchTest.kt", tests / "LoaderLaunchTest.kt")
+for name in ("JavaRuntimes.java", "RuntimeManager.java", "RuntimeProbe.java"):
+    shutil.copyfile(Path("android/neo") / name, src / "java/org/lunalauncher/neo" / name)
+(src / "assets").mkdir(exist_ok=True)
+shutil.copyfile("android/neo/java-runtimes.json", src / "assets/java-runtimes.json")
+if 'android:name=".RuntimeManager"' not in (src / 'AndroidManifest.xml').read_text():
+    replace(src / 'AndroidManifest.xml', '        <activity', '''        <activity android:name=".RuntimeManager" android:exported="false" android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|uiMode" />
+        <activity android:name=".RuntimeProbe" android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|uiMode" android:process=":jreprobe" android:exported="false" />
+        <activity''')
 shutil.copyfile("android/neo/MainActivity.kt", src / "java/org/lunalauncher/neo/MainActivity.kt")
 if 'android:name=".RemoteHostService"' not in (src / 'AndroidManifest.xml').read_text():
     replace(src / 'AndroidManifest.xml', '        <activity', '''        <service android:name=".RemoteHostService" android:exported="false" />
         <activity''')
+# The embedded Java 8/21 Android runtimes do not preserve Android heap tags.
+replace(src / "AndroidManifest.xml", '    <application', '    <application android:allowNativeHeapPointerTagging="false"')
+# Reopening the launcher icon must not clear an active game above it.
+replace(src / "AndroidManifest.xml", 'android:launchMode="singleTask"', 'android:launchMode="singleTop"')
 if 'android:name=".GameActivity"' not in (src / 'AndroidManifest.xml').read_text():
     replace(src / 'AndroidManifest.xml', '        <activity', """        <activity android:name=".GameActivity" android:exported="false" android:process=":game"
             android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" />
         <activity""")
+# The WebView overlay shares a process with HotSpot. HWUI worker threads can
+# access destroyed mutexes during System.exit. The SurfaceView renders independently.
 replace(src / 'AndroidManifest.xml', 'android:process=":game"', 'android:process=":game" android:theme="@style/LunaGame"')
+replace(src / 'AndroidManifest.xml', 'android:theme="@style/LunaGame"', 'android:theme="@style/LunaGame" android:hardwareAccelerated="false"')
 for qualifier, parent, items in [
     ('values', 'Theme.luna_neo_ui', ''),
     ('values-sw600dp-v27', 'android:style/Theme.Material.NoActionBar', """
@@ -94,7 +115,7 @@ for source in bindings.glob('*.java'):
     code = code.replace('import com.google.android.material.dialog.MaterialAlertDialogBuilder;', '')
     code = code.replace('MaterialAlertDialogBuilder', 'AlertDialog.Builder').replace('MaterialButton', 'Button')
     (dest/source.name).write_text(code, encoding='utf-8')
-for name in ('GameActivity.kt','GameWindow.kt','RemoteSession.kt','GameRemote.kt','SdlBridge.kt','GameDevices.kt','CallbackBridge.java','LunaActivity.java','JREUtils.java'):
+for name in ('LoaderLaunch.kt','GameActivity.kt','GameDisplay.kt','GameWindow.kt','RemoteSession.kt','GameRemote.kt','SdlBridge.kt','GameDevices.kt','CallbackBridge.java','LunaActivity.java','JREUtils.java'):
     shutil.copy2(Path('android/neo') / name,src/'java/org/lunalauncher/neo')
 jars = app / "qtJars"
 jars.mkdir(exist_ok=True)

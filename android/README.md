@@ -64,7 +64,7 @@ to build libssl_3 and libcrypto_3. To rebuild these explicitly run
 
 Game packaging also needs three local source paths. Set LUNA_ANDROID_RUNTIME_ROOT
 to the parent of runtime/asset-manifest.json (the verified Android Java 17,
-LWJGL 3.3.3, OpenAL and licenses tree used by the probe). Set LUNA_AMETHYST_ROOT
+LWJGL 3.3.3 and 3.4.1, OpenAL and licenses tree used by the probe). Set LUNA_AMETHYST_ROOT
 to the Amethyst-Android checkout at 28d6e12d68121b7dd75f2e841058a6b7cdfe4a29
 and LUNA_FCL_ROOT to FoldCraftLauncher at 965c23db648b6f2ac0690522f5db7dba4c1a6e95.
 The build compiles the Amethyst EGL and input sources with the NDK public
@@ -259,6 +259,70 @@ instance. Test with an installed vanilla 1.16.5 instance on an x86_64 AVD with
 4. Reset either field independently to inherit its global setting. The
    instance settings key uses the instance UUID with a legacy ID fallback.
 
-Launchers that require a different main class or third-party auth agents
-are unsupported. The test does not establish modpack, narrator or audio
-compatibility, or compatibility with newer Java runtimes.
+The test does not establish modpack, narrator or audio compatibility,
+third-party sign-in, or compatibility with newer Java runtimes.
+
+### Managed authentication on Android
+
+Open Settings → Account Management → Authentication services → Luna local
+authentication server. The desktop Yggdrasil service runs on demand from
+the APK's native directory. Its database, signing key and caches stay in
+the app's private Luna data directory. By default the listener uses a random
+loopback port. Enable external connections only when other devices should
+connect. Apply and restart reloads the listener and refreshes the user list.
+
+The Android packaging task builds the server for the selected Rust target.
+The APK verifier checks that libluna_yggdrasil.so is an executable PIE.
+To smoke-test a fresh install, open the service, check that the user list
+loads, then apply and restart with external connections disabled. Verify
+that the list still loads and that the service exits with the launcher.
+
+### SDL and Vulkan smoke test for 26.4.1
+
+1. Start the game on a physical Android device with Vulkan support. Compare
+   the Android Surface line in the launcher log with the landscape Surface
+   dimensions. Check the game log for the actual graphics backend. A selected
+   GL translation library can coexist with a game using native Vulkan.
+2. Verify that the title is upright, then tap Options and use the overlay Esc
+   button to return. Open the controller menu and toggle the mouse. Swipe to
+   move the arrow over Options and tap elsewhere to click at the arrow tip.
+   Switch back to direct touch, then quit from the title screen.
+3. Check for shader initialization errors. The NDK SPIRV-Tools sources supply
+   the version and options functions omitted from the bundled shaderc library.
+   This test covers title screen interaction only. World input, other drivers
+   and modded SDL loaders need separate tests.
+
+### Physical device screenshots
+
+With Luna GameActivity in the foreground, run
+
+```sh
+python scripts/android_game_capture.py DEVICE_SERIAL
+```
+
+The script saves six full-resolution PNGs ten seconds apart under
+`android/build/captures/`. Use `--count 1` for individual checkpoints.
+It checks foreground focus before and after each capture. A system dialog,
+keyboard or notification may appear in a screenshot, so review images locally
+before sharing. Collect the title screen, an interaction and the first frame
+after returning from Home for each run. Check for missing textures, blocked
+buttons and a frozen background. Check the launcher exit result separately.
+
+### Android display sizing
+
+Open **游戏画面 → 调整画面** in the Android launch settings or in an instance
+overview. Instances inherit the entire display profile by default. Changes
+apply on the next game start. Percentage mode scales the content area in
+both dimensions (75% by default, about 56% of the pixels). The render size
+is rounded to even pixels and clamped for small screens. Native mode keeps
+the original size. A fixed size keeps its aspect ratio and can leave bars.
+
+The preview shows a landscape screen. Drag the preview scene to position it
+or its lower right corner to resize it. Window zoom is independent of the
+render target. On tablets, percentage mode uses the current floating window
+content area. Controls stay at display density across the entire host view.
+
+For a 3200 × 1440 phone, a centered 1280 × 720 profile at 100% window zoom
+should show a 2560 × 1440 image with 320 pixels of padding on each side.
+Check the LunaGame log, the compositor source crop, and a real tap on a
+menu item. A full-resolution screenshot alone cannot verify the buffer size.

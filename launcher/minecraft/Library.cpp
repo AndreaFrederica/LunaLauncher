@@ -284,6 +284,12 @@ QList<Net::Request::Ptr> Library::getDownloads(const RuntimeContext& runtimeCont
             return true;
         const bool invalidCache = cached.exists() && ((size > 0 && cached.size() != size)
                                                      || (!sha1.isEmpty() && !matchesSha1(cached.filePath(), sha1)));
+#ifdef Q_OS_ANDROID
+        // Copied libraries may have no HTTP cache record. A verified immutable
+        // artifact is usable even when its original server is unreachable.
+        if (!stale && cached.isFile() && !sha1.isEmpty() && !invalidCache)
+            return true;
+#endif
         if (invalidCache) {
             entry->setETag({});
             entry->setRemoteChangedTimestamp({});

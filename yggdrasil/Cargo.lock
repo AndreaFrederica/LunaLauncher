@@ -3176,6 +3176,7 @@ dependencies = [
  "image",
  "rand 0.8.8",
  "rsa",
+ "rustix",
  "serde",
  "serde_json",
  "sha1",

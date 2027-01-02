@@ -155,6 +155,15 @@ impl Service {
             f.write_all(pem.as_bytes()).map_err(|_| Error::Internal)?;
             f.sync_all().map_err(|_| Error::Internal)?;
             drop(f);
+            // Android app sandboxes deny hard links. Keep atomic no-clobber
+            // publication within the same private directory on Android.
+            #[cfg(target_os = "android")]
+            let published = {
+                use rustix::fs::{renameat_with, RenameFlags, CWD};
+                renameat_with(CWD, &temp, CWD, &path, RenameFlags::NOREPLACE)
+                    .map_err(std::io::Error::from)
+            };
+            #[cfg(not(target_os = "android"))]
             let published = std::fs::hard_link(&temp, &path);
             let _ = std::fs::remove_file(&temp);
             match published {

@@ -68,7 +68,7 @@ private class OutputTap(number: Int) {
     }
 }
 
-internal class GameRemote(private val view: SurfaceView, private val instance: String,
+internal class GameRemote(private val view: SurfaceView, private val source: () -> android.view.Surface, private val instance: String,
                          private val action: (JSONObject,Boolean,Int) -> Unit) : Closeable {
     private val handler = Handler(Looper.getMainLooper())
     private val input = Os.pipe()
@@ -102,12 +102,12 @@ internal class GameRemote(private val view: SurfaceView, private val instance: S
                 val start = android.os.SystemClock.elapsedRealtime()
                 val (w,h) = ui {
                     check(view.isShown && view.hasWindowFocus())
-                    view.width to view.height
+                    view.holder.surfaceFrame.let { it.width() to it.height() }
                 }
                 val scale = minOf(1f,960f / w)
                 val frame = Bitmap.createBitmap((w*scale).toInt(),(h*scale).toInt(),Bitmap.Config.ARGB_8888)
                 val result = CompletableFuture<Int>()
-                PixelCopy.request(view, frame, { result.complete(it) }, handler)
+                PixelCopy.request(ui { source() }, frame, { result.complete(it) }, handler)
                 check(result.get(3,TimeUnit.SECONDS) == PixelCopy.SUCCESS)
                 check(!closed)
                 // EGL surfaces can have zero alpha even when the RGB image is valid.

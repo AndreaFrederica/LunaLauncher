@@ -28,12 +28,17 @@ JNIEXPORT jboolean JNICALL Java_org_lwjgl_glfw_CallbackBridge_prepare(JNIEnv* en
     close(fd);
     setbuf(stdout, NULL);
     setbuf(stderr, NULL);
-    const char* home = getenv("JAVA_HOME");
+    const char* home = getenv("LUNA_JAVA_LIB");
+    const char* suffix = "";
+    if (!home) {
+        home = getenv("JAVA_HOME");
+        suffix = "/lib";
+    }
     if (!home) return JNI_FALSE;
     const char* preload[] = {"server/libjvm.so", "libverify.so", "libjava.so", "libnet.so", "libnio.so", "libawt.so", "libawt_headless.so", NULL};
     char library[4096];
     for (int i = 0; preload[i]; ++i) {
-        snprintf(library, sizeof(library), "%s/lib/%s", home, preload[i]);
+        snprintf(library, sizeof(library), "%s%s/%s", home, suffix, preload[i]);
         if (!dlopen(library, RTLD_NOW | RTLD_GLOBAL)) {
             fprintf(stderr, "Failed to load %s: %s\n", library, dlerror());
             return JNI_FALSE;
@@ -52,4 +57,17 @@ JNIEXPORT jint JNICALL Java_org_lunalauncher_neo_SdlBridge_initGamepads(JNIEnv* 
     if (!ready || !init || !version) return 0;
     ready();
     return init(0x00002000u /* SDL_INIT_GAMEPAD */) ? version() : 0;
+}
+
+JNIEXPORT jboolean JNICALL Java_org_lunalauncher_neo_SdlBridge_relativeMouse(JNIEnv* env, jclass clazz) {
+    static void *(*focus)(void);
+    static _Bool (*relative)(void *);
+    if (!focus) {
+        void *sdl = dlopen("libSDL3.so", RTLD_NOW | RTLD_LOCAL);
+        if (!sdl) return JNI_FALSE;
+        relative = dlsym(sdl, "SDL_GetWindowRelativeMouseMode");
+        focus = dlsym(sdl, "SDL_GetKeyboardFocus");
+    }
+    void *window = focus ? focus() : NULL;
+    return window && relative && relative(window);
 }

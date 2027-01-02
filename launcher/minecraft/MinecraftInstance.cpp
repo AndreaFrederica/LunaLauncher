@@ -58,6 +58,7 @@
 #include "launch/steps/QuitAfterGameStop.h"
 #include "launch/steps/TextPrint.h"
 
+#include "minecraft/launch/AuthenticationArguments.h"
 #include "minecraft/launch/AutoInstallJava.h"
 #include "minecraft/launch/ClaimAccount.h"
 #include "minecraft/launch/CreateGameFolders.h"
@@ -663,7 +664,7 @@ QStringList MinecraftInstance::extraArguments()
     return list;
 }
 
-QStringList MinecraftInstance::javaArguments(AuthSessionPtr session)
+QStringList authenticationArguments(const AuthSessionPtr& session)
 {
     QStringList args;
 
@@ -706,6 +707,12 @@ QStringList MinecraftInstance::javaArguments(AuthSessionPtr session)
         }
     }
 
+    return args;
+}
+
+QStringList MinecraftInstance::javaArguments(AuthSessionPtr session)
+{
+    auto args = authenticationArguments(session);
     // custom args go first. we want to override them if we have our own here.
     args.append(extraArguments());
 
@@ -1145,6 +1152,7 @@ QStringList MinecraftInstance::verboseDescription(AuthSessionPtr session, Minecr
     out << indent + params.join(' ');
     out << emptyLine;
 
+#ifndef Q_OS_ANDROID
     // window size
     QString windowParams;
     if (settings->get("LaunchMaximized").toBool()) {
@@ -1155,6 +1163,7 @@ QStringList MinecraftInstance::verboseDescription(AuthSessionPtr session, Minecr
         out << "Window size: " + QString::number(width) + " x " + QString::number(height);
     }
     out << emptyLine;
+#endif
 
     // environment variables
     const QString env = settings->get("Env").toString();
@@ -1333,7 +1342,11 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
     }
 
     // Demo sessions still need the client, loader libraries and assets on first launch.
+#ifdef Q_OS_ANDROID
+    const bool updateBeforeLaunch = AndroidGameLaunch::allowsDownloads(session);
+#else
     const bool updateBeforeLaunch = session->launchMode != LaunchMode::Offline && !session->localYggdrasilFallback;
+#endif
     // load meta
     {
         auto mode = updateBeforeLaunch ? Net::Mode::Online : Net::Mode::Offline;

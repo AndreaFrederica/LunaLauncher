@@ -16,3 +16,6 @@ sha1.workspace = true
 tokio.workspace = true
 url.workspace = true
 yggdrasil-core.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+rustix = { version = "1", features = ["fs"] }

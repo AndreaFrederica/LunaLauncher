@@ -69,6 +69,7 @@ if phase != "backend":
         run(cli, "android", "init", "--ci", "--skip-targets-install", cwd=neo)
     run(sys.executable, "scripts/android_neo_stage.py", abi, build)
     run(sys.executable, "scripts/android_luna_download.py", abi, neo / "src-tauri/gen/android/app/qtNative" / abi / abi)
+    run(sys.executable, "scripts/android_yggdrasil.py", abi, neo / "src-tauri/gen/android/app/qtNative" / abi / abi)
     run(cli, "android", "build", "--debug", "--apk", "--target", target, cwd=neo)
     apk = neo / "src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk"
     with ZipFile(apk) as package:
@@ -76,7 +77,7 @@ if phase != "backend":
         targets = {entry.split("/")[1] for entry in names if entry.startswith("lib/")}
         if targets != {abi}:
             sys.exit(f"Unexpected APK architectures: {targets}")
-        for library in ("libLuna.Download.so", "libcrypto_3.so", "libssl_3.so", "libluna_neo_ui_lib.so", f"libLunaBackend_{abi}.so", f"libplugins_platforms_qtforandroid_{abi}.so"):
+        for library in ("libluna_yggdrasil.so", "libLuna.Download.so", "libcrypto_3.so", "libssl_3.so", "libluna_neo_ui_lib.so", f"libLunaBackend_{abi}.so", f"libplugins_platforms_qtforandroid_{abi}.so"):
             if f"lib/{abi}/{library}" not in names:
                 sys.exit(f"APK missing {library}")
     run(sys.executable, "scripts/verify_android_game.py", apk, abi)

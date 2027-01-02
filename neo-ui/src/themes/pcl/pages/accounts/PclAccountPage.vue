@@ -33,6 +33,7 @@ import { unifiedPassLogin } from '../../../../unifiedPass';
 import { littleSkinLogin, isLittleSkinPasswordLogin } from '../../../../littleSkinLogin';
 import { computed, onMounted, provide, reactive, ref, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { Platform } from 'quasar';
 import PclAccountPanel from './PclAccountPanel.vue';
 import PclCard from '../../components/PclCard.vue';
 import PclButton from '../../components/PclButton.vue';
@@ -85,7 +86,7 @@ const loginTypes = computed(() => [
 ]);
 const offlineUuidModes = computed(() => [{label:t('account.offlineDefault'),value:'default'},{label:t('account.offlineRandom'),value:'random'},{label:t('account.offlineCustom'),value:'custom'}]);
 const loginPreset = ref('custom');
-const loginForm = reactive<any>({ username: '', password: '', authUrl: '', sessionUrl: '', sourceName: '', authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '', tokenType: 'Standard', serverId: '', minecraftProfileName: '', microsoftMode: 'oauth', offlineUuidMode: 'default', offlineUuid: '', littleSkinMode: 'password' });
+const loginForm = reactive<any>({ username: '', password: '', authUrl: '', sessionUrl: '', sourceName: '', authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '', tokenType: 'Standard', serverId: '', minecraftProfileName: '', microsoftMode: Platform.is.android ? 'device' : 'oauth', offlineUuidMode: 'default', offlineUuid: '', littleSkinMode: 'password' });
 const loginPresetOptions = computed(() => [
   { label: t('account.customServer'), value: 'custom' },
   ...presets.value.filter((preset: any) => !preset.official && !preset.managedLocal).map((preset: any) => ({ label: preset.name, value: preset.name })),
@@ -101,7 +102,7 @@ function openLogin(type: string) {
   loginPreset.value = 'custom';
   Object.assign(loginForm, { username: '', password: '', authUrl: '', sessionUrl: '', sourceName: '',
     authenticateEndpoint: '', refreshEndpoint: '', validateEndpoint: '', profileEndpoint: '', oauthTokenEndpoint: '',
-    tokenType: 'Standard', serverId: '', minecraftProfileName: '', microsoftMode: 'oauth',
+    tokenType: 'Standard', serverId: '', minecraftProfileName: '', microsoftMode: Platform.is.android ? 'device' : 'oauth',
     offlineUuidMode: 'default', offlineUuid: '', littleSkinMode: 'password' });
   loginShown.value = true;
 }
@@ -271,7 +272,11 @@ async function submitLogin() {
       loginTaskId.value = task?.taskId || '';
       while (task && !isTaskItemFinished(task)) {
         if (generation !== loginGeneration) return;
-        loginDeviceUrl.value = task.deviceUrl || '';
+        const nextUrl = task.deviceUrl || '';
+        const openMicrosoft = Platform.is.android && loginType.value === 'microsoft' && loginForm.microsoftMode === 'oauth'
+          && nextUrl !== loginDeviceUrl.value && nextUrl.startsWith('https://login.microsoftonline.com/');
+        loginDeviceUrl.value = nextUrl;
+        if (openMicrosoft) void openDeviceUrl();
         loginDeviceCode.value = task.deviceCode || '';
         loginStatus.value = task.status || task.details || loginStatus.value;
         const nextSteps = Array.isArray(task.children) ? task.children : [];

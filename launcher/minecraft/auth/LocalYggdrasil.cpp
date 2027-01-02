@@ -95,6 +95,15 @@ bool LocalYggdrasil::ensureRunning(QString& error)
     m_url.clear();
     m_managementToken.clear();
     m_cacheConfiguration.clear();
+#ifdef Q_OS_ANDROID
+    // Only execute the ABI-specific PIE installed by the package manager.
+    const auto libDir = qEnvironmentVariable("LUNA_ANDROID_LIBS");
+    if (libDir.isEmpty() || !QDir::isAbsolutePath(libDir)) {
+        error = tr("Android native library directory is unavailable.");
+        return false;
+    }
+    const auto executable = QDir(libDir).filePath("libluna_yggdrasil.so");
+#else
     auto executable = QDir(QCoreApplication::applicationDirPath())
                           .filePath(
                               "yggdrasil-server"
@@ -102,6 +111,7 @@ bool LocalYggdrasil::ensureRunning(QString& error)
                               ".exe"
 #endif
                           );
+#endif
     if (!QFileInfo::exists(executable)) {
         error = tr("Enhanced offline service is not installed. Install yggdrasil-server beside the launcher.");
         return false;

@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -71,6 +72,11 @@ std::vector<std::filesystem::path> jliCandidates(const std::filesystem::path& ro
 {
     const auto abi = androidAbi();
     std::vector<std::filesystem::path> result;
+    if (abi == "x86_64" || abi == "arm64-v8a") {
+        const auto legacy = root / "lib" / (abi == "x86_64" ? "amd64" : "aarch64");
+        result.push_back(legacy / "jli" / "libjli.so");
+        result.push_back(legacy / "libjli.so");
+    }
     if (!abi.empty()) {
         result.push_back(root / "lib" / abi / "jli" / "libjli.so");
         result.push_back(root / "lib" / abi / "libjli.so");
@@ -137,7 +143,16 @@ int launchJvm(const char* runtimeRoot, int argc, const char* const* arguments)
     }
     argv.push_back(nullptr);
     __android_log_print(ANDROID_LOG_INFO, tag, "Launching JVM through %s", jli.c_str());
-    const int result = entry(argc, argv.data(), 0, nullptr, 0, nullptr, "17.0.0", "17", argv[0], "luna", false, true, false, 0);
+    std::ifstream release(std::filesystem::path(runtimeRoot) / "release");
+    std::string version, line;
+    while (std::getline(release, line)) {
+        if (line.starts_with("JAVA_VERSION=\"")) {
+            version = line.substr(14, line.find('"', 14) - 14);
+            break;
+        }
+    }
+    const auto dot = version.substr(0, version.find('.', version.starts_with("1.") ? 2 : 0));
+    const int result = entry(argc, argv.data(), 0, nullptr, 0, nullptr, version.c_str(), dot.c_str(), argv[0], "luna", false, true, false, 0);
     __android_log_print(ANDROID_LOG_INFO, tag, "JLI_Launch returned %d", result);
     return result;
 }

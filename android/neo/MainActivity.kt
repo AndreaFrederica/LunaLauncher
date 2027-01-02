@@ -26,7 +26,20 @@ class MainActivity : TauriActivity() {
         super.onWebViewCreate(webView)
         launcherView = webView
         android.webkit.WebView.setWebContentsDebuggingEnabled(false)
+        webView.addJavascriptInterface(JavaRuntimes.Menu(this), "LunaJava")
         webView.addJavascriptInterface(remote,"LunaRemote")
+        webView.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface
+            fun preview(spec: String): String {
+                val metrics = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay.getRealMetrics(metrics)
+                val w = maxOf(metrics.widthPixels,metrics.heightPixels)
+                val h = minOf(metrics.widthPixels,metrics.heightPixels)
+                val d = GameDisplay.calculate(w,h,spec.take(64))
+                return listOf(w,h,d.width,d.height,d.viewWidth,d.viewHeight,d.left,d.top).joinToString(",")
+            }
+        },"LunaDisplay")
     }
     private var previousSocket = -1L
     private val gameRequest = object : Runnable {
@@ -37,7 +50,9 @@ class MainActivity : TauriActivity() {
                 previousSocket = stamp
                 gamePanelVisible = android.os.Build.VERSION.SDK_INT >= 27 &&
                     resources.configuration.smallestScreenWidthDp >= 600
-                startActivity(Intent(this@MainActivity, GameActivity::class.java).putExtra("remote",remote.active))
+                startActivity(Intent(this@MainActivity, GameActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("remote",remote.active))
             }
             handler.postDelayed(this, 350)
         }
@@ -75,6 +90,12 @@ class MainActivity : TauriActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Launching from the icon with the game on top must resume the existing
+        // task, not accept its socket in a second activity.
+        if (!isTaskRoot && intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            finish()
+            return
+        }
         stopReceiver = stopReceiver { if (remote.active) remote.close() }
         // Android 15+ draws edge-to-edge. Keep the entire WebView (including
         // fixed Quasar dialogs) inside the bars, cutout and soft keyboard.
@@ -124,6 +145,7 @@ class LauncherService : Service() {
         manager = getSystemService(android.app.ActivityManager::class.java)
         java.io.File(filesDir, "game.sock").delete()
         Os.setenv("LUNA_ANDROID_FILES", filesDir.absolutePath, true)
+        Os.setenv("LUNA_ANDROID_LIBS", applicationInfo.nativeLibraryDir, true)
         Os.setenv("QT_QPA_PLATFORM", "lunaservice", true)
         Os.setenv("QT_QPA_FONTDIR", "/system/fonts", true)
         Os.setenv("ANDROID_OPENSSL_SUFFIX", "_3", true)

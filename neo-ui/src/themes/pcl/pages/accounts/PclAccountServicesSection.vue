@@ -30,7 +30,7 @@
         </PclHint>
       </PclCard>
 
-      <PclCard :title="t('account.externalService')">
+      <PclCard :title="t('account.localServer')">
         <div class="pcl-local-status">
           <span class="pcl-local-status__dot" :class="{ ok: helper?.installed }" />
           <strong>{{ helper ? (helper.installed ? t('account.authInstalled') : t('account.authMissing')) : helperChecked ? t('account.authUnknown') : t('account.authCheckHint') }}</strong>

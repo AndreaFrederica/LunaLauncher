@@ -8,6 +8,15 @@
 body{margin:0;overflow:hidden;color:#fff;font:14px sans-serif;user-select:none}
 [hidden]{display:none!important}
 #field{position:fixed;inset:0;touch-action:none}
+/* Keep the software WebView paint bounds equal to the touch viewport even
+   when only the compact toolbar is visible. Leave game pixels unshaded. */
+#field::before,#field::after{content:"";position:absolute;width:1px;height:1px;background:#0001;pointer-events:none}
+#field::before{top:0;left:0}
+#field::after{right:0;bottom:0}
+#field.compact .control,#escape{display:none}
+#field.compact~#tools #escape{display:block}
+#tools{position:fixed;left:35%;top:2px;transform:translateX(-50%);display:flex;gap:4px}
+#tools button{position:static;padding:0 10px;min-height:38px;height:38px;border-radius:16px;background:#0c172ab0;border:1px solid #ffffff60}
 #field.edit{background:#090f19b8}
 #field.edit.grid{background-image:linear-gradient(#ffffff18 1px,transparent 1px),linear-gradient(90deg,#ffffff18 1px,transparent 1px);background-size:var(--step) var(--step)}
 #field.edit .control{border-color:#ffffffb0;overflow:visible}
@@ -22,7 +31,7 @@ body{margin:0;overflow:hidden;color:#fff;font:14px sans-serif;user-select:none}
 .control svg{width:64%;height:64%;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .stick:before{content:'';position:absolute;inset:13%;border:1px dashed #ffffff66;border-radius:50%}
 .stick b{position:absolute;width:44%;height:44%;border:1px solid currentColor;border-radius:50%;background:#ffffff40;display:grid;place-items:center;font-size:14px}
-#handle{top:5px;left:35%;transform:translateX(-50%);height:32px;border-radius:18px;gap:6px;display:flex;padding:0 12px;touch-action:manipulation}
+#handle{gap:6px;display:flex}
 .panel{border:1px solid #ffffff2e;background:#101b2bf5;border-radius:16px;box-shadow:0 6px 30px #0005;padding:9px}
 #bar{position:fixed;top:5px;left:50%;transform:translateX(-50%);display:flex;gap:5px;max-width:98vw;overflow:auto;white-space:nowrap}
 #bar.bottom{bottom:6px;top:auto}
@@ -42,9 +51,14 @@ input[type=range]{padding:0;accent-color:#8bdfef}
 textarea{width:100%;height:48vh;resize:none;white-space:pre;font:13px monospace;user-select:text}
 #err{color:#ffaca9;margin:5px 0}
 #hint{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#101b2bed;padding:10px 16px;border-radius:10px;pointer-events:none}
+#keyboard{position:fixed;bottom:4px;left:50%;transform:translateX(-50%);width:min(98vw,730px);max-height:80vh;overflow:auto;touch-action:none}
+#keyboard div{display:flex;gap:3px;margin:3px 0;justify-content:center}
+#keyboard button{flex:1;min-width:0;min-height:32px;padding:4px 1px;touch-action:none;font-size:clamp(10px,2vw,15px)}
+#keyboard button.on{background:#8bdfef;color:#092237}
 </style></head><body>
-<div id="field"></div>
-<button id="handle" aria-label="打开按键面板"><svg width="21" height="16" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="1" y="1" width="22" height="16" rx="4"/><path d="M4 7h6M7 4v6M14 9h2M17 6h2M9 13h6"/></svg><span></span></button>
+<div id="field"></div><section id="keyboard" class="panel" hidden></section>
+<div id="tools"><button id="escape">Esc</button>
+<button id="handle" aria-label="打开按键面板"><svg width="21" height="16" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="1" y="1" width="22" height="16" rx="4"/><path d="M4 7h6M7 4v6M14 9h2M17 6h2M9 13h6"/></svg><span></span></button></div>
 <div id="bar" class="panel" hidden></div>
 <div id="shade" hidden><section id="dialog" class="panel">
 <h3 id="title"></h3><div id="form"></div><div id="err"></div>
@@ -151,7 +165,7 @@ function aim(p,phase){GameInput.aim(phase,p.x/innerWidth,p.y/innerHeight)}
 function end(id,tap=false){
   const p=touches.get(id);if(!p)return;
   touches.delete(id);
-  if(!p.c){aim(p,2);return}
+  if(!p.c){aim(p,tap?2:3);return}
   p.el.classList.remove('on');
   if(draft){if(tap&&!p.drag) properties(p.c);return}
   bind(p,[]);
@@ -205,7 +219,7 @@ field.onpointermove=e=>{
   else if(p.c.type==='stick')updateStick(p,e.clientX,e.clientY);
 };
 field.onpointerup=e=>{
-  if(draft)field.onpointermove(e);
+  if(draft||!touches.get(e.pointerId)?.c)field.onpointermove(e);
   end(e.pointerId,true);
 };
 field.onpointercancel=field.onlostpointercapture=e=>end(e.pointerId);
@@ -250,12 +264,24 @@ function toggleTool(label,path,enabled,change){
   button.onclick=()=>{change();render();notify(label+ (button.getAttribute('aria-pressed')==='true'?'已关闭':'已开启'))};
   bar.append(button);
 }
+// Keep custom layouts and the gamepad available in inventories and menus.
+let showAll=false;
+function syncMenu(){
+  const compact=!draft && !showAll && data.active!==2 && !GameInput.grabbed() &&
+    JSON.stringify(data.slots[data.active])===JSON.stringify(preset(data.active));
+  if(compact!==field.classList.contains('compact')){
+    if(compact) for(const [id,p] of touches) if(p.c && field.contains(p.el)) end(id);
+    field.classList.toggle('compact',compact);
+  }
+}
+setInterval(syncMenu,180);
 function render(){
+  syncMenu();
   GameInput.editing(!!draft || menu);
   releaseControls();field.replaceChildren();field.classList.toggle('edit',!!draft);
   (draft||data.slots[data.active]).forEach(draw);
   handle.lastElementChild.textContent=data.active+1;
-  handle.hidden=menu||!!draft;bar.hidden=!handle.hidden;bar.replaceChildren();
+  $('tools').hidden=menu||!!draft;bar.hidden=!$('tools').hidden;bar.replaceChildren();
   field.classList.toggle('grid',grid);
   const scope=document.createElement('span');scope.id='scope';scope.textContent=independent?'此实例':'全局';
   bar.append(scope);
@@ -276,13 +302,39 @@ function render(){
     names.forEach((name,i)=>action((i+1)+' '+name,()=>{
       if(save({...data,active:i})){menu=false;render()}
     },i===data.active?'primary':''));
+    action('输入法',()=>{menu=false;render();GameInput.keyboard()});
+    action('键盘',window.openKeyboard);
+    action('鼠标',()=>{menu=false;render();GameInput.toggleMouse()});
+    action(showAll?'自动显隐':'常显按键',()=>{showAll=!showAll;menu=false;render()});
     action('编辑',editControls);action('隐藏',()=>{menu=false;render();GameInput.hide()});
     action('关闭',()=>{menu=false;render()});
   }
 }
+const keyboard=$('keyboard');
+window.openKeyboard=()=>{
+  releaseControls();menu=false;keyboard.hidden=false;render();
+};
+const special={Esc:256,Tab:258,Ctrl:341,Shift:340,Alt:342,'空格':32,'回车':257,'退格':259,'←':263,'→':262,'↑':265,'↓':264};
+for(const row of [['Esc',...Array.from({length:12},(_,i)=>'F'+(i+1))],[...'1234567890','退格'],['Tab',...'QWERTYUIOP'],['Ctrl',...'ASDFGHJKL','回车'],['Shift',...'ZXCVBNM','↑','输入法'],['关闭','Alt','空格','←','↓','→']]){
+  const line=document.createElement('div');keyboard.append(line);
+  for(const label of row){
+    const b=document.createElement('button');b.textContent=label;line.append(b);
+    if(label==='关闭'||label==='输入法'){
+      b.onclick=()=>{releaseControls();keyboard.hidden=true;if(label==='输入法')GameInput.keyboard()};continue;
+    }
+    const code=special[label]??(label.length>1?289+Number(label.slice(1)):label.charCodeAt(0));
+    b.onpointerdown=e=>{
+      e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('on');
+      const p={el:b,c:{type:'key'},codes:[]};touches.set(e.pointerId,p);bind(p,[code]);GameInput.typeKey(code);
+    };
+    b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>end(e.pointerId);
+  }
+}
 window.editControls=()=>{
+  keyboard.hidden=true;
   releaseControls();menu=false;draft??=copy(data.slots[data.active]);render();notify('拖动移动 · 右下角缩放 · 点按编辑');
 };
+$('escape').onclick=()=>{GameInput.button(256,true);GameInput.button(256,false)};
 handle.onclick=()=>{menu=true;bar.classList.remove('bottom');render()};
 window.addEventListener('resize',()=>{releaseControls();Array.from(field.children).forEach(position)});
 function modal(title,html,apply,remove){

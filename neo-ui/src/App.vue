@@ -1,7 +1,10 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <template>
 <StandaloneWindowHost v-if="editorInstanceId || resourceDownloadInstance" />
-<div v-else class="xmcl-app text-white">
+<div v-else class="xmcl-app text-white" :class="{
+  'phone-bottom-nav': neoUiPreferences.androidBottomNavigation,
+  'phone-bottom-launch': neoUiPreferences.androidBottomLaunch,
+}">
 <EndfieldShell v-if="isEndfieldShell" />
 <NeoUiChrome v-else :connected="connected" :busy="busy" :page="page" :instance-name="selected?.name" :is-pcl-shell="isPclShell" :is-hmcl3-shell="isHmcl3Shell" :instances="instances" :selected="selected" :icons="icons" @refresh="refresh" @tasks="taskCenterOpen=true" @search="openGlobalSearch" @navigate="navigate" @select="openInstance" @launch="launch" @back="()=>navigate('instances')" @add="addDialog=true">
 <div class="xmcl-content neo-page">
@@ -350,6 +353,13 @@ const catalogExecute = createCatalogExecutor(call, busy,
 );
 async function call(op:string,p:Record<string,unknown>={}){
  if(quasar.platform.is.android) {
+  if(op==='desktop.open-url' && '__TAURI_INTERNALS__' in window) {
+   const url = new URL(String(p.url));
+   if (!['https:', 'http:'].includes(url.protocol)) throw new Error('Only HTTP(S) URLs are supported');
+   const { openUrl } = await import('@tauri-apps/plugin-opener');
+   await openUrl(url.href);
+   return {opened: true};
+  }
   if(op==='language.list')return androidLanguageList();
   if(op==='language.select')return selectAndroidLanguage(p,call);
  }

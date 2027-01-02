@@ -42,7 +42,7 @@ def build_backend():
         f"-DQT_HOST_PATH={host.as_posix()}", f"-DECM_DIR={Path(os.environ['ECM_DIR']).as_posix()}",
         f"-DANDROID_SDK_ROOT={sdk.as_posix()}", f"-DANDROID_NDK_ROOT={ndk.as_posix()}",
         f"-DANDROID_ABI={abi}", "-DANDROID_PLATFORM=android-26", "-DANDROID_STL=c++_shared",
-        "-DLauncher_ENABLE_JAVA_DOWNLOADER=OFF", "-DLauncher_BUILD_YGGDRASIL=OFF",
+        "-DLauncher_ENABLE_LUNA_DOWNLOAD=ON", "-DLauncher_ENABLE_JAVA_DOWNLOADER=OFF", "-DLauncher_BUILD_YGGDRASIL=OFF",
         f"-DLUNA_ANDROID_DEVELOPER_BUILD={'ON' if offline_test else 'OFF'}",
         "-DLauncher_BUNDLE_ARIA2C=OFF", "-DBUILD_TESTING=OFF")
     run("cmake", "--build", build, "--target", "LunaBackend", "--parallel", os.getenv("LUNA_ANDROID_JOBS", "6"))
@@ -68,6 +68,7 @@ if phase != "backend":
     if not (neo / "src-tauri/gen/android/gradlew.bat").exists():
         run(cli, "android", "init", "--ci", "--skip-targets-install", cwd=neo)
     run(sys.executable, "scripts/android_neo_stage.py", abi, build)
+    run(sys.executable, "scripts/android_luna_download.py", abi, neo / "src-tauri/gen/android/app/qtNative" / abi / abi)
     run(cli, "android", "build", "--debug", "--apk", "--target", target, cwd=neo)
     apk = neo / "src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk"
     with ZipFile(apk) as package:
@@ -75,7 +76,7 @@ if phase != "backend":
         targets = {entry.split("/")[1] for entry in names if entry.startswith("lib/")}
         if targets != {abi}:
             sys.exit(f"Unexpected APK architectures: {targets}")
-        for library in ("libcrypto_3.so", "libssl_3.so", "libluna_neo_ui_lib.so", f"libLunaBackend_{abi}.so", f"libplugins_platforms_qtforandroid_{abi}.so"):
+        for library in ("libLuna.Download.so", "libcrypto_3.so", "libssl_3.so", "libluna_neo_ui_lib.so", f"libLunaBackend_{abi}.so", f"libplugins_platforms_qtforandroid_{abi}.so"):
             if f"lib/{abi}/{library}" not in names:
                 sys.exit(f"APK missing {library}")
     run(sys.executable, "scripts/verify_android_game.py", apk, abi)

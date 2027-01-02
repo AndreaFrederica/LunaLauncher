@@ -120,7 +120,9 @@ bool LunaDownloadLibrary::load()
     }
 
     m_loadError.clear();
-#ifdef Q_OS_WIN
+#if defined(Q_OS_ANDROID)
+    m_lib.setFileName(QStringLiteral("libLuna.Download.so"));
+#elif defined(Q_OS_WIN)
     m_lib.setFileName(QCoreApplication::applicationDirPath() + QStringLiteral("/Luna.Download.dll"));
 #else
     m_lib.setFileName(QCoreApplication::applicationDirPath() + QStringLiteral("/Luna.Download"));

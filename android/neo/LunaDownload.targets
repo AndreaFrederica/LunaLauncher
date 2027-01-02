@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup>
+    <NativeLibrary Include="$(LunaAndroidShim)" />
+    <LinkerArg Include="-Wl,--wrap=dlopen" />
+    <LinkerArg Include="-Wl,-soname,libLuna.Download.so" />
+  </ItemGroup>
+</Project>

@@ -41,3 +41,15 @@ JNIEXPORT jboolean JNICALL Java_org_lwjgl_glfw_CallbackBridge_prepare(JNIEnv* en
     }
     return JNI_TRUE;
 }
+
+// Let ART own SDL's JNI registration. GLFW continues to own the video subsystem.
+JNIEXPORT jint JNICALL Java_org_lunalauncher_neo_SdlBridge_initGamepads(JNIEnv* env, jclass clazz) {
+    void* sdl = dlopen("libSDL3.so", RTLD_NOW | RTLD_LOCAL);
+    if (!sdl) return 0;
+    void (*ready)(void) = dlsym(sdl, "SDL_SetMainReady");
+    _Bool (*init)(unsigned int) = dlsym(sdl, "SDL_InitSubSystem");
+    int (*version)(void) = dlsym(sdl, "SDL_GetVersion");
+    if (!ready || !init || !version) return 0;
+    ready();
+    return init(0x00002000u /* SDL_INIT_GAMEPAD */) ? version() : 0;
+}

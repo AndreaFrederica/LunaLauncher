@@ -63,7 +63,7 @@ with ZipFile(assets/'luna-runtime.zip','w',ZIP_DEFLATED,compresslevel=1) as out:
     out.write(am/'LICENSE','licenses/Amethyst-LICENSE')
 (assets/'runtime-id').write_text(hashlib.sha256((assets/'luna-runtime.zip').read_bytes()).hexdigest())
 
-# FCL provides the two GLES implementations as prebuilt Android libraries.
+# FCL supplies ABI-specific renderer libraries. Pin inputs before staging.
 fcl = Path(os.environ['LUNA_FCL_ROOT']) / 'FCL'
 def checked(path, digest):
     if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
@@ -76,3 +76,28 @@ shutil.copy2(legacy,native/legacy.name)
 with ZipFile(checked(fcl/'libs/NG-GL4ES-release.aar',
         'b2ce8c0e3a45ce89370a49b8b071e151e319152d84b1c68ca2ac4258360cbf7b')) as archive:
     (native/'libng_gl4es.so').write_bytes(archive.read(f'jni/{abi}/libng_gl4es.so'))
+
+for archive_name, digest in {
+    'SDL-release': '5527d2e59e76b7a58eef0d54bb8ae0ca153593a9dfc0ed73ac84fb829520298b',
+    'MobileGlues-release': 'd92070c32c155822ca9d6be200130cbe74b8b8e725eb7bbc9da1a2d3348434b3',
+    'SimpleFPEWrapper-release': '2b6e7d24e91786aeda82f219f1c9a2df45f6811eddc86cc568d1011f581454a8',
+    'spirv-cross-natives': '7d3614880b8ae3019a21706045743af692d05711394f9cdaea58437bf07eeaee',
+    'kopper-zink-release': '274963d49c63592667244f55ec0ccb3d97f3d26f87fe7205729db8acc84dc5ea',
+}.items():
+    with ZipFile(checked(fcl/'libs'/f'{archive_name}.aar', digest)) as archive:
+        for entry in archive.namelist():
+            if entry.startswith(f'jni/{abi}/') and entry.endswith('.so'):
+                (native/Path(entry).name).write_bytes(archive.read(entry))
+
+for name, hashes in {
+    'libEGL_angle.so': {
+        'arm64-v8a': 'a34c326b3702bf1d32e9081a6cb2b1e01514b85336f8c3f34bc9a73ee203de51',
+        'x86_64': '0b0f113fdd8c20edf164f8d74f2364aa22a304012c1a7ad26ee39e54944d8926'},
+    'libGLESv2_angle.so': {
+        'arm64-v8a': '0e0d9347086282008752b9bca0f87a8bb912b22129b6374c1a14a8aaf6fad28c',
+        'x86_64': 'efbc704ece7ad6dc0733e0bcb07b07210479274428fc9eef3bc1342b2821ee47'},
+    'libvgpu.so': {
+        'arm64-v8a': '253c2e03f90d775b51f3690bc24b3e0d67304e6e63b65f0f1ac80cda7a9e2689',
+        'x86_64': '5f487a44d1e50be884774ca5dd9a2db88eb9b044f19b2caa5ca708c1d64ed7b6'},
+}.items():
+    shutil.copy2(checked(fcl/'src/main/jniLibs'/abi/name, hashes[abi]), native/name)

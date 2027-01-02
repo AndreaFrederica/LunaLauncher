@@ -3,6 +3,7 @@ package org.lwjgl.glfw;
 // JNI contract used by Amethyst's input_bridge_v3 in the Android VM.
 public final class CallbackBridge {
     public static volatile boolean grabbed;
+    public static volatile int windowWidth, windowHeight;
     public static volatile float dpi;
     public static String accessAndroidClipboard(int action, String data) { return ""; }
     public static volatile Runnable grabListener;

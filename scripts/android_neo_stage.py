@@ -63,7 +63,35 @@ if 'android:name=".GameActivity"' not in (src / 'AndroidManifest.xml').read_text
     replace(src / 'AndroidManifest.xml', '        <activity', """        <activity android:name=".GameActivity" android:exported="false" android:process=":game"
             android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" />
         <activity""")
-for name in ('GameActivity.kt','GameDevices.kt','CallbackBridge.java','LunaActivity.java','JREUtils.java'):
+replace(src / 'AndroidManifest.xml', 'android:process=":game"', 'android:process=":game" android:theme="@style/LunaGame"')
+for qualifier, parent, items in [
+    ('values', 'Theme.luna_neo_ui', ''),
+    ('values-sw600dp-v27', 'android:style/Theme.Material.NoActionBar', """
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDisablePreview">true</item>"""),
+]:
+    folder = src / 'res' / qualifier
+    folder.mkdir(exist_ok=True)
+    (folder/'luna_game.xml').write_text(f'<resources><style name="LunaGame" parent="{parent}">{items}</style></resources>')
+
+# Stage the host-side SDL Java bindings from the same FCL checkout as SDL-release.
+bindings = Path(os.environ['LUNA_FCL_ROOT']) / 'FCL/src/main/java/org/libsdl/app'
+dest = src/'java/org/libsdl/app'
+dest.mkdir(parents=True, exist_ok=True)
+for source in bindings.glob('*.java'):
+    code = source.read_text(encoding='utf-8')
+    code = code.replace('com.tungsten.fcl.game.sdl.SdlBridge', 'org.lunalauncher.neo.SdlBridge')
+    code = code.replace('import com.tungsten.fcl.control.keyboard.TouchCharInput;', '').replace('TouchCharInput.disableActiveInput();', '')
+    code = code.replace('import com.tungsten.fclauncher.bridge.FCLBridge;', '').replace('FCLBridge.openLink(url);\n        return true;', 'return false;')
+    code = code.replace('androidx.appcompat.app.AlertDialog', 'android.app.AlertDialog')
+    code = code.replace('import com.google.android.material.button.MaterialButton;', 'import android.widget.Button;')
+    code = code.replace('import com.google.android.material.dialog.MaterialAlertDialogBuilder;', '')
+    code = code.replace('MaterialAlertDialogBuilder', 'AlertDialog.Builder').replace('MaterialButton', 'Button')
+    (dest/source.name).write_text(code, encoding='utf-8')
+for name in ('GameActivity.kt','GameWindow.kt','SdlBridge.kt','GameDevices.kt','CallbackBridge.java','LunaActivity.java','JREUtils.java'):
     shutil.copy2(Path('android/neo') / name,src/'java/org/lunalauncher/neo')
 jars = app / "qtJars"
 jars.mkdir(exist_ok=True)

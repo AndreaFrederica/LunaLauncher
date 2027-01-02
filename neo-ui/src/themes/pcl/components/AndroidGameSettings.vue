@@ -4,8 +4,7 @@
       <label>图形渲染器
         <select v-model="renderer" :disabled="busy" @change="save">
           <option v-if="instance" value="inherit">跟随全局（{{ globalRenderer }}）</option>
-          <option value="gl4es">Holy GL4ES · GLES 2</option>
-          <option value="krypton">Krypton · NG-GL4ES</option>
+          <option v-for="(name, id) in renderers" :key="id" :value="id">{{ name }}</option>
         </select>
       </label>
       <label>触屏按键叠加层
@@ -32,10 +31,19 @@
 <script lang="ts">
 import { onActivated, ref, watch } from 'vue';
 // Both pages can remain mounted under v-show. Publish saved defaults immediately.
-const globalRenderer = ref('Holy GL4ES');
+const renderers: Record<string,string> = {
+  gl4es: 'Holy GL4ES · GLES 2',
+  mobileglues: 'MobileGlues · SFPEW（实验）',
+  'mobileglues-angle': 'MobileGlues + ANGLE · SFPEW（实验）',
+  krypton: 'Krypton · NG-GL4ES',
+  vgpu: 'VGPU · 实验',
+  angle: 'Holy GL4ES + ANGLE · 实验',
+  zink: 'Zink · Vulkan · 实验',
+};
+const globalRenderer = ref(renderers.gl4es);
 const globalOverlay = ref('开启');
 function publishDefaults(renderer?: string, overlay?: string) {
-  globalRenderer.value = renderer === 'krypton' ? 'Krypton' : 'Holy GL4ES';
+  globalRenderer.value = renderer && Object.prototype.hasOwnProperty.call(renderers, renderer) ? renderers[renderer] : renderers.gl4es;
   globalOverlay.value = overlay === 'off' ? '关闭' : '开启';
 }
 </script>
@@ -61,7 +69,7 @@ async function reload() {
     publishDefaults(defaults?.renderer, defaults?.overlay);
     layout.value = values?.[key()]?.layout === 'instance' ? 'instance' : 'inherit';
     const choice = values?.[key()]?.renderer;
-    renderer.value = choice === 'gl4es' || choice === 'krypton' ? choice : (props.instance ? 'inherit' : 'gl4es');
+    renderer.value = choice && Object.prototype.hasOwnProperty.call(renderers, choice) ? choice : (props.instance ? 'inherit' : 'gl4es');
     overlay.value = values?.[key()]?.overlay || (props.instance ? 'inherit' : 'on');
     error.value = '';
   } catch (e) { error.value = String(e); }
@@ -89,6 +97,6 @@ async function save() {
 <style scoped>
 .android-controls { display:grid; gap:12px; }
 label { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px; }
-select { border:1px solid currentColor; border-radius:6px; background:transparent; color:inherit; min-height:44px; padding:4px 8px; max-width:100%; }
+select { border:1px solid currentColor; border-radius:6px; background:transparent; color:inherit; min-height:44px; padding:4px 8px; max-width:100%; min-width:0; text-overflow:ellipsis; }
 small { opacity:.8; }
 </style>

@@ -131,8 +131,13 @@ keyboard and mouse control to the WebView while open.
 
 One physical gamepad shares GLFW slot 0 with the virtual pad. Buttons are
 combined and an active virtual stick overrides that stick's physical axes.
-Use a GLFW-aware mod for controller gameplay. No SDL or vanilla keyboard
-emulation is provided by the physical pad. Check both sticks, hat and analog
+FCL's SDL Android bindings (derived from the ZL2 external surface bridge)
+are staged from the pinned checkout. The game process initializes SDL3
+gamepads, publishes the current Surface and size, and forwards physical
+joystick axes and buttons to SDL as well as GLFW. A consumer must use the
+packaged SDL library in the same process. GLFW owns rendering and text
+input. No SDL video main loop or automatic keyboard emulation is provided.
+Check both sticks, hat and analog
 triggers, then unplug while holding a button and verify neutral values.
 In a vanilla test world check mouse menu clicks, relative look, scroll,
 WASD, Space, E and Esc with the overlay hidden. Confirm that disconnecting a
@@ -182,13 +187,45 @@ values or -1/-2/-3 for left/right/middle mouse. Slot 3 uses the shared GLFW
 joystick 0 state. Modes left and right drive axes 0–3 with a radial dead zone
 (dead in percent). Pad codes 0–14 are GLFW buttons. Codes 15/16 drive LT/RT
 on axes 4/5 from -1 to +1. Select the keyboard slots for vanilla. A gamepad
-consumer must poll GLFW. This does not emulate a system or SDL device.
+consumer of the virtual controls must poll GLFW. Touch does not create a system or SDL device.
 
 For device acceptance, verify that saving, restarting and switching slots
 preserves edits. Try an invalid JSON edit and cancel. Check simultaneous
 sticks, A and RT in glfwGetGamepadState, then check neutral values on lift,
 focus loss and slot change. Confirm that the game still receives menu taps
 and camera drags outside the controls.
+
+## Tablet game window
+
+On Android 8.1+ with smallest width at least 600 dp, the landscape game
+opens in a floating Activity in the launcher's task. Drag its title to
+move it or its lower right corner to resize. The top right button enters
+fullscreen. Android Back opens the menu to restore the window. Smaller
+devices and Android 8.0 start fullscreen. No draw-over-other-apps permission
+is needed. The JVM remains in :game. Save and quit from the game itself.
+
+## Renderer checks
+
+Global and per-instance renderer settings apply on the next launch. The
+default is Holy GL4ES. The following results are for vanilla 1.16.5 in
+the x86_64 Android 36 Luna36 emulator with SwiftShader. They are not
+benchmarks or predictions for physical devices.
+
+| Renderer | Observation |
+| --- | --- |
+| Holy GL4ES | World visible, saved and quit |
+| Krypton | World visible, saved and quit |
+| MobileGlues + SFPEW | Black framebuffer, GL_INVALID_VALUE for vertex stride |
+| MobileGlues + SFPEW + ANGLE | World visible, saved and quit, some menu textures missing |
+| VGPU | White framebuffer even after joining a world |
+| Holy GL4ES + ANGLE | Framebuffer status 0 during startup |
+| Zink (Kopper) | Android linker could not resolve libcutils.so |
+
+The ANGLE preset uses MobileGlues' own enableANGLE policy 3 in a
+separate private directory. Verify the provider in the MobileGlues log
+and check a rendered frame. A successful launch task alone is insufficient.
+SDL gamepad initialization does not establish compatibility with a given
+mod or a separate SDL binary bundled by it.
 
 ## Game launch and device acceptance
 

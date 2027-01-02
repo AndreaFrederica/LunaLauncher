@@ -18,6 +18,12 @@ import org.qtproject.qt.android.QtServiceLoader
 // Qt alive across WebView navigations, including the first setup wizard.
 class MainActivity : TauriActivity() {
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var gamePanelVisible = false
+    private var launcherView: android.webkit.WebView? = null
+    override fun onWebViewCreate(webView: android.webkit.WebView) {
+        super.onWebViewCreate(webView)
+        launcherView = webView
+    }
     private var previousSocket = -1L
     private val gameRequest = object : Runnable {
         override fun run() {
@@ -25,18 +31,31 @@ class MainActivity : TauriActivity() {
             val stamp = path.lastModified()
             if (stamp > 0 && stamp != previousSocket) {
                 previousSocket = stamp
+                gamePanelVisible = android.os.Build.VERSION.SDK_INT >= 27 &&
+                    resources.configuration.smallestScreenWidthDp >= 600
                 startActivity(Intent(this@MainActivity, GameActivity::class.java))
             }
             handler.postDelayed(this, 350)
         }
     }
     override fun onResume() {
+        gamePanelVisible = false
         super.onResume()
         handler.post(gameRequest)
     }
     override fun onPause() {
         handler.removeCallbacks(gameRequest)
         super.onPause()
+        // Wry pauses its WebView even when a floating game leaves the launcher visible.
+        if (gamePanelVisible) launcherView?.onResume()
+    }
+    override fun onStart() {
+        super.onStart()
+        if (gamePanelVisible) launcherView?.onResume()
+    }
+    override fun onStop() {
+        if (gamePanelVisible) launcherView?.onPause()
+        super.onStop()
     }
     private var bound = false
     private val backend = object : ServiceConnection {

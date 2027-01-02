@@ -29,6 +29,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val socket = LocalSocket()
     private lateinit var controls: WebView
     private lateinit var status: TextView
+    private var panel: GameWindow? = null
+    private lateinit var frame: FrameLayout
     private var started = false
     @Volatile private var enabled = true
     private val held = mutableMapOf<Int, MutableSet<Int>>()
@@ -51,8 +53,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::gameMenu)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.systemUiVisibility = 5894
-        val frame = object : FrameLayout(this) {
+        frame = object : FrameLayout(this) {
             override fun dispatchCapturedPointerEvent(event: MotionEvent): Boolean =
                 (hardwareEnabled && devices.mouse(event, true)) || super.dispatchCapturedPointerEvent(event)
         }.apply { isFocusableInTouchMode = true }
@@ -89,19 +90,48 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }, ::updatePad)
         devices.start()
         game.holder.addCallback(this)
-        setContentView(frame)
+        if (android.os.Build.VERSION.SDK_INT >= 27 && resources.configuration.smallestScreenWidthDp >= 600) {
+            panel = GameWindow(this, frame, ::gameMenu)
+        } else {
+            window.decorView.systemUiVisibility = 5894
+            setContentView(frame)
+        }
+    }
+
+    override fun onConfigurationChanged(config: android.content.res.Configuration) {
+        super.onConfigurationChanged(config)
+        panel?.fit()
     }
     private fun dp(size: Int) = (resources.displayMetrics.density * size).toInt()
     private val hardwareEnabled get() = started && !(editing && enabled) && hasWindowFocus()
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        (hardwareEnabled && devices.keyboard(event)) || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (hardwareEnabled) {
+            SdlBridge.key(event)
+            if (devices.keyboard(event)) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun mouse(event: MotionEvent): Boolean {
+        if (!hardwareEnabled || !event.isFromSource(InputDevice.SOURCE_MOUSE)) return false
+        val location = IntArray(2)
+        frame.getLocationInWindow(location)
+        val copy = MotionEvent.obtain(event)
+        copy.offsetLocation(-location[0].toFloat(), -location[1].toFloat())
+        return try {
+            copy.y >= 0 && (panel?.full != false || copy.x < frame.width-dp(32) || copy.y < frame.height-dp(32)) &&
+                devices.mouse(copy)
+        } finally { copy.recycle() }
+    }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        (hardwareEnabled && devices.mouse(event)) || super.dispatchTouchEvent(event)
+        mouse(event) || super.dispatchTouchEvent(event)
 
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        (hardwareEnabled && (devices.joystick(event) || devices.mouse(event))) || super.dispatchGenericMotionEvent(event)
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (hardwareEnabled) SdlBridge.motion(event)
+        return (hardwareEnabled && devices.joystick(event)) || mouse(event) || super.dispatchGenericMotionEvent(event)
+    }
 
     private fun key(code: Int, down: Boolean, owner: Int = Int.MIN_VALUE, scan: Int = 0, mods: Int = 0) {
         if (down) {
@@ -240,7 +270,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     @Deprecated("Used before API 33")
     override fun onBackPressed() = gameMenu()
     private fun gameMenu() {
-        AlertDialog.Builder(this).setItems(arrayOf(if(enabled) "隐藏按键" else "显示按键", "发送 Esc", "编辑按键布局", "退出游戏")) { _, choice ->
+        val items = mutableListOf(if(enabled) "隐藏按键" else "显示按键", "发送 Esc", "编辑按键布局", "退出游戏")
+        if (panel != null) items.add("切换窗口 / 全屏")
+        AlertDialog.Builder(this).setItems(items.toTypedArray()) { _, choice ->
             when(choice) {
                 0 -> { reset(); enabled=!enabled; controls.visibility=if(enabled) View.VISIBLE else View.GONE }
                 1 -> if(started) { key(256,true); key(256,false) }
@@ -249,21 +281,27 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     controls.visibility = View.VISIBLE
                     controls.evaluateJavascript("window.editControls()", null)
                 }
+                4 -> panel?.toggle()
                 3 -> AlertDialog.Builder(this).setMessage("强制退出会丢失未保存的进度，确定退出？")
                     .setNegativeButton("取消",null).setPositiveButton("退出") { _,_-> finishGame(1,"Game stopped") }.show()
             }
         }.show()
     }
     override fun surfaceCreated(holder: SurfaceHolder) {}
-    override fun surfaceDestroyed(holder: SurfaceHolder) { if(started) JREUtils.releaseBridgeWindow() }
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        SdlBridge.detach()
+        if(started) JREUtils.releaseBridgeWindow()
+    }
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (started) {
+            SdlBridge.attach(this, frame, holder.surface, width, height)
             JREUtils.setupBridgeWindow(holder.surface)
             Input.nativeSendScreenSize(width,height)
             return
         }
         System.loadLibrary("pojavexec")
         System.loadLibrary("lunajvm")
+        SdlBridge.attach(this, frame, holder.surface, width, height)
         Input.dpi = resources.displayMetrics.densityDpi.toFloat()
         buttons = Input.nativeCreateGamepadButtonBuffer()
         axes = Input.nativeCreateGamepadAxisBuffer().order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
@@ -324,21 +362,62 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             return local?.takeIf { it.isNotEmpty() && it!="inherit" } ?: prefs.optJSONObject("android.game")?.optString(name).orEmpty()
         }
         enabled = option("overlay")!="off"
-        val krypton = option("renderer")=="krypton"
-        val renderer = if(krypton) "Krypton" else "Holy GL4ES"
+        val lib = applicationInfo.nativeLibraryDir
+        val directory = request.getString("directory")
+        val env = mutableMapOf("POJAV_NATIVEDIR" to lib, "HOME" to directory, "TMPDIR" to cacheDir.path,
+            "FORCE_VSYNC" to "false", "LIBGL_ES" to "2", "POJAVEXEC_EGL" to "libEGL.so",
+            "AMETHYST_RENDERER" to "opengles2")
+        val choice = option("renderer")
+        val (renderer, graphics) = when (choice) {
+            "mobileglues", "mobileglues-angle" -> {
+                val angle = choice == "mobileglues-angle"
+                val config = File(filesDir, choice).apply { mkdirs() }
+                // MobileGlues uses an integer policy (3 = ForceEnable), not a boolean.
+                // Keep the user's regular MobileGlues config untouched.
+                if (angle) File(config, "config.json").writeText(JSONObject().put("enableANGLE", 3).toString())
+                env.putAll(mapOf("AMETHYST_RENDERER" to "opengles_mobileglues", "LIBGL_ES" to "3",
+                    "MG_DIR_PATH" to config.path, "SFPEW_EGL" to "libmobileglues.so",
+                    "POJAVEXEC_EGL" to "libSimpleFPEWrapper.so", "LIBGL_EGL" to "libmobileglues.so"))
+                (if (angle) "MobileGlues + SFPEW + ANGLE" else "MobileGlues + SFPEW") to "libSimpleFPEWrapper.so"
+            }
+            "zink" -> {
+                env.putAll(mapOf("AMETHYST_RENDERER" to "opengles3_desktopgl_zink_kopper",
+                    "POJAVEXEC_EGL" to "libEGL_mesa.so", "LIBGL_ES" to "3",
+                    "LIBGL_DRIVERS_PATH" to lib, "MESA_GLSL_CACHE_DIR" to cacheDir.path,
+                    "MESA_GL_VERSION_OVERRIDE" to "4.6COMPAT", "MESA_GLSL_VERSION_OVERRIDE" to "460",
+                    "allow_higher_compat_version" to "true", "allow_glsl_extension_directive_midshader" to "true"))
+                "Zink (Kopper)" to "libglxshim.so"
+            }
+            else -> {
+                env.putAll(mapOf("LIBGL_MIPMAP" to "3", "LIBGL_NOERROR" to "1",
+                    "LIBGL_NORMALIZE" to "1", "LIBGL_NOINTOVLHACK" to "1"))
+                when (choice) {
+                    "angle" -> {
+                        env.putAll(mapOf("LIBGL_GLES" to "libGLESv2_angle.so", "LIBGL_EGL" to "libEGL_angle.so",
+                            "POJAVEXEC_EGL" to "libEGL_angle.so"))
+                        "Holy GL4ES + ANGLE" to "libgl4es_114.so"
+                    }
+                    "vgpu" -> "VGPU" to "libvgpu.so"
+                    "krypton" -> "Krypton" to "libng_gl4es.so"
+                    else -> "Holy GL4ES" to "libgl4es_114.so"
+                }
+            }
+        }
         send(JSONObject().put("pid",Process.myPid()).put("renderer",renderer))
         val root = runtime()
-        val lib = applicationInfo.nativeLibraryDir
-        val graphics = if(krypton) "libng_gl4es.so" else "libgl4es_114.so"
-        val directory = request.getString("directory")
-
-        mapOf("JAVA_HOME" to root.path,"HOME" to directory,"TMPDIR" to cacheDir.path,
-            "POJAV_NATIVEDIR" to lib,"LD_LIBRARY_PATH" to "$lib:$root/lib",
-            "LIBGL_ES" to "2", "FORCE_VSYNC" to "false", "LIBGL_MIPMAP" to "3",
-            "LIBGL_NOERROR" to "1", "LIBGL_NORMALIZE" to "1", "LIBGL_NOINTOVLHACK" to "1",
-            "AMETHYST_RENDERER" to "opengles2", "POJAVEXEC_EGL" to "libEGL.so"
-        ).forEach { (name,value) -> Os.setenv(name,value,true) }
+        env["JAVA_HOME"] = root.path
+        env["LD_LIBRARY_PATH"] = "$lib:$root/lib"
+        env.forEach { (name,value) -> Os.setenv(name,value,true) }
         check(Input.prepare(directory)) { "Cannot prepare JVM. Check luna-game.log" }
+        // Load the selected EGL provider before LWJGL. Avoid silent fallback to system EGL.
+        if (choice == "mobileglues" || choice == "mobileglues-angle") {
+            System.loadLibrary("spirv-cross-c-shared")
+            System.loadLibrary("mobileglues")
+        }
+        if (choice == "angle") System.loadLibrary("GLESv2_angle")
+        val egl = env.getValue("POJAVEXEC_EGL")
+        if (egl != "libEGL.so") System.load("$lib/$egl")
+        android.util.Log.i("LunaGame", "GL=$graphics EGL=$egl")
         val cp = File(root,"lwjgl/java/3.3.3").listFiles()!!.filter { it.extension=="jar" }.map { it.path } +
             request.getJSONArray("classpath").strings().filterNot { it.contains("/org/lwjgl/") }
         val args = listOf("java","-Xms128m","-Xmx640m","-XX:+UseSerialGC","-XX:TieredStopAtLevel=1","-XX:ActiveProcessorCount=2","-Djava.home=$root",

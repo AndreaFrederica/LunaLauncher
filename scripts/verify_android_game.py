@@ -10,7 +10,9 @@ def verify(apk, abi):
     machine = {'arm64-v8a': 183, 'x86_64': 62}[abi]
     with ZipFile(apk) as package:
         native = {name for name in package.namelist() if name.startswith('lib/') and name.endswith('.so')}
-        for lib in ('lunajvm', 'pojavexec', 'gl4es_114', 'ng_gl4es', 'lwjgl', 'lwjgl_opengl',
+        for lib in ('lunajvm', 'pojavexec', 'gl4es_114', 'ng_gl4es', 'mobileglues', 'SimpleFPEWrapper',
+                    'spirv-cross-c-shared', 'vgpu', 'EGL_angle', 'GLESv2_angle', 'EGL_mesa',
+                    'glapi', 'glxshim', 'SDL2', 'SDL3', 'zink_dri', 'lwjgl', 'lwjgl_opengl',
                     'lwjgl_stb', 'openal', 'luna_neo_ui_lib', 'LunaBackend_' + abi):
             if f'lib/{abi}/lib{lib}.so' not in native:
                 raise ValueError(f'Missing {lib} for {abi}')

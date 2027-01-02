@@ -2,6 +2,7 @@
 <template><RuntimeDebugWindow v-if="ready && runtimeDebug" /><StandaloneWindowHost v-else-if="standalone" /><MelodyThemeApp v-else-if="ready && melody" /><DefaultApp v-else-if="ready" /><CrashDiagnosticsHost v-if="ready && primaryWindow" /></template>
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
+import { isTextContextMenu } from './common/text-context-menu';
 import { refreshInstance, instanceLock, useLauncherSessionStore } from './common/launcher-session';
 import { Notify } from 'quasar';
 import { launcher } from './boot/launcher-api';
@@ -55,7 +56,7 @@ const runtimeDebug = query.has('runtimeDebug');
 const ready = ref(!isTauri() || standalone);
 const preferencesStore = useNeoUiPreferencesStore();
 function onContextMenu(event: MouseEvent) {
-  if (!neoUiPreferences.debugMode) event.preventDefault();
+  if (!neoUiPreferences.debugMode && !isTextContextMenu(event)) event.preventDefault();
 }
 document.addEventListener('contextmenu', onContextMenu, true);
 onMounted(async () => {

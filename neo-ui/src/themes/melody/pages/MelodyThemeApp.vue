@@ -1,5 +1,5 @@
 <template>
-  <main class="melody-theme-root" :class="{ 'is-native': native }" @contextmenu.prevent="menuOpen = true" @keydown.alt.t.prevent="menuOpen = true">
+  <main class="melody-theme-root" :class="{ 'is-native': native }" @contextmenu="openWindowMenu" @keydown.alt.t.prevent="menuOpen = true">
     <section class="melody-desktop" aria-label="忘却的旋律">
       <MelodyWindowHost v-for="entry in entries" :key="entry.id" :entry="entry" :native="native"
         @activate="activate(entry.id)" @move="(x, y) => move(entry, x, y)" @close="close(entry.id)">
@@ -30,6 +30,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { isTextContextMenu } from '../../../common/text-context-menu';
 import { invoke } from '@tauri-apps/api/core';
 import { launcher, type LauncherSettingsEntry } from '../../../boot/launcher-api';
 import { neoUiPreferences, persistNeoUiPreferences, applyNeoUiPreferences, type NeoShell } from '../../../neo-ui-preferences';
@@ -62,6 +63,11 @@ const { appearance, backgroundUrl, footer, footerStyle } = useMelodyAppearance({
 const settingsReady = ref(!native || initialKind !== 'settings');
 const backupPromptReady = ref(false);
 const menuOpen = ref(false), launchBusy = ref(false), saving = ref(false);
+function openWindowMenu(event: MouseEvent) {
+  if (isTextContextMenu(event)) return;
+  event.preventDefault();
+  menuOpen.value = true;
+}
 const menuKinds: MelodyWindowKind[] = native ? ['preferences', 'games', 'clients', 'settings', 'manager'] : ['preferences', 'games', 'clients', 'launcher', 'settings', 'manager', 'download', 'setup', 'components'];
 const storageKey = 'luna-melody.settings';
 const menuElement = ref<HTMLElement>();

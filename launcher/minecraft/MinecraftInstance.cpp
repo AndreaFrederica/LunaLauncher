@@ -844,7 +844,7 @@ QProcessEnvironment MinecraftInstance::createLaunchEnvironment()
         env.insert("SHIM_MCCOMPAT", "0x800000001");
         qInfo() << "Requesting NVIDIA high-performance graphics for this launch";
     }
-#elif defined(Q_OS_LINUX)
+#elif defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
     if (settings()->get("EnableMangoHud").toBool() && APPLICATION->capabilities() & Application::SupportsMangoHud) {
         QStringList preloadList;
         if (auto value = env.value("LD_PRELOAD"); !value.isEmpty())

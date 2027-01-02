@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 use std::{
-    fs::{self, File},
+    fs,
     io::{self, Read},
     path::{Path, PathBuf},
 };
 use tauri::{ipc::{InvokeBody, Request}, Manager};
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Clone, Copy, serde::Deserialize)]
@@ -43,6 +44,12 @@ impl MediaKind {
     }
 }
 
+#[cfg(target_os = "android")]
+fn root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("files/luna/webui/appearance"))
+}
+
+#[cfg(not(target_os = "android"))]
 fn root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let startup = app.state::<crate::startup::Startup>();
     let context = startup.launcher.as_ref().map_err(Clone::clone)?;
@@ -102,6 +109,7 @@ fn save(directory: &Path, kind: MediaKind, name: &str, reader: impl Read) -> Res
     unreachable!()
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn import_appearance_media(app: tauri::AppHandle, window: tauri::WebviewWindow, kind: MediaKind) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -111,7 +119,7 @@ pub async fn import_appearance_media(app: tauri::AppHandle, window: tauri::Webvi
             .blocking_pick_file() else { return Ok(None) };
         let path = selection.into_path().map_err(|error| error.to_string())?;
         let name = path.file_name().and_then(|value| value.to_str()).ok_or("Invalid media filename")?;
-        let file = File::open(&path).map_err(|error| error.to_string())?;
+        let file = fs::File::open(&path).map_err(|error| error.to_string())?;
         save(&directory(&app, kind)?, kind, name, file).map(Some)
     }).await.map_err(|error| error.to_string())?
 }

@@ -316,3 +316,11 @@ cmd = "python scripts/verify_android_runtime.py --root {{ root }}"
 [tasks.android-adapter-probe]
 depends-on = ["android-adapter"]
 cmd = "python scripts/android_probe.py"
+
+[tasks.android-backend]
+args = [{ arg = "abi", default = "x86_64", choices = ["x86_64", "arm64-v8a"] }]
+cmd = "python scripts/android_neo.py backend {{ abi }}"
+
+[tasks.android-neo-apk]
+args = [{ arg = "abi", default = "x86_64", choices = ["x86_64", "arm64-v8a"] }]
+cmd = "python scripts/android_neo.py apk {{ abi }}"

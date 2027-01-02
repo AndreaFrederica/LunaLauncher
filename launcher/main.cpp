@@ -95,8 +95,10 @@ int main(int argc, char* argv[])
     if (mcp)
         std::signal(SIGPIPE, SIG_IGN);
 #endif
+#ifndef Q_OS_ANDROID
     if (headless && (!mcp || !desktop) && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
+#endif
 
 #if defined(Q_OS_WIN) && defined(LAUNCHER_HEADLESS_ENTRYPOINT)
     extern int prepareNeoStartup(int argc, char** argv);

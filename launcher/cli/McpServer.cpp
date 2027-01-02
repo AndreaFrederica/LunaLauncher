@@ -176,6 +176,11 @@ McpServer::~McpServer()
 namespace {
 QString classicEndpoint(const QString& instanceId)
 {
+#ifdef Q_OS_ANDROID
+    const auto files = qEnvironmentVariable("LUNA_ANDROID_FILES");
+    if (!files.isEmpty())
+        return QDir(files).filePath(QStringLiteral("luna-mcp.sock"));
+#endif
     const auto name = instanceId + QStringLiteral("-neo-v1");
 #ifdef Q_OS_WIN
     return name;

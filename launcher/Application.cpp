@@ -660,7 +660,12 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
     }
 
     QString adjustedBy, dataPath, dataPathError;
-    if (!resolveStartupDirectory(m_rootPath, parser.value("dir"), dataPath, adjustedBy, m_portable, dataPathError)) {
+    auto requestedDirectory = parser.value("dir");
+#ifdef Q_OS_ANDROID
+    if (requestedDirectory.isEmpty() && qEnvironmentVariableIsSet("LUNA_ANDROID_FILES"))
+        requestedDirectory = QDir(qEnvironmentVariable("LUNA_ANDROID_FILES")).filePath("luna");
+#endif
+    if (!resolveStartupDirectory(m_rootPath, requestedDirectory, dataPath, adjustedBy, m_portable, dataPathError)) {
         showFatalErrorMessage("Invalid launcher data directory.", dataPathError);
         return;
     }
@@ -721,6 +726,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             return;
         }
     }
+#ifndef Q_OS_ANDROID
     {
         // FIXME: you can run the same binaries with multiple data dirs and they won't clash. This could cause issues for updates.
         m_peerInstance = new LocalPeer(this, appID);
@@ -780,6 +786,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             }
         }
     }
+#endif
 
     // init the logger
     {
@@ -1669,6 +1676,13 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             QElapsedTimer sessionTimer;
             sessionTimer.start();
             m_mcpListener = McpServer::listenForNeoUi(appID.toString(), this);
+#ifdef Q_OS_ANDROID
+            // QtService has no stdin. Only bound Tauri clients own MCP sessions.
+            if (!m_mcpListener) {
+                m_status = Application::Failed;
+                return;
+            }
+#else
             const auto listenMs = sessionTimer.restart();
             auto* server = createMcpSession();
             if (StartupDiagnostics::enabled())
@@ -1676,6 +1690,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             connect(server, &McpServer::stdioClosed, this, [this] { m_exitWhenIdle = true; });
             QMetaObject::invokeMethod(server, &McpServer::start, Qt::QueuedConnection);
             replayClassicMessages();
+#endif
         } else if (m_cliOptions.tui) {
             auto controller = new TuiController(this);
             QMetaObject::invokeMethod(controller, &TuiController::run, Qt::QueuedConnection);
@@ -2705,7 +2720,7 @@ void Application::updateCapabilities()
         m_capabilities |= SupportsGameMode;
 #endif
 
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
     if (!LibraryUtils::findMangoHud().isEmpty())
         m_capabilities |= SupportsMangoHud;
 #endif
@@ -2713,7 +2728,7 @@ void Application::updateCapabilities()
 
 void Application::detectLibraries()
 {
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
     m_detectedGLFWPath = LibraryUtils::find(BuildConfig.GLFW_LIBRARY_NAME);
     m_detectedOpenALPath = LibraryUtils::find(BuildConfig.OPENAL_LIBRARY_NAME);
     m_detectedSDLPath = LibraryUtils::find(BuildConfig.SDL_LIBRARY_NAME);

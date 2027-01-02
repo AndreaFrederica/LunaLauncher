@@ -1,0 +1,91 @@
+package org.lunalauncher.neo
+
+import android.content.ComponentName
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Binder
+import android.os.Bundle
+import android.os.IBinder
+import android.system.Os
+import android.app.Service
+import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import org.qtproject.qt.android.QtNative
+import org.qtproject.qt.android.QtServiceLoader
+
+// Each runtime owns its own process and main loop. The Activity binding keeps
+// Qt alive across WebView navigations, including the first setup wizard.
+class MainActivity : TauriActivity() {
+    private var bound = false
+    private val backend = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {}
+        override fun onServiceDisconnected(name: ComponentName) {}
+        override fun onBindingDied(name: ComponentName) {
+            if (bound && !isFinishing && !isDestroyed) {
+                unbindService(this)
+                bound = bindService(Intent(this@MainActivity, LauncherService::class.java), this, BIND_AUTO_CREATE)
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Android 15+ draws edge-to-edge. Keep the entire WebView (including
+        // fixed Quasar dialogs) inside the bars, cutout and soft keyboard.
+        val content = findViewById<View>(android.R.id.content)
+        content.setBackgroundColor(android.graphics.Color.rgb(24, 25, 30))
+        androidx.core.view.WindowCompat.getInsetsController(window, content).isAppearanceLightStatusBars = false
+        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(content)
+        bound = bindService(Intent(this, LauncherService::class.java), backend, BIND_AUTO_CREATE)
+        check(bound) { "Could not bind Luna Qt service" }
+    }
+
+    override fun onDestroy() {
+        if (bound) {
+            unbindService(backend)
+            bound = false
+        }
+        super.onDestroy()
+    }
+}
+
+class LauncherService : Service() {
+    private val token = Binder()
+
+    override fun onCreate() {
+        super.onCreate()
+        Os.setenv("LUNA_ANDROID_FILES", filesDir.absolutePath, true)
+        Os.setenv("QT_QPA_PLATFORM", "lunaservice", true)
+        Os.setenv("QT_QPA_FONTDIR", "/system/fonts", true)
+        Os.setenv("ANDROID_OPENSSL_SUFFIX", "_3", true)
+        QtNative.setService(this)
+        val loader = QtServiceLoader(this)
+        loader.loadQtLibraries()
+        // Qt 6.7's synchronous service bootstrap holds the activity mutex while
+        // waiting for QCoreApplication. QApplication needs it during QPA setup.
+        // Publish readiness only through the socket after the models are ready.
+        Thread({
+            check(QtNative.startQtAndroidPlugin(loader.mainLibraryPath + " --mcp"))
+            QtNative.setStarted(true)
+            QtNative.startQtApplication()
+        }, "LunaQtMain").start()
+    }
+
+    override fun onDestroy() {
+        QtNative.quitQtCoreApplication()
+        super.onDestroy()
+        // Let Application run aboutToQuit and flush settings before the
+        // dedicated process exits. Qt releases its main thread on termination.
+        Thread({ QtNative.terminateQt() }, "LunaQtShutdown").start()
+    }
+
+    // The binder owns only the service lifetime. Data uses the private MCP socket.
+    override fun onBind(intent: Intent): IBinder = token
+}

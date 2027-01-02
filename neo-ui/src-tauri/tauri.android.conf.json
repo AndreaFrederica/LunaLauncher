@@ -1,0 +1,14 @@
+{
+  "identifier": "org.lunalauncher.neo",
+  "app": {
+    "windows": [{ "label": "main", "title": "Luna Launcher", "url": "index.html" }],
+    "security": {
+      "capabilities": [{
+        "identifier": "android-main",
+        "windows": ["main"],
+        "permissions": ["core:event:default", "dialog:default", "opener:default"]
+      }]
+    }
+  },
+  "bundle": { "android": { "minSdkVersion": 26 } }
+}

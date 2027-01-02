@@ -239,7 +239,12 @@ QByteArray read(const QString& filename)
         throw FileSystemException("Unable to open " + filename + " for reading: " + file.errorString());
     }
     const qint64 size = file.size();
-    if (size < 0 || size > QByteArray::maxSize())
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    constexpr auto maxBytes = QByteArray::maxSize();
+#else
+    constexpr auto maxBytes = (std::numeric_limits<qsizetype>::max)() - sizeof(QArrayData) - 1;
+#endif
+    if (size < 0 || size > maxBytes)
         throw FileSystemException("Invalid file size for " + filename + ": " + QString::number(size));
     const auto data = file.read(size);
     if (data.size() != size || file.error() != QFileDevice::NoError) {

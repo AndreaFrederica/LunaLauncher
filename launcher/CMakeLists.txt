@@ -1618,6 +1618,10 @@ endif()
 
 ####### Targets ########
 
+# Android follows the primary Luna 12 source inventory, including new API units.
+if(ANDROID)
+    include("${CMAKE_SOURCE_DIR}/android/launcher-sources.cmake")
+endif()
 # Add executable
 add_library(Launcher_logic STATIC ${LOGIC_SOURCES} ${LAUNCHER_SOURCES} ${LAUNCHER_UI} ${LAUNCHER_RESOURCES})
 target_include_directories(Launcher_logic PUBLIC
@@ -1690,7 +1694,7 @@ target_link_libraries(Launcher_logic
     LocalPeer
     Launcher_rainbow
 )
-if (TARGET ${Launcher_QT_DBUS})
+if (TARGET Qt6::DBus)
     target_link_libraries(Launcher_logic ${Launcher_QT_DBUS})
     target_compile_definitions(Launcher_logic PRIVATE WITH_QTDBUS)
 endif()
@@ -1718,6 +1722,14 @@ if(APPLE)
     endif()
 endif()
 
+if(ANDROID)
+    add_library(LunaBackend SHARED main.cpp "${CMAKE_SOURCE_DIR}/android/neo/ServicePlatform.cpp")
+    target_compile_definitions(LunaBackend PRIVATE QT_STATICPLUGIN)
+    target_link_libraries(LunaBackend PRIVATE Qt6::GuiPrivate)
+    set_target_properties(LunaBackend PROPERTIES OUTPUT_NAME "LunaBackend_${ANDROID_ABI}")
+    target_link_libraries(LunaBackend PRIVATE Launcher_logic android log)
+    return()
+endif()
 add_executable(${Launcher_Name} MACOSX_BUNDLE WIN32 main.cpp ${LAUNCHER_RCS})
 
 if(${Launcher_USE_PCH})

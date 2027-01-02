@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MPL-2.0
+// Quasar adds platform-android to the body. Keep desktop breakpoints unchanged.
+body.platform-android {
+  .system-bar-window { display: none !important; }
+  .q-dialog__inner:has(.neo-setup-card) { padding: 12px; }
+  .q-dialog__inner .neo-setup-card {
+    width: min(680px, calc(100vw - 24px));
+    max-width: 100%;
+    max-height: calc(100dvh - 24px);
+    border-radius: 14px;
+  }
+  .neo-setup-header h2 { font-size: 20px; line-height: 1.2; }
+  .neo-setup-body h3 { font-size: 18px; }
+  .neo-setup-card .neo-setup-actions { padding: 10px 16px; gap: 8px; }
+  .neo-setup-actions button { min-height: 42px; }
+  .setup-banner code { display: block; margin-top: 4px; }
+  @media (max-height: 480px) {
+    .neo-setup-card .neo-setup-header { padding: 10px 18px 0; }
+    .neo-setup-header p, .neo-setup-kicker { display: none; }
+    .neo-setup-brand { margin: 0; gap: 10px; }
+    .neo-setup-brand img { width: 28px; height: 28px; }
+    .neo-setup-brand h2 { margin: 0; font-size: 18px; }
+    .neo-setup-progress { margin-top: 8px; }
+    .neo-setup-card .neo-setup-body { padding: 12px 18px; }
+    .neo-setup-body h3 { margin-bottom: 4px; }
+    .neo-setup-body .setup-banner { margin-top: 8px; }
+    .neo-setup-card .neo-setup-actions { padding: 6px 16px; }
+  }
+  @media (max-height: 220px) {
+    .neo-setup-card .neo-setup-header { display: none; }
+  }
+}
+
+:root[data-neo-shell="pcl"] body.platform-android {
+  .system-bar:not(.inner) {
+    .system-bar-drag, .system-bar-badge, .system-bar-spacer, .system-bar-status { display: none; }
+    .system-bar-pcl-tabs {
+      width: min(100%, 680px);
+      max-width: 100%;
+      margin: 0;
+      justify-content: space-evenly;
+      button {
+        flex: 1 1 0;
+        height: 42px;
+        margin: 0 2px;
+        padding: 0 3px;
+        gap: 5px;
+      }
+    }
+  }
+  .pcl-classic-nav__actions button { min-height: 40px; font-size: 13px; }
+  .pcl-launch-right .pcl-card__title { flex-wrap: wrap; row-gap: 8px; }
+  .pcl-page-main, .pcl-launch-right { padding: 14px; }
+  @media (max-width: 620px) {
+    .system-bar:not(.inner) .system-bar-pcl-tabs button {
+      flex-direction: column;
+      gap: 3px;
+      font-size: 11px;
+      span:not(.pcl-icon) { display: block; max-width: 100%; }
+    }
+    .pcl-launch-grid, .pcl-launch-grid.is-classic {
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      > .pcl-classic-nav, > .pcl-launch-left, > .pcl-launch-right {
+        width: 100%; min-width: 0; height: auto; overflow: visible; flex: none;
+      }
+      > .pcl-classic-nav, > .pcl-launch-left { order: 0; padding: 12px 16px; }
+      > .pcl-launch-right { order: 1; }
+    }
+    .pcl-classic-nav__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pcl-classic-nav__actions:not(:has(button:enabled)),
+    .pcl-classic-nav__servers:has(.pcl-classic-nav__empty) { display: none; }
+    .pcl-launch-grid .pcl-classic-nav__instance { padding-bottom: 4px; }
+    .pcl-classic-nav__instance > :first-child { max-width: 64px; max-height: 64px; }
+    .pcl-classic-nav__instance svg { max-width: 36px; max-height: 36px; }
+    .pcl-page:has(> .pcl-page-nav) {
+      flex-direction: column;
+      > .pcl-page-nav {
+        display: flex;
+        width: 100%; min-width: 0; height: 46px; flex: 0 0 46px;
+        padding: 0 4px; overflow-x: auto; overflow-y: hidden;
+        .pcl-nav-resize-handle, .pcl-page-nav__group { display: none; }
+        .pcl-page-nav__item { width: auto; flex: none; height: 44px; white-space: nowrap; }
+        .pcl-page-nav__item.active:has(.pcl-page-nav__refresh) { padding-right: 36px; }
+      }
+    }
+  }
+}

@@ -160,7 +160,7 @@ function setMode(device: (typeof devices)[number]) {
 
 function selectKey(key: BindingKey) {
   if (editing.value) {
-    draft.value = bindingWithKey(draftOf(editing.value), key);
+    draft.value = bindingWithKey(draft.value.trim() || draftOf(editing.value), key);
     return;
   }
   selectedKey.value = selectedKey.value === key.modern ? '' : key.modern;

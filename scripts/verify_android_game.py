@@ -18,6 +18,10 @@ def verify(apk, abi):
             if name.split('/')[1] != abi:
                 raise ValueError(f'Unexpected ABI: {name}')
             check_elf(package, name, machine)
+        source = Path(__file__).resolve().parents[1] / 'android/neo/controls.html'
+        packaged = package.read('assets/controls.html').decode('utf8')
+        if [line.rstrip() for line in packaged.splitlines()] != source.read_text('utf8').splitlines():
+            raise ValueError('Stale game overlay')
         payload = package.read('assets/luna-runtime.zip')
         if sha256(payload).hexdigest() != package.read('assets/runtime-id').decode().strip():
             raise ValueError('Runtime identity mismatch')

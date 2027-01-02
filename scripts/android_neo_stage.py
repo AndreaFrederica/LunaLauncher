@@ -80,6 +80,7 @@ for name in libraries[1:]:
     shutil.copy2(Path("android/build/tls") / abi / f"lib{name}.so", native)
 assets = src / "assets"
 assets.mkdir(exist_ok=True)
+shutil.copy2("android/neo/controls.html", assets)
 shutil.copy2("android/build/openssl-3.5.10/LICENSE.txt", assets / "OpenSSL-LICENSE.txt")
 for module in modules:
     name = f"Qt6{module}_{abi}"

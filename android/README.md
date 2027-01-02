@@ -110,6 +110,44 @@ option to configure Java later, finish setup, then open Download and verify
 that Minecraft versions load. Desktop window commands and desktop
 media import have no Android implementation.
 
+## Web touch controls
+
+Tap the controller and slot number near the top of the game. Choose a slot,
+编辑 to edit, or 隐藏 to hide. Android Back opens a native menu even if the
+WebView is hidden. 显示按键 restores it and 编辑按键布局 opens the editor.
+Pause the game first if needed. Editing does not pause simulation.
+
+Drag to move, tap to configure or delete, and use ＋ 按键 or ＋ 摇杆 to add.
+↕ moves the toolbar out of the way. 源码 edits the current slot as a JSON
+array. 应用 updates the draft. 保存 commits it to app-private preferences.
+取消 drops the draft. 重置 restores this slot's preset in the draft. The three
+slots and active selection are shared across instances. Visibility still
+uses the instance override or the global default on each launch.
+
+    [
+      {"type":"key","label":"E","code":69,"x":12,"y":10,"size":46},
+      {"type":"stick","mode":"wasd","x":13,"y":76,"size":116,"dead":18},
+      {"type":"pad","label":"A","code":0,"x":90,"y":80,"size":46}
+    ]
+
+Centers x and y use viewport percentages. Size is in CSS pixels with compact
+screen scaling. Optional fields include opacity and radius in percent, color
+(#RRGGBB), bg (#RRGGBBAA), icon (jump, sneak, attack, use) or a 24×24 SVG
+path in path. Up to 48 controls fit in each slot. JSON is data only.
+
+Slot 1 uses eight-way WASD and slot 2 has separate keys. Key codes are GLFW
+values or -1/-2/-3 for left/right/middle mouse. Slot 3 uses the shared GLFW
+joystick 0 state. Modes left and right drive axes 0–3 with a radial dead zone
+(dead in percent). Pad codes 0–14 are GLFW buttons. Codes 15/16 drive LT/RT
+on axes 4/5 from -1 to +1. Select the keyboard slots for vanilla. A gamepad
+consumer must poll GLFW. This does not emulate a system or SDL device.
+
+For device acceptance, verify that saving, restarting and switching slots
+preserves edits. Try an invalid JSON edit and cancel. Check simultaneous
+sticks, A and RT in glfwGetGamepadState, then check neutral values on lift,
+focus loss and slot change. Confirm that the game still receives menu taps
+and camera drags outside the controls.
+
 ## Game launch and device acceptance
 
 The standard instance.launch task prepares the Minecraft classpath and game

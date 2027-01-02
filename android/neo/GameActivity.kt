@@ -2,11 +2,8 @@ package org.lunalauncher.neo
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import androidx.core.graphics.PathParser
+import android.webkit.*
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.Bundle
@@ -30,12 +27,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         override fun onServiceDisconnected(name: android.content.ComponentName) { finishGame(-1,"Launcher stopped") }
     }
     private val socket = LocalSocket()
-    private lateinit var controls: FrameLayout
+    private lateinit var controls: WebView
     private lateinit var status: TextView
     private var started = false
     @Volatile private var enabled = true
     private val held = mutableSetOf<Int>()
-    private var pointer = -1
+    private var aiming = false
+    private var clicking = false
     private var lastX = 0f
     private var lastY = 0f
     private var cursorX = 0f
@@ -53,7 +51,24 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val frame = FrameLayout(this)
         val game = SurfaceView(this)
         frame.addView(game)
-        controls = FrameLayout(this)
+        // Tauri owns the default WebView directory in the launcher process.
+        if (android.os.Build.VERSION.SDK_INT >= 28) WebView.setDataDirectorySuffix("game")
+        controls = WebView(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            visibility = View.GONE
+            settings.apply {
+                javaScriptEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                blockNetworkLoads = true
+            }
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+            }
+            addJavascriptInterface(ControlBridge(), "GameInput")
+            loadDataWithBaseURL("https://controls.invalid/", assets.open("controls.html").bufferedReader().use { it.readText() },
+                "text/html", "utf-8", null)
+        }
         frame.addView(controls)
         status = TextView(this).apply {
             text = "正在准备游戏运行环境…"
@@ -72,82 +87,98 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (code < 0) Input.nativeSendMouseButton(-code-1, if(down) 1 else 0, 0)
         else Input.nativeSendKey(code, 0, if(down) 1 else 0, 0)
     }
+    // Amethyst exposes the same GLFWgamepadstate to ART and the game JVM.
+    private lateinit var buttons: java.nio.ByteBuffer
+    private lateinit var axes: java.nio.FloatBuffer
+    private fun centerPad() {
+        if (!::axes.isInitialized) return
+        for (i in 0..14) buttons.put(i, 0)
+        for (i in 0..5) axes.put(i, if (i < 4) 0f else -1f)
+    }
+
     private fun reset() {
+        centerPad()
         held.toList().forEach { key(it,false) }
-        pointer = -1
-    }
-    private enum class ActionIcon(val description: String, val outline: String) {
-        JUMP("跳跃", "M5 10 L12 3 L19 10 M12 4 V17 M5 21 H19"),
-        SNEAK("潜行", "M14 5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M12 8 L5 14 L14 15 L10 21 H15 M11 9 L15 13 H21 M5 14 L3 20 H6"),
-        ATTACK("攻击", "M8 14 L17 3 L21 3 L21 7 L10 16 M5 12 L12 19 M8 16 L3 21 M2 19 L5 22"),
-        USE("使用", "M8 13 V4 a1.5 1.5 0 0 1 3 0 V10 V3 a1.5 1.5 0 0 1 3 0 V10 V5 a1.5 1.5 0 0 1 3 0 V11 V8 a1.5 1.5 0 0 1 3 0 V15 Q20 22 13 22 Q9 22 6 17 L3 12 Q3 9 6 11 Z");
-
-        val path: Path = requireNotNull(PathParser.createPathFromPathData(outline))
+        aiming = false
+        clicking = false
+        controls.evaluateJavascript("window.releaseControls?.()", null)
     }
 
-    private inner class IconButton(private val icon: ActionIcon) : View(this@GameActivity) {
-        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 1.8f
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
+    private inner class ControlBridge {
+        private val prefs = getSharedPreferences("game-layouts", MODE_PRIVATE)
+
+        @JavascriptInterface fun load(): String = prefs.getString("layouts", "").orEmpty()
+        @JavascriptInterface fun save(data: String): Boolean =
+            data.length <= 131072 && prefs.edit().putString("layouts", data).commit()
+
+        private fun dispatch(action: () -> Unit) = runOnUiThread {
+            if (started && enabled && hasWindowFocus()) action()
         }
 
-        override fun onDraw(canvas: Canvas) {
-            canvas.save()
-            val scale = width / 38f
-            canvas.translate(width / 2f - 12 * scale, height / 2f - 12 * scale)
-            canvas.scale(scale, scale)
-            canvas.drawPath(icon.path, stroke)
-            canvas.restore()
-        }
-    }
-
-    private fun button(label: String, code: Int, x: Int, y: Int, right: Boolean = false, top: Boolean = false,
-                       icon: ActionIcon? = null) {
-        val view = if (icon != null) IconButton(icon) else TextView(this).apply {
-            text = label
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-        }
-        view.apply {
-            contentDescription = icon?.description ?: label
-            setBackgroundColor(0x770e1624)
-            setOnTouchListener { v,e ->
-                when(e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { key(code,true); v.setBackgroundColor(0xaa367bba.toInt()) }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { key(code,false); v.setBackgroundColor(0x770e1624) }
-                }
-                true
+        @JavascriptInterface fun button(code: Int, down: Boolean) {
+            if (code in -3..-1 || code in 32..348) dispatch {
+                if (code != -1 || !clicking) key(code, down)
             }
         }
-        val layout = FrameLayout.LayoutParams(dp(44),dp(44),
-            (if(right) Gravity.RIGHT else Gravity.LEFT) or (if(top) Gravity.TOP else Gravity.BOTTOM))
-        layout.setMargins(dp(x),dp(y),dp(x),dp(y))
-        controls.addView(view, layout)
-    }
-    private fun touch(e: MotionEvent): Boolean {
-        if (!started) return true
-        val i = e.actionIndex
-        if (e.actionMasked == MotionEvent.ACTION_CANCEL) { reset(); return true }
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-            pointer = e.getPointerId(i)
-            lastX = e.x; lastY = e.y
+
+        @JavascriptInterface fun stick(index: Int, x: Float, y: Float) = dispatch {
+            if (index in 0..1 && x.isFinite() && y.isFinite()) {
+                axes.put(index * 2, x.coerceIn(-1f, 1f))
+                axes.put(index * 2 + 1, y.coerceIn(-1f, 1f))
+            }
         }
-        val p = e.findPointerIndex(pointer)
-        if (p < 0) return true
-        val x = e.getX(p); val y = e.getY(p)
+
+        @JavascriptInterface fun pad(index: Int, down: Boolean) = dispatch {
+            when (index) {
+                in 0..14 -> buttons.put(index, if (down) 1 else 0)
+                15, 16 -> axes.put(index - 11, if (down) 1f else -1f)
+            }
+        }
+
+        @JavascriptInterface fun hide() = dispatch {
+            reset()
+            enabled = false
+            controls.visibility = View.GONE
+            Toast.makeText(this@GameActivity, "按系统返回键可重新显示按键", Toast.LENGTH_SHORT).show()
+        }
+
+        @JavascriptInterface fun aim(phase: Int, x: Float, y: Float) = dispatch {
+            move(phase, x * controls.width, y * controls.height)
+        }
+    }
+
+    private fun move(phase: Int, x: Float, y: Float) {
+        if (phase == 0) {
+            aiming = true
+            lastX = x; lastY = y
+        }
+        if (!aiming) return
         if (Input.grabbed) { cursorX += x-lastX; cursorY += y-lastY }
         else { cursorX=x; cursorY=y }
         lastX=x; lastY=y
         Input.nativeSendCursorPos(cursorX,cursorY)
-        if (e.actionMasked == MotionEvent.ACTION_DOWN && !Input.grabbed) key(-1,true)
-        if ((e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_POINTER_UP) && i==p) {
-            key(-1,false); pointer=-1
+        if (phase == 0 && !Input.grabbed && -1 !in held) {
+            clicking = true
+            key(-1,true)
+        }
+        if (phase == 2) {
+            if (clicking) key(-1,false)
+            clicking = false
+            aiming = false
+        }
+    }
+    private fun touch(e: MotionEvent): Boolean {
+        if (!started) return true
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> move(0, e.x, e.y)
+            MotionEvent.ACTION_MOVE -> move(1, e.x, e.y)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> move(2, e.x, e.y)
         }
         return true
+    }
+    override fun onWindowFocusChanged(focused: Boolean) {
+        super.onWindowFocusChanged(focused)
+        if (!focused && ::controls.isInitialized) reset()
     }
     override fun onDestroy() {
         unbindService(owner)
@@ -158,11 +189,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     @Deprecated("Used before API 33")
     override fun onBackPressed() = gameMenu()
     private fun gameMenu() {
-        AlertDialog.Builder(this).setItems(arrayOf(if(enabled) "隐藏按键" else "显示按键", "发送 Esc", "退出游戏")) { _, choice ->
+        AlertDialog.Builder(this).setItems(arrayOf(if(enabled) "隐藏按键" else "显示按键", "发送 Esc", "编辑按键布局", "退出游戏")) { _, choice ->
             when(choice) {
                 0 -> { reset(); enabled=!enabled; controls.visibility=if(enabled) View.VISIBLE else View.GONE }
                 1 -> if(started) { key(256,true); key(256,false) }
-                2 -> AlertDialog.Builder(this).setMessage("强制退出会丢失未保存的进度，确定退出？")
+                2 -> {
+                    enabled = true
+                    controls.visibility = View.VISIBLE
+                    controls.evaluateJavascript("window.editControls()", null)
+                }
+                3 -> AlertDialog.Builder(this).setMessage("强制退出会丢失未保存的进度，确定退出？")
                     .setNegativeButton("取消",null).setPositiveButton("退出") { _,_-> finishGame(1,"Game stopped") }.show()
             }
         }.show()
@@ -178,6 +214,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         System.loadLibrary("pojavexec")
         System.loadLibrary("lunajvm")
         Input.dpi = resources.displayMetrics.densityDpi.toFloat()
+        buttons = Input.nativeCreateGamepadButtonBuffer()
+        axes = Input.nativeCreateGamepadAxisBuffer().order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+        centerPad()
         Input.nativeSetUseInputStackQueue(true)
         JREUtils.setupBridgeWindow(holder.surface)
         started = true
@@ -257,10 +296,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         android.util.Log.i("LunaGame","Launching $renderer, overlay=$enabled, $width x $height")
         runOnUiThread {
             status.visibility=View.GONE
-            button("W",87,64,68); button("A",65,14,18); button("S",83,64,18); button("D",68,114,18)
-            button("",32,18,18,true, icon = ActionIcon.JUMP); button("",340,68,18,true, icon = ActionIcon.SNEAK)
-            button("",-1,18,68,true, icon = ActionIcon.ATTACK); button("",-2,68,68,true, icon = ActionIcon.USE)
-            button("Esc",256,14,10,false,true); button("E",69,64,10,false,true)
             controls.visibility=if(enabled) View.VISIBLE else View.GONE
         }
         finishGame(LunaActivity.nativeLaunchJvm(root.path,args.toTypedArray()))

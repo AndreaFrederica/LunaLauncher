@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;color:#fff;font:14px sans-serif;user-select:none}
+[hidden]{display:none!important}
+#field{position:fixed;inset:0;touch-action:none}
+#field.edit{background:radial-gradient(#ffffff42 1px,transparent 1px) 0 0/16px 16px,#07102255}
+.control,#handle{position:absolute;display:grid;place-items:center;border:1px solid #ffffff60;background:#0c172ab0;box-shadow:0 2px 5px #0002;text-shadow:0 1px 3px #0008;overflow:hidden}
+.control>*{pointer-events:none}
+.control.on,#handle:active{background:#1965ae!important;opacity:1!important}
+.control svg{width:64%;height:64%;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.stick:before{content:'';position:absolute;inset:13%;border:1px dashed #ffffff66;border-radius:50%}
+.stick b{position:absolute;width:44%;height:44%;border:1px solid currentColor;border-radius:50%;background:#ffffff40;display:grid;place-items:center;font-size:14px}
+#handle{top:5px;left:35%;transform:translateX(-50%);height:32px;border-radius:18px;gap:6px;display:flex;padding:0 12px;touch-action:manipulation}
+.panel{border:1px solid #ffffff2e;background:#101b2bf5;border-radius:16px;box-shadow:0 6px 30px #0005;padding:9px}
+#bar{position:fixed;top:5px;left:50%;transform:translateX(-50%);display:flex;gap:5px;max-width:98vw;overflow:auto;white-space:nowrap}
+#bar.bottom{bottom:6px;top:auto}
+button,select,input,textarea{border:0;border-radius:9px;background:#29384d;color:white;font:inherit;padding:9px;min-height:36px;outline-color:#86deff}
+button,select{touch-action:manipulation;flex-shrink:0}
+button:active,.primary{background:#8bdfef;color:#092237}
+.danger{color:#ffaca9}
+#shade{position:fixed;inset:0;background:#0006;display:grid;place-items:center}
+#dialog{max-height:98vh;width:min(94vw,510px);overflow:auto;padding:14px}
+h3{margin:0 0 10px;font-size:16px}
+.row,label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+label{margin-bottom:6px;color:#bfd0df}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label>*{flex:1;min-width:70px}
+.row{justify-content:flex-end}
+input[type=range]{padding:0;accent-color:#8bdfef}
+textarea{width:100%;height:48vh;resize:none;white-space:pre;font:13px monospace;user-select:text}
+#err{color:#ffaca9;margin:5px 0}
+#hint{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#101b2bed;padding:10px 16px;border-radius:10px;pointer-events:none}
+</style></head><body>
+<div id="field"></div>
+<button id="handle" aria-label="打开按键面板"><svg width="21" height="16" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="1" y="1" width="22" height="16" rx="4"/><path d="M4 7h6M7 4v6M14 9h2M17 6h2M9 13h6"/></svg><span></span></button>
+<div id="bar" class="panel" hidden></div>
+<div id="shade" hidden><section id="dialog" class="panel">
+<h3 id="title"></h3><div id="form"></div><div id="err"></div>
+<div class="row"><button id="remove" class="danger">删除</button><button id="cancel">取消</button><button class="primary" id="apply">应用</button></div>
+</section></div><div id="hint" hidden></div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const field=$('field'), bar=$('bar'), handle=$('handle'), shade=$('shade');
+const icons={
+  jump:'M5 10 L12 3 L19 10 M12 4 V17 M5 21 H19',
+  sneak:'M14 5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M12 8 L5 14 L14 15 L10 21 H15 M11 9 L15 13 H21 M5 14 L3 20 H6',
+  attack:'M8 14 L17 3 L21 3 L21 7 L10 16 M5 12 L12 19 M8 16 L3 21 M2 19 L5 22',
+  use:'M8 13 V4 a1.5 1.5 0 0 1 3 0 V10 V3 a1.5 1.5 0 0 1 3 0 V10 V5 a1.5 1.5 0 0 1 3 0 V11 V8 a1.5 1.5 0 0 1 3 0 V15 Q20 22 13 22 Q9 22 6 17 L3 12 Q3 9 6 11 Z'
+};
+const pads=['A','B','X','Y','LB','RB','Back','Start','Guide','LS','RS','↑','→','↓','←','LT','RT'];
+const modes={wasd:'WASD · 八向',left:'手柄 · 左摇杆',right:'手柄 · 右摇杆'};
+const names=['摇杆','经典','手柄'];
+const key=(label,code,x,y,icon='')=>({type:'key',label,code,x,y,size:46,icon});
+const stick=(mode,x,y)=>({type:'stick',mode,x,y,size:116,dead:18});
+function preset(slot){
+  const common=[key('Esc',256,5,10),key('E',69,12,10)];
+  if(slot===2) return [key('Esc',256,5,10),stick('left',13,76),stick('right',69,76),
+    ...[[0,89,88],[1,96,74],[2,82,74],[3,89,60],[15,16,11],[16,84,11],[4,24,11],[5,76,11],[7,95,11]]
+      .map(([code,x,y])=>({type:'pad',code,label:pads[code],x,y,size:43}))];
+  return [...common,key('跳跃',32,94,88,'jump'),key('潜行',340,86,88,'sneak'),
+    key('攻击',-1,94,72,'attack'),key('使用',-2,86,72,'use'),
+    ...(slot===0?[stick('wasd',13,76)]:[key('W',87,12,72),key('A',65,5,88),key('S',83,12,88),key('D',68,19,88)])];
+}
+function validate(list){
+  if(!Array.isArray(list)||list.length>48) throw Error('每套布局最多 48 个控件');
+  const range=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
+  for(const [i,c] of list.entries()){
+    const check=(ok,msg)=>{if(!ok) throw Error('控件 '+(i+1)+' · '+msg)};
+    check(c && range(c.x,0,100)&&range(c.y,0,100)&&range(c.size,28,220),'位置 0–100%，尺寸 28–220');
+    check(range(c.opacity??100,15,100)&&range(c.radius??25,0,50),'透明度 15–100，圆角 0–50');
+    check(/^#[0-9a-f]{6}$/i.test(c.color??'#ffffff')&&/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c.bg??'#0c172ab0'),'颜色格式 #RRGGBB，背景可加 AA');
+    if(c.type==='stick'){
+      check(typeof c.mode==='string'&&Object.prototype.hasOwnProperty.call(modes,c.mode)&&range(c.dead,0,80),'摇杆模式 wasd / left / right，死区 0–80');
+    }else{
+      check(typeof c.label==='string'&&c.label.length>0&&c.label.length<=12,'名称 1–12 字');
+      check(c.icon==null||c.icon===''||typeof c.icon==='string'&&Object.prototype.hasOwnProperty.call(icons,c.icon),'未知图标');
+      check(!c.path||typeof c.path==='string'&&c.path.length<=1024&&/^[Mm][a-z0-9., +\-]*$/i.test(c.path),'图标需为 SVG 路径');
+      check(Number.isInteger(c.code)&&(c.type==='pad'?range(c.code,0,16):c.type==='key'&&(range(c.code,-3,-1)||range(c.code,32,348))),'检查类型和键码');
+    }
+  }
+  return list;
+}
+const copy=v=>JSON.parse(JSON.stringify(v));
+let data={active:0,slots:names.map((_,i)=>preset(i))};
+let draft=null, menu=false, timer;
+try{
+  const saved=GameInput.load();
+  if(saved){
+    const d=JSON.parse(saved);
+    if(![0,1,2].includes(d.active)||d.slots.length!==3) throw Error();
+    d.slots.forEach(validate); data=d;
+  }
+}catch{notify('无法读取布局，已载入预设')}
+function notify(text){
+  $('hint').textContent=text; $('hint').hidden=false;
+  clearTimeout(timer);timer=setTimeout(()=>$('hint').hidden=true,2200);
+}
+function save(next){
+  if(!GameInput.save(JSON.stringify(next))){notify('保存失败，请检查布局大小');return false}
+  data=next;return true;
+}
+// Each pointer owns its bindings. Releasing one finger must not cancel another.
+const touches=new Map(), counts=new Map();
+function bind(p, codes){
+  const send=(code,on)=>p.c.type==='pad'?GameInput.pad(code,on):GameInput.button(code,on);
+  for(const code of p.codes){
+    if(codes.includes(code)) continue;
+    const n=counts.get(code)-1;
+    counts.set(code,n);if(!n) send(code,false);
+  }
+  for(const code of codes){
+    if(p.codes.includes(code)) continue;
+    const n=counts.get(code)||0;
+    counts.set(code,n+1);if(!n) send(code,true);
+  }
+  p.codes=codes;
+}
+function updateStick(p,x,y){
+  const r=p.el.getBoundingClientRect(), travel=r.width*.29;
+  const dx=(x-r.left-r.width/2)/travel, dy=(y-r.top-r.height/2)/travel;
+  const length=Math.hypot(dx,dy), dead=p.c.dead/100;
+  const scale=Math.max(0,Math.min(1,(length-dead)/(1-dead)))/(length||1);
+  p.el.firstChild.style.transform='translate('+dx*travel/Math.max(1,length)+'px,'+dy*travel/Math.max(1,length)+'px)';
+  if(p.c.mode==='wasd'){
+    const keys=[];
+    if(length>dead){
+      if(Math.abs(dx)>length*.38268) keys.push(dx<0?65:68);
+      if(Math.abs(dy)>length*.38268) keys.push(dy<0?87:83);
+    }
+    bind(p,keys);
+  }else GameInput.stick(p.c.mode==='left'?0:1,dx*scale,dy*scale);
+}
+function aim(p,phase){GameInput.aim(phase,p.x/innerWidth,p.y/innerHeight)}
+function end(id,tap=false){
+  const p=touches.get(id);if(!p)return;
+  touches.delete(id);
+  if(!p.c){aim(p,2);return}
+  p.el.classList.remove('on');
+  if(draft){if(tap&&!p.drag) properties(p.c);return}
+  bind(p,[]);
+  if(p.c.type==='stick'){
+    p.el.firstChild.style.transform='';
+    if(p.c.mode!=='wasd')GameInput.stick(p.c.mode==='left'?0:1,0,0);
+  }
+}
+window.releaseControls=()=>{for(const id of touches.keys())end(id)};
+window.addEventListener('blur',releaseControls);
+document.addEventListener('visibilitychange',releaseControls);
+field.onpointerdown=e=>{
+  e.preventDefault();
+  const el=e.target.closest('.control'), c=el?.config;
+  if((draft||menu)&&!c){if(menu&&!draft){menu=false;render()}return}
+  if(menu&&!draft)return;
+  for(const p of touches.values()){
+    if(draft||p.c===c||c?.type==='stick'&&p.c?.mode===c.mode)return;
+  }
+  const p={el,c,x:e.clientX,y:e.clientY,codes:[]};
+  touches.set(e.pointerId,p);
+  field.setPointerCapture(e.pointerId);
+  if(!c){aim(p,0);return}
+  el.classList.add('on');
+  if(draft){p.left=el.offsetLeft;p.top=el.offsetTop;return}
+  if(c.type==='stick')updateStick(p,p.x,p.y);else bind(p,[c.code]);
+};
+field.onpointermove=e=>{
+  const p=touches.get(e.pointerId);if(!p)return;
+  if(draft){
+    const dx=e.clientX-p.x,dy=e.clientY-p.y;
+    if(!p.drag&&Math.hypot(dx,dy)<4)return;
+    p.drag=true;
+    const percent=(v,max)=>Math.round(1000*Math.min(1,Math.max(0,v/max)))/10;
+    p.c.x=percent(p.left+dx+p.el.offsetWidth/2,innerWidth);
+    p.c.y=percent(p.top+dy+p.el.offsetHeight/2,innerHeight);
+    position(p.el);
+  }else if(!p.c){p.x=e.clientX;p.y=e.clientY;aim(p,1)}
+  else if(p.c.type==='stick')updateStick(p,e.clientX,e.clientY);
+};
+field.onpointerup=e=>{
+  if(draft)field.onpointermove(e);
+  end(e.pointerId,true);
+};
+field.onpointercancel=field.onlostpointercapture=e=>end(e.pointerId);
+field.oncontextmenu=e=>e.preventDefault();
+// Keep default controls separated on compact landscape screens.
+function position(el){
+  const c=el.config, size=Math.min(c.size*Math.min(1,innerWidth/690,innerHeight/330),innerHeight,innerWidth);
+  const limit=(v,max)=>Math.max(0,Math.min(max-size,max*v/100-size/2))+'px';
+  Object.assign(el.style,{width:size+'px',height:size+'px',left:limit(c.x,innerWidth),top:limit(c.y,innerHeight)});
+}
+function draw(c){
+  const el=document.createElement('div');el.config=c;el.className='control';
+  const isStick=c.type==='stick';
+  el.setAttribute('aria-label',isStick?modes[c.mode]:c.label);
+  Object.assign(el.style,{borderRadius:(isStick?50:c.radius??25)+'%',opacity:(c.opacity??100)/100,
+    color:c.color??'',backgroundColor:c.bg??'',fontSize:Math.min(19,c.size/Math.max(2.8,(c.label?.length||1)*.85))+'px'});
+  if(isStick){
+    el.classList.add('stick');const b=document.createElement('b');
+    b.textContent={wasd:'✥',left:'L',right:'R'}[c.mode];el.append(b);
+  }else if(c.icon||c.path){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    const path=document.createElementNS(svg.namespaceURI,'path');
+    path.setAttribute('d',c.path||icons[c.icon]);svg.append(path);el.append(svg);
+  }else el.textContent=c.label;
+  position(el);field.append(el);
+}
+function action(text,click,cls=''){
+  const b=document.createElement('button');b.textContent=text;b.onclick=click;b.className=cls;bar.append(b);
+}
+function render(){
+  releaseControls();field.replaceChildren();field.classList.toggle('edit',!!draft);
+  (draft||data.slots[data.active]).forEach(draw);
+  handle.lastElementChild.textContent=data.active+1;
+  handle.hidden=menu||!!draft;bar.hidden=!handle.hidden;bar.replaceChildren();
+  if(draft){
+    action('＋ 按键',()=>properties(key('Q',81,50,50),true));
+    action('＋ 摇杆',()=>properties(stick('wasd',50,50),true));
+    action('源码',source);
+    action('重置',()=>modal('恢复本槽预设？保存后生效','',()=>{draft=preset(data.active)}));
+    action('↕',()=>bar.classList.toggle('bottom'));
+    action('取消',()=>{draft=null;render()});
+    action('保存 '+(data.active+1),()=>{
+      const next=copy(data);next.slots[data.active]=draft;
+      if(save(next)){draft=null;render();notify('已保存布局 '+(data.active+1))}
+    },'primary');
+  }else if(menu){
+    names.forEach((name,i)=>action((i+1)+' '+name,()=>{
+      if(save({...data,active:i})){menu=false;render()}
+    },i===data.active?'primary':''));
+    action('编辑',editControls);action('隐藏',()=>{menu=false;render();GameInput.hide()});
+    action('关闭',()=>{menu=false;render()});
+  }
+}
+window.editControls=()=>{
+  releaseControls();menu=false;draft??=copy(data.slots[data.active]);render();notify('拖动调整位置 · 点按修改 · ↕ 移动工具栏');
+};
+handle.onclick=()=>{menu=true;bar.classList.remove('bottom');render()};
+window.addEventListener('resize',()=>{releaseControls();Array.from(field.children).forEach(position)});
+function modal(title,html,apply,remove){
+  releaseControls();$('title').textContent=title;$('form').innerHTML=html;
+  $('err').textContent='';shade.hidden=false;$('dialog').scrollTop=0;
+  const close=()=>{shade.hidden=true;$('form').replaceChildren();render()};
+  $('remove').hidden=!remove;$('remove').onclick=()=>{remove();close()};
+  $('cancel').onclick=close;
+  $('apply').onclick=()=>{try{apply();close()}catch(e){$('err').textContent=e.message}};
+}
+function source(){
+  modal('布局 '+(data.active+1)+' · JSON 源码','<textarea spellcheck="false" id="json"></textarea>',()=>{
+    draft=validate(JSON.parse($('json').value));
+  });
+  $('json').value='[\n'+draft.map(c=>'  '+JSON.stringify(c)).join(',\n')+'\n]';
+}
+function properties(c,add=false){
+  const isStick=c.type==='stick';
+  modal((add?'添加':'编辑')+(isStick?'摇杆':'按键'),(isStick?
+    '<label>输入<select id="mode"></select>死区 %<input id="dead" type="number" min="0" max="80"></label>':
+    '<div class="pair"><label>绑定<select id="binding"></select></label><label>名称<input id="label" maxlength="12"></label>'+
+    '</div><div class="pair"><label>图标<select id="icon"></select></label><label>圆角 %<input id="radius" type="number" min="0" max="50"></label></div>')+
+    '<label>尺寸<input type="range" min="28" max="220" id="size"><output></output>透明度<input type="range" min="15" max="100" id="opacity"><output></output></label>'+
+    '<label>前景色<input id="color" maxlength="7">背景色<input id="bg" maxlength="9"></label>',()=>{
+      const item={...c,size:+$('size').value,opacity:+$('opacity').value,color:$('color').value,
+        bg:$('bg').value};
+      if(isStick){item.mode=$('mode').value;item.dead=+$('dead').value}
+      else{
+        const [type,code]=$('binding').value.split(':');
+        Object.assign(item,{type,code:+code,label:$('label').value.trim(),icon:$('icon').value,radius:+$('radius').value});
+        if(item.icon!==c.icon)delete item.path;
+      }
+      const next=draft.slice();next[add?draft.length:draft.indexOf(c)]=item;draft=validate(next);
+    },add?null:()=>draft.splice(draft.indexOf(c),1));
+  if(isStick){
+    for(const [value,text] of Object.entries(modes))$('mode').add(new Option(text,value));
+    $('mode').value=c.mode;$('dead').value=c.dead;
+  }else{
+    const binding=$('binding');
+    const choices={[-1]:'攻击',[-2]:'使用',[-3]:'中键',32:'跳跃',256:'Esc',257:'回车',258:'Tab',259:'退格',
+      262:'→',263:'←',264:'↓',265:'↑',340:'潜行',341:'疾跑',342:'Alt'};
+    for(const k of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789')choices[k.charCodeAt(0)]=k;
+    for(let i=1;i<=12;i++)choices[289+i]='F'+i;
+    if(c.type==='key'&&!choices[c.code])choices[c.code]='GLFW '+c.code;
+    for(const [code,label] of Object.entries(choices))binding.add(new Option(label,'key:'+code));
+    pads.forEach((label,i)=>binding.add(new Option('手柄 · '+label,'pad:'+i)));
+    binding.value=c.type+':'+c.code;
+    $('label').value=c.label;
+    for(const [value,label] of Object.entries({'':'文字',jump:'跳跃',sneak:'潜行',attack:'攻击',use:'使用'}))$('icon').add(new Option(label,value));
+    $('icon').value=c.icon||'';$('radius').value=c.radius??25;
+    binding.onchange=()=>{
+      $('label').value=binding.selectedOptions[0].text.replace('手柄 · ','');
+      $('icon').value=({'key:-1':'attack','key:-2':'use','key:32':'jump','key:340':'sneak'})[binding.value]||'';
+    };
+  }
+  for(const id of ['size','opacity']){
+    const input=$(id);input.value=c[id]??100;
+    input.oninput=()=>input.nextElementSibling.textContent=input.value;input.oninput();
+  }
+  $('color').value=c.color||'#ffffff';$('bg').value=c.bg||'#0c172ab0';
+}
+render();
+</script></body></html>

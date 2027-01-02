@@ -9,6 +9,8 @@ public final class CallbackBridge {
     public static void onDirectInputEnable() {}
     public static float getAndroidDPI() { return dpi; }
     public static boolean notifyLauncher(int type, int[] data) { return false; }
+    public static native java.nio.ByteBuffer nativeCreateGamepadButtonBuffer();
+    public static native java.nio.ByteBuffer nativeCreateGamepadAxisBuffer();
     public static native boolean prepare(String directory);
     public static native void nativeSetUseInputStackQueue(boolean enabled);
     public static native boolean nativeSendChar(char key);

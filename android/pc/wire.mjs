@@ -154,8 +154,13 @@ async function receive(port, instance, path, signal, progress, limit, consume) {
     return { size, sha256: expected };
 }
 
-export async function launcherFile(port,op,path='.',signal){
-    assert(['list','stat','read'].includes(op),'启动器文件只读');
-    const result=await channel(port,{op:'file.'+op,path},{signal});
-    return op==='list'?result.entries:result;
+export async function launcherFile(port, op, path = '.', signal) {
+    assert(['list', 'stat', 'read'].includes(op), '启动器文件只读');
+    if (op !== 'read') {
+        const result = await channel(port, { op: 'file.' + op, instance: '', path }, { signal });
+        return op === 'list' ? result.entries : result;
+    }
+    const chunks = [];
+    const result = await receive(port, '', path, signal, () => {}, 4 * 1024 * 1024, (b) => chunks.push(b));
+    return { ...result, content: new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)) };
 }

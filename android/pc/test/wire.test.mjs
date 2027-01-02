@@ -7,7 +7,7 @@ import { mkdtemp, writeFile, readFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { transfer, jpegFrames, channel } from '../wire.mjs';
+import { transfer, jpegFrames, channel, launcherFile } from '../wire.mjs';
 
 async function setup(t, respond) {
     const dir = await mkdtemp(join(tmpdir(), 'luna-wire-'));
@@ -82,4 +82,19 @@ test('MJPEG frames split across arbitrary transport chunks', () => {
     read(bytes.subarray(1, 6));
     read(bytes.subarray(6));
     assert.deepEqual(frames, [frame, frame, frame]);
+});
+
+test('launcher root uses empty instance and verified file.get for previews', async (t) => {
+    const bytes = Buffer.from('中文');
+    const { port } = await setup(t, (socket, request) => {
+        assert.equal(request.instance, '');
+        if (request.op === 'file.list') return socket.end('{"entries":[]}\n');
+        assert.equal(request.op, 'file.get');
+        socket.write(JSON.stringify({ size: bytes.length }) + '\n');
+        socket.write(bytes);
+        socket.end(createHash('sha256').update(bytes).digest('hex'));
+    });
+    assert.deepEqual(await launcherFile(port, 'list'), []);
+    assert.equal((await launcherFile(port, 'read', 'example')).content, '中文');
+    await assert.rejects(launcherFile(port, 'write'));
 });

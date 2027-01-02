@@ -8,7 +8,14 @@
 body{margin:0;overflow:hidden;color:#fff;font:14px sans-serif;user-select:none}
 [hidden]{display:none!important}
 #field{position:fixed;inset:0;touch-action:none}
-#field.edit{background:radial-gradient(#ffffff42 1px,transparent 1px) 0 0/16px 16px,#07102255}
+#field.edit{background:#090f19b8}
+#field.edit.grid{background-image:linear-gradient(#ffffff18 1px,transparent 1px),linear-gradient(90deg,#ffffff18 1px,transparent 1px);background-size:var(--step) var(--step)}
+#field.edit .control{border-color:#ffffffb0;overflow:visible}
+#field.edit .control.on{z-index:1;outline:2px solid #89e5ff}
+.control .resize{position:absolute;right:-6px;bottom:-6px;width:23px;height:23px;display:grid;place-items:center;border-radius:50%;font:16px sans-serif;background:#14263a;color:#8bdfef;border:1px solid;pointer-events:auto}
+#scope{display:flex;align-items:center;padding:0 6px;color:#8bdfef;font-size:12px}
+#bar button[aria-pressed=true]{background:#24485c;color:#a5ecff;box-shadow:inset 0 0 0 1px #75d4ec}
+#bar button svg{width:20px;height:20px;display:block;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
 .control,#handle{position:absolute;display:grid;place-items:center;border:1px solid #ffffff60;background:#0c172ab0;box-shadow:0 2px 5px #0002;text-shadow:0 1px 3px #0008;overflow:hidden}
 .control>*{pointer-events:none}
 .control.on,#handle:active{background:#1965ae!important;opacity:1!important}
@@ -88,6 +95,10 @@ function validate(list){
 }
 const copy=v=>JSON.parse(JSON.stringify(v));
 let data={active:0,slots:names.map((_,i)=>preset(i))};
+const independent=GameInput.independent();
+const step=16;
+field.style.setProperty('--step',step+'px');
+let grid=true, snap=false;
 let draft=null, menu=false, timer;
 try{
   const saved=GameInput.load();
@@ -95,7 +106,7 @@ try{
     const d=JSON.parse(saved);
     if(![0,1,2].includes(d.active)||d.slots.length!==3) throw Error();
     d.slots.forEach(validate); data=d;
-  }
+  }else if(independent)save(data);
 }catch{notify('无法读取布局，已载入预设')}
 function notify(text){
   $('hint').textContent=text; $('hint').hidden=false;
@@ -165,7 +176,11 @@ field.onpointerdown=e=>{
   field.setPointerCapture(e.pointerId);
   if(!c){aim(p,0);return}
   el.classList.add('on');
-  if(draft){p.left=el.offsetLeft;p.top=el.offsetTop;return}
+  if(draft){
+    p.left=el.offsetLeft;p.top=el.offsetTop;
+    p.resize=e.target.classList.contains('resize');p.size=c.size;
+    return;
+  }
   if(c.type==='stick')updateStick(p,p.x,p.y);else bind(p,[c.code]);
 };
 field.onpointermove=e=>{
@@ -174,7 +189,15 @@ field.onpointermove=e=>{
     const dx=e.clientX-p.x,dy=e.clientY-p.y;
     if(!p.drag&&Math.hypot(dx,dy)<4)return;
     p.drag=true;
-    const percent=(v,max)=>Math.round(1000*Math.min(1,Math.max(0,v/max)))/10;
+    if(p.resize){
+      const delta=Math.abs(dx)>Math.abs(dy)?dx:dy;
+      p.c.size=Math.min(220,Math.max(28,Math.round(p.size+2*delta/displayScale())));
+      position(p.el);return;
+    }
+    const percent=(v,max)=>{
+      const center=snap?Math.round(v/step)*step:v;
+      return Math.round(10000*Math.min(1,Math.max(0,center/max)))/100;
+    };
     p.c.x=percent(p.left+dx+p.el.offsetWidth/2,innerWidth);
     p.c.y=percent(p.top+dy+p.el.offsetHeight/2,innerHeight);
     position(p.el);
@@ -188,8 +211,10 @@ field.onpointerup=e=>{
 field.onpointercancel=field.onlostpointercapture=e=>end(e.pointerId);
 field.oncontextmenu=e=>e.preventDefault();
 // Keep default controls separated on compact landscape screens.
+function displayScale(){return Math.min(1,innerWidth/690,innerHeight/330)}
 function position(el){
-  const c=el.config, size=Math.min(c.size*Math.min(1,innerWidth/690,innerHeight/330),innerHeight,innerWidth);
+  const c=el.config, size=Math.min(c.size*displayScale(),innerHeight,innerWidth);
+  el.style.fontSize=Math.min(19,size/Math.max(2.8,(c.label?.length||1)*.85))+'px';
   const limit=(v,max)=>Math.max(0,Math.min(max-size,max*v/100-size/2))+'px';
   Object.assign(el.style,{width:size+'px',height:size+'px',left:limit(c.x,innerWidth),top:limit(c.y,innerHeight)});
 }
@@ -198,7 +223,7 @@ function draw(c){
   const isStick=c.type==='stick';
   el.setAttribute('aria-label',isStick?modes[c.mode]:c.label);
   Object.assign(el.style,{borderRadius:(isStick?50:c.radius??25)+'%',opacity:(c.opacity??100)/100,
-    color:c.color??'',backgroundColor:c.bg??'',fontSize:Math.min(19,c.size/Math.max(2.8,(c.label?.length||1)*.85))+'px'});
+    color:c.color??'',backgroundColor:c.bg??''});
   if(isStick){
     el.classList.add('stick');const b=document.createElement('b');
     b.textContent={wasd:'✥',left:'L',right:'R'}[c.mode];el.append(b);
@@ -208,26 +233,43 @@ function draw(c){
     const path=document.createElementNS(svg.namespaceURI,'path');
     path.setAttribute('d',c.path||icons[c.icon]);svg.append(path);el.append(svg);
   }else el.textContent=c.label;
+  if(draft){
+    const corner=document.createElement('span');corner.className='resize';corner.textContent='↘';
+    el.append(corner);
+  }
   position(el);field.append(el);
 }
 function action(text,click,cls=''){
   const b=document.createElement('button');b.textContent=text;b.onclick=click;b.className=cls;bar.append(b);
+}
+function toggleTool(label,path,enabled,change){
+  const button=document.createElement('button');
+  button.setAttribute('aria-label',label);
+  button.setAttribute('aria-pressed',String(enabled));
+  button.innerHTML='<svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>';
+  button.onclick=()=>{change();render();notify(label+ (button.getAttribute('aria-pressed')==='true'?'已关闭':'已开启'))};
+  bar.append(button);
 }
 function render(){
   releaseControls();field.replaceChildren();field.classList.toggle('edit',!!draft);
   (draft||data.slots[data.active]).forEach(draw);
   handle.lastElementChild.textContent=data.active+1;
   handle.hidden=menu||!!draft;bar.hidden=!handle.hidden;bar.replaceChildren();
+  field.classList.toggle('grid',grid);
+  const scope=document.createElement('span');scope.id='scope';scope.textContent=independent?'此实例':'全局';
+  bar.append(scope);
   if(draft){
     action('＋ 按键',()=>properties(key('Q',81,50,50),true));
     action('＋ 摇杆',()=>properties(stick('wasd',50,50),true));
+    toggleTool('网格','M4 4H20V20H4Z M12 4V20 M4 12H20',grid,()=>{grid=!grid;if(!grid)snap=false});
+    toggleTool('吸附','M4 4H9V13A3 3 0 0 0 15 13V4H20V13A8 8 0 0 1 4 13Z M4 8H9 M15 8H20',snap,()=>{snap=!snap;if(snap)grid=true});
     action('源码',source);
     action('重置',()=>modal('恢复本槽预设？保存后生效','',()=>{draft=preset(data.active)}));
     action('↕',()=>bar.classList.toggle('bottom'));
     action('取消',()=>{draft=null;render()});
     action('保存 '+(data.active+1),()=>{
       const next=copy(data);next.slots[data.active]=draft;
-      if(save(next)){draft=null;render();notify('已保存布局 '+(data.active+1))}
+      if(save(next)){draft=null;render();notify('已保存'+(independent?'此实例':'全局')+'布局 '+(data.active+1))}
     },'primary');
   }else if(menu){
     names.forEach((name,i)=>action((i+1)+' '+name,()=>{
@@ -238,7 +280,7 @@ function render(){
   }
 }
 window.editControls=()=>{
-  releaseControls();menu=false;draft??=copy(data.slots[data.active]);render();notify('拖动调整位置 · 点按修改 · ↕ 移动工具栏');
+  releaseControls();menu=false;draft??=copy(data.slots[data.active]);render();notify('拖动移动 · 右下角缩放 · 点按编辑');
 };
 handle.onclick=()=>{menu=true;bar.classList.remove('bottom');render()};
 window.addEventListener('resize',()=>{releaseControls();Array.from(field.children).forEach(position)});

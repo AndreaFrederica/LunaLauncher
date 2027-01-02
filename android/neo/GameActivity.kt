@@ -65,9 +65,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
             }
-            addJavascriptInterface(ControlBridge(), "GameInput")
-            loadDataWithBaseURL("https://controls.invalid/", assets.open("controls.html").bufferedReader().use { it.readText() },
-                "text/html", "utf-8", null)
         }
         frame.addView(controls)
         status = TextView(this).apply {
@@ -104,12 +101,21 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         controls.evaluateJavascript("window.releaseControls?.()", null)
     }
 
-    private inner class ControlBridge {
+    private inner class ControlBridge(private val instance: String?) {
+        // Pin the namespace before loading the WebView. Never accept a storage key from JS.
+        private val layoutKey = if (instance == null) "layouts" else "layouts.instance.$instance"
         private val prefs = getSharedPreferences("game-layouts", MODE_PRIVATE)
 
-        @JavascriptInterface fun load(): String = prefs.getString("layouts", "").orEmpty()
+        @JavascriptInterface fun independent() = instance != null
+        @JavascriptInterface fun load(): String {
+            val existing = prefs.getString(layoutKey, null)
+            if (existing != null || instance == null) return existing.orEmpty()
+            val snapshot = prefs.getString("layouts", "").orEmpty()
+            if (snapshot.isNotEmpty() && !save(snapshot)) throw java.io.IOException("Cannot copy layouts")
+            return snapshot
+        }
         @JavascriptInterface fun save(data: String): Boolean =
-            data.length <= 131072 && prefs.edit().putString("layouts", data).commit()
+            data.length <= 131072 && prefs.edit().putString(layoutKey, data).commit()
 
         private fun dispatch(action: () -> Unit) = runOnUiThread {
             if (started && enabled && hasWindowFocus()) action()
@@ -265,8 +271,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         val file = File(filesDir,"luna/webui/neo-ui-preferences.json")
         val prefs = if(file.exists()) JSONObject(file.readText()) else JSONObject()
+        val instance = request.getString("instance")
+        val settings = prefs.optJSONObject("android.game.instance.$instance")
+        val bridge = ControlBridge(instance.takeIf { it.isNotBlank() && settings?.optString("layout") == "instance" })
         fun option(name: String): String {
-            val local = prefs.optJSONObject("android.game.instance."+request.getString("instance"))?.optString(name)
+            val local = settings?.optString(name)
             return local?.takeIf { it.isNotEmpty() && it!="inherit" } ?: prefs.optJSONObject("android.game")?.optString(name).orEmpty()
         }
         enabled = option("overlay")!="off"
@@ -295,6 +304,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             request.getJSONArray("arguments").strings() + listOf("--width",width.toString(),"--height",height.toString())
         android.util.Log.i("LunaGame","Launching $renderer, overlay=$enabled, $width x $height")
         runOnUiThread {
+            controls.addJavascriptInterface(bridge, "GameInput")
+            controls.loadDataWithBaseURL("https://controls.invalid/", assets.open("controls.html").bufferedReader().use { it.readText() },
+                "text/html", "utf-8", null)
             status.visibility=View.GONE
             controls.visibility=if(enabled) View.VISIBLE else View.GONE
         }

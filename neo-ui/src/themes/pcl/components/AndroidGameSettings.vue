@@ -14,7 +14,18 @@
           <option value="on">开启</option><option value="off">关闭</option>
         </select>
       </label>
-      <small>{{ error || '下次启动生效。游戏中按返回键可切换按键或退出。' }}</small>
+      <label v-if="instance">按键布局
+        <select v-model="layout" :disabled="busy" @change="save">
+          <option value="inherit">跟随全局</option>
+          <option value="instance">此实例独立</option>
+        </select>
+      </label>
+      <small v-if="error">{{ error }}</small>
+      <small v-else>
+        <template v-if="instance && layout === 'instance'">首次独立启动会复制全局的三个槽位和当前选择。切回全局会保留独立布局。</template>
+        <template v-else>游戏内编辑和切换槽位会影响所有跟随全局的实例。</template>
+        设置下次启动生效。游戏中点手柄图标或按返回键编辑布局。
+      </small>
     </div>
   </PclCard>
 </template>
@@ -34,6 +45,7 @@ import { invoke } from '@tauri-apps/api/core';
 import PclCard from './PclCard.vue';
 const props = defineProps<{ instance?: string; active?: boolean }>();
 const android = Platform.is.android && '__TAURI_INTERNALS__' in window;
+const layout = ref('inherit');
 const renderer = ref(''), overlay = ref(''), error = ref(''), busy = ref(true);
 
 const key = () => props.instance ? 'android.game.instance.' + props.instance : 'android.game';
@@ -47,6 +59,7 @@ async function reload() {
     if (revision !== id) return;
     const defaults = values?.['android.game'];
     publishDefaults(defaults?.renderer, defaults?.overlay);
+    layout.value = values?.[key()]?.layout === 'instance' ? 'instance' : 'inherit';
     const choice = values?.[key()]?.renderer;
     renderer.value = choice === 'gl4es' || choice === 'krypton' ? choice : (props.instance ? 'inherit' : 'gl4es');
     overlay.value = values?.[key()]?.overlay || (props.instance ? 'inherit' : 'on');
@@ -57,15 +70,20 @@ async function reload() {
 watch(() => [props.instance, props.active], reload, { immediate: true });
 onActivated(reload);
 async function save() {
+  const id = ++revision;
   busy.value = true;
   try {
     const setting = key();
-    const value = { renderer: renderer.value, overlay: overlay.value };
+    const value = { renderer: renderer.value, overlay: overlay.value, ...(props.instance ? { layout: layout.value } : {}) };
     await invoke('set_neo_ui_preferences', { preferences: { [setting]: value } });
     if (setting === 'android.game') publishDefaults(value.renderer, value.overlay);
-    error.value = '';
-  } catch (e) { error.value = '保存失败 ' + String(e); }
-  finally { busy.value = false; }
+    if (id === revision) error.value = '';
+  } catch (e) {
+    if (id === revision) {
+      await reload();
+      if (id + 1 === revision) error.value = '保存失败 ' + String(e);
+    }
+  } finally { if (id === revision) busy.value = false; }
 }
 </script>
 <style scoped>

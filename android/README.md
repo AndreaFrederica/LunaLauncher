@@ -118,11 +118,25 @@ WebView is hidden. 显示按键 restores it and 编辑按键布局 opens the edi
 Pause the game first if needed. Editing does not pause simulation.
 
 Drag to move, tap to configure or delete, and use ＋ 按键 or ＋ 摇杆 to add.
-↕ moves the toolbar out of the way. 源码 edits the current slot as a JSON
+Drag the lower-right handle to resize. The grid button toggles the 16 CSS
+pixel grid. The magnet snaps control centers to the grid on drag. Turning
+the grid off disables snapping. ↕ moves the toolbar out of the way.
+源码 edits the current slot as a JSON
 array. 应用 updates the draft. 保存 commits it to app-private preferences.
-取消 drops the draft. 重置 restores this slot's preset in the draft. The three
-slots and active selection are shared across instances. Visibility still
-uses the instance override or the global default on each launch.
+取消 drops the draft. 重置 restores this slot's preset in the draft.
+
+In Instance > Overview > Android · 实例设置, set 按键布局 before launching.
+跟随全局 (default) uses the existing shared slots and active selection.
+此实例独立 copies all three slots and the active selection from the global
+layout on first independent launch. Later edits, resets and slot changes
+affect only this instance. Switching back to shared keeps the independent
+copy for later. The overlay toolbar identifies the active scope. Visibility
+and renderer overrides are independent of layout selection.
+
+Test with two instances. Give A independent controls, select slot 2, move
+and resize a button and save. B in shared mode should keep its original
+slot and geometry. Start A in shared mode and check it matches B, then
+switch A back to independent and verify its slot 2 edits return.
 
     [
       {"type":"key","label":"E","code":69,"x":12,"y":10,"size":46},

@@ -3250,10 +3250,16 @@ QJsonObject Application::startupStatus() const
 {
     const auto candidates = dataMigrationCandidates();
     const bool setupComplete = m_settings && m_settings->get("NeoUISetupComplete").toBool();
+#ifdef Q_OS_ANDROID
+    // The Android WebView owns the UI locale and GameActivity provisions Java.
+    const bool languageRequired = false;
+    const bool javaRequired = false;
+#else
     const bool languageRequired = m_settings && m_settings->get("Language").toString().isEmpty();
     const bool javaRequired = m_settings && !(BuildConfig.JAVA_DOWNLOADER_ENABLED && m_settings->get("AutomaticJavaDownload").toBool()) &&
                               !m_settings->get("IgnoreJavaWizard").toBool() &&
                               FS::ResolveExecutable(m_settings->get("JavaPath").toString()).isNull();
+#endif
     const bool appearanceRequired = m_settings && [this] {
         const auto theme = m_settings->get("ApplicationTheme").toString();
         const auto icons = m_settings->get("IconTheme").toString();

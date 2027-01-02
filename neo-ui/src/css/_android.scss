@@ -89,6 +89,17 @@ body.platform-android {
       .system-bar-pcl-tabs { position: relative; inset: auto; transform: none; flex: 1; min-width: 0; max-width: none; }
       .system-bar-pcl-tabs button { min-width: 0; overflow: hidden; }
     }
+    .pcl-setup-page .pcl-form-row__control { min-width: 0; flex-wrap: wrap; }
+    .pcl-setup-page .pcl-form-row__control > * { max-width: 100%; }
+    @media (max-width: 560px) {
+      .pcl-setup-page .pcl-form-row {
+        display: flex; flex-direction: column; align-items: stretch; gap: 7px;
+        overflow-wrap: anywhere;
+      }
+      .pcl-setup-page .pcl-form-row__control { max-width: none; }
+      .pcl-setup-page .pcl-form-row__hint { white-space: normal; }
+      .pcl-setup-page .pcl-actions { flex-wrap: wrap; }
+    }
     .pcl-route-shell { position: relative; }
     .pcl-route-shell > .pcl-page > .pcl-page-nav { display: none; }
     .pcl-route-shell.sections-open {

@@ -69,6 +69,7 @@ import TaskInteractionDialog from './components/TaskInteractionDialog.vue';
 const NeoUiSetupWizard = defineAsyncComponent(() => import('./components/NeoUiSetupWizard.vue'));
 import NeoUiOverlays from './themes/xmcl-port/components/NeoUiOverlays.vue';
 import { useQuasar } from 'quasar';
+import { androidLanguageList, selectAndroidLanguage } from './i18n';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 const PackPreview = defineAsyncComponent(() => import('./components/PackPreview.vue'));
@@ -348,6 +349,10 @@ const catalogExecute = createCatalogExecutor(call, busy,
   },
 );
 async function call(op:string,p:Record<string,unknown>={}){
+ if(quasar.platform.is.android) {
+  if(op==='language.list')return androidLanguageList();
+  if(op==='language.select')return selectAndroidLanguage(p,call);
+ }
  const r=await launcher.execute<any>(op,p);
  if(!r.ok)throw new Error(r.error||t('app.operationFailed'));
  connected.value=true;

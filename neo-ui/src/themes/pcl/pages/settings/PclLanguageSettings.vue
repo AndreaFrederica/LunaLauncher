@@ -2,7 +2,7 @@
 <template>
   <div class="pcl-settings-section luna-lang-page">
     <PclCard :title="t('pcl.auto2.kcd99b225a0')">
-      <div class="pcl-form-row">
+      <div v-if="!$q.platform.is.android" class="pcl-form-row">
         <span class="pcl-form-row__label">{{ isEn ? 'Core Language (C++ / Qt)' : '核心语言（C++ / Qt）' }}</span>
         <div class="pcl-form-row__control luna-lang-control">
           <PclSelect
@@ -126,6 +126,7 @@
 
 <script setup lang="ts">
 import { computed, inject, onMounted } from 'vue';
+import { Platform } from 'quasar';
 import { PclSetupContextKey } from './PclSetupContext';
 import {
   availableNeoLocales,
@@ -180,6 +181,10 @@ const currentNeoLabel = computed(() => (
 function onSelectNeoLocale(value: unknown) {
   const target = String(value || '');
   if (!target) return;
+  if (Platform.is.android) {
+    void selectLanguage(target);
+    return;
+  }
   const entry = availableNeoLocales.value.find(item => item.code === target);
   if (entry && !entry.builtin) {
     void loadNeoLocalePack(execute, target);

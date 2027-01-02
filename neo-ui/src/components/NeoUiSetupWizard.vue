@@ -58,13 +58,13 @@
           <p class="muted">{{ t('neo.auto2.k77b8fc36ba') }}</p>
           <fieldset class="setup-group">
             <legend>{{ t('neo.auto2.kdeb52f209a') }}</legend>
-            <component :is="controls.hint" v-if="status?.appearanceRequired" v-bind="hintProps('red')" class="setup-banner setup-appearance-warning">
+            <component :is="controls.hint" v-if="!android && status?.appearanceRequired" v-bind="hintProps('red')" class="setup-banner setup-appearance-warning">
               当前保存的 Qt 外观主题或图标主题已失效，请在下面重新选择有效的主题后再完成设置。
             </component>
             <div class="setup-grid">
               <div class="setup-field">
                 <span>{{ t('neo.auto2.kd5d8edd12c') }}</span>
-                <component :is="controls.select" v-model="language" v-bind="selectProps" :options="languageOptions" :aria-label="t('neo.auto2.kd5d8edd12c')" />
+                <component :is="controls.select" v-model="language" v-bind="selectProps" @update:model-value="previewLanguage" :options="languageOptions" :aria-label="t('neo.auto2.kd5d8edd12c')" />
               </div>
               <component :is="controls.checkbox" v-model="useSystemLocale" v-bind="checkboxProps" :label="t('neo.auto2.k726bce844f')" />
               <div class="setup-field" data-setup-field="preset">
@@ -75,44 +75,49 @@
                 <span>{{ t('neo.auto2.k24c9bd1492') }}</span>
                 <component :is="controls.select" v-model="preferences.theme" v-bind="selectProps" :options="colorOptions" :aria-label="t('neo.auto2.k24c9bd1492')" />
               </div>
-              <div class="setup-field">
+              <div v-if="!android" class="setup-field">
                 <span>{{ t('neo.auto2.k7a468db44b') }}</span>
                 <component :is="controls.select" v-model="theme" v-bind="selectProps" :options="themeOptions" :aria-label="t('neo.auto2.k7a468db44b')" />
               </div>
-              <div class="setup-field">
+              <div v-if="!android" class="setup-field">
                 <span>{{ t('neo.auto2.k052f629b3c') }}</span>
                 <component :is="controls.select" v-model="icons" v-bind="selectProps" :options="iconOptions" :aria-label="t('neo.auto2.k052f629b3c')" />
               </div>
             </div>
           </fieldset>
           <fieldset class="setup-group">
-            <legend>{{ t('neo.auto2.kcffec64a65') }}</legend>
+            <legend>{{ android ? 'Java' : t('neo.auto2.kcffec64a65') }}</legend>
             <div class="setup-grid">
-              <component :is="controls.checkbox" v-model="automaticJavaSwitch" v-bind="checkboxProps" :label="t('neo.auto2.ke73929398f')" />
-              <component :is="controls.checkbox" v-model="automaticJavaDownload" v-bind="checkboxProps" :disabled="Boolean(working) || status?.javaDownloaderEnabled === false" :disable="Boolean(working) || status?.javaDownloaderEnabled === false" :label="t('neo.auto2.k6422ab08e1')" />
-              <div v-if="!automaticJavaDownload" class="setup-wide setup-java">
-                <div class="setup-field">
-                  <label for="setup-java-path">{{ t('neo.auto2.k638752651a') }}</label>
-                  <div class="setup-path-actions">
-                    <component :is="controls.input" v-model="javaPath" v-bind="inputFieldProps('setup-java-path')" :placeholder="t('neo.auto2.kea1beb7760')" />
-                    <component :is="controls.button" v-bind="actionProps()" @click="browseJava">{{ t('neo.auto2.kef23ea67b0') }}</component>
-                    <component :is="controls.button" v-bind="actionProps()" @click="scanJava">{{ t('neo.auto2.k4b15abac06') }}</component>
+              <div v-if="android" class="setup-wide">
+                {{ locale.startsWith('zh') ? 'Android 使用启动器内置的 Java，无需选择可执行文件。' : 'Android uses the bundled Java runtime. No executable path is required.' }}
+              </div>
+              <template v-else>
+                <component :is="controls.checkbox" v-model="automaticJavaSwitch" v-bind="checkboxProps" :label="t('neo.auto2.ke73929398f')" />
+                <component :is="controls.checkbox" v-model="automaticJavaDownload" v-bind="checkboxProps" :disabled="Boolean(working) || status?.javaDownloaderEnabled === false" :disable="Boolean(working) || status?.javaDownloaderEnabled === false" :label="t('neo.auto2.k6422ab08e1')" />
+                <div v-if="!automaticJavaDownload" class="setup-wide setup-java">
+                  <div class="setup-field">
+                    <label for="setup-java-path">{{ t('neo.auto2.k638752651a') }}</label>
+                    <div class="setup-path-actions">
+                      <component :is="controls.input" v-model="javaPath" v-bind="inputFieldProps('setup-java-path')" :placeholder="t('neo.auto2.kea1beb7760')" />
+                      <component :is="controls.button" v-bind="actionProps()" @click="browseJava">{{ t('neo.auto2.kef23ea67b0') }}</component>
+                      <component :is="controls.button" v-bind="actionProps()" @click="scanJava">{{ t('neo.auto2.k4b15abac06') }}</component>
+                    </div>
                   </div>
+                  <div v-if="javaOptions.length" class="setup-field">
+                    <span>{{ t('neo.auto2.k3e720e6837') }}</span>
+                    <component :is="controls.select" v-model="javaPath" v-bind="selectProps" :options="javaOptions" :aria-label="t('neo.auto2.k3e720e6837')" />
+                  </div>
+                  <component :is="controls.checkbox" v-model="ignoreJavaWizard" v-bind="checkboxProps" :label="t('neo.auto2.kb40b63cb74')" />
                 </div>
-                <div v-if="javaOptions.length" class="setup-field">
-                  <span>{{ t('neo.auto2.k3e720e6837') }}</span>
-                  <component :is="controls.select" v-model="javaPath" v-bind="selectProps" :options="javaOptions" :aria-label="t('neo.auto2.k3e720e6837')" />
+                <div class="setup-field">
+                  <label for="setup-min-memory">{{ t('neo.auto2.ka6551c0898') }}</label>
+                  <component :is="controls.input" v-model.number="minMemory" v-bind="inputFieldProps('setup-min-memory')" type="number" min="128" step="128" />
                 </div>
-                <component :is="controls.checkbox" v-model="ignoreJavaWizard" v-bind="checkboxProps" :label="t('neo.auto2.kb40b63cb74')" />
-              </div>
-              <div class="setup-field">
-                <label for="setup-min-memory">{{ t('neo.auto2.ka6551c0898') }}</label>
-                <component :is="controls.input" v-model.number="minMemory" v-bind="inputFieldProps('setup-min-memory')" type="number" min="128" step="128" />
-              </div>
-              <div class="setup-field">
-                <label for="setup-max-memory">{{ t('neo.auto2.k14469bb314') }}</label>
-                <component :is="controls.input" v-model.number="maxMemory" v-bind="inputFieldProps('setup-max-memory')" type="number" min="128" step="128" />
-              </div>
+                <div class="setup-field">
+                  <label for="setup-max-memory">{{ t('neo.auto2.k14469bb314') }}</label>
+                  <component :is="controls.input" v-model.number="maxMemory" v-bind="inputFieldProps('setup-max-memory')" type="number" min="128" step="128" />
+                </div>
+              </template>
             </div>
           </fieldset>
           <fieldset class="setup-group">
@@ -171,9 +176,10 @@
 </template>
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const android = Boolean(Platform.is.android);
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { QBanner, QBtn, QInput, QSelect, QToggle } from 'quasar';
+import { Platform, QBanner, QBtn, QInput, QSelect, QToggle } from 'quasar';
 import { open } from '@tauri-apps/plugin-dialog';
 import { launcher } from '../boot/launcher-api';
 import { applyPclStylePreset, neoUiIsDark, neoUiPreferences } from '../neo-ui-preferences';
@@ -251,8 +257,8 @@ watch(error, async value => {
   await nextTick();
   body.value?.$el.querySelector('.setup-error')?.scrollIntoView({ block: 'nearest' });
 });
-const presetOptions = [{ label: t('neo.auto2.ka6dc467052'), value: 'luna-neo' }, { label: 'PCL', value: 'pcl' }];
-const colorOptions = [{ label: t('neo.auto2.k30b2c979ac'), value: 'dark' }, { label: t('neo.auto2.k80ec9e2b1b'), value: 'light' }, { label: t('neo.auto2.kf4bbd91f79'), value: 'system' }];
+const presetOptions = computed(() => [{ label: t('neo.auto2.ka6dc467052'), value: 'luna-neo' }, { label: 'PCL', value: 'pcl' }]);
+const colorOptions = computed(() => [{ label: t('neo.auto2.k30b2c979ac'), value: 'dark' }, { label: t('neo.auto2.k80ec9e2b1b'), value: 'light' }, { label: t('neo.auto2.kf4bbd91f79'), value: 'system' }]);
 const pasteOptions = [
   { label: '0x0.st', value: 0 },
   { label: 'Hastebin', value: 1 },
@@ -260,6 +266,11 @@ const pasteOptions = [
   { label: 'mclo.gs', value: 3 },
 ];
 const languageOptions = ref<any[]>([]);
+function previewLanguage(value: string) {
+  if (!android) return;
+  useSystemLocale.value = false;
+  setNeoLocale(value, props.execute);
+}
 const themeOptions = ref<any[]>([]);
 const iconOptions = ref<any[]>([]);
 
@@ -373,21 +384,23 @@ async function saveSetting(key: string, value: unknown) {
 }
 
 async function savePreferences() {
-    const minimum = Number(minMemory.value), maximum = Number(maxMemory.value);
-    if (!Number.isInteger(minimum) || !Number.isInteger(maximum) || minimum < 128 || maximum < minimum)
-      throw new Error(t('neo.extra.setupMemory'));
-    if (!automaticJavaDownload.value && !ignoreJavaWizard.value) {
-      if (!javaPath.value.trim()) throw new Error(t('neo.extra.chooseJava'));
-      const diagnostic = await props.execute('java.diagnose', { scope: 'launcher', path: javaPath.value.trim() });
-      if (!diagnostic?.usable) throw new Error(t('neo.extra.javaUnavailable'));
-      await props.execute('java.select', { scope: 'launcher', path: javaPath.value.trim() });
+    if (!android) {
+      const minimum = Number(minMemory.value), maximum = Number(maxMemory.value);
+      if (!Number.isInteger(minimum) || !Number.isInteger(maximum) || minimum < 128 || maximum < minimum)
+        throw new Error(t('neo.extra.setupMemory'));
+      if (!automaticJavaDownload.value && !ignoreJavaWizard.value) {
+        if (!javaPath.value.trim()) throw new Error(t('neo.extra.chooseJava'));
+        const diagnostic = await props.execute('java.diagnose', { scope: 'launcher', path: javaPath.value.trim() });
+        if (!diagnostic?.usable) throw new Error(t('neo.extra.javaUnavailable'));
+        await props.execute('java.select', { scope: 'launcher', path: javaPath.value.trim() });
+      }
+      await saveSetting('AutomaticJavaSwitch', automaticJavaSwitch.value);
+      await saveSetting('AutomaticJavaDownload', automaticJavaDownload.value);
+      await saveSetting('IgnoreJavaWizard', ignoreJavaWizard.value);
+      await saveSetting('UserAskedAboutAutomaticJavaDownload', true);
+      await saveSetting('MinMemAlloc', minimum);
+      await saveSetting('MaxMemAlloc', maximum);
     }
-    await saveSetting('AutomaticJavaSwitch', automaticJavaSwitch.value);
-    await saveSetting('AutomaticJavaDownload', automaticJavaDownload.value);
-    await saveSetting('IgnoreJavaWizard', ignoreJavaWizard.value);
-    await saveSetting('UserAskedAboutAutomaticJavaDownload', true);
-    await saveSetting('MinMemAlloc', minimum);
-    await saveSetting('MaxMemAlloc', maximum);
     await saveSetting('PastebinType', Number(pasteType.value));
     await saveSetting('PastebinCustomAPIBase', pasteBase.value.trim());
     await props.execute('settings.reset', { scope: 'launcher', key: 'PastebinURL' });

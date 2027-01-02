@@ -2,7 +2,7 @@
   <section class="pcl-page pcl-setup-page" :class="{ 'is-embedded': embedded }">
     <PclPageNav v-if="!embedded" v-model="section" :groups="groups" @refresh="refreshSection" />
 
-    <main class="pcl-page-main">
+    <main ref="settingsPane" class="pcl-page-main">
       <div class="pcl-page-view pcl-setup-stack">
           <PclHint v-if="error" theme="red" closable @close="error = ''">{{ error }}</PclHint>
           <PclHint v-if="notice" theme="blue" closable @close="notice = ''">{{ notice }}</PclHint>
@@ -137,6 +137,7 @@ useRuntimeLifecycle('theme:pcl.settings-page', pageActive);
 const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
 
+const settingsPane = ref<HTMLElement>();
 const section = ref('launch');
 // Defer the native scan until first visit, then preserve the user's draft.
 const javaVisited = ref(false);
@@ -162,7 +163,7 @@ const cacheState = ref<any>({}), cacheRoutes = ref<any[]>([]), cacheBusy = ref(f
 const onlineBackends = ref<any[]>([]), onlineBusy = ref(false);
 
 watch(() => props.initialSection, value => { if (value && value !== section.value) section.value = value; }, { immediate: true });
-const launcherGroups: PclNavGroup[] = [
+const launcherGroups = computed<PclNavGroup[]>(() => [
   { label: t('pcl.auto2.k2305ee3ca3'), items: [
     { id: 'launch', label: t('pcl.auto2.kebd26da421'), icon: 'rocket', refresh: true },
     { id: 'java', label: 'Java', icon: 'coffee', refresh: true },
@@ -190,8 +191,8 @@ const launcherGroups: PclNavGroup[] = [
     { id: 'feedback', label: t('pcl.auto2.k42a36e9497'), icon: 'message-circle', refresh: true },
     { id: 'logs', label: t('pcl.auto2.kb923b26d33'), icon: 'scroll-text' },
   ] },
-];
-const instanceGroups: PclNavGroup[] = [
+]);
+const instanceGroups = computed<PclNavGroup[]>(() => [
   { label: t('pcl.auto2.k1836ba7e88'), items: [
     { id: 'launch', label: t('pcl.auto2.k6c4942326d'), icon: 'rocket', refresh: true },
     { id: 'java', label: 'Java', icon: 'coffee', refresh: true },
@@ -200,9 +201,9 @@ const instanceGroups: PclNavGroup[] = [
     { id: 'advanced', label: t('pcl.auto2.kc009d0ab82'), icon: 'tool-case' },
     { id: 'advanced-settings', label: t('pcl.auto2.ke362c495b7'), icon: 'settings', refresh: true },
   ] },
-];
+]);
 const groups = computed(() => {
-  const source = isInstance.value ? instanceGroups : launcherGroups;
+  const source = isInstance.value ? instanceGroups.value : launcherGroups.value;
   return source
     .map(group => ({
       ...group,
@@ -420,6 +421,7 @@ watch(hiddenPclFeatures, () => {
   if (!groups.value.some(group => group.items.some(item => item.id === section.value))) section.value = 'launch';
 }, { deep: true });
 watch(section, value => {
+  settingsPane.value?.scrollTo(0, 0);
   if (value === 'java') javaVisited.value = true;
   if (value === 'language') void loadLanguages();
   if (value === 'about' || value === 'logs') void loadRuntime();
@@ -671,6 +673,7 @@ async function selectLanguage(id: string | number) {
   try {
     const result = await props.execute('language.select', { language: String(id) });
     languageId.value = result?.selected || String(id);
+    if (typeof result?.useSystemLocale === 'boolean') useSystemLocale.value = result.useSystemLocale;
     setNeoLocale(localeFromLauncherLanguage(languageId.value), props.execute);
     notice.value = t('pcl.auto2.k2b01d892c2');
     emit('changed');
@@ -1249,6 +1252,3 @@ provide(PclSetupContextKey, {
   overflow: visible;
 }
 </style>
-
-
-

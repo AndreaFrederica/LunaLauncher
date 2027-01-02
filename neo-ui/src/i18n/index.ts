@@ -58,6 +58,8 @@ function normalizeLocale(value: unknown): NeoLocale {
 
 function initialLocale(): NeoLocale {
   if (typeof window !== 'undefined') {
+    if (window.localStorage.getItem('luna-android-follow-locale') === 'true')
+      return normalizeLocale(window.navigator.language);
     const stored = window.localStorage.getItem('luna-neo-ui-locale');
     if (stored) return normalizeLocale(stored);
     return normalizeLocale(window.navigator.language);
@@ -145,4 +147,21 @@ export function setNeoLocale(value: unknown, execute?: ExecuteFn): NeoLocale {
 
 export function localeFromLauncherLanguage(value: unknown): NeoLocale {
   return normalizeLocale(value);
+}
+
+// Android ships NeoUI translations independently of the optional Qt catalog.
+export function androidLanguageList() {
+  const follow = window.localStorage.getItem('luna-android-follow-locale') === 'true';
+  const selected = normalizeLocale(follow ? navigator.language : i18n.global.locale.value);
+  return {
+    languages: availableNeoLocales.value.map(({code, label}) => ({id: code, name: label})),
+    selected, useSystemLocale: follow,
+  };
+}
+
+export function selectAndroidLanguage(params: Record<string, unknown>, execute: ExecuteFn) {
+  const follow = params.useSystemLocale === true;
+  window.localStorage.setItem('luna-android-follow-locale', String(follow));
+  const selected = setNeoLocale(follow ? navigator.language : params.language, execute);
+  return { selected, useSystemLocale: follow };
 }

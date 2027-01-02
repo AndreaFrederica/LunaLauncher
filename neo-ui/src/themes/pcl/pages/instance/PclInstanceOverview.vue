@@ -1,5 +1,6 @@
 <template>
   <div class="pcl-overview">
+    <AndroidGameSettings :instance="instance.uuid || instance.id" />
     <PclCard>
       <div class="pcl-overview-head">
         <img :src="icon || fallback" :alt="instance.name" />
@@ -73,6 +74,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclButton from '../../components/PclButton.vue';
+import AndroidGameSettings from '../../components/AndroidGameSettings.vue';
 import PclCard from '../../components/PclCard.vue';
 import PclInput from '../../components/PclInput.vue';
 import PclIconPicker from '../../components/PclIconPicker.vue';

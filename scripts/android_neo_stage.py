@@ -59,6 +59,12 @@ replace(src / "AndroidManifest.xml", "        <activity", """        <service an
         </service>
         <activity""")
 shutil.copyfile("android/neo/MainActivity.kt", src / "java/org/lunalauncher/neo/MainActivity.kt")
+if 'android:name=".GameActivity"' not in (src / 'AndroidManifest.xml').read_text():
+    replace(src / 'AndroidManifest.xml', '        <activity', """        <activity android:name=".GameActivity" android:exported="false" android:process=":game"
+            android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" />
+        <activity""")
+for name in ('GameActivity.kt','CallbackBridge.java','LunaActivity.java','JREUtils.java'):
+    shutil.copy2(Path('android/neo') / name,src/'java/org/lunalauncher/neo')
 jars = app / "qtJars"
 jars.mkdir(exist_ok=True)
 for name in ("Qt6Android", "Qt6AndroidMultimedia", "Qt6AndroidNetwork", "Qt6AndroidNetworkInformationBackend"):
@@ -98,3 +104,5 @@ items = "".join(f"\n        <item>{abi};{name}</item>" for name in libraries)
 """, encoding="utf-8")
 strip = ndk / "toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe"
 subprocess.run([strip, "--strip-debug", "-o", native / backend.name, backend], check=True)
+
+subprocess.run([sys.executable, "scripts/android_game.py", abi], check=True)

@@ -62,7 +62,17 @@ to build libssl_3 and libcrypto_3. To rebuild these explicitly run
 
     pixi run --locked C:/msys64/usr/bin/bash.exe scripts/android_tls.sh x86_64 arm64-v8a
 
-For that standalone command set NDK_HOME to the NDK directory first.
+Game packaging also needs three local source paths. Set LUNA_ANDROID_RUNTIME_ROOT
+to the parent of runtime/asset-manifest.json (the verified Android Java 17,
+LWJGL 3.3.3, OpenAL and licenses tree used by the probe). Set LUNA_AMETHYST_ROOT
+to the Amethyst-Android checkout at 28d6e12d68121b7dd75f2e841058a6b7cdfe4a29
+and LUNA_FCL_ROOT to FoldCraftLauncher at 965c23db648b6f2ac0690522f5db7dba4c1a6e95.
+The build compiles the Amethyst EGL and input sources with the NDK public
+loader, links the Luna adapter JLI implementation, verifies renderer hashes
+and includes licenses under licenses/ inside assets/luna-runtime.zip. No
+Minecraft client, account, or instance data is bundled.
+
+For the standalone TLS command set NDK_HOME to the NDK directory first.
 Build the web assets once, then run the packaging tasks serially because
 Tauri generates one shared Android project.
 
@@ -83,6 +93,38 @@ checks the mounted page, document width, headless runtime, private data root,
 instance list and account list. Add --catalog to check the Minecraft catalog
 response, which can be cached. For a separate network check, choose the
 option to configure Java later, finish setup, then open Download and verify
-that Minecraft versions load. The adapter JVM probe remains separate. The
-NeoUI APK does not yet run a game JVM, GLFW input or a renderer. Desktop
-window commands and desktop media import have no Android implementation.
+that Minecraft versions load. Desktop window commands and desktop
+media import have no Android implementation.
+
+## Game launch and device acceptance
+
+The standard instance.launch task prepares the Minecraft classpath and game
+arguments. The foreground Activity opens a private landscape :game Activity.
+The game reads its one-shot request over files/game.sock and runs JLI on a
+worker thread. The app-private file game-jre/.version tracks the runtime
+archive digest. Logs are in the instance game directory under luna-game.log
+and logs/latest.log. Android 11 and newer report direct JVM exits via
+ApplicationExitInfo. Older Android versions can report an unknown exit code.
+
+The current target is the vanilla Java 17 runtime using net.minecraft.client.main.Main.
+A no-account launch uses the official demo mode and requires a locally installed
+instance. Test with an installed vanilla 1.16.5 instance on an x86_64 AVD with
+4 GiB RAM. Validate the package independently with
+
+    pixi run --locked python scripts/verify_android_game.py android/build/LunaNeo-x86_64-debug.apk x86_64
+
+1. Under Settings > Launch set Krypton and disable the touch overlay. In
+   Instance > Overview leave both values inherited. Start the demo from Home.
+   Confirm the game menu appears, then load the demo world and drag to look.
+2. Return to the title and quit. Override the same instance with Holy GL4ES
+   and enable touch controls. Confirm the new game process reports the
+   override with adb -s SERIAL logcat -s LunaGame:I.
+3. Move with W, open inventory with E, close it and pause with Esc. Test
+   Android Back for the overlay toggle. Save the world and quit normally.
+   Confirm that the launcher clears the running flag and reports success.
+4. Reset either field independently to inherit its global setting. The
+   instance settings key uses the instance UUID with a legacy ID fallback.
+
+Launchers that require a different main class or third-party auth agents
+are unsupported. The test does not establish modpack, narrator or audio
+compatibility, or compatibility with newer Java runtimes.

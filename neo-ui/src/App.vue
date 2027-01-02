@@ -222,6 +222,7 @@ async function launch(i:any, accountId:string = launchAccountId.value, serverAdd
   const parameters:any={instance:i.id};
   // Preserve the clicked identity across refreshes. The backend rejects missing IDs.
   if(accountId) parameters.account=accountId;
+  else if(quasar.platform.is.android && !accounts.value.length) { parameters.mode='demo'; parameters.offlineName='Player'; }
   if(serverAddress)parameters.server=serverAddress;
   let task:any=await call('neo.task.start',{operation:'instance.launch',priority:'high',parameters});
   launchTaskId.value=task?.taskId || '';

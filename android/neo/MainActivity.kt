@@ -17,6 +17,27 @@ import org.qtproject.qt.android.QtServiceLoader
 // Each runtime owns its own process and main loop. The Activity binding keeps
 // Qt alive across WebView navigations, including the first setup wizard.
 class MainActivity : TauriActivity() {
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var previousSocket = -1L
+    private val gameRequest = object : Runnable {
+        override fun run() {
+            val path = java.io.File(filesDir, "game.sock")
+            val stamp = path.lastModified()
+            if (stamp > 0 && stamp != previousSocket) {
+                previousSocket = stamp
+                startActivity(Intent(this@MainActivity, GameActivity::class.java))
+            }
+            handler.postDelayed(this, 350)
+        }
+    }
+    override fun onResume() {
+        super.onResume()
+        handler.post(gameRequest)
+    }
+    override fun onPause() {
+        handler.removeCallbacks(gameRequest)
+        super.onPause()
+    }
     private var bound = false
     private val backend = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {}
@@ -57,10 +78,21 @@ class MainActivity : TauriActivity() {
 }
 
 class LauncherService : Service() {
+    companion object {
+        private var manager: android.app.ActivityManager? = null
+        @JvmStatic fun gameExitCode(pid: Int, since: Long): Int {
+            if (android.os.Build.VERSION.SDK_INT < 30) return -1
+            val info = runCatching { manager?.getHistoricalProcessExitReasons(null, pid, 1)?.firstOrNull() }.getOrNull()
+            if (info == null || info.timestamp < since || !info.processName.endsWith(":game")) return -2
+            return if (info.reason == android.app.ApplicationExitInfo.REASON_EXIT_SELF) info.status else -1
+        }
+    }
     private val token = Binder()
 
     override fun onCreate() {
         super.onCreate()
+        manager = getSystemService(android.app.ActivityManager::class.java)
+        java.io.File(filesDir, "game.sock").delete()
         Os.setenv("LUNA_ANDROID_FILES", filesDir.absolutePath, true)
         Os.setenv("QT_QPA_PLATFORM", "lunaservice", true)
         Os.setenv("QT_QPA_FONTDIR", "/system/fonts", true)

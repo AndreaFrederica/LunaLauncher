@@ -1,5 +1,6 @@
 <template>
   <div v-show="active" class="pcl-settings-section">
+    <AndroidGameSettings :active="active" />
     <PclCard :title="t('pcl.auto2.k6c4942326d')">
       <div class="pcl-form-row"><span class="pcl-form-row__label">{{ t('pcl.auto2.k2badbf857a') }}</span><div class="pcl-form-row__control"><PclSelect :model-value="'isolated'" :options="[{ label: t('pcl.auto2.ka16174eb79'), value: 'isolated' }]" disabled /></div><span class="pcl-form-row__hint">{{ t('pcl.auto2.k8235323562') }}</span></div>
       <div class="pcl-form-row"><span class="pcl-form-row__label">{{ t('pcl.auto2.k4ebf21d7b3') }}</span><div class="pcl-form-row__control"><PclInput :model-value="String(val('WindowTitle', t('pcl.auto2.k8be3944d58')))" disabled /></div><span class="pcl-form-row__hint">{{ t('pcl.auto2.k1c6d2e1081') }}</span></div>
@@ -11,6 +12,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import AndroidGameSettings from '../../components/AndroidGameSettings.vue';
 import PclCard from '../../components/PclCard.vue';
 import PclSelect from '../../components/PclSelect.vue';
 import PclInput from '../../components/PclInput.vue';

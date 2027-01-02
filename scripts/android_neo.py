@@ -69,6 +69,7 @@ else:
         for library in ("libcrypto_3.so", "libssl_3.so", "libluna_neo_ui_lib.so", f"libLunaBackend_{abi}.so", f"libplugins_platforms_qtforandroid_{abi}.so"):
             if f"lib/{abi}/{library}" not in names:
                 sys.exit(f"APK missing {library}")
+    run(sys.executable, "scripts/verify_android_game.py", apk, abi)
     output = root / "android/build" / f"LunaNeo-{abi}-debug.apk"
     shutil.copy2(apk, output)
     print(output)

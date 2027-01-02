@@ -65,6 +65,9 @@
 #include "minecraft/launch/EnsureOfflineLibraries.h"
 #include "minecraft/launch/ExtractNatives.h"
 #include "minecraft/launch/LauncherPartLaunch.h"
+#ifdef Q_OS_ANDROID
+#include "../../android/neo/AndroidGameLaunch.h"
+#endif
 #include "minecraft/launch/ModMinecraftJar.h"
 #include "minecraft/launch/PrintInstanceInfo.h"
 #include "minecraft/launch/ReconstructAssets.h"
@@ -1329,12 +1332,19 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
         process->appendStep(step);
     }
 
+    bool updateBeforeLaunch = session->launchMode != LaunchMode::Offline && !session->localYggdrasilFallback;
+#ifdef Q_OS_ANDROID
+    // Run an installed demo from cache. Preserve the Demo session and --demo.
+    if (session->launchMode == LaunchMode::Demo)
+        updateBeforeLaunch = false;
+#endif
     // load meta
     {
-        auto mode = session->launchMode != LaunchMode::Offline && !session->localYggdrasilFallback ? Net::Mode::Online : Net::Mode::Offline;
+        auto mode = updateBeforeLaunch ? Net::Mode::Online : Net::Mode::Offline;
         process->appendStep(makeShared<TaskStepWrapper>(pptr, makeShared<MinecraftLoadAndCheck>(this, mode)));
     }
 
+#ifndef Q_OS_ANDROID
     // check java
     {
         process->appendStep(makeShared<AutoInstallJava>(pptr));
@@ -1343,6 +1353,7 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
         process->appendStep(makeShared<VerifyJavaInstall>(pptr));
     }
 
+#endif
     // Luna feature: third-party auth agents are needed before JVM args add -javaagent.
     if (session->yggdrasil) {
         process->appendStep(makeShared<AuthlibInjectorDownloadTask>(pptr));
@@ -1368,7 +1379,7 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
     if (session->launchMode != LaunchMode::Offline) {
         process->appendStep(makeShared<ClaimAccount>(pptr, session));
     }
-    if (session->launchMode != LaunchMode::Offline && !session->localYggdrasilFallback) {
+    if (updateBeforeLaunch) {
         for (auto t : createUpdateTask()) {
             process->appendStep(makeShared<TaskStepWrapper>(pptr, t));
         }
@@ -1396,6 +1407,9 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
         process->appendStep(makeShared<PrintInstanceInfo>(pptr, session, targetToJoin));
     }
 
+#ifdef Q_OS_ANDROID
+    process->appendStep(makeShared<AndroidGameLaunch>(pptr, session, targetToJoin));
+#else
     // extract native jars if needed
     {
         process->appendStep(makeShared<ExtractNatives>(pptr));
@@ -1415,6 +1429,7 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
         process->appendStep(step);
     }
 
+#endif
     // run post-exit command if that's needed
     if (getPostExitCommand().size()) {
         auto step = makeShared<LaunchCommand>(pptr, getPostExitCommand(), tr("Post-Launch"));

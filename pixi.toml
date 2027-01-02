@@ -324,3 +324,7 @@ cmd = "python scripts/android_neo.py backend {{ abi }}"
 [tasks.android-neo-apk]
 args = [{ arg = "abi", default = "x86_64", choices = ["x86_64", "arm64-v8a"] }]
 cmd = "python scripts/android_neo.py apk {{ abi }}"
+
+[tasks.android-neo-offline-test]
+args = [{ arg = "abi", default = "x86_64", choices = ["x86_64", "arm64-v8a"] }]
+cmd = "python scripts/android_neo.py offline-test {{ abi }}"

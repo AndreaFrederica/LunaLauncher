@@ -43,6 +43,8 @@ try {
         ? await execute('component.versions', { uid: 'net.minecraft' }) : null;
       return { versions: catalog?.data?.versions?.length,
                runtime: runtime.ok && runtime.data.headless && runtime.data.dataRoot.endsWith('/files/luna'),
+               developer: runtime.data?.developerBuild,
+               restrictedName: runtime.data?.restrictedOfflineName,
                instances: instances.ok && Array.isArray(instances.data),
                accounts: accounts.ok && Array.isArray(accounts.data),
                width: innerWidth, height: innerHeight, overflow: document.documentElement.scrollWidth - innerWidth,
@@ -55,6 +57,9 @@ try {
   })]);
   console.log(values);
   for (const key of ['runtime', 'instances', 'accounts']) assert.equal(values[key], true, key);
+  const offlineTest = process.argv.includes('--offline-test');
+  assert.equal(values.developer, offlineTest, 'Unexpected Android developer build mode');
+  assert.equal(values.restrictedName, offlineTest ? 'DeveloperOnly' : '', 'Unexpected developer profile');
   if (checkCatalog) assert.ok(values.versions > 0, 'No Minecraft versions returned');
   assert.equal(values.overflow, 0, 'Document wider than WebView');
   assert.ok(values.content, 'Vue has not mounted');

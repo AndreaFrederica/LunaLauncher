@@ -77,10 +77,24 @@ Build the web assets once, then run the packaging tasks serially because
 Tauri generates one shared Android project.
 
     pixi run --locked webui-assets
-    pixi run --locked android-backend x86_64
     pixi run --locked android-neo-apk x86_64
-    pixi run --locked android-backend arm64-v8a
     pixi run --locked android-neo-apk arm64-v8a
+
+Each packaging task configures and builds its own backend mode. For a local
+Android developer test, use the same prerequisites and web assets, then run
+
+    pixi run --locked android-neo-offline-test x86_64
+    pixi run --locked android-neo-offline-test arm64-v8a
+
+These produce LunaNeo-<abi>-offline-test.apk in android/build. They use the
+same app ID and debug signature as the corresponding standard package, so
+installing with -r replaces the app and keeps its data. Use a test device
+with an installed instance, cached libraries and no accounts. Disconnect
+Wi-Fi and mobile data. Run the smoke check below with --offline-test.
+Choose 离线测试 on Home and verify the game log shows
+DeveloperOnly, the default restricted developer profile. The quick launch
+does not save an account. Restore networking after the test. Reinstall the
+standard debug package to return to the no-account demo flow.
 
 The debug packages target API 26 and newer. On an x86_64 test emulator use
 
@@ -107,7 +121,7 @@ and logs/latest.log. Android 11 and newer report direct JVM exits via
 ApplicationExitInfo. Older Android versions can report an unknown exit code.
 
 The current target is the vanilla Java 17 runtime using net.minecraft.client.main.Main.
-A no-account launch uses the official demo mode and requires a locally installed
+A standard no-account launch uses the official demo mode and requires a locally installed
 instance. Test with an installed vanilla 1.16.5 instance on an x86_64 AVD with
 4 GiB RAM. Validate the package independently with
 

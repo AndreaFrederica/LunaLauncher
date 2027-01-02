@@ -2,7 +2,11 @@ package org.lunalauncher.neo
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import androidx.core.graphics.PathParser
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.Bundle
@@ -72,12 +76,44 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         held.toList().forEach { key(it,false) }
         pointer = -1
     }
-    private fun button(label: String, code: Int, x: Int, y: Int, right: Boolean = false, top: Boolean = false) {
-        val view = TextView(this).apply {
+    private enum class ActionIcon(val description: String, val outline: String) {
+        JUMP("跳跃", "M5 10 L12 3 L19 10 M12 4 V17 M5 21 H19"),
+        SNEAK("潜行", "M14 5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M12 8 L5 14 L14 15 L10 21 H15 M11 9 L15 13 H21 M5 14 L3 20 H6"),
+        ATTACK("攻击", "M8 14 L17 3 L21 3 L21 7 L10 16 M5 12 L12 19 M8 16 L3 21 M2 19 L5 22"),
+        USE("使用", "M8 13 V4 a1.5 1.5 0 0 1 3 0 V10 V3 a1.5 1.5 0 0 1 3 0 V10 V5 a1.5 1.5 0 0 1 3 0 V11 V8 a1.5 1.5 0 0 1 3 0 V15 Q20 22 13 22 Q9 22 6 17 L3 12 Q3 9 6 11 Z");
+
+        val path: Path = requireNotNull(PathParser.createPathFromPathData(outline))
+    }
+
+    private inner class IconButton(private val icon: ActionIcon) : View(this@GameActivity) {
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 1.8f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            canvas.save()
+            val scale = width / 38f
+            canvas.translate(width / 2f - 12 * scale, height / 2f - 12 * scale)
+            canvas.scale(scale, scale)
+            canvas.drawPath(icon.path, stroke)
+            canvas.restore()
+        }
+    }
+
+    private fun button(label: String, code: Int, x: Int, y: Int, right: Boolean = false, top: Boolean = false,
+                       icon: ActionIcon? = null) {
+        val view = if (icon != null) IconButton(icon) else TextView(this).apply {
             text = label
             textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
+        }
+        view.apply {
+            contentDescription = icon?.description ?: label
             setBackgroundColor(0x770e1624)
             setOnTouchListener { v,e ->
                 when(e.actionMasked) {
@@ -222,8 +258,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         runOnUiThread {
             status.visibility=View.GONE
             button("W",87,64,68); button("A",65,14,18); button("S",83,64,18); button("D",68,114,18)
-            button("跳",32,18,18,true); button("蹲",340,68,18,true)
-            button("攻击",-1,18,68,true); button("使用",-2,68,68,true)
+            button("",32,18,18,true, icon = ActionIcon.JUMP); button("",340,68,18,true, icon = ActionIcon.SNEAK)
+            button("",-1,18,68,true, icon = ActionIcon.ATTACK); button("",-2,68,68,true, icon = ActionIcon.USE)
             button("Esc",256,14,10,false,true); button("E",69,64,10,false,true)
             controls.visibility=if(enabled) View.VISIBLE else View.GONE
         }

@@ -34,7 +34,7 @@
 
     <div class="pcl-classic-nav__actions">
       <button type="button" :disabled="!instance || instance.running || busy" @click="emit('launch')">
-        <PclIcon name="play" :size="16" /><span>{{ $q.platform.is.android && !accounts.length ? '启动试玩版' : t('pcl.sidebar.launch') }} (L)</span>
+        <PclIcon name="play" :size="16" /><span>{{ $q.platform.is.android && !accounts.length ? (androidTestName ? '离线测试' : '启动试玩版') : t('pcl.sidebar.launch') }} (L)</span>
       </button>
       <button type="button" :disabled="!instance?.running" @click="emit('stop')">
         <PclIcon name="power" :size="15" /><span>{{ t('pcl.sidebar.stopProcess') }} (K)</span>
@@ -88,7 +88,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PclIcon from './PclIcon.vue';
 import PclAccountAvatar from './PclAccountAvatar.vue';
@@ -96,6 +96,7 @@ import { motdSegmentStyle, pingLatencyClass } from '../../../common/minecraft-mo
 import { formatPlayTime, instancePlayTimeSeconds } from '../../../common/playtime';
 import { neoUiPreferences } from '../../../neo-ui-preferences';
 
+const androidTestName = inject('androidTestName', ref(''));
 const props = defineProps<{
   instance?: any;
   icon?: string;

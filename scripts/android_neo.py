@@ -22,7 +22,12 @@ def run(*args, cwd=root):
     subprocess.run(args, check=True, cwd=cwd)
 
 
-if phase == "backend":
+offline_test = phase == "offline-test"
+if phase not in ("backend", "apk", "offline-test"):
+    sys.exit(f"Unknown phase: {phase}")
+
+
+def build_backend():
     for project, folder in (("libarchive", "libarchive-3.8.7"), ("qrencode", "libqrencode-4.1.1")):
         if not (root / "subprojects" / folder / "CMakeLists.txt").exists():
             run("meson", "subprojects", "download", project)
@@ -38,9 +43,13 @@ if phase == "backend":
         f"-DANDROID_SDK_ROOT={sdk.as_posix()}", f"-DANDROID_NDK_ROOT={ndk.as_posix()}",
         f"-DANDROID_ABI={abi}", "-DANDROID_PLATFORM=android-26", "-DANDROID_STL=c++_shared",
         "-DLauncher_ENABLE_JAVA_DOWNLOADER=OFF", "-DLauncher_BUILD_YGGDRASIL=OFF",
+        f"-DLUNA_ANDROID_DEVELOPER_BUILD={'ON' if offline_test else 'OFF'}",
         "-DLauncher_BUNDLE_ARIA2C=OFF", "-DBUILD_TESTING=OFF")
     run("cmake", "--build", build, "--target", "LunaBackend", "--parallel", os.getenv("LUNA_ANDROID_JOBS", "6"))
-else:
+
+
+build_backend()
+if phase != "backend":
     if not (root / "android/build/tls" / abi / "libssl_3.so").exists() or not (
         root / "android/build/tls" / abi / "libcrypto_3.so"
     ).exists():
@@ -70,6 +79,7 @@ else:
             if f"lib/{abi}/{library}" not in names:
                 sys.exit(f"APK missing {library}")
     run(sys.executable, "scripts/verify_android_game.py", apk, abi)
-    output = root / "android/build" / f"LunaNeo-{abi}-debug.apk"
+    variant = "offline-test" if offline_test else "debug"
+    output = root / "android/build" / f"LunaNeo-{abi}-{variant}.apk"
     shutil.copy2(apk, output)
     print(output)

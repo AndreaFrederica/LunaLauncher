@@ -94,6 +94,13 @@ const isEndfieldShell = computed(() => neoUiPreferences.shell === 'endfield');
 useThemeRuntime('pcl', isPclShell);
 useThemeRuntime('xmcl', () => !isPclShell.value && !isEndfieldShell.value);
 const quasar=useQuasar(),connected=ref(false);
+const androidTestName = ref('');
+provide('androidTestName', androidTestName);
+watch(connected, async ready => {
+ if (!ready || !quasar.platform.is.android) return;
+ const info = await call('runtime.info').catch(() => null);
+ androidTestName.value = info?.developerBuild ? info.restrictedOfflineName || '' : '';
+});
 const launcherSession = useLauncherSessionStore();
 const { instances, accounts, selected, icons, selectedAccountId } = storeToRefs(launcherSession);
 const startupState=ref<any>(null);
@@ -222,7 +229,10 @@ async function launch(i:any, accountId:string = launchAccountId.value, serverAdd
   const parameters:any={instance:i.id};
   // Preserve the clicked identity across refreshes. The backend rejects missing IDs.
   if(accountId) parameters.account=accountId;
-  else if(quasar.platform.is.android && !accounts.value.length) { parameters.mode='demo'; parameters.offlineName='Player'; }
+  else if(quasar.platform.is.android && !accounts.value.length) {
+    parameters.mode = androidTestName.value ? 'offline' : 'demo';
+    parameters.offlineName = androidTestName.value || 'Player';
+  }
   if(serverAddress)parameters.server=serverAddress;
   let task:any=await call('neo.task.start',{operation:'instance.launch',priority:'high',parameters});
   launchTaskId.value=task?.taskId || '';

@@ -1,7 +1,7 @@
 {
   "identifier": "org.lunalauncher.neo",
   "app": {
-    "windows": [{ "label": "main", "title": "Luna Launcher", "url": "index.html" }],
+    "windows": [{ "label": "main", "title": "Luna Launcher", "url": "index.html", "devtools": false }],
     "security": {
       "capabilities": [{
         "identifier": "android-main",

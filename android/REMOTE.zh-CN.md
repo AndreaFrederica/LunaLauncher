@@ -2,6 +2,51 @@
 
 需要 Node.js 22 或更高版本、PATH 中的 adb 和已授权调试的手机或模拟器。支持 USB 和已配对的无线 ADB。在仓库根目录运行。使用 Luna Neo 调试 APK，离线测试需要 offline-test 包和已经准备好资源的实例。
 
+## 先在手机端授权
+
+默认关闭。手动打开 Luna，在设置 → 启动 → Android 全局游戏设置点「远程测试 · 管理本次授权」，阅读原生对话框后点「允许 30 分钟」。开启后再启动游戏，已在运行的实例需要正常保存退出并重新启动。没有远程开启命令。设置页可以撤销，游戏中也能按 Android 返回键选择「停止远程测试」。撤销会断开串流，不会回滚已经开始的任务。会话随启动器 Activity 销毁而结束。
+
+手机端只对本机 ADB 调试通道开放控制端点，不监听局域网 TCP。授权期间，已连接的调试电脑都可能操作 Luna。仅连接可信电脑。Luna 的开关不撤销系统 ADB 配对、调试 APK 的 run-as 权限或 WebView 自身的调试能力。测试结束后可在 Android 开发者选项里关闭调试或撤销 ADB 授权。
+
+## AI 直接操作实例
+
+先执行 `Invoke-LunaAndroid status` 获取实例 ID。用长驻进程 `node scripts/android_remote.mjs emulator-5576 agent LunaTouch`，每次向标准输入写一行 JSON。首行返回 ready、实例 UUID、游戏 PID、游戏画面尺寸、鼠标是否被游戏抓取和焦点状态。后续按顺序返回 seq 和 result 或 error。绑定的 PID 失效后需要重新连接。当前 Android 游戏宿主一次运行一个游戏进程。
+
+```jsonl
+{"op":"state"}
+{"op":"frame"}
+{"op":"click","args":[0.5,0.495],"observe":true,"delay":800}
+{"op":"look","args":[40,-15],"observe":true}
+{"op":"keys","args":["87,32",350],"observe":true}
+{"op":"keys","args":[69,120],"observe":true,"delay":400}
+{"op":"stick","args":[0,0.6,-0.3,300]}
+{"op":"pad","args":[0,150]}
+```
+
+这些是独立动作示例。先读画面选择下一步。click 用游戏内容区域内的归一化坐标，左上角为 (0,0)，右下角为 (1,1)。grabbed 为 false 时可点击菜单，为 true 时用 look 发送相对像素位移。keys 接收逗号分隔的 GLFW 键码，例中 87 和 32 同时按下，350 毫秒后松开。按键最长保持 10 秒。observe 会在动作后等待 delay 毫秒再抓图，默认 200。截图提供电脑本地文件路径，AI 客户端需要读取文件。游戏未出首帧、失去焦点或窗口切换期间采集可能失败。
+
+也可单条调用，每个流单独运行一个进程。
+
+```powershell
+Invoke-LunaAndroid state LunaTouch
+Invoke-LunaAndroid frame LunaTouch menu
+Invoke-LunaAndroid shot screen
+Invoke-LunaAndroid keys LunaTouch '87,32' 350
+Invoke-LunaAndroid stdout LunaTouch
+Invoke-LunaAndroid stderr LunaTouch
+Invoke-LunaAndroid stdin LunaTouch "hello`n"
+```
+
+frame 和视频直接读取游戏 Surface，宽度最多 960 像素，JPEG，不含按键层。shot 为前台设备整屏 PNG，含叠加层和系统信息。视频是无声 MJPEG，默认请求 8 fps，可指定 1–15。实际帧率取决于设备。失去焦点或关闭授权后需要重新连接。以下示例使用支持二进制管道的 PowerShell 7.4+，电脑需安装 ffplay。
+
+```powershell
+node scripts/android_remote.mjs emulator-5576 video LunaTouch 8 | ffplay -f mjpeg -framerate 8 -i -
+```
+
+stdout 和 stderr 返回原始字节，包括同一进程内的原生库输出。每路先回放最近 32 个数据块，慢客户端队列满时断开。stdin 按 UTF-8 写入真实进程标准输入，每次 1–4096 字节，不自动换行。原版客户端不会将标准输入自动转换成游戏指令。需要 JVM 端主动读取 System.in。聊天、移动和菜单操作请使用输入接口。以上通道没有读取游戏内部世界对象或实体列表的能力。
+
+## 电脑端使用
+
 ```powershell
 adb devices -l
 $device = 'emulator-5576' # 换成目标设备序列号
@@ -14,7 +59,7 @@ Invoke-LunaAndroid wait LunaTouch atlas 180
 Invoke-LunaAndroid shot menu
 ```
 
-每条命令输出一行 JSON。失败时退出码非零。截图和日志在 android/build/remote/设备/时间-进程号/ 下，返回值包含实际文件路径。游戏日志可能含个人信息，分享前请检查。
+普通命令每条输出一行 JSON，原始串流除外。失败时退出码非零。截图和日志在 android/build/remote/设备/时间-进程号/ 下，返回值包含实际文件路径。游戏日志可能含个人信息，分享前请检查。
 
 ## 直接调用现有接口
 
@@ -49,7 +94,7 @@ catalog 可选按操作名前缀过滤。call 自动包装 launcher/execute，re
 | shot [英文标签] / logs ID | 截屏或保存最近 1500 行游戏输出 |
 | tap X Y / swipe X1 Y1 X2 Y2 毫秒 | Android 屏幕绝对像素，包含状态栏和窗口偏移 |
 | key ESCAPE / key F3 / key BACK | Android 按键。BACK 可调出游戏菜单 |
-| button 69 150 | 使用已显示的按键叠加层，按住 GLFW E 键 150 毫秒后松开。鼠标左、右、中键为 -1、-2、-3 |
+| button 69 150 | 通过游戏原生输入桥按住 GLFW E 键 150 毫秒后松开。鼠标左、右、中键为 -1、-2、-3 |
 | pad 0 200 / stick 0 0.5 -0.5 500 | 虚拟手柄按键 0–16、摇杆 0–1，轴值 -1 到 1。到时自动松开或回中。需要游戏端支持 GLFW 手柄 |
 | sleep 毫秒 / run 文件 | 等待或顺序执行 JSON 命令数组。遇错停止，尝试留存截图和本次游戏日志，不强杀游戏 |
 
@@ -69,4 +114,4 @@ catalog 可选按操作名前缀过滤。call 自动包装 launcher/execute，re
 Invoke-LunaAndroid run android/neo/remote-luna36.json
 ```
 
-控制端通过目标设备的 ADB 访问 Luna 调试 WebView，单次调用结束后移除本次端口转发。手机无需开启额外服务。前台检查只能确认当前窗口属于 Luna，无法判断坐标是否对应预期按钮。仅运行可信场景。
+控制端通过目标设备的 ADB 访问 Luna 调试 WebView，单次调用结束后移除本次端口转发。前台检查只能确认当前窗口属于 Luna，无法判断坐标是否对应预期按钮。仅运行可信场景。

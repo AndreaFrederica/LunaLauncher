@@ -31,6 +31,71 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var status: TextView
     private var panel: GameWindow? = null
     private lateinit var frame: FrameLayout
+    private lateinit var game: SurfaceView
+    @Volatile private var remote: GameRemote? = null
+    private var remoteBound = false
+    private val remoteHost = object : android.content.ServiceConnection {
+        override fun onServiceConnected(name: android.content.ComponentName, service: android.os.IBinder) {}
+        override fun onServiceDisconnected(name: android.content.ComponentName) = stopRemote()
+    }
+    private fun stopRemote() {
+        revoked = true
+        remote?.close()
+        remote = null
+        if (remoteBound) {
+            unbindService(remoteHost)
+            remoteBound = false
+        }
+    }
+    @Volatile private var revoked = false
+    private var stopReceiver: android.content.BroadcastReceiver? = null
+    private val remotePad = mutableMapOf<Int,Int>()
+    private val remoteSticks = mutableMapOf<Int,Triple<Int,Float,Float>>()
+
+    private fun remoteAction(request: JSONObject, down: Boolean, owner: Int) {
+        if (down) check(hardwareEnabled)
+        val type = request.getString("type")
+        val codes = request.optJSONArray("keys")
+        val x = request.optDouble("x",0.0).toFloat()
+        val y = request.optDouble("y",0.0).toFloat()
+        require(x.isFinite() && y.isFinite())
+        when(type) {
+            "click", "look" -> {
+                if (down) {
+                    if (type == "click") {
+                        check(!Input.grabbed && x in 0f..1f && y in 0f..1f)
+                        cursorX = x * (game.width-1)
+                        cursorY = y * (game.height-1)
+                    } else {
+                        check(Input.grabbed && x in -4096f..4096f && y in -4096f..4096f)
+                        cursorX += x
+                        cursorY += y
+                    }
+                    Input.nativeSendCursorPos(cursorX,cursorY)
+                }
+                if (type == "click") key(-1,down,owner)
+            }
+            "keys" -> {
+                require(codes != null && codes.length() in 1..16)
+                val keys = List(codes.length()) { codes.getInt(it) }
+                require(keys.all { it in -3..-1 || it in 32..348 })
+                for (code in keys) key(code,down,owner)
+            }
+            "pad" -> {
+                val index = request.getInt("index")
+                require(index in 0..16)
+                if (down) remotePad[owner] = index else remotePad.remove(owner)
+                updatePad()
+            }
+            "stick" -> {
+                val index = request.getInt("index")
+                require(index in 0..1 && x in -1f..1f && y in -1f..1f)
+                if (down) remoteSticks[owner] = Triple(index,x,y) else remoteSticks.remove(owner)
+                updatePad()
+            }
+            else -> error("Unknown action")
+        }
+    }
     private var started = false
     @Volatile private var enabled = true
     private val held = mutableMapOf<Int, MutableSet<Int>>()
@@ -57,7 +122,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             override fun dispatchCapturedPointerEvent(event: MotionEvent): Boolean =
                 (hardwareEnabled && devices.mouse(event, true)) || super.dispatchCapturedPointerEvent(event)
         }.apply { isFocusableInTouchMode = true }
-        val game = SurfaceView(this)
+        game = SurfaceView(this)
+        stopReceiver = stopReceiver { stopRemote() }
+        if (intent.getBooleanExtra("remote",false)) {
+            remoteBound = bindService(android.content.Intent(this,RemoteHostService::class.java),remoteHost,BIND_AUTO_CREATE)
+        }
         frame.addView(game)
         // Tauri owns the default WebView directory in the launcher process.
         if (android.os.Build.VERSION.SDK_INT >= 28) WebView.setDataDirectorySuffix("game")
@@ -74,6 +143,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
             }
         }
+        WebView.setWebContentsDebuggingEnabled(false)
         frame.addView(controls)
         status = TextView(this).apply {
             text = "正在准备游戏运行环境…"
@@ -150,16 +220,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var axes: java.nio.FloatBuffer
     private fun updatePad() {
         if (!::axes.isInitialized) return
-        for (i in 0..14) buttons.put(i, if (touchPad[i] || devices.pressed(i)) 1 else 0)
+        for (i in 0..14) buttons.put(i, if (touchPad[i] || remotePad.containsValue(i) || devices.pressed(i)) 1 else 0)
         for (i in 0..2 step 2) {
             val source = if (touchAxes[i] != 0f || touchAxes[i+1] != 0f) touchAxes else devices.axes
-            axes.put(i, source[i])
-            axes.put(i+1, source[i+1])
+            val stick = remoteSticks.values.lastOrNull { it.first == i/2 }
+            axes.put(i, stick?.second ?: source[i])
+            axes.put(i+1, stick?.third ?: source[i+1])
         }
-        for (i in 4..5) axes.put(i, if (touchPad[i+11] || devices.pressed(i+11)) 1f else devices.axes[i])
+        for (i in 4..5) axes.put(i, if (touchPad[i+11] || remotePad.containsValue(i+11) || devices.pressed(i+11)) 1f else devices.axes[i])
     }
 
     private fun reset() {
+        remotePad.clear()
+        remoteSticks.clear()
         touchPad.fill(false)
         touchAxes.fill(0f)
         if (::devices.isInitialized) devices.reset()
@@ -261,6 +334,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (!focused && ::controls.isInitialized) reset()
     }
     override fun onDestroy() {
+        stopReceiver?.let { unregisterReceiver(it) }
+        stopRemote()
         devices.stop()
         unbindService(owner)
         super.onDestroy()
@@ -272,7 +347,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun gameMenu() {
         val items = mutableListOf(if(enabled) "隐藏按键" else "显示按键", "发送 Esc", "编辑按键布局", "退出游戏")
         if (panel != null) items.add("切换窗口 / 全屏")
+        val stop = items.size
+        if (remote != null) items.add("停止远程测试")
         AlertDialog.Builder(this).setItems(items.toTypedArray()) { _, choice ->
+            if (choice == stop) {
+                sendBroadcast(android.content.Intent(STOP_REMOTE).setPackage(packageName))
+                return@setItems
+            }
             when(choice) {
                 0 -> { reset(); enabled=!enabled; controls.visibility=if(enabled) View.VISIBLE else View.GONE }
                 1 -> if(started) { key(256,true); key(256,false) }
@@ -409,6 +490,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         env["LD_LIBRARY_PATH"] = "$lib:$root/lib"
         env.forEach { (name,value) -> Os.setenv(name,value,true) }
         check(Input.prepare(directory)) { "Cannot prepare JVM. Check luna-game.log" }
+        if (intent.getBooleanExtra("remote",false) && !revoked) {
+            remote = GameRemote(game,instance,::remoteAction)
+            if (revoked) remote?.close()
+        }
         // Load the selected EGL provider before LWJGL. Avoid silent fallback to system EGL.
         if (choice == "mobileglues" || choice == "mobileglues-angle") {
             System.loadLibrary("spirv-cross-c-shared")

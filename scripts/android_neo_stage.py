@@ -59,6 +59,9 @@ replace(src / "AndroidManifest.xml", "        <activity", """        <service an
         </service>
         <activity""")
 shutil.copyfile("android/neo/MainActivity.kt", src / "java/org/lunalauncher/neo/MainActivity.kt")
+if 'android:name=".RemoteHostService"' not in (src / 'AndroidManifest.xml').read_text():
+    replace(src / 'AndroidManifest.xml', '        <activity', '''        <service android:name=".RemoteHostService" android:exported="false" />
+        <activity''')
 if 'android:name=".GameActivity"' not in (src / 'AndroidManifest.xml').read_text():
     replace(src / 'AndroidManifest.xml', '        <activity', """        <activity android:name=".GameActivity" android:exported="false" android:process=":game"
             android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" />
@@ -91,7 +94,7 @@ for source in bindings.glob('*.java'):
     code = code.replace('import com.google.android.material.dialog.MaterialAlertDialogBuilder;', '')
     code = code.replace('MaterialAlertDialogBuilder', 'AlertDialog.Builder').replace('MaterialButton', 'Button')
     (dest/source.name).write_text(code, encoding='utf-8')
-for name in ('GameActivity.kt','GameWindow.kt','SdlBridge.kt','GameDevices.kt','CallbackBridge.java','LunaActivity.java','JREUtils.java'):
+for name in ('GameActivity.kt','GameWindow.kt','RemoteSession.kt','GameRemote.kt','SdlBridge.kt','GameDevices.kt','CallbackBridge.java','LunaActivity.java','JREUtils.java'):
     shutil.copy2(Path('android/neo') / name,src/'java/org/lunalauncher/neo')
 jars = app / "qtJars"
 jars.mkdir(exist_ok=True)

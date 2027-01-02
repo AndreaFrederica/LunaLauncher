@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
-// Node 22+, ADB, Luna Neo debug APK. No on-device listener or third-party packages.
+// Node 22+, ADB, Luna Neo debug APK with an active local consent session.
+import { connect } from 'node:net';
+import { createInterface } from 'node:readline';
+import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,6 +13,9 @@ const [serial, command, ...args] = process.argv.slice(2);
 const app = 'org.lunalauncher.neo';
 const renderers = ['inherit','gl4es','krypton','mobileglues','mobileglues-angle','angle','vgpu','zink'];
 const usage = `node scripts/android_remote.mjs SERIAL COMMAND [args...]
+agent INSTANCE | state INSTANCE | frame INSTANCE [label] | video INSTANCE [fps]
+stdout INSTANCE | stderr INSTANCE | stdin INSTANCE TEXT
+click INSTANCE X Y | look INSTANCE DX DY | keys INSTANCE CODE[,CODE...] ms
 catalog [prefix] | call OPERATION [JSON] | request METHOD [JSON]
 JSON may be an object, @file.json or - for stdin
 open | status | renderer INSTANCE ${renderers.join('|')}
@@ -32,7 +38,7 @@ function record(file, data) {
   return path;
 }
 const adb = (...argv) => execFileSync('adb', ['-s', serial, ...argv], {
-  timeout: 20000, maxBuffer: 32 << 20, stdio: ['ignore','pipe','pipe']
+  timeout: 45000, maxBuffer: 32 << 20, stdio: ['ignore','pipe','pipe']
 });
 const shell = (...argv) => adb('shell', ...argv).toString().trim();
 function pid(game = false) {
@@ -48,6 +54,7 @@ function focus(game = false) {
 async function until(seconds, check) {
   const deadline = Date.now() + seconds * 1000;
   do {
+    await authorized();
     const result = await check();
     if (result) return result;
     await sleep(900);
@@ -133,6 +140,10 @@ async function launcher(action, id, value) {
   }
   const instance = list.find(i => i.id === id);
   if (!instance) throw Error('Unknown instance ID');
+  if (action === 'resolve') {
+    if (!instance.running) throw Error('Instance is not running');
+    return {uuid:instance.uuid || instance.id};
+  }
   if (action === 'renderer') {
     const k = key(instance);
     const settings = {...prefs[k], renderer:value};
@@ -151,17 +162,89 @@ async function launcher(action, id, value) {
   return {id,taskId};
 }
 
-async function overlay(kind, code, x, y, duration) {
-  if (!window.GameInput || document.visibilityState !== 'visible') throw Error('Show the game overlay first');
-  const send = down => kind === 'stick' ? GameInput.stick(code,down ? x : 0,down ? y : 0)
-    : GameInput[kind](code,down);
+// The phone creates this endpoint only after native consent. No CLI enable command.
+const denied = 'Remote control disabled or unavailable. Enable it in Android game settings on the phone.';
+async function remote(req, consume) {
+  const port = adb('forward','tcp:0','localabstract:' + app + '.control').toString().trim();
+  assert(/^\d+$/.test(port));
+  const connection = connect({host:'127.0.0.1',port:Number(port)});
+  const interrupt = () => connection.destroy();
+  process.once('SIGINT',interrupt);
+  let header;
   try {
-    send(true);
-    await new Promise(resolve => setTimeout(resolve,duration));
-  } finally { send(false); }
-  return {sent:kind,code,duration};
+    connection.setTimeout(req.op === 'check' ? 4000 : 20000, () => connection.destroy(Error('Remote timeout')));
+    connection.write(JSON.stringify(req)+'\n');
+    let buffer = Buffer.alloc(0);
+    for await (let chunk of connection) {
+      if (!header) {
+        buffer = Buffer.concat([buffer,chunk]);
+        const end = buffer.indexOf(10);
+        if (end < 0) {
+          assert(buffer.length <= 32768,'Missing remote header');
+          continue;
+        }
+        header = JSON.parse(buffer.subarray(0,end).toString());
+        if (header.error) throw Error(header.error);
+        chunk = buffer.subarray(end+1);
+      }
+      if (consume && chunk.length) await consume(chunk);
+    }
+    assert(header,req.op === 'check' ? denied : 'Game command unavailable. Launch the game after enabling remote control.');
+    return header;
+  } catch (e) {
+    if (req.op === 'check') throw Error(denied);
+    throw e;
+  } finally {
+    process.off('SIGINT',interrupt);
+    connection.destroy();
+    adb('forward','--remove','tcp:'+port);
+  }
 }
 
+async function authorized() {
+  const session = await remote({op:'check'});
+  assert(session.enabled && String(session.pid) === pid(),denied);
+}
+
+let pinned;
+async function gameCommand(op, id, data = {}, consume) {
+  if (pinned) {
+    assert.equal(id,pinned.id);
+    return remote({...data,op,instance:pinned.instance,pid:pinned.pid},consume);
+  }
+  const current = pid(true);
+  assert(current && (!gamePid || current === gamePid),'Game missing or changed');
+  const {uuid} = await web(false,launcher,'resolve',id);
+  return remote({...data,op,instance:uuid,pid:Number(current)},consume);
+}
+
+async function pipeStream(op,id,fps) {
+  let pending = '';
+  const write = async data => {
+    if (!process.stdout.write(data)) await once(process.stdout,'drain');
+  };
+  const result = await gameCommand(op,id,{fps},async chunk => {
+    if (op === 'video') return write(chunk);
+    pending += chunk.toString('ascii');
+    const lines = pending.split('\n');
+    pending = lines.pop();
+    for (const line of lines) {
+      const {bytes} = JSON.parse(line);
+      if (bytes) await write(Buffer.from(bytes,'base64'));
+    }
+  });
+  return result;
+}
+
+async function gameFrame(id,label,index) {
+  assert(/^[a-zA-Z0-9_-]+$/.test(label),'Invalid frame label');
+  const chunks = [];
+  const state = await gameCommand('frame',id,{},chunk => chunks.push(chunk));
+  const image = Buffer.concat(chunks);
+  assert(image.length > 20 && image.readUInt16BE() === 0xffd8 &&
+    image.readUInt16BE(image.length-2) === 0xffd9,'Game frame unavailable');
+  return {...state,mime:'image/jpeg',path:record(index+'-'+label+'.jpg',image)};
+}
 function number(raw, min, max, integer = true) {
   const n = Number(raw);
   assert(String(raw).trim() && Number.isFinite(n) && (!integer || Number.isInteger(n)) &&
@@ -183,7 +266,37 @@ let task, instance, gamePid, launchId;
 async function step([op,...a], index) {
   const [id, value] = a;
   const count = n => assert.equal(a.length,n,'Wrong arguments for ' + op);
+  if (!pinned) await authorized();
   switch (op) {
+    case 'state':
+      count(1);
+      return gameCommand(op,id);
+    case 'frame':
+      return gameFrame(id,value ?? 'frame',index);
+    case 'video':
+    case 'stdout':
+    case 'stderr':
+      assert(command !== 'run','Use a separate process for raw streams');
+      return pipeStream(op,id,number(value ?? 8,1,15));
+    case 'stdin': {
+      count(2);
+      const input = Buffer.from(value);
+      assert(input.length && input.length <= 4096,'Send 1 to 4096 bytes');
+      return gameCommand(op,id,{bytes:input.toString('base64')});
+    }
+    case 'click':
+    case 'look': {
+      count(3);
+      const range = op === 'click' ? [0,1] : [-4096,4096];
+      return gameCommand('action',id,{type:op,x:number(value,...range,false),
+        y:number(a[2],...range,false),ms:op === 'click' ? 100 : 1});
+    }
+    case 'keys': {
+      count(3);
+      const keys = value.split(',').map(v => number(v,-3,348));
+      assert(keys.length <= 16 && keys.every(k => k < 0 || k >= 32),'Invalid key combination');
+      return gameCommand('action',id,{type:'keys',keys,ms:number(a[2],1,10000)});
+    }
     case 'catalog': {
       assert(a.length <= 1,usage);
       const catalog = await web(false,request,'launcher/catalog',{});
@@ -256,11 +369,16 @@ async function step([op,...a], index) {
       assert(current && (!instance || instance === id),'No matching game');
       const state = await web(false,launcher,'status');
       assert(state.instances.some(i => i.id === id && i.running),'Instance is not running');
-      return until(number(a[2] ?? 150,1,3600), () => {
+      // The game endpoint is created only after the current process truncates
+      // its own log. A matching handshake also works after logcat rotation.
+      let ready = false;
+      return until(number(a[2] ?? 150,1,3600), async () => {
         assert.equal(pid(true),current,'Game exited or changed');
-        // The game opens luna-game.log with O_TRUNC before logging Launching.
-        const started = adb('logcat','-d','--pid='+current,'-s','LunaGame:I').toString();
-        if (!started.includes('Launching ')) return false;
+        if (!ready) {
+          const session = await gameCommand('state',id).catch(() => null);
+          if (!session || String(session.pid) !== current) return false;
+          ready = true;
+        }
         return gameLog(id).includes(markers[value]) && {id,milestone:value,gamePid:current};
       });
     }
@@ -296,8 +414,12 @@ async function step([op,...a], index) {
       const code = number(id,op === 'button' ? -3 : 0,stick ? 1 : op === 'button' ? 348 : 16);
       assert(op !== 'button' || code < 0 || code >= 32,'Invalid GLFW key');
       focus(true);
-      return web(true,overlay,op,code,stick ? number(value,-1,1,false) : 0,
-        stick ? number(a[2],-1,1,false) : 0,number(a.at(-1),1,10000));
+      const state = await web(false,launcher,'status');
+      const active = state.instances.filter(i => i.running);
+      assert(active.length === 1,'Expected one active game');
+      return gameCommand('action',active[0].id,{type:op === 'button' ? 'keys' : op,keys:[code],
+        index:code,x:stick ? number(value,-1,1,false) : 0,
+        y:stick ? number(a[2],-1,1,false) : 0,ms:number(a.at(-1),1,10000)});
     }
     case 'sleep':
       count(1);
@@ -307,8 +429,53 @@ async function step([op,...a], index) {
   }
 }
 
+// Long-lived JSONL for an agent. Pin one game process; never follow a relaunch.
+async function agent(id) {
+  assert(id,'Supply an instance ID');
+  await authorized();
+  gamePid = pid(true);
+  const initial = await gameCommand('state',id);
+  pinned = {id,instance:initial.instance,pid:initial.pid};
+  console.log(JSON.stringify({ready:true,state:initial}));
+  let seq = 0;
+  for await (const line of createInterface({input:process.stdin,crlfDelay:Infinity})) {
+    ++seq;
+    try {
+      const msg = JSON.parse(line);
+      assert(msg && typeof msg === 'object' && !Array.isArray(msg),'Expected a JSON object');
+      const op = msg.op;
+      const a = msg.args ?? [];
+      assert(Array.isArray(a) && a.every(v => typeof v === 'string' || typeof v === 'number'),'Invalid args');
+      assert(['click','look','keys','pad','stick','stdin','state','frame'].includes(op),'Unsupported agent action');
+
+      const args = a.map(String);
+      let result;
+      if (op === 'pad' || op === 'stick') {
+        const stick = op === 'stick';
+        assert(args.length === (stick ? 4 : 2),'Invalid controller arguments');
+        result = await gameCommand('action',id,{type:op,index:number(args[0],0,stick ? 1 : 16),
+          x:stick ? number(args[1],-1,1,false) : 0, y:stick ? number(args[2],-1,1,false) : 0,
+          ms:number(args.at(-1),1,10000)});
+      } else result = await step([op,id,...args],seq);
+      let frame;
+      if (msg.observe && op !== 'frame') {
+        await sleep(number(msg.delay ?? 200,0,10000));
+        frame = await gameFrame(id,'after',seq);
+      }
+      console.log(JSON.stringify({seq,result,frame}));
+    } catch (e) {
+      console.log(JSON.stringify({seq,error:e.message}));
+      if (e.message === denied || pid(true) !== gamePid) break;
+    }
+  }
+}
+
 let index = 0;
 try {
+  if (command === 'agent') {
+    await agent(args[0]);
+    process.exit(0);
+  }
   const steps = command === 'run' ? JSON.parse(readFileSync(args[0],'utf8').replace(/^\uFEFF/,'')) : [[command,...args]];
   assert(Array.isArray(steps) && steps.length && steps.every(s => Array.isArray(s) && s.length &&
     s.every((v,i) => typeof v === 'string' || typeof v === 'number' ||
@@ -316,7 +483,7 @@ try {
     'Expected a JSON array of command arrays');
   for (const s of steps) {
     const result = await step(s.map(v => typeof v === 'object' ? v : String(v)), ++index);
-    console.log(JSON.stringify({index,command:s[0],result}));
+    if (!['video','stdout','stderr'].includes(command)) console.log(JSON.stringify({index,command:s[0],result}));
     if (['call','request'].includes(s[0]) && result?.ok === false) {
       process.exitCode = 1;
       break;
@@ -326,7 +493,7 @@ try {
   const evidence = {};
   if (command === 'run') {
     try { evidence.screen = await step(['shot','failure'],index); } catch {}
-    if (instance && gamePid) try { evidence.log = record(index+'-failure.log',gameLog(instance)); } catch {}
+    if (instance && gamePid) try { await authorized(); evidence.log = record(index+'-failure.log',gameLog(instance)); } catch {}
   }
   console.error(JSON.stringify({index,error:error.message,task,gamePid,...evidence}));
   process.exitCode = 1;

@@ -19,6 +19,7 @@
           <option value="instance">此实例独立</option>
         </select>
       </label>
+      <button v-if="!instance" type="button" @click="remoteSession">远程测试 · 管理本次授权</button>
       <small v-if="error">{{ error }}</small>
       <small v-else>
         <template v-if="instance && layout === 'instance'">首次独立启动会复制全局的三个槽位和当前选择。切回全局会保留独立布局。</template>
@@ -58,6 +59,11 @@ const renderer = ref(''), overlay = ref(''), error = ref(''), busy = ref(true);
 
 const key = () => props.instance ? 'android.game.instance.' + props.instance : 'android.game';
 let revision = 0;
+function remoteSession() {
+  const host = (window as Window & { LunaRemote?: { manage(): void } }).LunaRemote;
+  if (host) host.manage();
+  else error.value = '请更新 Android 调试包后重试';
+}
 async function reload() {
   if (!android || (!props.instance && props.active === false)) return;
   const id = ++revision;

@@ -18,11 +18,15 @@ import org.qtproject.qt.android.QtServiceLoader
 // Qt alive across WebView navigations, including the first setup wizard.
 class MainActivity : TauriActivity() {
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val remote by lazy { RemoteSession(this) }
+    private var stopReceiver: android.content.BroadcastReceiver? = null
     private var gamePanelVisible = false
     private var launcherView: android.webkit.WebView? = null
     override fun onWebViewCreate(webView: android.webkit.WebView) {
         super.onWebViewCreate(webView)
         launcherView = webView
+        android.webkit.WebView.setWebContentsDebuggingEnabled(false)
+        webView.addJavascriptInterface(remote,"LunaRemote")
     }
     private var previousSocket = -1L
     private val gameRequest = object : Runnable {
@@ -33,7 +37,7 @@ class MainActivity : TauriActivity() {
                 previousSocket = stamp
                 gamePanelVisible = android.os.Build.VERSION.SDK_INT >= 27 &&
                     resources.configuration.smallestScreenWidthDp >= 600
-                startActivity(Intent(this@MainActivity, GameActivity::class.java))
+                startActivity(Intent(this@MainActivity, GameActivity::class.java).putExtra("remote",remote.active))
             }
             handler.postDelayed(this, 350)
         }
@@ -71,6 +75,7 @@ class MainActivity : TauriActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        stopReceiver = stopReceiver { if (remote.active) remote.close() }
         // Android 15+ draws edge-to-edge. Keep the entire WebView (including
         // fixed Quasar dialogs) inside the bars, cutout and soft keyboard.
         val content = findViewById<View>(android.R.id.content)
@@ -88,6 +93,8 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onDestroy() {
+        stopReceiver?.let { unregisterReceiver(it) }
+        remote.close()
         if (bound) {
             unbindService(backend)
             bound = false

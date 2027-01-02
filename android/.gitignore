@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+app/.cxx/
+local.properties
+
+# Local probe build output
+qt-probe/build-*/
+**/build-*/

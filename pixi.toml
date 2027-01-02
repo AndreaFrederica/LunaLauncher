@@ -300,3 +300,19 @@ cmd = "python scripts/pixi_meson.py test debug"
 [tasks.install-webui-portable]
 description = "Build and deploy an isolated portable Web UI release tree"
 cmd = "python scripts/pixi_portable.py"
+
+[tasks.android-adapter]
+description = "Cross-compile the Android adapter against Luna 12"
+args = [{ arg = "abi", default = "x86_64", choices = ["x86_64", "arm64-v8a", "armeabi-v7a"] }]
+cmd = "python scripts/android_adapter.py {{ abi }}"
+
+[tasks.android-boundary-check]
+cmd = "python scripts/check_android_boundary.py"
+
+[tasks.android-runtime-verify]
+args = [{ arg = "root", default = "_memprobe/luna-android-runtime/runtime" }]
+cmd = "python scripts/verify_android_runtime.py --root {{ root }}"
+
+[tasks.android-adapter-probe]
+depends-on = ["android-adapter"]
+cmd = "python scripts/android_probe.py"

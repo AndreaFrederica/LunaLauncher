@@ -18,15 +18,24 @@
     </div>
   </PclCard>
 </template>
-<script setup lang="ts">
+<script lang="ts">
 import { onActivated, ref, watch } from 'vue';
+// Both pages can remain mounted under v-show. Publish saved defaults immediately.
+const globalRenderer = ref('Holy GL4ES');
+const globalOverlay = ref('开启');
+function publishDefaults(renderer?: string, overlay?: string) {
+  globalRenderer.value = renderer === 'krypton' ? 'Krypton' : 'Holy GL4ES';
+  globalOverlay.value = overlay === 'off' ? '关闭' : '开启';
+}
+</script>
+<script setup lang="ts">
 import { Platform } from 'quasar';
 import { invoke } from '@tauri-apps/api/core';
 import PclCard from './PclCard.vue';
 const props = defineProps<{ instance?: string; active?: boolean }>();
 const android = Platform.is.android && '__TAURI_INTERNALS__' in window;
 const renderer = ref(''), overlay = ref(''), error = ref(''), busy = ref(true);
-const globalRenderer = ref(''), globalOverlay = ref('');
+
 const key = () => props.instance ? 'android.game.instance.' + props.instance : 'android.game';
 let revision = 0;
 async function reload() {
@@ -37,8 +46,7 @@ async function reload() {
     const values = await invoke<Record<string, Record<string, string>>>('get_neo_ui_preferences');
     if (revision !== id) return;
     const defaults = values?.['android.game'];
-    globalRenderer.value = defaults?.renderer === 'krypton' ? 'Krypton' : 'Holy GL4ES';
-    globalOverlay.value = defaults?.overlay === 'off' ? '关闭' : '开启';
+    publishDefaults(defaults?.renderer, defaults?.overlay);
     const choice = values?.[key()]?.renderer;
     renderer.value = choice === 'gl4es' || choice === 'krypton' ? choice : (props.instance ? 'inherit' : 'gl4es');
     overlay.value = values?.[key()]?.overlay || (props.instance ? 'inherit' : 'on');
@@ -51,7 +59,10 @@ onActivated(reload);
 async function save() {
   busy.value = true;
   try {
-    await invoke('set_neo_ui_preferences', { preferences: { [key()]: { renderer: renderer.value, overlay: overlay.value } } });
+    const setting = key();
+    const value = { renderer: renderer.value, overlay: overlay.value };
+    await invoke('set_neo_ui_preferences', { preferences: { [setting]: value } });
+    if (setting === 'android.game') publishDefaults(value.renderer, value.overlay);
     error.value = '';
   } catch (e) { error.value = '保存失败 ' + String(e); }
   finally { busy.value = false; }

@@ -12,6 +12,9 @@
       <small class="system-bar-title-pcl-subtitle">NEOUI</small>
       <span v-if="showVersion && launcherVersion" class="system-bar-version">{{ launcherVersion }}</span>
     </div>
+    <button v-if="quasar.platform.is.android && isPclShell && (['pcl-download','pcl-tools','pcl-settings','accounts'].includes(page) || (page === 'manage' && instanceName))"
+      class="android-sections" type="button" :aria-expanded="androidSections" :aria-label="t('xmcl.system.mainNavigation')"
+      @click="androidSections = !androidSections"><span class="material-icons">{{ androidSections ? 'close' : 'menu' }}</span></button>
     <nav ref="pclTabsRef" class="system-bar-pcl-tabs" :aria-label="t('xmcl.system.mainNavigation')" @dragstart.prevent>
       <span class="system-bar-pcl-tabs__indicator" aria-hidden="true" :style="pclTabIndicatorStyle" />
       <button :ref="el => setTabRef('home', el)" :aria-label="t('xmcl.system.home')" :title="t('xmcl.system.home')" :class="{ active: activePclTab === 'home' }" @click="emit('navigate', 'instances')"><PclIcon name="layout-dashboard" :size="16" /><span v-if="neoUiPreferences.pclMainNavigationText">{{ t('xmcl.system.home') }}</span></button>
@@ -38,7 +41,7 @@ import PclIcon from '../../pcl/components/PclIcon.vue';
 import { launcher } from '../../../boot/launcher-api';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useQuasar } from 'quasar';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { neoUiPreferences } from '../../../neo-ui-preferences';
 import lunaLogo from '../../../assets/luna-launcher.png';
@@ -69,6 +72,8 @@ watch([showVersion, () => props.connected], async ([visible, connected]) => {
   } catch { /* The title bar remains usable if runtime information is unavailable. */ }
 }, { immediate: true });
 const page = computed(() => props.page || '');
+const androidSections = inject('androidSections', ref(false));
+watch(page, () => { androidSections.value = false; });
 const isPclInner = computed(() => !isPclShell.value && page.value === 'manage');
 const activePclTab = computed(() => {
   if (page.value === 'manage') return 'instance';

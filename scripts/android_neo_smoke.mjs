@@ -41,7 +41,12 @@ try {
       );
       const catalog = ${checkCatalog}
         ? await execute('component.versions', { uid: 'net.minecraft' }) : null;
+      const menu = document.querySelector('.android-sections');
+      const box = menu?.getBoundingClientRect();
+      const nav = document.querySelector('.pcl-instance-page > .pcl-page-nav');
       return { versions: catalog?.data?.versions?.length,
+               sections: box && { hit: menu.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)),
+                                  menuWidth: box.width, sidebarWidth: nav?.offsetWidth },
                runtime: runtime.ok && runtime.data.headless && runtime.data.dataRoot.endsWith('/files/luna'),
                developer: runtime.data?.developerBuild,
                restrictedName: runtime.data?.restrictedOfflineName,
@@ -63,6 +68,13 @@ try {
   if (checkCatalog) assert.ok(values.versions > 0, 'No Minecraft versions returned');
   assert.equal(values.overflow, 0, 'Document wider than WebView');
   assert.ok(values.content, 'Vue has not mounted');
+  if (process.argv.includes('--sections')) {
+    assert.ok(values.sections, 'Open the PCL instance overview first');
+    const compact = values.width < 760 || values.height < 520;
+    if (compact) assert.ok(values.sections.hit, 'Another control covers the section menu');
+    assert.equal(values.sections.menuWidth > 0, compact);
+    assert.equal(values.sections.sidebarWidth > 0, !compact);
+  }
 } finally {
   socket?.close();
   adb('forward', '--remove', 'tcp:' + port);

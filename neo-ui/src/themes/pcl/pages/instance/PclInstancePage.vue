@@ -40,7 +40,7 @@
       <div class="pcl-page-view">
           <div class="pcl-instance-toolbar">
             <div>
-              <h1>{{ current.label }}</h1>
+              <h1>{{ current.label }} <span v-if="$q.platform.is.android" class="android-instance">{{ instance.name }}</span></h1>
               <p>{{ current.description }}</p>
             </div>
             <div v-if="!resourceKind" class="pcl-actions">

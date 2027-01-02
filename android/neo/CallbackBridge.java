@@ -5,7 +5,12 @@ public final class CallbackBridge {
     public static volatile boolean grabbed;
     public static volatile float dpi;
     public static String accessAndroidClipboard(int action, String data) { return ""; }
-    public static void onGrabStateChanged(boolean grab) { grabbed = grab; }
+    public static volatile Runnable grabListener;
+    public static void onGrabStateChanged(boolean grab) {
+        grabbed = grab;
+        Runnable listener = grabListener;
+        if (listener != null) listener.run();
+    }
     public static void onDirectInputEnable() {}
     public static float getAndroidDPI() { return dpi; }
     public static boolean notifyLauncher(int type, int[] data) { return false; }

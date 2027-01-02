@@ -251,6 +251,7 @@ function toggleTool(label,path,enabled,change){
   bar.append(button);
 }
 function render(){
+  GameInput.editing(!!draft || menu);
   releaseControls();field.replaceChildren();field.classList.toggle('edit',!!draft);
   (draft||data.slots[data.active]).forEach(draw);
   handle.lastElementChild.textContent=data.active+1;

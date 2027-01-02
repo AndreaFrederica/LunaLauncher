@@ -1,5 +1,6 @@
 <template>
-  <div class="pcl-route-shell" :class="routeAnimation">
+  <div class="pcl-route-shell" :class="[routeAnimation, { 'sections-open': androidSections }]" @click="closeSection">
+    <button v-if="androidSections" type="button" class="android-scrim" :aria-label="t('common.cancel')" @click="androidSections = false" />
     <Hmcl3HomePage v-if="isHmcl3Shell" v-show="page === 'instances'" v-bind="launchProps" @navigate="emit('navigate', $event)" @select="emit('select', $event)" @quick-launch="(instance, switchSelected) => emit('quick-launch', instance, switchSelected)" @connect-server="emit('connect-server', $event)" @launch-instance="emit('launch-instance', $event)" @edit-instance="emit('edit-instance', $event)" @open-instance-folder="emit('open-instance-folder', $event)" @instance-action="(instance, action) => emit('instance-action', instance, action)" @launch="emit('launch')" @cancel="emit('cancel')" @download="emit('download')" @account-change="emit('account-change', $event)" @account-page="emit('account-page')" @open-folder="emit('open-folder')" @settings="emit('settings')" @refresh="emit('refresh')" @tasks="emit('tasks')" @clear-log="emit('clear-log')" @select-console-instance="emit('select-console-instance', $event)" />
     <PclInstanceSelectView v-if="isHmcl3Shell && page === 'hmcl3-instances'" :instances="instances" :icons="icons" :selected="selected" @back="emit('navigate', 'instances')" @select="(item) => { emit('select', item); emit('navigate', 'instances'); }" @download="emit('download')" @action="(instance, action) => emit('instance-action', instance, action)" />
     <PclLaunchPage v-if="!isHmcl3Shell" v-show="page === 'instances'" v-bind="launchProps" @select="emit('select', $event)" @quick-launch="(instance, switchSelected) => emit('quick-launch', instance, switchSelected)" @connect-server="emit('connect-server', $event)" @launch-instance="emit('launch-instance', $event)" @edit-instance="emit('edit-instance', $event)" @open-instance-folder="emit('open-instance-folder', $event)" @instance-action="(instance, action) => emit('instance-action', instance, action)" @launch="emit('launch')" @cancel="emit('cancel')" @download="emit('download')" @account-change="emit('account-change', $event)" @account-page="emit('account-page')" @open-folder="emit('open-folder')" @settings="emit('settings')" @refresh="emit('refresh')" @tasks="emit('tasks')" @clear-log="emit('clear-log')" @select-console-instance="emit('select-console-instance', $event)" />
@@ -16,11 +17,15 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, computed, toRefs } from 'vue';
+import { defineAsyncComponent, computed, toRefs, inject, ref } from 'vue';
 import { useVisitedPages } from '../common/runtime/visited-pages';
 import { useI18n } from 'vue-i18n';
 import PclButton from '../themes/pcl/components/PclButton.vue';
 const { t } = useI18n();
+const androidSections = inject('androidSections', ref(false));
+function closeSection(event: MouseEvent) {
+  if (androidSections.value && (event.target as Element)?.closest('.pcl-page-nav__item, .pcl-instance-actions button')) androidSections.value = false;
+}
 import PclDownloadPage from '../themes/pcl/pages/download/PclDownloadPage.vue';
 const PclToolsPage = defineAsyncComponent(() => import('../themes/pcl/pages/tools/PclToolsPage.vue'));
 const PclSetupPage = defineAsyncComponent(() => import('../themes/pcl/pages/settings/PclSetupPage.vue'));

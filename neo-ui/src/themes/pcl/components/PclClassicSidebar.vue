@@ -34,31 +34,35 @@
 
     <div class="pcl-classic-nav__actions">
       <button type="button" :disabled="!instance || instance.running || busy" @click="emit('launch')">
-        <PclIcon name="play" :size="16" /><span>{{ $q.platform.is.android && !accounts.length ? (androidTestName ? '离线测试' : '启动试玩版') : t('pcl.sidebar.launch') }} (L)</span>
+        <PclIcon name="play" :size="16" /><span>{{ $q.platform.is.android && !accounts.length ? (androidTestName ? '离线测试' : '启动试玩版') : t('pcl.sidebar.launch') }}<span v-if="!$q.platform.is.android"> (L)</span></span>
       </button>
       <button type="button" :disabled="!instance?.running" @click="emit('stop')">
-        <PclIcon name="power" :size="15" /><span>{{ t('pcl.sidebar.stopProcess') }} (K)</span>
+        <PclIcon name="power" :size="15" /><span>{{ t('pcl.sidebar.stopProcess') }}<span v-if="!$q.platform.is.android"> (K)</span></span>
       </button>
       <button type="button" :disabled="!instance" @click="emit('settings')">
-        <PclIcon name="settings" :size="15" /><span>{{ t('common.edit') }} (E)</span>
+        <PclIcon name="settings" :size="15" /><span>{{ t('common.edit') }}<span v-if="!$q.platform.is.android"> (E)</span></span>
+      </button>
+      <button v-if="$q.platform.is.android" type="button" class="android-more" :aria-expanded="moreActions" @click="moreActions = !moreActions">
+        <span class="material-icons" aria-hidden="true">{{ moreActions ? 'expand_less' : 'more_horiz' }}</span>
+        <span>{{ t('xmcl.instance.moreActions') }}</span>
       </button>
       <button type="button" :disabled="!instance" @click="emit('action', 'group')">
-        <PclIcon name="folder-open" :size="15" /><span>{{ t('app.moveGroup') }} (C)</span>
+        <PclIcon name="folder-open" :size="15" /><span>{{ t('app.moveGroup') }}<span v-if="!$q.platform.is.android"> (C)</span></span>
       </button>
       <button type="button" :disabled="!instance" @click="emit('folder')">
-        <PclIcon name="folder-open" :size="15" /><span>{{ t('instance.instanceDir') }} (F)</span>
+        <PclIcon name="folder-open" :size="15" /><span>{{ t('instance.instanceDir') }}<span v-if="!$q.platform.is.android"> (F)</span></span>
       </button>
       <button type="button" :disabled="!instance" @click="emit('action', 'export')">
-        <PclIcon name="file-archive" :size="15" /><span>{{ t('instanceSections.export') }} (X)</span>
+        <PclIcon name="file-archive" :size="15" /><span>{{ t('instanceSections.export') }}<span v-if="!$q.platform.is.android"> (X)</span></span>
       </button>
       <button type="button" :disabled="!instance" @click="emit('action', 'copy')">
-        <PclIcon name="copy" :size="15" /><span>{{ t('xmcl.instance.copy') }} (Y)</span>
+        <PclIcon name="copy" :size="15" /><span>{{ t('xmcl.instance.copy') }}<span v-if="!$q.platform.is.android"> (Y)</span></span>
       </button>
       <button type="button" class="danger" :disabled="!instance" @click="emit('action', 'delete')">
-        <PclIcon name="trash-2" :size="15" /><span>{{ t('common.delete') }} (T)</span>
+        <PclIcon name="trash-2" :size="15" /><span>{{ t('common.delete') }}<span v-if="!$q.platform.is.android"> (T)</span></span>
       </button>
       <button type="button" :disabled="!instance" @click="emit('action', 'shortcut')">
-        <PclIcon name="external-link" :size="15" /><span>{{ t('pcl.sidebar.shortcut') }} (S)</span>
+        <PclIcon name="external-link" :size="15" /><span>{{ t('pcl.sidebar.shortcut') }}<span v-if="!$q.platform.is.android"> (S)</span></span>
       </button>
     </div>
 
@@ -126,6 +130,7 @@ const instancePlayTimeText = computed(() => {
   const seconds = instancePlayTimeSeconds(props.instance);
   return seconds > 0 ? formatPlayTime(seconds, { withoutDays: neoUiPreferences.showPlaytimeWithoutDays }) : '';
 });
+const moreActions = ref(false);
 const accountMenu = ref(false);
 function accountKey(value: any) {
   return String(value?.internalId || value?.id || value?.profileName || '');

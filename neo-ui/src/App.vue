@@ -96,6 +96,8 @@ useThemeRuntime('xmcl', () => !isPclShell.value && !isEndfieldShell.value);
 const quasar=useQuasar(),connected=ref(false);
 const androidTestName = ref('');
 provide('androidTestName', androidTestName);
+const androidSections = ref(false);
+provide('androidSections', androidSections);
 watch(connected, async ready => {
  if (!ready || !quasar.platform.is.android) return;
  const info = await call('runtime.info').catch(() => null);

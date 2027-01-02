@@ -110,6 +110,34 @@ option to configure Java later, finish setup, then open Download and verify
 that Minecraft versions load. Desktop window commands and desktop
 media import have no Android implementation.
 
+## Android launcher layout and physical input
+
+The PCL shell uses the WebView's usable size in CSS pixels. At 760 × 520 or
+larger, secondary navigation stays visible. At smaller widths or heights, use
+the menu beside the top tabs for sections. The classic launch panel keeps the
+launch button, Edit and More actions visible. Test phone portrait, phone
+landscape and a tablet-sized window. Check that a real tap on the menu opens
+the drawer, selecting an item closes it, and no content scrolls horizontally.
+Run the smoke test with --sections on the PCL instance overview with the drawer
+closed to check the menu hit area and sidebar visibility at each size.
+
+GameDevices routes Android keyboard, mouse and gamepad events to the game.
+No pairing UI is needed in Luna. Connect devices in Android. Keyboard input
+includes common GLFW keys, modifiers and printable BMP characters. The mouse
+uses absolute coordinates for menus and pointer capture for relative movement
+while GLFW grabs the cursor. Press Android Back to show the overlay controls.
+Physical input works with the touch overlay hidden. The layout editor returns
+keyboard and mouse control to the WebView while open.
+
+One physical gamepad shares GLFW slot 0 with the virtual pad. Buttons are
+combined and an active virtual stick overrides that stick's physical axes.
+Use a GLFW-aware mod for controller gameplay. No SDL or vanilla keyboard
+emulation is provided by the physical pad. Check both sticks, hat and analog
+triggers, then unplug while holding a button and verify neutral values.
+In a vanilla test world check mouse menu clicks, relative look, scroll,
+WASD, Space, E and Esc with the overlay hidden. Confirm that disconnecting a
+keyboard releases held keys and losing focus releases all input.
+
 ## Web touch controls
 
 Tap the controller and slot number near the top of the game. Choose a slot,

@@ -31,7 +31,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var status: TextView
     private var started = false
     @Volatile private var enabled = true
-    private val held = mutableSetOf<Int>()
+    private val held = mutableMapOf<Int, MutableSet<Int>>()
+    private lateinit var devices: GameDevices
+    private var editing = false
+    private val touchPad = BooleanArray(17)
+    private val touchAxes = FloatArray(4)
     private var aiming = false
     private var clicking = false
     private var lastX = 0f
@@ -48,7 +52,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = 5894
-        val frame = FrameLayout(this)
+        val frame = object : FrameLayout(this) {
+            override fun dispatchCapturedPointerEvent(event: MotionEvent): Boolean =
+                (hardwareEnabled && devices.mouse(event, true)) || super.dispatchCapturedPointerEvent(event)
+        }.apply { isFocusableInTouchMode = true }
         val game = SurfaceView(this)
         frame.addView(game)
         // Tauri owns the default WebView directory in the launcher process.
@@ -75,27 +82,58 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         frame.addView(status,FrameLayout.LayoutParams(-1,dp(40),Gravity.CENTER))
         game.setOnTouchListener { _, e -> touch(e) }
+        devices = GameDevices(frame, ::key, { x,y,relative ->
+            cursorX = if (relative) cursorX + x else x
+            cursorY = if (relative) cursorY + y else y
+            Input.nativeSendCursorPos(cursorX,cursorY)
+        }, ::updatePad)
+        devices.start()
         game.holder.addCallback(this)
         setContentView(frame)
     }
     private fun dp(size: Int) = (resources.displayMetrics.density * size).toInt()
-    private fun key(code: Int, down: Boolean) {
-        if (!(if (down) held.add(code) else held.remove(code))) return
-        if (code < 0) Input.nativeSendMouseButton(-code-1, if(down) 1 else 0, 0)
-        else Input.nativeSendKey(code, 0, if(down) 1 else 0, 0)
+    private val hardwareEnabled get() = started && !(editing && enabled) && hasWindowFocus()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        (hardwareEnabled && devices.keyboard(event)) || super.dispatchKeyEvent(event)
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+        (hardwareEnabled && devices.mouse(event)) || super.dispatchTouchEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        (hardwareEnabled && (devices.joystick(event) || devices.mouse(event))) || super.dispatchGenericMotionEvent(event)
+
+    private fun key(code: Int, down: Boolean, owner: Int = Int.MIN_VALUE, scan: Int = 0, mods: Int = 0) {
+        if (down) {
+            val owners = held.getOrPut(code) { mutableSetOf() }
+            if (!owners.add(owner) || owners.size > 1) return
+        } else {
+            val owners = held[code] ?: return
+            if (!owners.remove(owner) || owners.isNotEmpty()) return
+            held.remove(code)
+        }
+        if (code < 0) Input.nativeSendMouseButton(-code-1, if(down) 1 else 0, mods)
+        else Input.nativeSendKey(code, scan, if(down) 1 else 0, mods)
     }
     // Amethyst exposes the same GLFWgamepadstate to ART and the game JVM.
     private lateinit var buttons: java.nio.ByteBuffer
     private lateinit var axes: java.nio.FloatBuffer
-    private fun centerPad() {
+    private fun updatePad() {
         if (!::axes.isInitialized) return
-        for (i in 0..14) buttons.put(i, 0)
-        for (i in 0..5) axes.put(i, if (i < 4) 0f else -1f)
+        for (i in 0..14) buttons.put(i, if (touchPad[i] || devices.pressed(i)) 1 else 0)
+        for (i in 0..2 step 2) {
+            val source = if (touchAxes[i] != 0f || touchAxes[i+1] != 0f) touchAxes else devices.axes
+            axes.put(i, source[i])
+            axes.put(i+1, source[i+1])
+        }
+        for (i in 4..5) axes.put(i, if (touchPad[i+11] || devices.pressed(i+11)) 1f else devices.axes[i])
     }
 
     private fun reset() {
-        centerPad()
-        held.toList().forEach { key(it,false) }
+        touchPad.fill(false)
+        touchAxes.fill(0f)
+        if (::devices.isInitialized) devices.reset()
+        held.toMap().forEach { (code, owners) -> owners.toList().forEach { key(code, false, it) } }
         aiming = false
         clicking = false
         controls.evaluateJavascript("window.releaseControls?.()", null)
@@ -129,16 +167,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
         @JavascriptInterface fun stick(index: Int, x: Float, y: Float) = dispatch {
             if (index in 0..1 && x.isFinite() && y.isFinite()) {
-                axes.put(index * 2, x.coerceIn(-1f, 1f))
-                axes.put(index * 2 + 1, y.coerceIn(-1f, 1f))
+                touchAxes[index * 2] = x.coerceIn(-1f, 1f)
+                touchAxes[index * 2 + 1] = y.coerceIn(-1f, 1f)
+                updatePad()
             }
         }
 
         @JavascriptInterface fun pad(index: Int, down: Boolean) = dispatch {
-            when (index) {
-                in 0..14 -> buttons.put(index, if (down) 1 else 0)
-                15, 16 -> axes.put(index - 11, if (down) 1f else -1f)
+            if (index in touchPad.indices) {
+                touchPad[index] = down
+                updatePad()
             }
+        }
+
+        @JavascriptInterface fun editing(active: Boolean) = runOnUiThread {
+            editing = active
+            if (active) reset()
         }
 
         @JavascriptInterface fun hide() = dispatch {
@@ -187,6 +231,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (!focused && ::controls.isInitialized) reset()
     }
     override fun onDestroy() {
+        devices.stop()
         unbindService(owner)
         super.onDestroy()
         if (isFinishing) finishGame(1, "Game window closed")
@@ -222,7 +267,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         Input.dpi = resources.displayMetrics.densityDpi.toFloat()
         buttons = Input.nativeCreateGamepadButtonBuffer()
         axes = Input.nativeCreateGamepadAxisBuffer().order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
-        centerPad()
+        updatePad()
         Input.nativeSetUseInputStackQueue(true)
         JREUtils.setupBridgeWindow(holder.surface)
         started = true

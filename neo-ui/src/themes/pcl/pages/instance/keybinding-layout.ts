@@ -58,5 +58,15 @@ export function bindingWithKey(value: string, key: Pick<BindingKey, 'modern' | '
   const separator = value.indexOf(':');
   const primary = separator < 0 ? value : value.slice(0, separator);
   const suffix = separator < 0 ? '' : value.slice(separator);
+  const isModifier = /(?:control|shift|alt|win|menu)/.test(key.modern);
+  if (isModifier) {
+    const modifier = key.modern.includes('shift') ? 'SHIFT'
+      : key.modern.includes('alt') ? 'ALT'
+      : key.modern.includes('win') ? 'WIN'
+      : key.modern.includes('menu') ? 'MENU' : 'CONTROL';
+    const code = String(key.legacy);
+    const existingPrimary = primary === unbound.modern || primary === String(unbound.legacy) ? key.modern : primary;
+    return existingPrimary + ':' + modifier + ':' + code;
+  }
   return (/^-?\d+$/.test(primary) ? String(key.legacy) : key.modern) + suffix;
 }

@@ -1734,3 +1734,43 @@ msgstr "此 Microsoft 账户没有 Minecraft。\n请先购买游戏才能游玩�
 msgctxt "LaunchController"
 msgid "A Microsoft account that owns Minecraft: Java Edition is required to launch the full game. Open Account Manager and sign in with Microsoft, then try again."
 msgstr "启动完整游戏需要拥有 Minecraft：Java 版的 Microsoft 账户。请打开账户管理，登录 Microsoft 账户后重试。"
+
+# ========================================================================
+# Authentication fallback
+# ========================================================================
+
+msgctxt "AuthNetworkError"
+msgid "A network error prevented authentication (Qt error %1)."
+msgstr "网络错误导致认证失败（Qt 错误 %1）。"
+
+msgctxt "AuthNetworkError"
+msgid "A network error prevented authentication."
+msgstr "网络错误导致认证失败。"
+
+msgctxt "AuthNetworkError"
+msgid "The authentication service is currently unavailable (HTTP %1)."
+msgstr "认证服务当前不可用（HTTP %1）。"
+
+msgctxt "AuthNetworkError"
+msgid "The authentication service is currently unavailable."
+msgstr "认证服务当前不可用。"
+
+msgctxt "AuthNetworkError"
+msgid "The authentication service could not be reached."
+msgstr "无法连接到认证服务。"
+
+msgctxt "LaunchController"
+msgid "Local authentication keeps your Minecraft UUID, name and cached skin/cape. You can play locally or on servers configured to trust this service. Other online servers still require official authentication."
+msgstr "本地认证会保留你的 Minecraft UUID、名称以及缓存的皮肤和披风。你可以在本地游玩，也可以连接到配置为信任此服务的服务器。其他在线服务器仍需要官方认证。"
+
+msgctxt "LaunchController"
+msgid "Local authentication keeps your Minecraft UUID, name and cached skin/cape. You can play locally or on servers configured to trust this service. Other online servers still require official authentication.\n\nLast verified: %1"
+msgstr "本地认证会保留你的 Minecraft UUID、名称以及缓存的皮肤和披风。你可以在本地游玩，也可以连接到配置为信任此服务的服务器。其他在线服务器仍需要官方认证。\n\n上次验证时间：%1"
+
+msgctxt "LaunchController"
+msgid "Use Local Authentication"
+msgstr "使用本地认证"
+
+msgctxt "LaunchController"
+msgid "Traditional Offline Mode"
+msgstr "传统离线模式"

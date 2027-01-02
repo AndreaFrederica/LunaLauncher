@@ -134,7 +134,7 @@ bool isControlOperation(const QString& operation)
 {
     if (operation.startsWith("neo.task.")) return true;
     static const QSet<QString> operations{
-        "task.list", "task.status", "task.cancel", "api.describe", "event.poll", "event.subscriptions",
+        "task.list", "task.status", "task.cancel", "aria2.downloads", "api.describe", "event.poll", "event.subscriptions",
         "event.unsubscribe", "server.console.command", "server.console.write", "server.console.resize",
     };
     return operations.contains(operation);

@@ -97,6 +97,15 @@ test('generated bridge keeps the documented API version', async () => {
   assert.equal(luna.apiVersion, 1);
 });
 
+test('both task manager snapshots bypass an active foreground operation', async () => {
+  const { luna } = await loadBridge();
+  let finished = false;
+  const slow = luna.execute('instance.import', {}).then(() => { finished = true; });
+  await Promise.all([luna.execute('task.list'), luna.execute('aria2.downloads')]);
+  assert.equal(finished, false);
+  await slow;
+});
+
 test('neo.task.* controls bypass the normal request queue', async () => {
   const { luna } = await loadBridge();
   const order = [];

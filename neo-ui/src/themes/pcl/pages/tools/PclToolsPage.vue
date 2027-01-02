@@ -33,7 +33,7 @@
               <h1>{{ current.label }}</h1>
               <p>{{ current.description }}</p>
             </div>
-            <PclButton size="sm" icon="refresh-cw" :disabled="busy" @click="reload">{{ t('pcl.auto2.k38108eaa1d') }}</PclButton>
+            <PclButton size="sm" icon="refresh-cw" :disabled="section === 'tasks' ? loading : busy" @click="reload">{{ t('pcl.auto2.k38108eaa1d') }}</PclButton>
           </div>
 
           <PclHint v-if="error" theme="red" closable @close="error = ''">{{ error }}</PclHint>
@@ -405,13 +405,12 @@ async function refreshBackendAndLog(options: { silent?: boolean } = {}) {
 }
 
 async function refreshVisibleData() {
+  if (section.value === 'tasks') return loadTasks();
   if (refreshInFlight || props.busy || backendBusy.value || helperBusy.value) return;
   refreshInFlight = true;
   try {
     if (isMultiplayerSection.value) {
       await refreshBackendAndLog({ silent: true });
-    } else if (section.value === 'tasks') {
-      await loadTasks();
     } else if (section.value === 'scheduler') {
       await loadStats();
     }
@@ -420,22 +419,38 @@ async function refreshVisibleData() {
   }
 }
 
-async function loadTasks() {
+const downloadsLoading = ref(false);
+const tasksLoaded = ref(false), downloadsLoaded = ref(false);
+const taskError = ref(''), downloadError = ref('');
+async function readTasks() {
+  if (loading.value) return;
   loading.value = true;
-  error.value = '';
   try {
     const result = await props.execute('task.list');
     tasks.value = Array.isArray(result) ? result : (result?.tasks || []);
+    tasksLoaded.value = true;
+    taskError.value = '';
   } catch (exception) {
-    error.value = message(exception);
-  }
-  try {
-    downloads.value = await props.execute('aria2.downloads');
-  } catch {
-    downloads.value = [];
+    taskError.value = message(exception);
   } finally {
     loading.value = false;
   }
+}
+async function readDownloads() {
+  if (downloadsLoading.value) return;
+  downloadsLoading.value = true;
+  try {
+    downloads.value = await props.execute('aria2.downloads');
+    downloadsLoaded.value = true;
+    downloadError.value = '';
+  } catch (exception) {
+    downloadError.value = message(exception);
+  } finally {
+    downloadsLoading.value = false;
+  }
+}
+function loadTasks() {
+  return Promise.all([readTasks(), readDownloads()]);
 }
 async function reload() {
   if (isMultiplayerSection.value) await refreshVisibleData();
@@ -536,6 +551,7 @@ function saveAchievement() {
   catch { /* storage unavailable */ }
 }
 watch(section, value => {
+  if (value === 'tasks' && props.active !== false) void loadTasks();
   if (value === 'scheduler') loadStats();
   if (value === 'yukari' || value === 'terracotta') {
     backend.value = value;
@@ -564,20 +580,20 @@ onMounted(() => {
   backend.value = readPreference('luna-multiplayer-backend', 'terracotta');
   playerName.value = readPreference('luna-multiplayer-player', 'Player') || 'Player';
   if (props.active !== false) {
-    void loadTasks();
+    if (section.value === 'tasks') void loadTasks();
     void loadBackends().then(() => { if (isMultiplayerSection.value) void syncBackendLogStream(); });
   }
 });
 watch(() => props.active, value => {
   if (value === false) { stopRefreshTimer(); void stopBackendLogStream(); return; }
   startRefreshTimer();
-  if (!tasks.value.length && !downloads.value.length) void loadTasks();
+  if (section.value === 'tasks') void loadTasks();
   if (!backends.value.length) void loadBackends().then(() => { if (isMultiplayerSection.value) void syncBackendLogStream(); });
   else if (isMultiplayerSection.value) void syncBackendLogStream();
 });
 onUnmounted(() => { stopRefreshTimer(); void stopBackendLogStream(); });
 
-provide(PclToolsContextKey, { t, props, busy: toRef(props, 'busy'), execute: props.execute, selected: props.selected, instances: props.instances, section, tasks, downloads, loading, apiInfo, servers, serverAddress, serverStatus, skinUrl, skinPreview, testServer, achievementTitle, achievementLine, avatarSize, skinVariant, testUrl, urlResult, urlTesting, hashText, hashResult, error, stats, backendScheduler, backends, backend, backendStatus, backendBusy, backendLoading, backendError, backendMode, playerName, roomCode, backendLog, helperStatus, helperBusy, current, isMultiplayerSection, selectedBackend, backendState, backendProfiles, stateLabel, selectBackend, refreshBackend, installBackend, startBackend, stopBackend, forceStopBackend, retryBackend, loadBackendLog, loadTasks, cancelTask, cancelDownload, clearDownloads, loadApi, queryServer, testUrlRequest, hashTextValue, saveSkinPreview, helperKey, loadHelper, installHelper, removeHelper, saveAchievement, loadStats, openInstance });
+provide(PclToolsContextKey, { t, props, busy: toRef(props, 'busy'), execute: props.execute, selected: props.selected, instances: props.instances, section, tasks, downloads, loading, downloadsLoading, tasksLoaded, downloadsLoaded, taskError, downloadError, apiInfo, servers, serverAddress, serverStatus, skinUrl, skinPreview, testServer, achievementTitle, achievementLine, avatarSize, skinVariant, testUrl, urlResult, urlTesting, hashText, hashResult, error, stats, backendScheduler, backends, backend, backendStatus, backendBusy, backendLoading, backendError, backendMode, playerName, roomCode, backendLog, helperStatus, helperBusy, current, isMultiplayerSection, selectedBackend, backendState, backendProfiles, stateLabel, selectBackend, refreshBackend, installBackend, startBackend, stopBackend, forceStopBackend, retryBackend, loadBackendLog, loadTasks, cancelTask, cancelDownload, clearDownloads, loadApi, queryServer, testUrlRequest, hashTextValue, saveSkinPreview, helperKey, loadHelper, installHelper, removeHelper, saveAchievement, loadStats, openInstance });
 </script>
 
 <style>

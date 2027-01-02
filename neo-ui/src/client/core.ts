@@ -52,6 +52,7 @@ const HIGH_PRIORITY = new Set([
 ]);
 
 const TASK_CONTROL = new Set([
+  'aria2.downloads',
   'task.list',
   'task.status',
   'task.cancel',

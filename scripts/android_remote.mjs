@@ -10,6 +10,8 @@ const [serial, command, ...args] = process.argv.slice(2);
 const app = 'org.lunalauncher.neo';
 const renderers = ['inherit','gl4es','krypton','mobileglues','mobileglues-angle','angle','vgpu','zink'];
 const usage = `node scripts/android_remote.mjs SERIAL COMMAND [args...]
+catalog [prefix] | call OPERATION [JSON] | request METHOD [JSON]
+JSON may be an object, @file.json or - for stdin
 open | status | renderer INSTANCE ${renderers.join('|')}
 launch INSTANCE [demo|offline] | task TASK_ID | wait-exit [seconds]
 wait INSTANCE atlas|world|saved [seconds] | logs INSTANCE | shot [label]
@@ -70,12 +72,13 @@ async function web(game, adapter, ...params) {
     assert(url.protocol === 'ws:' && url.hostname === '127.0.0.1' && url.port === port);
     socket = new WebSocket(url);
     return await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(Error('WebView timeout')), 25000);
+      const timer = setTimeout(() => reject(Error('WebView timeout; check operation state before retrying')),
+        adapter === request ? 180000 : 25000);
       timer.unref();
       socket.onclose = () => { clearTimeout(timer); reject(Error('WebView disconnected')); };
       socket.onerror = () => reject(Error('WebView unavailable'));
       socket.onopen = () => socket.send(JSON.stringify({ id: 1, method:'Runtime.evaluate', params:{
-        expression:'(' + adapter.toString() + ')(...' + JSON.stringify(params) + ')',
+        expression:'(' + adapter.toString() + ')(...JSON.parse(' + JSON.stringify(JSON.stringify(params)) + '))',
         awaitPromise:true, returnByValue:true
       }}));
       socket.onmessage = ({data}) => {
@@ -90,6 +93,21 @@ async function web(game, adapter, ...params) {
     socket?.close();
     adb('forward','--remove','tcp:' + port);
   }
+}
+
+// Keep the same method and parameter envelope as NeoUI. Never replay writes.
+async function request(method, parameters) {
+  return window.__TAURI__.core.invoke('launcher_request', {method, parameters});
+}
+
+function parameters(raw = {}) {
+  if (typeof raw === 'string') {
+    const source = raw === '-' ? readFileSync(0,'utf8') :
+      raw.startsWith('@') ? readFileSync(raw.slice(1),'utf8') : raw;
+    raw = JSON.parse(source.replace(/^\uFEFF/,''));
+  }
+  assert(raw && typeof raw === 'object' && !Array.isArray(raw),'Expected a JSON object');
+  return raw;
 }
 
 async function launcher(action, id, value) {
@@ -166,6 +184,20 @@ async function step([op,...a], index) {
   const [id, value] = a;
   const count = n => assert.equal(a.length,n,'Wrong arguments for ' + op);
   switch (op) {
+    case 'catalog': {
+      assert(a.length <= 1,usage);
+      const catalog = await web(false,request,'launcher/catalog',{});
+      if (id) catalog.operations = catalog.operations.filter(entry => entry.name.startsWith(id));
+      return catalog;
+    }
+    case 'call':
+    case 'request': {
+      assert(id && a.length <= 2,usage);
+      const input = parameters(value);
+      return op === 'call'
+        ? web(false,request,'launcher/execute',{operation:id, parameters:input})
+        : web(false,request,id,input);
+    }
     case 'open':
       assert(!pid(true),'Game already running');
       shell('am','start','-W','-n',app+'/.MainActivity');
@@ -279,10 +311,16 @@ let index = 0;
 try {
   const steps = command === 'run' ? JSON.parse(readFileSync(args[0],'utf8').replace(/^\uFEFF/,'')) : [[command,...args]];
   assert(Array.isArray(steps) && steps.length && steps.every(s => Array.isArray(s) && s.length &&
-    s.every(v => typeof v === 'string' || typeof v === 'number')), 'Expected a JSON array of command arrays');
+    s.every((v,i) => typeof v === 'string' || typeof v === 'number' ||
+      (i === 2 && ['call','request'].includes(s[0]) && v && typeof v === 'object' && !Array.isArray(v)))),
+    'Expected a JSON array of command arrays');
   for (const s of steps) {
-    const result = await step(s.map(String), ++index);
+    const result = await step(s.map(v => typeof v === 'object' ? v : String(v)), ++index);
     console.log(JSON.stringify({index,command:s[0],result}));
+    if (['call','request'].includes(s[0]) && result?.ok === false) {
+      process.exitCode = 1;
+      break;
+    }
   }
 } catch (error) {
   const evidence = {};

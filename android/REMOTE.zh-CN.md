@@ -16,6 +16,26 @@ Invoke-LunaAndroid shot menu
 
 每条命令输出一行 JSON。失败时退出码非零。截图和日志在 android/build/remote/设备/时间-进程号/ 下，返回值包含实际文件路径。游戏日志可能含个人信息，分享前请检查。
 
+## 直接调用现有接口
+
+启动 NeoUI 后可以直接访问 Android 后端公布的操作。目录由当前设备实时返回，包含 name、description、inputSchema 和 destructive 等字段。先查看参数和副作用，再调用。
+
+```powershell
+Invoke-LunaAndroid catalog instance.create
+Invoke-LunaAndroid call instance.list '{"home":true}'
+Invoke-LunaAndroid request launcher/execute '{"operation":"instance.list","parameters":{"home":true}}'
+Invoke-LunaAndroid call instance.list '@params.json'
+'{"home":true}' | node scripts/android_remote.mjs $device call instance.list -
+```
+
+catalog 可选按操作名前缀过滤。call 自动包装 launcher/execute，request 直接透传 launcher_request 的 method 和 parameters，也能传 launcher/catalog、launcher/respond。参数省略时发送空对象。JSON 场景可以直接传对象，保留嵌套数组、布尔和数值。
+
+```json
+[["catalog","instance."],["call","instance.list",{"home":true}],["request","launcher/execute",{"operation":"runtime.info","parameters":{}}]]
+```
+
+原始回复放在每行的 result 中。后端返回 ok=false 时保留错误并以非零状态停止。调用超时不会取消后端任务或自动重试，写操作重试前先检查实际状态。异步任务用返回的 taskId 查询。调用不会代替用户确认，也不会持续转发事件流。NeoUI 本地偏好、窗口和游戏输入使用独立通道。目录表示接口已注册，具体可用性取决于 Android 后端、账号和设备。输出可能含私人数据。
+
 ## 命令
 
 | 命令 | 行为 |

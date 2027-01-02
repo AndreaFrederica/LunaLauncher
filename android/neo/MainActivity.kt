@@ -103,7 +103,11 @@ class LauncherService : Service() {
             if (android.os.Build.VERSION.SDK_INT < 30) return -1
             val info = runCatching { manager?.getHistoricalProcessExitReasons(null, pid, 1)?.firstOrNull() }.getOrNull()
             if (info == null || info.timestamp < since || !info.processName.endsWith(":game")) return -2
-            return if (info.reason == android.app.ApplicationExitInfo.REASON_EXIT_SELF) info.status else -1
+            if (info.reason == android.app.ApplicationExitInfo.REASON_EXIT_SELF) return info.status
+            // Android can publish a provisional death reason before the wait status arrives.
+            // Ask AndroidGameLaunch to poll again without blocking the Qt event loop.
+            android.util.Log.i("LunaGame", "Exit pid=$pid reason=${info.reason} status=${info.status}")
+            return if (System.currentTimeMillis() - info.timestamp in 0L..950L) -2 else -1
         }
     }
     private val token = Binder()
